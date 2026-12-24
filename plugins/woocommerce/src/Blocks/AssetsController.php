@@ -94,6 +94,7 @@ final class AssetsController {
 
 		// Vendor scripts for blocks frontends (not including cart and checkout).
 		$this->api->register_script( 'wc-blocks-frontend-vendors', $this->api->get_block_asset_build_path( 'wc-blocks-frontend-vendors-frontend' ), array(), true );
+		$this->api->register_script( 'wc-blocks-legacy-filter-vendors', $this->api->get_block_asset_build_path( 'wc-blocks-legacy-filter-vendors-frontend' ), array(), true );
 
 		// Cart and checkout frontend scripts.
 		$this->api->register_script( 'wc-cart-checkout-vendors', $this->api->get_block_asset_build_path( 'wc-cart-checkout-vendors-frontend' ), array(), true );
@@ -550,7 +551,7 @@ final class AssetsController {
 
 		foreach ( $wp_scripts->registered as $handle => $script ) {
 			// scripts that are loaded in the footer has extra->group = 1.
-			if ( array_intersect( $known_packages, $script->deps ) && ! isset( $script->extra['group'] ) ) {
+			if ( ! isset( $script->extra['group'] ) && ! empty( $script->deps ) && array_intersect( $known_packages, $script->deps ) ) {
 				// Append the script to footer.
 				$wp_scripts->add_data( $handle, 'group', 1 );
 				// Show a warning.
@@ -564,7 +565,6 @@ final class AssetsController {
 					$error_handle,
 					sprintf( 'console.warn( "%s" );', $error_message )
 				);
-
 			}
 		}
 	}

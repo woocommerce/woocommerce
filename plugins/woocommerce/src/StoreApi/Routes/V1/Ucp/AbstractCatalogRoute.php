@@ -3,10 +3,12 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\StoreApi\Routes\V1\Ucp;
 
+use Automattic\WooCommerce\Enums\CatalogVisibility;
+use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Internal\ProductFeed\Mapping\UcpProductMapper;
 use Automattic\WooCommerce\StoreApi\Routes\V1\AbstractRoute;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\Ucp\UcpProductSchema;
-use Automattic\WooCommerce\StoreApi\Utilities\UcpUtils;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
  * Shared behaviour of the UCP catalog routes.
@@ -27,7 +29,7 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	private $mapper;
 
 	/**
-	 * The UCP capability this route serves, one of the UcpUtils::CAPABILITY_* constants.
+	 * The UCP capability this route serves, one of the Utils::CAPABILITY_* constants.
 	 *
 	 * @return string
 	 */
@@ -40,7 +42,7 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	 * @return array
 	 */
 	protected function ucp_metadata( string $status ): array {
-		return UcpUtils::response_metadata( $this->get_capability(), $status );
+		return Utils::response_metadata( $this->get_capability(), $status );
 	}
 
 	/**
@@ -61,6 +63,34 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	}
 
 	/**
+	 * Refuse an unsupported version or a non-JSON payload before the handler reads anything, and warn
+	 * when the amounts of a successful response are not in their currency's minor unit.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return \WP_REST_Response
+	 */
+	public function get_response( \WP_REST_Request $request ) {
+		$refusal = Utils::refuse_unsupported_version( $request, $this->get_capability() ) ?? Utils::refuse_non_json_payload( $request, $this->get_capability() );
+		if ( null !== $refusal ) {
+			return $refusal;
+		}
+
+		$response = parent::get_response( $request );
+		$data     = $response->get_data();
+		// Amounts are given in the mapper's currency, in the decimals the Store API formats prices with.
+		$warning = 'success' === ( $data['ucp']['status'] ?? '' ) ? Utils::minor_unit_warning( $this->store_currency(), wc_get_price_decimals() ) : null;
+		if ( null !== $warning ) {
+			$data['messages'][] = $warning;
+			$response->set_data( $data );
+		}
+
+		return $response;
+	}
+
+	/**
 	 * Request body arguments accepted by this route.
 	 *
 	 * @return array
@@ -72,6 +102,73 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 				'type'        => 'object',
 			),
 		);
+	}
+
+	/**
+	 * Validate `filters.price`, refusing values that would silently degrade to something meaningless.
+	 *
+	 * @param array $filters Request filters.
+	 * @return \WP_REST_Response|null Error response, or null when the input is acceptable.
+	 */
+	protected function validate_price_filter( array $filters ) {
+		if ( isset( $filters['price'] ) && ! is_array( $filters['price'] ) ) {
+			return $this->ucp_error( 'VALIDATION_ERROR', __( 'filters.price must be an object.', 'woocommerce' ), 'recoverable', 400 );
+		}
+
+		$bounds = array();
+
+		foreach ( array( 'min', 'max' ) as $bound ) {
+			if ( ! isset( $filters['price'][ $bound ] ) ) {
+				continue;
+			}
+
+			$value = $filters['price'][ $bound ];
+
+			// A fractional or out-of-range bound would be changed by the integer cast below.
+			if ( ! is_numeric( $value ) || (float) $value < 0 || (float) $value >= PHP_INT_MAX || floor( (float) $value ) !== (float) $value ) {
+				return $this->ucp_error(
+					'VALIDATION_ERROR',
+					sprintf(
+						/* translators: %s: price filter bound name, `min` or `max`. */
+						__( 'filters.price.%s must be a non-negative integer amount in minor units.', 'woocommerce' ),
+						$bound
+					),
+					'recoverable',
+					400
+				);
+			}
+
+			$bounds[ $bound ] = (int) $value;
+		}
+
+		if ( isset( $bounds['min'], $bounds['max'] ) && $bounds['min'] > $bounds['max'] ) {
+			return $this->ucp_error(
+				'VALIDATION_ERROR',
+				__( 'filters.price.min must not exceed filters.price.max.', 'woocommerce' ),
+				'recoverable',
+				400
+			);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Read the validated `filters.price` bounds, in minor units.
+	 *
+	 * @param array $filters Request filters.
+	 * @return array Optional `min` and `max` keys.
+	 */
+	protected function price_bounds( array $filters ): array {
+		$bounds = array();
+
+		foreach ( array( 'min', 'max' ) as $bound ) {
+			if ( is_array( $filters['price'] ?? null ) && isset( $filters['price'][ $bound ] ) ) {
+				$bounds[ $bound ] = (int) $filters['price'][ $bound ];
+			}
+		}
+
+		return $bounds;
 	}
 
 	/**
@@ -112,7 +209,7 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	 * @return array
 	 */
 	protected function get_context( \WP_REST_Request $request ): array {
-		$raw = $request->get_param( 'context' );
+		$raw = Utils::json_param( $request, 'context' );
 
 		if ( ! is_array( $raw ) ) {
 			return array();
@@ -139,22 +236,7 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function ucp_error( string $code, string $message, string $severity, int $status ): \WP_REST_Response {
-		return new \WP_REST_Response(
-			array(
-				'ucp'      => $this->ucp_metadata( 'error' ),
-				'messages' => array(
-					array(
-						'type'         => 'error',
-						'code'         => $code,
-						'content'      => $message,
-						'severity'     => $severity,
-						'path'         => '$',
-						'content_type' => 'plain',
-					),
-				),
-			),
-			$status
-		);
+		return Utils::error_response( $this->get_capability(), $code, $message, $severity, $status );
 	}
 
 	/**
@@ -166,23 +248,23 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	 * of its own. Callers are told which variation was named so they can correlate
 	 * it back to the request.
 	 *
-	 * @param string $identifier Product ID or variation ID.
-	 * @return array|null `{ product, variation_id }`, where `variation_id` is 0 when the identifier
+	 * @param string $identifier Product ID or variant ID.
+	 * @return array|null `{ product, variant_id }`, where `variant_id` is '' when the identifier
 	 *                    named the product itself, or null when nothing catalog-visible matched.
 	 */
 	protected function resolve_product( string $identifier ) {
-		$product_id   = ctype_digit( $identifier ) ? (int) $identifier : 0;
-		$product      = $product_id > 0 ? wc_get_product( $product_id ) : null;
-		$variation_id = 0;
+		$resolved   = Utils::resolve_variant_id( $identifier );
+		$product    = $resolved['product'] ?? null;
+		$variant_id = '';
 
-		if ( $product instanceof \WC_Product_Variation ) {
-			$variation_id = (int) $product->get_id();
-			$product      = wc_get_product( $product->get_parent_id() );
+		if ( null !== $resolved && $product instanceof \WC_Product_Variation ) {
+			$variant_id = $resolved['id'];
+			$product    = wc_get_product( $product->get_parent_id() );
 		}
 
-		// Catalog visibility as the storefront applies it: published, not hidden
-		// from the catalog, and in stock when the store hides out-of-stock items.
-		if ( ! $product instanceof \WC_Product || ! $product->is_visible() ) {
+		// Visibility as catalog search applies it: published, not "Hidden", and in
+		// stock when the store hides out-of-stock items.
+		if ( ! $product instanceof \WC_Product || ! self::is_reachable( $product ) ) {
 			return null;
 		}
 
@@ -193,14 +275,50 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 		// A named variation the storefront would not offer — disabled, or out of
 		// stock while the store hides out-of-stock items — is a miss even when
 		// its parent is otherwise fine.
-		if ( $variation_id > 0 && ( ! $product instanceof \WC_Product_Variable || ! in_array( $variation_id, array_map( 'intval', $product->get_visible_children() ), true ) ) ) {
+		if ( '' !== $variant_id && ( ! $product instanceof \WC_Product_Variable || ! in_array( (int) $variant_id, array_map( 'intval', $product->get_visible_children() ), true ) ) ) {
 			return null;
 		}
 
 		return array(
-			'product'      => $product,
-			'variation_id' => $variation_id,
+			'product'    => $product,
+			'variant_id' => $variant_id,
 		);
+	}
+
+	/**
+	 * Whether an agent can open the product by its ID. is_visible() accepts "Search results
+	 * only" products only on a storefront search page, but catalog search returns them, so
+	 * they are checked as if shown everywhere, keeping the other rules and the filter. The
+	 * filter gets the ID, so a callback that reloads the product sees its saved setting.
+	 *
+	 * Does not call set_catalog_visibility(): an extension can remove `visible` from
+	 * woocommerce_product_visibility_options, and that setter would throw on the temporary value.
+	 *
+	 * @param \WC_Product $product Product, not a variation.
+	 * @return bool
+	 */
+	private static function is_reachable( \WC_Product $product ): bool {
+		if ( CatalogVisibility::SEARCH !== $product->get_catalog_visibility() ) {
+			return $product->is_visible();
+		}
+		// is_viewable() is true for trash when the current user can edit the product.
+		// A catalog lookup is a public read, so an unpublished product is never reachable.
+		if ( ProductStatus::PUBLISH !== $product->get_status() ) {
+			return false;
+		}
+		// Same core rules as a Shop and search results product, then the public visibility filter.
+		$visible = $product->is_viewable();
+		if ( 'yes' === get_option( 'woocommerce_hide_out_of_stock_items' ) && ! $product->is_in_stock() ) {
+			$visible = false;
+		}
+		/**
+		 * Filters the product visibility for catalog lookup (same hook as WC_Product::is_visible).
+		 *
+		 * @since 2.1.0 Filter introduced on WC_Product::is_visible.
+		 * @param bool $visible    Whether the product is considered visible.
+		 * @param int  $product_id Product ID.
+		 */
+		return (bool) apply_filters( 'woocommerce_product_is_visible', $visible, $product->get_id() );
 	}
 
 	/**
@@ -235,8 +353,11 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 				'type'         => 'info',
 				'code'         => 'variants_truncated',
 				'content'      => sprintf(
-					/* translators: 1: number of variants returned, 2: total published variants, 3: product title. */
-					__( 'Showing %1$d of %2$d variants for "%3$s". Request this product directly, or name a variant by id, to reach the others.', 'woocommerce' ),
+					$truncation['estimated']
+						/* translators: 1: number of variants returned, 2: the most variants there can be, 3: product title. */
+						? __( 'Showing %1$d of up to %2$d variants for "%3$s". Request this product directly, or name a variant by id, to reach the others.', 'woocommerce' )
+						/* translators: 1: number of variants returned, 2: total published variants, 3: product title. */
+						: __( 'Showing %1$d of %2$d variants for "%3$s". Request this product directly, or name a variant by id, to reach the others.', 'woocommerce' ),
 					$truncation['returned'],
 					$truncation['total'],
 					$truncation['title']

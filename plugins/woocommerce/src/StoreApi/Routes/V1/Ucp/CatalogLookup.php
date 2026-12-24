@@ -3,7 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\StoreApi\Routes\V1\Ucp;
 
-use Automattic\WooCommerce\StoreApi\Utilities\UcpUtils;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
  * UCP `POST /catalog/lookup` route.
@@ -50,7 +50,7 @@ class CatalogLookup extends AbstractCatalogRoute {
 	 * @return string
 	 */
 	protected function get_capability(): string {
-		return UcpUtils::CAPABILITY_CATALOG_LOOKUP;
+		return Utils::CAPABILITY_CATALOG_LOOKUP;
 	}
 
 	/**
@@ -65,10 +65,14 @@ class CatalogLookup extends AbstractCatalogRoute {
 		return array_merge(
 			parent::get_request_args(),
 			array(
-				'ids' => array(
+				'ids'     => array(
 					'description' => __( 'Product or variant identifiers to look up.', 'woocommerce' ),
 					'type'        => 'array',
 					'items'       => array( 'type' => array( 'string', 'integer' ) ),
+				),
+				'filters' => array(
+					'description' => __( 'Filter criteria to narrow the returned products and variants.', 'woocommerce' ),
+					'type'        => 'object',
 				),
 			)
 		);
@@ -84,7 +88,7 @@ class CatalogLookup extends AbstractCatalogRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function get_route_post_response( \WP_REST_Request $request ) {
-		$raw_ids = $request->get_param( 'ids' );
+		$raw_ids = Utils::json_param( $request, 'ids' );
 
 		if ( ! is_array( $raw_ids ) || empty( $raw_ids ) ) {
 			return $this->ucp_error( 'VALIDATION_ERROR', __( 'ids is required.', 'woocommerce' ), 'recoverable', 400 );
@@ -109,6 +113,12 @@ class CatalogLookup extends AbstractCatalogRoute {
 			);
 		}
 
+		$filters = (array) ( Utils::json_param( $request, 'filters' ) ?? array() );
+		$invalid = $this->validate_price_filter( $filters );
+		if ( null !== $invalid ) {
+			return $invalid;
+		}
+
 		$messages = array();
 
 		$currency_warning = $this->currency_warning( $this->get_context( $request ), $this->store_currency() );
@@ -120,26 +130,17 @@ class CatalogLookup extends AbstractCatalogRoute {
 		// of its variation ids, say), so group them and emit one entry per product
 		// carrying every identifier that resolved to it.
 		$groups = array();
+		$known  = array();
 
 		foreach ( $ids as $id ) {
 			$resolved = $this->resolve_product( $id );
 
 			if ( null === $resolved ) {
-				$messages[] = array(
-					'type'         => 'info',
-					'code'         => 'not_found',
-					'content'      => sprintf(
-						/* translators: %s: product identifier. */
-						__( 'Product "%s" not found.', 'woocommerce' ),
-						$id
-					),
-					'path'         => '$.ids',
-					'content_type' => 'plain',
-				);
 				continue;
 			}
 
-			$product_id = (int) $resolved['product']->get_id();
+			$known[ $id ] = true;
+			$product_id   = (int) $resolved['product']->get_id();
 
 			if ( ! isset( $groups[ $product_id ] ) ) {
 				$groups[ $product_id ] = array(
@@ -149,18 +150,50 @@ class CatalogLookup extends AbstractCatalogRoute {
 			}
 
 			$groups[ $product_id ]['inputs'][] = array(
-				'id'           => $id,
-				'variation_id' => $resolved['variation_id'],
+				'id'         => $id,
+				'variant_id' => $resolved['variant_id'],
 			);
 		}
 
 		// One response spans several mapping calls here, so the per-response state
 		// is started explicitly rather than by the mapper.
-		$this->mapper()->begin_response();
+		$price_bounds = $this->price_bounds( $filters );
+		$this->mapper()->begin_response( $price_bounds );
 
 		$products = array();
+		$found    = array();
 		foreach ( $groups as $group ) {
-			$products[] = $this->mapper()->map_lookup_product( $group['product'], $group['inputs'] );
+			$product = $this->mapper()->map_lookup_product( $group['product'], $group['inputs'] );
+
+			foreach ( $product['variants'] as $variant ) {
+				$found += array_flip( array_column( $variant['inputs'], 'id' ) );
+			}
+
+			// `variants` cannot be empty: a product none of its identifiers reached, or the filters leave nothing of, is left out.
+			if ( ! empty( $product['variants'] ) ) {
+				$products[] = $product;
+			}
+		}
+
+		// Every identifier has an outcome: a variant carrying it, or a miss. A known product
+		// the price filter leaves nothing of says so, as product detail does.
+		foreach ( array_diff( $ids, array_keys( $found ) ) as $id ) {
+			$filtered = ! empty( $price_bounds ) && isset( $known[ $id ] );
+
+			$messages[] = array(
+				'type'         => 'info',
+				'code'         => 'not_found',
+				'content'      => sprintf(
+					$filtered
+						/* translators: %s: product identifier. */
+						? __( 'No variant of product "%s" matches the filters.', 'woocommerce' )
+						/* translators: %s: product identifier. */
+						: __( 'Product "%s" not found.', 'woocommerce' ),
+					$id
+				),
+				'path'         => $filtered ? '$.filters' : '$.ids',
+				'content_type' => 'plain',
+			);
 		}
 
 		$messages = array_merge(

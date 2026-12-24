@@ -1689,6 +1689,73 @@ describe( 'Job Processing', () => {
 			expect( jobs.test ).toHaveLength( 0 );
 		} );
 
+		it( 'should trigger jobs matching any event in a comma-separated event cli argument', async () => {
+			const testType = 'unit';
+			const jobs = await createJobsForChanges(
+				{
+					name: 'test',
+					path: 'test',
+					ciConfig: {
+						jobs: [
+							{
+								type: JobType.Test,
+								testType,
+								name: 'Pull request only',
+								shardingArguments: [],
+								events: [ 'pull_request' ],
+								changes: [ /test.js$/ ],
+								command: 'pr-cmd',
+							},
+							{
+								type: JobType.Test,
+								testType,
+								name: 'Push only',
+								shardingArguments: [],
+								events: [ 'push' ],
+								changes: [ /test.js$/ ],
+								command: 'push-cmd',
+							},
+							{
+								type: JobType.Test,
+								testType,
+								name: 'Both events',
+								shardingArguments: [],
+								events: [ 'pull_request', 'push' ],
+								changes: [ /test.js$/ ],
+								command: 'both-cmd',
+							},
+							{
+								type: JobType.Test,
+								testType,
+								name: 'Nightly only',
+								shardingArguments: [],
+								events: [ 'nightly-checks' ],
+								changes: [ /test.js$/ ],
+								command: 'nightly-cmd',
+							},
+						],
+					},
+					dependencies: [],
+				},
+				{
+					test: [ 'test.js' ],
+				},
+				{
+					commandVars: {
+						baseRef: 'test-base-ref',
+						event: 'pull_request, PUSH',
+					},
+				}
+			);
+
+			expect( jobs.lint ).toHaveLength( 0 );
+			expect( jobs.test.map( ( job ) => job.name ) ).toEqual( [
+				'Pull request only',
+				'Push only',
+				'Both events',
+			] );
+		} );
+
 		it( 'should create non-optional lint job', async () => {
 			const jobs = await createJobsForChanges(
 				{
@@ -1799,7 +1866,7 @@ describe( 'Job Processing', () => {
 					report: {
 						resultsBlobName: 'blob-name',
 						resultsPath: 'results-path',
-						allure: false,
+						publish: false,
 					},
 				},
 				{
@@ -1813,7 +1880,7 @@ describe( 'Job Processing', () => {
 					report: {
 						resultsBlobName: 'blob-name',
 						resultsPath: 'results-path',
-						allure: false,
+						publish: false,
 					},
 				}
 			);
@@ -1836,7 +1903,7 @@ describe( 'Job Processing', () => {
 						report: {
 							resultsBlobName: 'blob-name',
 							resultsPath: 'results-path',
-							allure: false,
+							publish: false,
 						},
 					},
 					{
@@ -1854,7 +1921,7 @@ describe( 'Job Processing', () => {
 						report: {
 							resultsBlobName: 'blob-name',
 							resultsPath: 'results-path',
-							allure: false,
+							publish: false,
 						},
 					},
 				] )
@@ -1878,7 +1945,7 @@ describe( 'Job Processing', () => {
 					report: {
 						resultsBlobName: 'blob-name',
 						resultsPath: 'results-path',
-						allure: false,
+						publish: false,
 					},
 				},
 				{
@@ -1892,7 +1959,7 @@ describe( 'Job Processing', () => {
 					report: {
 						resultsBlobName: 'blob-name',
 						resultsPath: 'results-path',
-						allure: false,
+						publish: false,
 					},
 				}
 			);
@@ -1913,7 +1980,7 @@ describe( 'Job Processing', () => {
 				report: {
 					resultsBlobName: 'blob-name',
 					resultsPath: 'results-path',
-					allure: false,
+					publish: false,
 				},
 			} );
 		} );
@@ -1935,7 +2002,7 @@ describe( 'Job Processing', () => {
 					report: {
 						resultsBlobName: 'blob-name',
 						resultsPath: 'results-path',
-						allure: false,
+						publish: false,
 					},
 				},
 				{
@@ -1949,7 +2016,7 @@ describe( 'Job Processing', () => {
 					report: {
 						resultsBlobName: 'blob-name',
 						resultsPath: 'results-path',
-						allure: false,
+						publish: false,
 					},
 				}
 			);
@@ -1970,7 +2037,7 @@ describe( 'Job Processing', () => {
 				report: {
 					resultsBlobName: 'blob-name',
 					resultsPath: 'results-path',
-					allure: false,
+					publish: false,
 				},
 			} );
 		} );

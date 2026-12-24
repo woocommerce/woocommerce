@@ -8,6 +8,87 @@ declare( strict_types = 1 );
 class WC_Query_Test extends \WC_Unit_Test_Case {
 
 	/**
+	 * The query string before each test.
+	 *
+	 * @var array
+	 */
+	private $original_get;
+
+	/**
+	 * Saves the query string, which these tests change, and clears the layered nav cache that is_filtered() reads.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+		$this->original_get = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		WC_Query::reset_chosen_attributes();
+	}
+
+	/**
+	 * Restores the query string so the price params don't reach later tests.
+	 */
+	public function tearDown(): void {
+		$_GET = $this->original_get;
+		parent::tearDown();
+	}
+
+	/**
+	 * @testdox Query string errors are escaped before being added as notices.
+	 */
+	public function test_get_errors_escapes_query_parameter(): void {
+		$_GET['wc_error'] = '< a href="https://example.com">Verify payment</a>';
+		$sut              = new WC_Query();
+
+		$sut->get_errors();
+
+		$notices = wc_get_notices( 'error' );
+		$this->assertSame( '&lt; a href=&quot;https://example.com&quot;&gt;Verify payment', $notices[0]['notice'], 'Query string errors should not create notice markup.' );
+	}
+
+	/**
+	 * @testdox View order titles disclose the order number only to customers who can view the order.
+	 * @testWith ["owner", true, "Order #CUSTOM-123"]
+	 *           ["other_customer", true, ""]
+	 *           ["logged_out", true, ""]
+	 *           ["owner", false, ""]
+	 *           ["logged_out", true, "", true]
+	 *
+	 * @param string $viewer         The customer viewing the endpoint.
+	 * @param bool   $order_exists   Whether the requested order exists.
+	 * @param string $expected_title The expected endpoint title.
+	 * @param bool   $guest_order    Whether the order belongs to a guest.
+	 */
+	public function test_get_view_order_endpoint_title( string $viewer, bool $order_exists, string $expected_title, bool $guest_order = false ): void {
+		$owner_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$order_id = PHP_INT_MAX;
+
+		if ( $order_exists ) {
+			$order = new WC_Order();
+			$order->set_customer_id( $guest_order ? 0 : $owner_id );
+			$order_id = $order->save();
+		}
+
+		$user_id = $owner_id;
+		if ( 'other_customer' === $viewer ) {
+			$user_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		} elseif ( 'logged_out' === $viewer ) {
+			$user_id = 0;
+		}
+		wp_set_current_user( $user_id );
+
+		add_filter(
+			'woocommerce_order_number',
+			static function () {
+				return 'CUSTOM-123';
+			}
+		);
+
+		$this->go_to( '/?view-order=' . $order_id );
+		$sut = new WC_Query();
+
+		$this->assertSame( $expected_title, $sut->get_endpoint_title( 'view-order' ), 'Only an authorized customer should see the order number in the endpoint title.' );
+	}
+
+	/**
 	 * @testdox 'price_filter_post_clauses' generates the proper 'where' clause when there are 'max_price' and 'min_price' arguments in the query.
 	 */
 	public function test_price_filter_post_clauses_creates_the_proper_where_clause() {
@@ -33,6 +114,59 @@ class WC_Query_Test extends \WC_Unit_Test_Case {
 		$expected = '(WHERE CLAUSE) AND NOT (200.000000<wc_product_meta_lookup.min_price OR 100.000000>wc_product_meta_lookup.max_price ) ';
 
 		$this->assertEquals( $expected, $args['where'] );
+	}
+
+	/**
+	 * @testdox 'price_filter_post_clauses' treats an empty 'min_price' or 'max_price' as if it were not in the query.
+	 *
+	 * @testWith [{"min_price": "100", "max_price": ""}]
+	 *           [{"min_price": "100", "max_price": " "}]
+	 *           [{"min_price": "", "max_price": ""}]
+	 *
+	 * @param array $params The price filter query string parameters.
+	 */
+	public function test_price_filter_post_clauses_ignores_empty_prices( array $params ) {
+		// phpcs:disable Squiz.Commenting
+		$wp_query = new class() {
+			public function is_main_query() {
+				return true;
+			}
+		};
+		// phpcs:enable Squiz.Commenting
+
+		$sut  = new WC_Query();
+		$args = array(
+			'join'  => '(JOIN CLAUSE)',
+			'where' => '(WHERE CLAUSE)',
+		);
+
+		$_GET     = array_filter(
+			$params,
+			function ( $value ) {
+				return '' !== trim( $value );
+			}
+		);
+		$expected = $sut->price_filter_post_clauses( $args, $wp_query );
+
+		$_GET = $params;
+		$this->assertSame( $expected, $sut->price_filter_post_clauses( $args, $wp_query ) );
+	}
+
+	/**
+	 * @testdox 'is_filtered' ignores a blank 'min_price' or 'max_price' and counts a set one.
+	 *
+	 * @testWith [{"max_price": ""}, false]
+	 *           [{"min_price": " ", "max_price": ""}, false]
+	 *           [{"max_price": "0"}, true]
+	 *           [{"min_price": "30", "max_price": ""}, true]
+	 *           [{"max_price": ["1"]}, true]
+	 *
+	 * @param array $params   The price filter query string parameters.
+	 * @param bool  $expected Whether products count as filtered.
+	 */
+	public function test_is_filtered_ignores_blank_prices( array $params, bool $expected ) {
+		$_GET = $params;
+		$this->assertSame( $expected, is_filtered() );
 	}
 
 	/**

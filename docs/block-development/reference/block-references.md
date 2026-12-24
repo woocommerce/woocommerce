@@ -378,7 +378,7 @@ Allow customers proceed to Checkout.
 - **Name:** woocommerce/proceed-to-checkout-block
 - **Category:** woocommerce
 - **Parent:** woocommerce/cart-totals-block
-- **Supports:** ~~align~~, ~~html~~, ~~inserter~~, ~~lock~~, ~~multiple~~, ~~reusable~~
+- **Supports:** color (background, gradients, text, ~~link~~), shadow (), spacing (padding), typography (fontSize, lineHeight, textAlign), ~~align~~, ~~html~~, ~~inserter~~, ~~lock~~, ~~multiple~~, ~~reusable~~
 - **Attributes:** lock
 
 ## Cart Link - woocommerce/cart-link
@@ -428,13 +428,13 @@ Display a checkout form so your customers can submit orders.
 
 ## Actions - woocommerce/checkout-actions-block
 
-Allow customers to place their order.
+Place order button, with optional Terms and Conditions and Return to Cart links.
 
 - **Name:** woocommerce/checkout-actions-block
 - **Category:** woocommerce
 - **Parent:** woocommerce/checkout-fields-block
-- **Supports:** ~~align~~, ~~html~~, ~~inserter~~, ~~lock~~, ~~multiple~~, ~~reusable~~
-- **Attributes:** cartPageId, className, lock, priceSeparator, showReturnToCart
+- **Supports:** color (background, gradients, text, ~~link~~), shadow (), spacing (padding), typography (fontSize, lineHeight, textAlign), ~~align~~, ~~html~~, ~~inserter~~, ~~lock~~, ~~multiple~~, ~~reusable~~
+- **Attributes:** cartPageId, className, lock, priceSeparator, showReturnToCart, showTerms, termsCheckbox, termsText
 
 ## Additional information - woocommerce/checkout-additional-information-block
 
@@ -643,7 +643,7 @@ Ensure that customers agree to your Terms & Conditions and Privacy Policy.
 - **Name:** woocommerce/checkout-terms-block
 - **Category:** woocommerce
 - **Parent:** woocommerce/checkout-fields-block
-- **Supports:** ~~align~~, ~~html~~, ~~multiple~~, ~~reusable~~
+- **Supports:** ~~align~~, ~~html~~, ~~inserter~~, ~~multiple~~, ~~reusable~~
 - **Attributes:** checkbox, className, showSeparator, text
 
 ## Checkout Totals - woocommerce/checkout-totals-block
@@ -698,8 +698,8 @@ Display options in a dropdown.
 
 - **Name:** woocommerce/dropdown
 - **Category:** woocommerce
-- **Ancestor:** woocommerce/add-to-cart-with-options-variation-selector-attribute
-- **Supports:** interactivity, woocommerce (innerBlockDisplayStyle)
+- **Ancestor:** woocommerce/add-to-cart-with-options-variation-selector-attribute, woocommerce/product-filter-attribute, woocommerce/product-filter-taxonomy, woocommerce/product-filter-status, woocommerce/product-filter-price
+- **Supports:** color (background, text), interactivity, woocommerce (innerBlockDisplayStyle)
 
 ## Email Content - woocommerce/email-content
 
@@ -1078,7 +1078,7 @@ The contents of this block will display when there are no products found.
 - **Name:** woocommerce/product-collection-no-results
 - **Category:** woocommerce
 - **Ancestor:** woocommerce/product-collection
-- **Supports:** align, color (background, gradients, link, text), email, interactivity (clientNavigation), typography (fontSize, lineHeight), ~~html~~, ~~reusable~~
+- **Supports:** align, color (background, gradients, link, text), email, interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~, ~~reusable~~
 
 ## Product Description - woocommerce/product-description
 
@@ -1105,7 +1105,7 @@ Display the average rating of a product
 - **Name:** woocommerce/product-average-rating
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/single-product
-- **Supports:** color (background, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize)
+- **Supports:** color (background, gradients, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight)
 - **Attributes:** textAlign
 
 ## Add to Cart Button - woocommerce/product-button
@@ -1115,7 +1115,7 @@ Display a call to action button which either adds the product to the cart, or li
 - **Name:** woocommerce/product-button
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/all-products, woocommerce/single-product, core/post-template, woocommerce/product-template
-- **Supports:** align (full, wide), color (background, text, ~~link~~), email, interactivity, spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
+- **Supports:** align (full, wide), color (background, gradients, text, ~~link~~), email, interactivity, shadow (), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
 - **Attributes:** productId, textAlign, width
 
 ## Product Image - woocommerce/product-image
@@ -1125,7 +1125,7 @@ Display the main product image.
 - **Name:** woocommerce/product-image
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/all-products, woocommerce/single-product, woocommerce/product-template, core/post-template
-- **Supports:** dimensions (aspectRatio), email, interactivity (clientNavigation), spacing (margin, padding), typography (fontSize), ~~html~~
+- **Supports:** dimensions (aspectRatio), email, interactivity (clientNavigation), shadow, spacing (margin, padding), typography (fontSize), ~~html~~
 - **Attributes:** aspectRatio, height, imageSizing, productId, saleBadgeAlign, scale, showProductLink, showSaleBadge, width
 
 ## Product Price - woocommerce/product-price
@@ -1199,7 +1199,7 @@ Displays an on-sale badge if the product is on-sale.
 - **Name:** woocommerce/product-sale-badge
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/single-product, woocommerce/product-template, core/post-template, woocommerce/product-gallery
-- **Supports:** align, color (background, gradients, text, ~~link~~), email, interactivity (clientNavigation), spacing (margin), typography (fontSize, lineHeight), ~~html~~
+- **Supports:** align, color (background, gradients, text, ~~link~~), email, interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
 - **Attributes:** badgeContent, prefix, productId, saleText, suffix
 
 ## Product SKU - woocommerce/product-sku
@@ -1209,17 +1209,17 @@ Displays the SKU of a product.
 - **Name:** woocommerce/product-sku
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/product-meta, woocommerce/all-products, woocommerce/single-product, woocommerce/product-template, core/post-template
-- **Supports:** color (background, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
-- **Attributes:** isDescendantOfAllProducts, prefix, productId, showProductSelector, suffix
+- **Supports:** color (background, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight, textAlign), ~~html~~
+- **Attributes:** isDescendantOfAllProducts, prefix, productId, showProductSelector, showWhenUndefined, suffix
 
 ## Product Stock Indicator - woocommerce/product-stock-indicator
 
-Let shoppers know when products are out of stock or on backorder. This block is hidden when products are in stock.
+Display the stock status of a product.
 
 - **Name:** woocommerce/product-stock-indicator
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/all-products, woocommerce/single-product, woocommerce/product-template, core/post-template
-- **Supports:** color (background, text), interactivity, spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
+- **Supports:** color (background, gradients, text), interactivity, spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
 - **Attributes:** isDescendantOfAllProducts
 
 ## Product Summary - woocommerce/product-summary
@@ -1229,7 +1229,7 @@ Display a short description about a product.
 - **Name:** woocommerce/product-summary
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/all-products, woocommerce/featured-product, woocommerce/single-product, woocommerce/product-template, core/post-template
-- **Supports:** color (background, link, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight, textAlign)
+- **Supports:** color (background, gradients, link, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight, textAlign)
 - **Attributes:** isDescendantOfAllProducts, linkText, productId, showDescriptionIfEmpty, showLink, summaryLength
 
 ## Product Title - woocommerce/product-title
@@ -1249,7 +1249,7 @@ Add a set of filters shoppers can use.
 - **Name:** woocommerce/product-filters
 - **Category:** woocommerce
 - **Supports:** align, color (background, button, heading, text, ~~enableContrastChecker~~), inserter, interactivity, layout (default, ~~allowEditing~~), position (sticky), spacing (blockGap), typography (fontSize)
-- **Attributes:** isPreview, overlayMode, overlayPosition
+- **Attributes:** overlayButtonStyle, overlayMode, overlayPosition
 
 ## Active Filters - woocommerce/product-filter-active
 
@@ -1268,7 +1268,7 @@ Let shoppers filter products by attribute.
 - **Category:** woocommerce
 - **Ancestor:** woocommerce/product-filters
 - **Supports:** color (text, ~~background~~), interactivity, spacing (blockGap, margin, padding), typography (fontSize, lineHeight)
-- **Attributes:** attributeId, displayStyle, hideEmpty, isPreview, queryType, selectType, showCounts, sortOrder
+- **Attributes:** attributeId, displayStyle, hideEmpty, queryType, selectType, showCounts, sortOrder
 
 ## List - woocommerce/product-filter-checkbox-list
 
@@ -1276,7 +1276,7 @@ Display filter options as a list.
 
 - **Name:** woocommerce/product-filter-checkbox-list
 - **Category:** woocommerce
-- **Ancestor:** woocommerce/product-filter-attribute, woocommerce/product-filter-status, woocommerce/product-filter-taxonomy, woocommerce/product-filter-rating
+- **Ancestor:** woocommerce/product-filter-attribute, woocommerce/product-filter-status, woocommerce/product-filter-taxonomy, woocommerce/product-filter-rating, woocommerce/product-filter-price
 - **Supports:** interactivity, woocommerce (innerBlockDisplayStyle)
 - **Attributes:** customLabelElement, customOptionElement, customOptionElementBorder, customOptionElementSelected, labelElement, optionElement, optionElementBorder, optionElementSelected
 
@@ -1287,7 +1287,7 @@ Display filter options as chips.
 - **Name:** woocommerce/product-filter-chips
 - **Category:** woocommerce
 - **Ancestor:** woocommerce/product-filter-attribute, woocommerce/product-filter-taxonomy, woocommerce/product-filter-status, woocommerce/add-to-cart-with-options-variation-selector-attribute
-- **Supports:** interactivity, layout (default, ~~allowEditing~~, ~~allowInheriting~~, ~~allowJustification~~, ~~allowOrientation~~, ~~allowSizingOnChildren~~, ~~allowSwitching~~, ~~allowVerticalAlignment~~), spacing (blockGap, padding), typography (fontSize), woocommerce (innerBlockDisplayStyle)
+- **Supports:** interactivity, layout (default, ~~allowEditing~~, ~~allowInheriting~~, ~~allowJustification~~, ~~allowOrientation~~, ~~allowSizingOnChildren~~, ~~allowSwitching~~, ~~allowVerticalAlignment~~), spacing (blockGap, padding), typography (fontSize, lineHeight), woocommerce (innerBlockDisplayStyle)
 - **Attributes:** chipBackground, chipBorder, chipText, customChipBackground, customChipBorder, customChipText, customSelectedChipBackground, customSelectedChipBorder, customSelectedChipText, selectedChipBackground, selectedChipBorder, selectedChipText
 
 ## Clear filters - woocommerce/product-filter-clear-button
@@ -1307,15 +1307,16 @@ Let shoppers filter products by price.
 - **Category:** woocommerce
 - **Ancestor:** woocommerce/product-filters
 - **Supports:** interactivity, ~~html~~
+- **Attributes:** displayStyle, priceRanges, showCounts
 
-## Price Slider - woocommerce/product-filter-price-slider
+## Slider - woocommerce/product-filter-price-slider
 
 Let shoppers choose a price range with a slider.
 
 - **Name:** woocommerce/product-filter-price-slider
 - **Category:** woocommerce
 - **Ancestor:** woocommerce/product-filter-price
-- **Supports:** color (~~background~~, ~~enableContrastChecker~~, ~~text~~), interactivity, ~~html~~
+- **Supports:** color (~~background~~, ~~enableContrastChecker~~, ~~text~~), interactivity, woocommerce (innerBlockDisplayStyle), ~~html~~
 - **Attributes:** customSlider, customSliderHandle, customSliderHandleBorder, inlineInput, showInputFields, slider, sliderHandle, sliderHandleBorder
 
 ## Rating Filter - woocommerce/product-filter-rating
@@ -1326,7 +1327,7 @@ Let shoppers filter products by rating.
 - **Category:** woocommerce
 - **Ancestor:** woocommerce/product-filters
 - **Supports:** color (text, ~~background~~), interactivity
-- **Attributes:** className, isPreview, minRating, showCounts
+- **Attributes:** className, minRating, showCounts
 
 ## Chips - woocommerce/product-filter-removable-chips
 
@@ -1346,7 +1347,7 @@ Let shoppers filter products by availability.
 - **Category:** woocommerce
 - **Ancestor:** woocommerce/product-filters
 - **Supports:** color (text, ~~background~~), interactivity, spacing (blockGap, margin, padding), typography (fontSize, lineHeight), ~~html~~
-- **Attributes:** displayStyle, hideEmpty, isPreview, showCounts
+- **Attributes:** displayStyle, hideEmpty, showCounts
 
 ## Taxonomy Filter - woocommerce/product-filter-taxonomy
 
@@ -1356,7 +1357,7 @@ Let shoppers filter products by category, brand, or tag.
 - **Category:** woocommerce
 - **Ancestor:** woocommerce/product-filters
 - **Supports:** color (text, ~~background~~), interactivity, spacing (blockGap, margin, padding), typography (fontSize, lineHeight)
-- **Attributes:** displayStyle, hideEmpty, isPreview, showCounts, sortOrder, taxonomy
+- **Attributes:** displayStyle, hideEmpty, showCounts, sortOrder, taxonomy
 
 ## Product Gallery - woocommerce/product-gallery
 
@@ -1411,7 +1412,7 @@ Display the number of products on the archive page or search result page.
 
 - **Name:** woocommerce/product-results-count
 - **Category:** woocommerce
-- **Supports:** color (background, gradients, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, textAlign)
+- **Supports:** color (background, gradients, text), interactivity (clientNavigation, interactive), spacing (margin, padding), typography (fontSize, textAlign)
 
 ## Product Reviews - woocommerce/product-reviews
 

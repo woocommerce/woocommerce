@@ -1,16 +1,9 @@
 /**
  * External dependencies
  */
-import { Button, __unstableMotion as motion } from '@wordpress/components';
-import { useLayoutEffect, useRef, useState } from '@wordpress/element';
+import { Button } from '@wordpress/components';
 import { __, isRTL } from '@wordpress/i18n';
-import {
-	Icon,
-	arrowLeft,
-	chevronLeft,
-	chevronRight,
-	wordpress,
-} from '@wordpress/icons';
+import { chevronLeft, chevronRight } from '@wordpress/icons';
 import { applyFilters } from '@wordpress/hooks';
 import { useSelect } from '@wordpress/data';
 
@@ -20,34 +13,6 @@ import { useSelect } from '@wordpress/data';
 import { BackButton } from '../../private-apis';
 import { recordEvent } from '../../events';
 import { storeName } from '../../store';
-
-// We measure the header column while it is still empty. WordPress 7.1 lets it
-// shrink to 0px there, while older versions always keep it 64px wide.
-const COMPACT_SLOT_MAX_WIDTH = 48;
-
-const toggleHomeIconVariants = {
-	edit: {
-		opacity: 0,
-		scale: 0.2,
-	},
-	hover: {
-		opacity: 1,
-		scale: 1,
-		clipPath: 'inset( 22% round 2px )',
-	},
-};
-
-const siteIconVariants = {
-	edit: {
-		clipPath: 'inset(0% round 0px)',
-	},
-	hover: {
-		clipPath: 'inset( 22% round 2px )',
-	},
-	tap: {
-		clipPath: 'inset(0% round 0px)',
-	},
-};
 
 function useCloseAction() {
 	const { urls } = useSelect(
@@ -85,10 +50,9 @@ function useCloseAction() {
 }
 
 /**
- * Compact back button fitting the narrow slot of the WordPress 7.1+ header,
- * rendered as a plain chevron matching core.
+ * Back button rendered as a plain chevron matching core.
  */
-const CompactBackButtonContent = () => {
+const DefaultBackButtonContent = () => {
 	const onClose = useCloseAction();
 
 	return (
@@ -100,85 +64,6 @@ const CompactBackButtonContent = () => {
 			tooltipPosition="middle right"
 			onClick={ onClose }
 		/>
-	);
-};
-
-/**
- * Fullscreen-style back button filling the 64px slot of the WordPress ≤ 7.0
- * header, rendered as the WordPress logo with a hover arrow. This button will
- * be dropped after we drop support for WordPress 7.0.
- */
-const FullscreenBackButtonContent = () => {
-	const onClose = useCloseAction();
-
-	return (
-		<motion.div
-			className="woocommerce-email-editor__view-mode-toggle"
-			transition={ {
-				duration: 0.2,
-			} }
-			animate="edit"
-			initial="edit"
-			whileHover="hover"
-			whileTap="tap"
-		>
-			<Button
-				label={ __( 'Close editor', __i18n_text_domain__ ) }
-				showTooltip
-				tooltipPosition="middle right"
-				onClick={ onClose }
-			>
-				<motion.div variants={ siteIconVariants }>
-					<div className="woocommerce-email-editor__view-mode-toggle-icon">
-						<Icon
-							className="woocommerce-email-editor-icon__icon"
-							icon={ wordpress }
-							size={ 48 }
-						/>
-					</div>
-				</motion.div>
-			</Button>
-			<motion.div
-				className="woocommerce-email-editor-icon"
-				variants={ toggleHomeIconVariants }
-			>
-				<Icon icon={ arrowLeft } />
-			</motion.div>
-		</motion.div>
-	);
-};
-
-/**
- * Back button content component. Picks the variant fitting the width the
- * editor header reserves for the back button. The detection is temporary and
- * will be dropped along with the fullscreen-style button after we drop
- * support for WordPress 7.0.
- */
-const DefaultBackButtonContent = () => {
-	const measureRef = useRef< HTMLDivElement >( null );
-	const [ isCompactSlot, setIsCompactSlot ] = useState< boolean | null >(
-		null
-	);
-
-	useLayoutEffect( () => {
-		const slot = measureRef.current?.closest< HTMLElement >(
-			'.editor-header__back-button'
-		);
-		const reservedWidth = slot?.getBoundingClientRect().width;
-		setIsCompactSlot(
-			reservedWidth !== undefined &&
-				reservedWidth <= COMPACT_SLOT_MAX_WIDTH
-		);
-	}, [] );
-
-	if ( isCompactSlot === null ) {
-		return <div ref={ measureRef } />;
-	}
-
-	return isCompactSlot ? (
-		<CompactBackButtonContent />
-	) : (
-		<FullscreenBackButtonContent />
 	);
 };
 

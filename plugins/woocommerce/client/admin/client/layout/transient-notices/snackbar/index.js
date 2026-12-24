@@ -133,7 +133,7 @@ function Snackbar(
 						<Button
 							key={ index }
 							href={ url }
-							isTertiary
+							variant="link"
 							onClick={ ( event ) =>
 								onActionClick( event, onClick )
 							}

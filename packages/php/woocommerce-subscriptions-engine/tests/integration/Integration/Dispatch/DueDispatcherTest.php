@@ -12,12 +12,14 @@ namespace Automattic\WooCommerce\SubscriptionsEngine\Tests\Integration\Integrati
 use DateTimeImmutable;
 use DateTimeZone;
 use EngineIntegrationTestCase;
+use InvalidArgumentException;
 use RuntimeException;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\ContractLock;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\ContractLockedException;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\Contracts;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\ContractView;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\ContractStatus;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\CycleStatus;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Dispatch\DueDispatcher;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Ownership\ConsumerRegistry;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\SchemaInstaller;
@@ -105,7 +107,14 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 						$nested = ( new DueDispatcher() )->run_batch( $this->now() );
 					}
 					if ( $moved === $contract->get_id() ) {
-						Contracts::update( $moved, array( 'next_payment_gmt' => '2026-03-15 00:00:00' ), $context['lock'] );
+						Contracts::update(
+							$moved,
+							array(
+								'extension_slug'   => self::OWNER,
+								'next_payment_gmt' => '2026-03-15 00:00:00',
+							),
+							$context['lock']
+						);
 					}
 				},
 			)
@@ -114,6 +123,88 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 		$this->assertSame( 2, $this->sut->run_batch( $this->now() ), 'The outer tick notifies the first and the idle contract.' );
 		$this->assertSame( 2, $nested );
 		$this->assertSame( array( $first, $idle, $moved, $idle ), $this->notified_ids(), 'Only the contract left due is notified again.' );
+	}
+
+	/**
+	 * @testdox The handler's lock is taken for the scanned owner: a write naming that owner lands, one naming another is refused.
+	 */
+	public function test_the_handler_lock_carries_the_scanned_owner(): void {
+		$id      = $this->create_due_contract();
+		$refused = array();
+		ConsumerRegistry::register(
+			self::OWNER,
+			array(
+				'contract_due_handler' => static function ( ContractView $contract, array $context ) use ( &$refused ): void {
+					$contract_id = (int) $contract->get_id();
+					$lock        = $context['lock'];
+					$cycle       = array(
+						'status'        => CycleStatus::PENDING,
+						'starts_at_gmt' => '2026-02-15 00:00:00',
+						'ends_at_gmt'   => '2026-03-15 00:00:00',
+						'currency'      => 'USD',
+					);
+					$foreign     = array(
+						'update'    => static function () use ( $contract_id, $lock ): void {
+							Contracts::update(
+								$contract_id,
+								array(
+									'extension_slug'   => 'other-ext',
+									'next_payment_gmt' => null,
+								),
+								$lock
+							);
+						},
+						'add_cycle' => static function () use ( $contract_id, $cycle, $lock ): void {
+							Contracts::add_cycle( $contract_id, array( 'extension_slug' => 'other-ext' ) + $cycle, $lock );
+						},
+					);
+					foreach ( $foreign as $method => $write ) {
+						try {
+							$write();
+						} catch ( InvalidArgumentException $e ) {
+							$refused[ $method ] = $e->getMessage();
+						}
+					}
+
+					$added = Contracts::add_cycle( $contract_id, array( 'extension_slug' => self::OWNER ) + $cycle, $lock );
+					if ( null === $added ) {
+						return;
+					}
+					$transition = array(
+						'from_status' => CycleStatus::PENDING,
+						'to_status'   => CycleStatus::BILLED,
+					);
+					try {
+						Contracts::transition_cycle( (int) $added->get_id(), array( 'extension_slug' => 'other-ext' ) + $transition, $lock );
+					} catch ( InvalidArgumentException $e ) {
+						$refused['transition_cycle'] = $e->getMessage();
+					}
+					Contracts::transition_cycle( (int) $added->get_id(), array( 'extension_slug' => self::OWNER ) + $transition, $lock );
+					Contracts::add_meta( $contract_id, self::OWNER, '_handled', 'yes', false, $lock );
+					Contracts::update(
+						$contract_id,
+						array(
+							'extension_slug'   => self::OWNER,
+							'next_payment_gmt' => null,
+						),
+						$lock
+					);
+				},
+			)
+		);
+
+		$this->assertSame( 1, $this->sut->run_batch( $this->now() ) );
+		$this->assertSame( array( 'update', 'add_cycle', 'transition_cycle' ), array_keys( $refused ) );
+		foreach ( $refused as $message ) {
+			$this->assertStringContainsString( 'another extension', $message );
+		}
+		$cycles = Contracts::get_cycles( $id );
+		$this->assertCount( 1, $cycles, 'Only the owner\'s cycle is added.' );
+		$this->assertSame( CycleStatus::BILLED, $cycles[0]->get_status(), 'Only the owner\'s transition lands.' );
+		$this->assertSame( array( 'yes' ), Contracts::get_meta( $id, '_handled' ) );
+		$view = Contracts::get( $id );
+		$this->assertInstanceOf( ContractView::class, $view );
+		$this->assertNull( $view->get_next_payment_gmt() );
 	}
 
 	/**
@@ -147,7 +238,13 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 					);
 					if ( $first === $contract->get_id() ) {
 						// Other writers act on the next contracts after the scan read them.
-						Contracts::update( $second, array( 'next_payment_gmt' => '2026-02-14 12:00:00' ) );
+						Contracts::update(
+							$second,
+							array(
+								'extension_slug'   => self::OWNER,
+								'next_payment_gmt' => '2026-02-14 12:00:00',
+							)
+						);
 						$this->take_lock( $third, 'cancel' );
 					}
 				},
@@ -187,7 +284,14 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 						'contract' => $contract,
 						'context'  => $context,
 					);
-					Contracts::update( $contract->get_id(), array( 'next_payment_gmt' => '2026-02-16 00:00:00' ), $context['lock'] );
+					Contracts::update(
+						$contract->get_id(),
+						array(
+							'extension_slug'   => self::OWNER,
+							'next_payment_gmt' => '2026-02-16 00:00:00',
+						),
+						$context['lock']
+					);
 				},
 			)
 		);
@@ -214,7 +318,14 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 						'contract' => $contract,
 						'context'  => $context,
 					);
-					Contracts::update( $contract->get_id(), array( 'next_payment_gmt' => null ), $context['lock'] );
+					Contracts::update(
+						$contract->get_id(),
+						array(
+							'extension_slug'   => self::OWNER,
+							'next_payment_gmt' => null,
+						),
+						$context['lock']
+					);
 				},
 			)
 		);
@@ -241,11 +352,24 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 					$this->assertSame( DueDispatcher::LOCK_OPERATION, $lock->get_operation() );
 
 					try {
-						Contracts::update( $contract->get_id(), array( 'status' => ContractStatus::CANCELLED ) );
+						Contracts::update(
+							$contract->get_id(),
+							array(
+								'extension_slug' => self::OWNER,
+								'status'         => ContractStatus::CANCELLED,
+							)
+						);
 					} catch ( ContractLockedException $e ) {
 						$refused = $e->get_operation();
 					}
-					Contracts::update( $contract->get_id(), array( 'status' => ContractStatus::ON_HOLD ), $lock );
+					Contracts::update(
+						$contract->get_id(),
+						array(
+							'extension_slug' => self::OWNER,
+							'status'         => ContractStatus::SUSPENDED,
+						),
+						$lock
+					);
 				},
 			)
 		);
@@ -255,7 +379,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 		$this->assertSame( DueDispatcher::LOCK_OPERATION, $refused, 'The unlocked write inside the handler is refused.' );
 		$view = Contracts::get( $id );
 		$this->assertInstanceOf( ContractView::class, $view );
-		$this->assertSame( ContractStatus::ON_HOLD, $view->get_status() );
+		$this->assertSame( ContractStatus::SUSPENDED, $view->get_status() );
 	}
 
 	/**
@@ -369,6 +493,59 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 	}
 
 	/**
+	 * @testdox A failed items read after the lock is logged per contract; the handler never sees a contract without items.
+	 */
+	public function test_a_failed_items_read_after_the_lock_is_caught_per_contract(): void {
+		$this->register_recording_handler();
+		$first  = $this->create_due_contract( '2026-02-14 00:00:00' );
+		$second = $this->create_due_contract( '2026-02-15 00:00:00' );
+
+		$this->fail_next_query( '/^\s*SELECT \* FROM \S*contract_items WHERE contract_id/' );
+		$errors = $this->capture_engine_log(
+			'error',
+			array( 'contract_id' => $first ),
+			function (): void {
+				$this->assertSame( 1, $this->sut->run_batch( $this->now() ) );
+			}
+		);
+
+		$this->assertNotSame( array(), $errors );
+		$this->assertSame( array( $second ), $this->notified_ids() );
+		$this->assertNull( $this->get_lock_holder( $first )['operation'], 'Nothing ran, so the lock is released.' );
+	}
+
+	/**
+	 * @testdox A failed due scan is logged and dispatches nothing; the next run scans again.
+	 */
+	public function test_a_failed_due_scan_is_logged_and_the_next_run_dispatches(): void {
+		$this->register_recording_handler();
+		$id = $this->create_due_contract();
+
+		$messages = array();
+		$capture  = static function ( $message, $level, $context ) use ( &$messages ) {
+			if ( 'error' === $level && is_string( $message ) && is_array( $context ) && 'woocommerce-subscriptions-engine' === ( $context['source'] ?? null ) ) {
+				$messages[] = $message;
+			}
+			return $message;
+		};
+		add_filter( 'woocommerce_logger_log_message', $capture, 10, 3 );
+		$this->fail_next_query( '/^\s*SELECT id, extension_slug, next_payment_gmt/' );
+		try {
+			$this->assertSame( 0, $this->sut->run_batch( $this->now() ) );
+		} finally {
+			remove_filter( 'woocommerce_logger_log_message', $capture, 10 );
+		}
+
+		$this->assertNotSame( array(), $messages );
+		$this->assertStringContainsString( 'due-index scan failed - due dispatch may stall until this is fixed', $messages[0] );
+		$this->assertStringContainsString( 'table_that_does_not_exist', $messages[0], 'The log carries the database error.' );
+		$this->assertSame( array(), $this->notified_ids() );
+
+		$this->assertSame( 1, $this->sut->run_batch( $this->now() ) );
+		$this->assertSame( array( $id ), $this->notified_ids() );
+	}
+
+	/**
 	 * @testdox An owner registered without a handler is not dispatched and its contracts stay untouched.
 	 */
 	public function test_an_owner_without_a_handler_is_not_dispatched(): void {
@@ -455,14 +632,48 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox The dispatcher is status-blind: an on-hold contract with a due moment is notified.
+	 * @testdox The dispatcher is status-blind: a suspended contract with a due moment is notified.
 	 */
-	public function test_an_on_hold_contract_with_a_due_moment_is_notified(): void {
+	public function test_a_suspended_contract_with_a_due_moment_is_notified(): void {
 		$this->register_recording_handler();
-		$this->create_due_contract( '2026-02-15 00:00:00', array( 'status' => ContractStatus::ON_HOLD ) );
+		$this->create_due_contract( '2026-02-15 00:00:00', array( 'status' => ContractStatus::SUSPENDED ) );
 
 		$this->assertSame( 1, $this->sut->run_batch( $this->now() ) );
-		$this->assertSame( ContractStatus::ON_HOLD, $this->calls[0]['contract']->get_status() );
+		$this->assertSame( ContractStatus::SUSPENDED, $this->calls[0]['contract']->get_status() );
+	}
+
+	/**
+	 * @testdox A due contract whose linked plan snapshot is missing or unreadable is dispatched to its handler, without the snapshot.
+	 */
+	public function test_a_due_contract_with_a_broken_snapshot_link_is_notified(): void {
+		$this->register_recording_handler();
+		$missing    = $this->create_due_contract( '2026-02-14 00:00:00' );
+		$unreadable = $this->create_due_contract( '2026-02-15 00:00:00' );
+		foreach ( array(
+			$missing    => 'missing',
+			$unreadable => 'unreadable',
+		) as $contract_id => $how ) {
+			$snapshot_id = $this->add_snapshot_locked( $contract_id )->get_id();
+			$lock        = $this->take_lock( $contract_id, 'test' );
+			$linked      = Contracts::update(
+				$contract_id,
+				array(
+					'extension_slug'   => self::OWNER,
+					'plan_snapshot_id' => $snapshot_id,
+				),
+				$lock
+			);
+			$lock->release();
+			$this->assertInstanceOf( ContractView::class, $linked );
+			$this->assertNotNull( $linked->get_plan_snapshot() );
+			$this->break_snapshot( $snapshot_id, $how );
+		}
+
+		$this->assertSame( 2, $this->sut->run_batch( $this->now() ) );
+		$this->assertSame( array( $missing, $unreadable ), $this->notified_ids() );
+		foreach ( $this->calls as $call ) {
+			$this->assertNull( $call['contract']->get_plan_snapshot() );
+		}
 	}
 
 	/**

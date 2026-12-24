@@ -7,23 +7,26 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Abilities;
 
-use Automattic\WooCommerce\Utilities\FeaturesUtil;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * The entry point for extensions in WooCommerce's abilities.
+ * Lets an extension take part in WooCommerce's abilities.
  *
- * An extension registers a resource inside the `woocommerce_extensible_abilities_resources_init`
- * action. It registers a field on a resource, such as `product`, inside the
- * `woocommerce_extensible_abilities_init` action, which fires after. An ability that formats an
- * object of that resource returns the field values under
- * `extensions.<namespace>.<field>`, and lists the fields in its output schema.
- * An ActionableAbility writes the same `extensions` input to the fields that
- * have an `update_callback`, runs the validators of the resource, and saves
- * the object one time.
- * An extension also registers a query filter, which the list ability of the
- * resource accepts under `filters.extensions.<namespace>.<filter>`.
+ * An extension adds its own fields to the objects that abilities read and write, such as products and orders,
+ * adds filters to the list abilities, and hooks into the writes: to refuse a change, to save related data with
+ * it, or to act once it is final. Register everything inside the `woocommerce_extensible_abilities_init`
+ * action, which fires only when the experimental `extensible_abilities` feature is on. To check the feature
+ * elsewhere, call `FeaturesUtil::feature_is_enabled( 'extensible_abilities' )`.
+ *
+ * Every registration names a `resource`, the kind of object it applies to, as a constant of
+ * `Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource`, such as `ExtensibleAbilitiesResource::PRODUCT`. Its
+ * constants also say, for each resource, what the ID and the type of an object are, and which query clauses
+ * its list ability runs.
+ *
+ * The registrations apply to the abilities that WooCommerce registers. An ability that another extension registers,
+ * such as one for subscriptions, does not return or write the fields.
  *
  * The API is experimental while the `extensible_abilities` feature exists.
  *
@@ -31,651 +34,412 @@ defined( 'ABSPATH' ) || exit;
  */
 class ExtensibleAbilities {
 
-	public const FEATURE_ID = 'extensible_abilities';
-
 	/**
-	 * Fields keyed by resource, then namespace, then field name.
+	 * Add a field that abilities read and write under `extensions.<namespace>.<field>`.
 	 *
-	 * @var array<string, array<string, array<string, array<string, mixed>>>>
-	 */
-	private static array $fields = array();
-
-	/**
-	 * Registered resources, keyed by resource name.
+	 * A readable field has `get_callback` and `output_schema`. A writable field has `input_schema`, and any of
+	 * `validate_callback`, `stage_callback` and `after_save_callback`. A field can be both.
 	 *
-	 * @var array<string, bool>
-	 */
-	private static array $resources = array();
-
-	/**
-	 * Validators keyed by resource.
+	 * A writable field sets its value on the object in `stage_callback`, such as with a setter of the extension's
+	 * own product type. Core then saves the object with the value, so the validators and the save hooks of
+	 * WooCommerce see it.
 	 *
-	 * @var array<string, array<int, array<string, mixed>>>
-	 */
-	private static array $validators = array();
-
-	/**
-	 * Fields already reported for a value that does not match the schema, keyed by resource, namespace and field.
+	 * Set the meta of a WC_Data object, such as a product or an order, in `stage_callback` too, not in
+	 * `after_save_callback`, for the same reason. Use `after_save_callback` for what cannot be set on the object in
+	 * memory, such as the meta of a WP_Term or a WP_Comment, or a table of the extension.
 	 *
-	 * @var array<string, bool>
-	 */
-	private static array $reported = array();
-
-	/**
-	 * Whether the store enabled the experimental feature.
+	 * Example of a field that reads and writes a property of a WC_Data object. It applies only to the extension's
+	 * own product type, which has the setter:
 	 *
-	 * @since 11.3.0
+	 *     ExtensibleAbilities::register_field(
+	 *         array(
+	 *             'resource'       => ExtensibleAbilitiesResource::PRODUCT,
+	 *             'namespace'      => 'my_extension',
+	 *             'field'          => 'rental_days',
+	 *             'object_types'   => array( 'include' => array( 'my_rental' ) ),
+	 *             'get_callback'   => function ( My_Extension_Rental_Product $product ) {
+	 *                 return $product->get_rental_days();
+	 *             },
+	 *             'output_schema'  => array( 'type' => 'integer' ),
+	 *             'input_schema'   => array( 'type' => 'integer', 'minimum' => 1 ),
+	 *             'stage_callback' => function ( My_Extension_Rental_Product $product, int $value ) {
+	 *                 $product->set_rental_days( $value );
+	 *             },
+	 *         )
+	 *     );
 	 *
-	 * @return bool
-	 */
-	public static function is_enabled(): bool {
-		return FeaturesUtil::feature_is_enabled( self::FEATURE_ID );
-	}
-
-	/**
-	 * Query filters keyed by resource, then namespace, then filter name.
+	 * Example of a field that reads and writes the meta of a WC_Data object. A client can send a string or null,
+	 * and null deletes the message:
 	 *
-	 * @var array<string, array<string, array<string, array<string, mixed>>>>
-	 */
-	private static array $filters = array();
-
-	/**
-	 * Query arguments that a filter callback can return.
-	 */
-	private const QUERY_ARG_KEYS = array( 'meta_query', 'tax_query', 'include_ids', 'exclude_ids' );
-
-	/**
-	 * Register a resource that abilities format, so extensions can register fields on it.
+	 *     ExtensibleAbilities::register_field(
+	 *         array(
+	 *             'resource'       => ExtensibleAbilitiesResource::PRODUCT,
+	 *             'namespace'      => 'my_extension',
+	 *             'field'          => 'gift_message',
+	 *             'get_callback'   => function ( WC_Product $product ) {
+	 *                 $message = $product->get_meta( '_my_extension_gift_message' );
+	 *                 return '' === $message ? null : $message;
+	 *             },
+	 *             'output_schema'  => array( 'type' => 'string' ),
+	 *             'input_schema'   => array(
+	 *                 'anyOf' => array(
+	 *                     array( 'type' => 'string', 'maxLength' => 200 ),
+	 *                     array( 'type' => 'null' ),
+	 *                 ),
+	 *             ),
+	 *             'stage_callback' => function ( WC_Product $product, ?string $value ) {
+	 *                 if ( null === $value ) {
+	 *                     $product->delete_meta_data( '_my_extension_gift_message' );
+	 *                 } else {
+	 *                     $product->update_meta_data( '_my_extension_gift_message', $value );
+	 *                 }
+	 *             },
+	 *         )
+	 *     );
 	 *
-	 * Call it inside the `woocommerce_extensible_abilities_resources_init` action. A call after that action is refused.
-	 * Core registers `product`, `order` and `order_item` there. An
-	 * extension registers a resource that its own abilities format, and then calls `add_fields_to_object()`
-	 * and `add_fields_schema()` from those abilities, exactly as Core's abilities do.
-	 * Registering the same resource again does nothing.
+	 * Example of a field that reads and writes the meta of an object that is not WC_Data. A term has no meta in
+	 * memory, so the field writes its meta after the term is saved:
 	 *
-	 * @since 11.3.0
-	 *
-	 * @param string $resource_name Slug of the resource, such as `ticket`.
-	 */
-	public static function register_resource( string $resource_name ): void {
-		if ( did_action( 'woocommerce_extensible_abilities_resources_init' ) && ! doing_action( 'woocommerce_extensible_abilities_resources_init' ) ) {
-			wc_doing_it_wrong( __METHOD__, __( 'Register a resource inside the woocommerce_extensible_abilities_resources_init action, before the fields are registered.', 'woocommerce' ), '11.3.0' );
-			return;
-		}
-		if ( '' === $resource_name || sanitize_key( $resource_name ) !== $resource_name || ctype_digit( $resource_name ) ) {
-			wc_doing_it_wrong( __METHOD__, __( 'The resource name must be a slug of lowercase letters, numbers, dashes and underscores, not only numbers.', 'woocommerce' ), '11.3.0' );
-			return;
-		}
-
-		self::$resources[ $resource_name ] = true;
-	}
-
-	/**
-	 * Register a field that the abilities of a resource return under `extensions.<namespace>.<field>`.
-	 *
-	 * Call it inside the `woocommerce_extensible_abilities_init` action. A call after that action is refused.
-	 * The resource must be registered with `register_resource()` in the earlier `woocommerce_extensible_abilities_resources_init` action.
+	 *     ExtensibleAbilities::register_field(
+	 *         array(
+	 *             'resource'            => ExtensibleAbilitiesResource::PRODUCT_TERM,
+	 *             'namespace'           => 'my_extension',
+	 *             'field'               => 'featured',
+	 *             'get_callback'        => function ( WP_Term $term ) {
+	 *                 return (bool) get_term_meta( $term->term_id, 'my_extension_featured', true );
+	 *             },
+	 *             'output_schema'       => array( 'type' => 'boolean' ),
+	 *             'input_schema'        => array( 'type' => 'boolean' ),
+	 *             'after_save_callback' => function ( WP_Term $term, bool $value ) {
+	 *                 $result = update_term_meta( $term->term_id, 'my_extension_featured', $value ? 1 : 0 );
+	 *                 return is_wp_error( $result ) ? $result : null;
+	 *             },
+	 *         )
+	 *     );
 	 *
 	 * @since 11.3.0
 	 *
 	 * @param array $args {
 	 *     Field arguments.
 	 *
-	 *     @type string   $resource     Resource that an ability formats, for example `product`, `order` or `order_item`.
-	 *     @type string   $namespace    Slug of the extension that owns the field, such as `subscriptions`.
-	 *     @type string   $field        Field name inside the namespace, such as `trial_length`.
-	 *     @type array    $schema       JSON schema of the value. It needs a `type`. Its `title` is the label clients show.
-	 *                                  It cannot set `required`, because a value that fails its schema is
-	 *                                  left out. For a field that is always present, allow null and return null.
-	 *     @type callable $get_callback Receives the object and returns the value. A value that the schema
-	 *                                  does not allow is left out, so return null when the object has no
-	 *                                  value. A schema that allows null, such as `array( 'integer', 'null' )`,
-	 *                                  keeps it. It reads the object it is given, not the database,
-	 *                                  because an ability can format an object before it is saved.
-	 *     @type callable $update_callback Optional. Receives the object and the value, and changes the object
-	 *                                     in memory. It returns a WP_Error to reject the value, and then
-	 *                                     nothing is saved. A field without it cannot be written. Rules:
-	 *                                     1. It only sets values in memory. It does not save, send email
-	 *                                        or make HTTP requests.
-	 *                                     2. It receives the value already cast to the field schema.
-	 *                                     3. A null value deletes the value of the field.
+	 *     @type string   $resource            Kind of object the field belongs to: an ExtensibleAbilitiesResource
+	 *                                         constant.
+	 *     @type string   $namespace           Slug of the extension that owns the field, such as `my_extension`.
+	 *     @type string   $field               Field name inside the namespace, such as `gift_wrap`.
+	 *     @type array    $object_types        Optional. The object types the field applies to, as an `include` or an
+	 *                                         `exclude` list. For example, this scopes an order field to subscriptions:
+	 *                                         `array( 'include' => array( 'shop_subscription' ) )`. Some resources
+	 *                                         count an object as more than one type, and the
+	 *                                         ExtensibleAbilitiesResource constants say which. Add `'exact' => true` to
+	 *                                         match only the type itself. Abilities leave the field out of other
+	 *                                         objects and refuse a write to it. Without `object_types`, the field
+	 *                                         applies to every type, also the ones other extensions add.
+	 *     @type callable $get_callback        `function( object $object, mixed $entry ): mixed`. For a readable field.
+	 *                                         Receives the object and the entry that the prime callback of the
+	 *                                         namespace returned for it, or null, and returns the value, or null to
+	 *                                         leave the field out. Read what the object holds, such as its meta, from
+	 *                                         the object, because the ability formats the object it has in memory. Read
+	 *                                         data the object does not hold, such as the meta of a WP_Term, from the
+	 *                                         database.
+	 *     @type array    $output_schema       For a readable field. JSON schema of the value, with one `type` other
+	 *                                         than null. When the object has no value, get_callback returns null and
+	 *                                         the field is left out.
+	 *     @type array    $input_schema        For a writable field. JSON schema of the value a client sends. One
+	 *                                         `type`, or an `anyOf` where each branch has one `type`. A value can be
+	 *                                         null only where the schema allows null, and null means "clear the value".
+	 *                                         WordPress checks the value with draft-04 rules. `exclusiveMinimum` is
+	 *                                         a boolean that applies to `minimum`, so `exclusiveMinimum: 0` alone
+	 *                                         accepts -1, and clients that read a newer draft reject the boolean.
+	 *                                         Check an exclusive bound in `validate_callback` instead. Of the
+	 *                                         `format` values, `email`, `date-time`, `uuid`, `ip` and `hex-color`
+	 *                                         are checked, and others, such as `date`, are not. An array field
+	 *                                         accepts a single value as a list of that value, and splits a string
+	 *                                         at its commas.
+	 *     @type callable $validate_callback   `function( object $object, mixed $value ): ?WP_Error`. For a writable
+	 *                                         field. Checks the sent value against the object, and returns a WP_Error
+	 *                                         to refuse the value, or null to accept it. It runs after Core applies the
+	 *                                         rest of the input to the object in memory, and before any
+	 *                                         `stage_callback` or save. It must not change anything, because the call
+	 *                                         can still be refused.
+	 *     @type callable $stage_callback      `function( object $object, mixed $value ): void`. For a writable field.
+	 *                                         Puts the value on the object in memory, so Core saves it with the object.
+	 *                                         Use it for a property or the meta of a WC_Data object, such as a product
+	 *                                         or an order. Core saves the object, so the callback does not call save().
+	 *                                         It must not cause side effects, such as sending email or making HTTP
+	 *                                         requests, because validators run after it and the call can still be
+	 *                                         refused. To refuse a value, use `validate_callback`. The ability checks
+	 *                                         its own input before this callback runs, so a core value the callback
+	 *                                         sets is checked only by the save.
+	 *     @type callable $after_save_callback `function( object $object, mixed $value ): ?WP_Error`. For a writable
+	 *                                         field. Writes the value after the object is saved, for data that cannot
+	 *                                         be set on the object in memory, such as the meta of a WP_Term or a
+	 *                                         WP_Comment, or a table of the extension. Receives the saved object, which
+	 *                                         has its ID also on a create, and the value. It runs inside the
+	 *                                         transaction of the ability, and a WP_Error rolls the whole call back, as
+	 *                                         register_after_save() describes. It must not cause side effects, such as
+	 *                                         sending email or making HTTP requests, because a rollback does not undo
+	 *                                         them. It does not run for an object the call deletes or trashes.
 	 * }
 	 */
 	public static function register_field( array $args ): void {
-		if ( did_action( 'woocommerce_extensible_abilities_init' ) && ! doing_action( 'woocommerce_extensible_abilities_init' ) ) {
-			wc_doing_it_wrong( __METHOD__, __( 'Register a field inside the woocommerce_extensible_abilities_init action, before the abilities build their schemas.', 'woocommerce' ), '11.3.0' );
-			return;
-		}
-		foreach ( array( 'resource', 'namespace', 'field' ) as $key ) {
-			if ( ! is_string( $args[ $key ] ?? null ) || '' === $args[ $key ] || sanitize_key( $args[ $key ] ) !== $args[ $key ] || ctype_digit( $args[ $key ] ) ) {
-				wc_doing_it_wrong(
-					__METHOD__,
-					sprintf(
-						/* translators: %s: argument name. */
-						__( 'The "%s" argument must be a slug of lowercase letters, numbers, dashes and underscores, not only numbers.', 'woocommerce' ),
-						$key
-					),
-					'11.3.0'
-				);
-				return;
-			}
-		}
-		if ( ! isset( self::$resources[ $args['resource'] ] ) && ! did_action( 'woocommerce_extensible_abilities_resources_init' ) ) {
-			wc_doing_it_wrong( __METHOD__, __( 'Register a field inside the woocommerce_extensible_abilities_init action. The resources are not registered yet.', 'woocommerce' ), '11.3.0' );
-			return;
-		}
-		if ( ! isset( self::$resources[ $args['resource'] ] ) ) {
-			wc_doing_it_wrong(
-				__METHOD__,
-				sprintf(
-					/* translators: %s: resource name. */
-					__( 'The "%s" resource is not registered. Call ExtensibleAbilities::register_resource() first.', 'woocommerce' ),
-					$args['resource']
-				),
-				'11.3.0'
-			);
-			return;
-		}
-		if ( ! is_array( $args['schema'] ?? null ) || ! isset( $args['schema']['type'] ) ) {
-			wc_doing_it_wrong( __METHOD__, __( 'The "schema" argument must be an array with a "type".', 'woocommerce' ), '11.3.0' );
-			return;
-		}
-		if ( true === ( $args['schema']['required'] ?? null ) ) {
-			wc_doing_it_wrong( __METHOD__, __( 'The "schema" argument cannot set "required". A value that fails its schema is left out, so allow null for a field that is always present.', 'woocommerce' ), '11.3.0' );
-			return;
-		}
-		if ( ! is_callable( $args['get_callback'] ?? null ) ) {
-			wc_doing_it_wrong( __METHOD__, __( 'The "get_callback" argument must be callable.', 'woocommerce' ), '11.3.0' );
-			return;
-		}
-		if ( isset( $args['update_callback'] ) && ! is_callable( $args['update_callback'] ) ) {
-			wc_doing_it_wrong( __METHOD__, __( 'The "update_callback" argument must be callable.', 'woocommerce' ), '11.3.0' );
-			return;
-		}
-		if ( isset( self::$fields[ $args['resource'] ][ $args['namespace'] ][ $args['field'] ] ) ) {
-			wc_doing_it_wrong(
-				__METHOD__,
-				sprintf(
-					/* translators: 1: extension namespace, 2: field name, 3: resource name. */
-					__( 'The field "%1$s.%2$s" of "%3$s" is already registered.', 'woocommerce' ),
-					$args['namespace'],
-					$args['field'],
-					$args['resource']
-				),
-				'11.3.0'
-			);
-			return;
-		}
-
-		self::$fields[ $args['resource'] ][ $args['namespace'] ][ $args['field'] ] = $args;
+		ExtensibleAbilitiesRuntime::register_field( $args );
 	}
 
 	/**
-	 * Register a filter that the list ability of a resource accepts under `filters.extensions.<namespace>.<filter>`.
+	 * Add a filter to the list ability of a resource, so a client can narrow the list by the extension's data.
 	 *
-	 * Call it inside the `woocommerce_extensible_abilities_init` action. A call after that action is refused.
-	 * The resource must be registered with `register_resource()`.
+	 * The client sends the filter under `filters.extensions.<namespace>.<filter>`. The callback turns that value
+	 * into query clauses, which the list ability adds to its query with AND. Every list ability runs `include_ids`
+	 * and `exclude_ids`. For data that only the extension can query, such as a table of the extension, the
+	 * callback runs its own query and returns the matching IDs in one of them. The ExtensibleAbilitiesResource
+	 * constants say which other clauses each resource runs.
+	 *
+	 * Example:
+	 *
+	 *     ExtensibleAbilities::register_query_filter(
+	 *         array(
+	 *             'resource'  => ExtensibleAbilitiesResource::PRODUCT,
+	 *             'namespace' => 'my_extension',
+	 *             'filter'    => 'gift_wrap',
+	 *             'schema'    => array(
+	 *                 'type'        => 'boolean',
+	 *                 'description' => 'Only products that can be gift wrapped.',
+	 *             ),
+	 *             'callback'  => function ( bool $value ) {
+	 *                 return array(
+	 *                     'meta_query' => array(
+	 *                         array(
+	 *                             'key'   => '_my_extension_gift_wrap',
+	 *                             'value' => $value ? 'yes' : 'no',
+	 *                         ),
+	 *                     ),
+	 *                 );
+	 *             },
+	 *         )
+	 *     );
 	 *
 	 * @since 11.3.0
 	 *
 	 * @param array $args {
 	 *     Filter arguments.
 	 *
-	 *     @type string   $resource  Resource whose list ability applies the filters. Core's `products-query` and
-	 *                               `orders-query` apply the filters of `product` and `order`. The list ability
-	 *                               of another resource must call `get_query_args()` and `add_query_filters_schema()` itself.
-	 *     @type string   $namespace Slug of the extension that owns the filter, such as `subscriptions`.
-	 *     @type string   $filter    Filter name inside the namespace, such as `subscribable`.
+	 *     @type string   $resource  Kind of object the list ability returns: an ExtensibleAbilitiesResource constant.
+	 *     @type string   $namespace Slug of the extension that owns the filter, such as `my_extension`.
+	 *     @type string   $filter    Filter name inside the namespace, such as `gift_wrap`.
 	 *     @type array    $schema    JSON schema of the value. Its `description` tells agents how to use the filter.
-	 *     @type callable $callback  Receives the value, sanitized with the schema, and returns query arguments:
-	 *                               a `meta_query`, for products also a `tax_query`, `include_ids` or
-	 *                               `exclude_ids`. Core adds each one to the query with AND. Return a
-	 *                               WP_Error to refuse the value. A `tax_query` is accepted only for
-	 *                               `product`. Any other key, or a `tax_query` for another resource, fails the call.
-	 *                               `include_ids` and `exclude_ids` are lists of object IDs. Use them for
-	 *                               data that is not meta, such as order items or a table of the extension:
-	 *                               query that data and return the IDs that match. Core keeps the IDs that
-	 *                               every `include_ids` filter returns, then drops the IDs that any
-	 *                               `exclude_ids` filter returns. An empty `include_ids` matches nothing.
+	 *     @type callable $callback  `function( mixed $value ): array|WP_Error`. Receives the value with the type its
+	 *                               schema declares, and returns an array of clauses, such as `meta_query`,
+	 *                               `include_ids` or `exclude_ids`, or a WP_Error to refuse the value. A clause the
+	 *                               list ability does not run fails the call and is logged. An empty `include_ids`
+	 *                               matches nothing.
 	 * }
 	 */
 	public static function register_query_filter( array $args ): void {
-		if ( did_action( 'woocommerce_extensible_abilities_init' ) && ! doing_action( 'woocommerce_extensible_abilities_init' ) ) {
-			wc_doing_it_wrong( __METHOD__, __( 'Register a filter inside the woocommerce_extensible_abilities_init action, before the abilities build their schemas.', 'woocommerce' ), '11.3.0' );
-			return;
-		}
-		foreach ( array( 'resource', 'namespace', 'filter' ) as $key ) {
-			if ( ! is_string( $args[ $key ] ?? null ) || '' === $args[ $key ] || sanitize_key( $args[ $key ] ) !== $args[ $key ] || ctype_digit( $args[ $key ] ) ) {
-				wc_doing_it_wrong(
-					__METHOD__,
-					sprintf(
-						/* translators: %s: argument name. */
-						__( 'The "%s" argument must be a slug of lowercase letters, numbers, dashes and underscores, not only numbers.', 'woocommerce' ),
-						$key
-					),
-					'11.3.0'
-				);
-				return;
-			}
-		}
-		if ( ! isset( self::$resources[ $args['resource'] ] ) ) {
-			wc_doing_it_wrong(
-				__METHOD__,
-				sprintf(
-					/* translators: %s: resource name. */
-					__( 'The "%s" resource is not registered. Call ExtensibleAbilities::register_resource() first.', 'woocommerce' ),
-					$args['resource']
-				),
-				'11.3.0'
-			);
-			return;
-		}
-		if ( ! is_array( $args['schema'] ?? null ) || ! isset( $args['schema']['type'] ) ) {
-			wc_doing_it_wrong( __METHOD__, __( 'The "schema" argument must be an array with a "type".', 'woocommerce' ), '11.3.0' );
-			return;
-		}
-		if ( ! is_callable( $args['callback'] ?? null ) ) {
-			wc_doing_it_wrong( __METHOD__, __( 'The "callback" argument must be callable.', 'woocommerce' ), '11.3.0' );
-			return;
-		}
-		if ( isset( self::$filters[ $args['resource'] ][ $args['namespace'] ][ $args['filter'] ] ) ) {
-			wc_doing_it_wrong(
-				__METHOD__,
-				sprintf(
-					/* translators: 1: extension namespace, 2: filter name, 3: resource name. */
-					__( 'The filter "%1$s.%2$s" of "%3$s" is already registered.', 'woocommerce' ),
-					$args['namespace'],
-					$args['filter'],
-					$args['resource']
-				),
-				'11.3.0'
-			);
-			return;
-		}
-
-		self::$filters[ $args['resource'] ][ $args['namespace'] ][ $args['filter'] ] = $args;
+		ExtensibleAbilitiesRuntime::register_query_filter( $args );
 	}
 
 	/**
-	 * Add the `filters.extensions` property to the input schema of a list
-	 * ability, when the feature is on and the resource has filters. It does
-	 * not allow other filters, because a filter that the query ignores
-	 * returns wrong results.
+	 * Add a rule that an object must meet to be saved, such as "a bundle has at least one item".
 	 *
-	 * @since 11.3.0
+	 * Use a validator for a rule on the whole object, or across fields. To check the value of one field, use the
+	 * `validate_callback` of the field instead.
 	 *
-	 * @param array<string, mixed> $schema        Input schema.
-	 * @param string               $resource_name Resource.
-	 * @return array<string, mixed>
-	 */
-	public static function add_query_filters_schema( array $schema, string $resource_name ): array {
-		if ( empty( self::$filters[ $resource_name ] ) || ! self::is_enabled() ) {
-			return $schema;
-		}
-
-		$extensions = array(
-			'type'                 => 'object',
-			'description'          => __( 'Filters that extensions add, keyed by extension namespace, then filter.', 'woocommerce' ),
-			'properties'           => array(),
-			'additionalProperties' => false,
-		);
-		foreach ( self::$filters[ $resource_name ] as $namespace => $filters ) {
-			$extensions['properties'][ $namespace ] = array(
-				'type'                 => 'object',
-				'properties'           => array_map(
-					static function ( array $args ): array {
-						return $args['schema'];
-					},
-					$filters
-				),
-				'additionalProperties' => false,
-			);
-		}
-		$schema['properties']['filters'] = array(
-			'type'                 => 'object',
-			'properties'           => array( 'extensions' => $extensions ),
-			'additionalProperties' => false,
-		);
-		return $schema;
-	}
-
-	/**
-	 * Get the query arguments of the filters in the input of a list ability.
-	 * Each key holds one clause for each filter, so `array_merge_recursive()`
-	 * adds them to WP_Query or wc_get_orders() arguments with AND. `post__in`
-	 * holds the IDs that every `include_ids` filter returned, without the IDs
-	 * that any `exclude_ids` filter returned, or `0` when none remain, because
-	 * an empty `post__in` does not filter. Without `include_ids`, the excluded
-	 * IDs go to `post__not_in`, which WP_Query ignores next to `post__in`.
+	 * In general, follow the rules that the extension has in WP Admin, so an agent can make the same changes as a
+	 * merchant. For example, refuse to remove one component of a composite product from an order if WP Admin does not
+	 * allow it.
 	 *
-	 * @since 11.3.0
+	 * Validators run for each object that a write ability is about to save or delete, after Core and each
+	 * `stage_callback` have changed it, and before anything is saved. Each validator runs, and the client
+	 * gets all refusals in one error, each code prefixed with the namespace as `<namespace>:<code>`. Validators
+	 * run even when the call sends none of the extension's fields, so stored data that breaks the rule also
+	 * refuses unrelated changes.
 	 *
-	 * @param string               $resource_name Resource.
-	 * @param array<string, mixed> $input         Ability input.
-	 * @return array<string, array>|\WP_Error The error of a value that fails its schema, or of a filter that refused its value or failed.
-	 */
-	public static function get_query_args( string $resource_name, array $input ) {
-		$query_args = array();
-		$include    = null;
-		$exclude    = array();
-		if ( ! self::is_enabled() ) {
-			return $query_args;
-		}
-
-		foreach ( self::$filters[ $resource_name ] ?? array() as $namespace => $filters ) {
-			foreach ( $filters as $filter => $args ) {
-				if ( ! is_array( $input['filters']['extensions'][ $namespace ] ?? null ) || ! array_key_exists( $filter, $input['filters']['extensions'][ $namespace ] ) ) {
-					continue;
-				}
-
-				$value = rest_sanitize_value_from_schema( $input['filters']['extensions'][ $namespace ][ $filter ], $args['schema'], $filter );
-				if ( is_wp_error( $value ) ) {
-					$value->add_data( array( 'status' => 400 ) );
-					return $value;
-				}
-				try {
-					$clauses = call_user_func( $args['callback'], $value );
-				} catch ( \Throwable $e ) {
-					wc_get_logger()->error(
-						sprintf( 'Ability filter "%s.%s" of "%s" failed: %s', $namespace, $filter, $resource_name, $e->getMessage() ),
-						array( 'source' => 'extensible-abilities' )
-					);
-					$clauses = null;
-				}
-				if ( is_wp_error( $clauses ) ) {
-					return $clauses;
-				}
-				if (
-					! is_array( $clauses )
-					|| ! empty( array_diff_key( $clauses, array_flip( self::QUERY_ARG_KEYS ) ) )
-					|| ( 'product' !== $resource_name && isset( $clauses['tax_query'] ) )
-					|| in_array( false, array_map( 'is_array', $clauses ), true )
-				) {
-					return new \WP_Error(
-						'woocommerce_ability_extension_filter_failed',
-						/* translators: %s: filter name, such as subscriptions.subscribable. */
-						sprintf( __( 'The "%s" filter failed.', 'woocommerce' ), $namespace . '.' . $filter ),
-						array( 'status' => 500 )
-					);
-				}
-				if ( isset( $clauses['include_ids'] ) ) {
-					$filter_ids = self::get_filter_ids( $clauses['include_ids'], $namespace . '.' . $filter );
-					if ( is_wp_error( $filter_ids ) ) {
-						return $filter_ids;
-					}
-					$include = null === $include ? $filter_ids : array_values( array_intersect( $include, $filter_ids ) );
-					unset( $clauses['include_ids'] );
-				}
-				if ( isset( $clauses['exclude_ids'] ) ) {
-					$filter_ids = self::get_filter_ids( $clauses['exclude_ids'], $namespace . '.' . $filter );
-					if ( is_wp_error( $filter_ids ) ) {
-						return $filter_ids;
-					}
-					$exclude = array_merge( $exclude, $filter_ids );
-					unset( $clauses['exclude_ids'] );
-				}
-				foreach ( $clauses as $key => $clause ) {
-					if ( empty( $clause ) ) {
-						continue;
-					}
-					$query_args[ $key ][] = $clause;
-				}
-			}
-		}
-		if ( null !== $include ) {
-			$include                = array_values( array_diff( $include, $exclude ) );
-			$query_args['post__in'] = empty( $include ) ? array( 0 ) : $include;
-		} elseif ( ! empty( $exclude ) ) {
-			$query_args['post__not_in'] = array_values( array_unique( $exclude ) );
-		}
-		return $query_args;
-	}
-
-	/**
-	 * The IDs that a filter returned, as integers.
+	 * A validator sees what the call and the fields set. A value that WooCommerce or an extension calculates during
+	 * the save, such as the active price of a product or the total of an order, still has its old value. Check a
+	 * rule on a calculated value in a register_after_save() callback, which can still refuse the change.
 	 *
-	 * @param array  $ids    IDs from the filter callback.
-	 * @param string $filter Filter name, such as `subscriptions.related_to`.
-	 * @return int[]|\WP_Error An error when an ID is not a positive integer.
-	 */
-	private static function get_filter_ids( array $ids, string $filter ) {
-		$valid = array_filter(
-			array_map(
-				static fn( $id ) => filter_var( $id, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1 ) ) ),
-				$ids
-			)
-		);
-		if ( count( $valid ) !== count( $ids ) ) {
-			return new \WP_Error(
-				'woocommerce_ability_extension_filter_failed',
-				/* translators: %s: filter name, such as subscriptions.subscribable. */
-				sprintf( __( 'The "%s" filter failed.', 'woocommerce' ), $filter ),
-				array( 'status' => 500 )
-			);
-		}
-		return array_values( array_unique( $valid ) );
-	}
-
-	/**
-	 * Register a validator that can refuse a change to an object of a resource.
+	 * A validator only reads. It must not change the object, save, or cause side effects, such as sending email
+	 * or making HTTP requests, because the call can still be refused.
 	 *
-	 * Call it inside the `woocommerce_extensible_abilities_init` action. Validators
-	 * run only when the `extensible_abilities` feature is on.
+	 * Example:
 	 *
-	 * Use a field `update_callback` to refuse a bad value of one field. It runs
-	 * only when the input sends that field. Use a validator to refuse a change as
-	 * a whole. It runs on every change of the resource, also when the input sends
-	 * no extension fields. For example, a validator refuses a product change that
-	 * would break a subscription plan.
-	 *
-	 * Core's product abilities run validators. Core's order abilities keep their
-	 * trunk write for now, so validators for `order` run only in the
-	 * ActionableAbility classes of extensions.
+	 *     ExtensibleAbilities::register_validator(
+	 *         array(
+	 *             'resource'  => ExtensibleAbilitiesResource::PRODUCT,
+	 *             'namespace' => 'my_extension',
+	 *             'callback'  => function ( ValidationContext $context ) {
+	 *                 $product   = $context->object();
+	 *                 $gift_wrap = 'yes' === $product->get_meta( '_my_extension_gift_wrap' );
+	 *                 if ( ! $context->deleting() && $product->is_virtual() && $gift_wrap ) {
+	 *                     return new WP_Error( 'virtual_gift_wrap', 'A virtual product cannot be gift wrapped.' );
+	 *                 }
+	 *                 return null;
+	 *             },
+	 *         )
+	 *     );
 	 *
 	 * @since 11.3.0
 	 *
 	 * @param array $args {
 	 *     Validator arguments.
 	 *
-	 *     @type string   $resource  Resource that an ActionableAbility changes, such as `product`.
-	 *     @type string   $namespace Slug of the extension that owns the validator, such as `subscriptions`.
-	 *     @type callable $callback  Receives the changed object and the ability, after Core's changes and the
-	 *                               field callbacks, before the one save. It returns a WP_Error to refuse the
-	 *                               change, and then nothing is saved. The error gets the namespace in its
-	 *                               data, and the 400 status when it has no status. Its message can name the
-	 *                               ability or screen to use instead. Rules:
-	 *                               1. It only reads. It does not change the object, save, send email or
-	 *                                  make HTTP requests.
-	 *                               2. It checks the ability name when the extension's own abilities
-	 *                                  change the same resource.
+	 *     @type string   $resource  Kind of object the validator checks: an ExtensibleAbilitiesResource constant.
+	 *     @type string   $namespace Slug of the extension that owns the validator, such as `my_extension`.
+	 *     @type callable $callback  `function( ValidationContext $context ): ?WP_Error`. Receives the object to check
+	 *                               and the call it belongs to, and returns a WP_Error to refuse the change, or null.
 	 * }
 	 */
 	public static function register_validator( array $args ): void {
-		if ( did_action( 'woocommerce_extensible_abilities_init' ) && ! doing_action( 'woocommerce_extensible_abilities_init' ) ) {
-			wc_doing_it_wrong( __METHOD__, __( 'Register a validator inside the woocommerce_extensible_abilities_init action.', 'woocommerce' ), '11.3.0' );
-			return;
-		}
-		foreach ( array( 'resource', 'namespace' ) as $key ) {
-			if ( ! is_string( $args[ $key ] ?? null ) || '' === $args[ $key ] || sanitize_key( $args[ $key ] ) !== $args[ $key ] ) {
-				wc_doing_it_wrong(
-					__METHOD__,
-					sprintf(
-						/* translators: %s: argument name. */
-						__( 'The "%s" argument must be a slug of lowercase letters, numbers, dashes and underscores.', 'woocommerce' ),
-						$key
-					),
-					'11.3.0'
-				);
-				return;
-			}
-		}
-		if ( ! is_callable( $args['callback'] ?? null ) ) {
-			wc_doing_it_wrong( __METHOD__, __( 'The "callback" argument must be callable.', 'woocommerce' ), '11.3.0' );
-			return;
-		}
-		if ( ! isset( self::$resources[ $args['resource'] ] ) ) {
-			wc_doing_it_wrong(
-				__METHOD__,
-				sprintf(
-					/* translators: %s: resource name. */
-					__( 'The "%s" resource is not registered. Call ExtensibleAbilities::register_resource() first.', 'woocommerce' ),
-					$args['resource']
-				),
-				'11.3.0'
-			);
-			return;
-		}
-
-		self::$validators[ $args['resource'] ][] = $args;
+		ExtensibleAbilitiesRuntime::register_validator( $args );
 	}
 
 	/**
-	 * Add the field values of an object to its formatted output, under
-	 * `extensions.<namespace>.<field>`. A value is cast to its schema type, so
-	 * `'12'` becomes `12` for an integer field. A field that throws or returns a
-	 * value that its schema does not allow is left out. A namespace with no
-	 * values is left out, and `extensions` is left out when no namespace has
-	 * values or the feature is off.
+	 * Add a callback that writes data about the objects of a call as part of the same save, such as rows in the
+	 * extension's own tables that depend on several objects. To write the value of one field, use the
+	 * `after_save_callback` of the field instead.
 	 *
-	 * @since 11.3.0
+	 * It runs once for each call that saves, deletes or trashes an object of the resource, after the
+	 * `after_save_callback` of each field and before the change is final, inside the transaction of the ability.
+	 * A call can save several objects, such as a product and its variations, so the callback handles each saved
+	 * object, not only the first. A WP_Error rolls back every save of the call. The rollback covers only database
+	 * tables that support transactions, and nothing is rolled back when `WC_USE_TRANSACTIONS` is false. The
+	 * callback must not cause side effects, such as sending email or making HTTP requests. Use
+	 * register_after_complete() for those.
 	 *
-	 * @param array<string, mixed> $output   Formatted object.
-	 * @param string               $resource_name Resource.
-	 * @param object               $subject  Object to read.
-	 * @return array<string, mixed>
+	 * The saved objects have their final values, so a rule on a calculated value, such as "a deposit is not more than
+	 * the order total", goes here.
+	 * Put every other rule in a validator, because a refusal here cannot undo the side effects of
+	 * the WooCommerce hooks that ran during the save. The caches of other objects that those hooks changed can also keep
+	 * the refused data, such as the stock of a product when an order changes status.
+	 *
+	 * When a WooCommerce hook loads its own copy of an object during the save and saves it, the object that the callback
+	 * gets does not have that change. Load the object again by its ID to read it.
+	 *
+	 * On a refund, it runs before the payment gateway. When the gateway then refuses the refund, Core deletes it, and the
+	 * extension removes what the callback wrote, such as in a `woocommerce_delete_order_refund` listener.
+	 *
+	 * Example that keeps a lookup table of the extension in step with the products of the call, and refuses the
+	 * change when the table cannot be written, so the products are not saved without it:
+	 *
+	 *     ExtensibleAbilities::register_after_save(
+	 *         array(
+	 *             'resource'  => ExtensibleAbilitiesResource::PRODUCT,
+	 *             'namespace' => 'my_extension',
+	 *             'callback'  => function ( AfterSaveContext $context ) {
+	 *                 foreach ( $context->saved() as $product ) {
+	 *                     if ( ! my_extension_write_lookup_row( $product ) ) {
+	 *                         return new WP_Error( 'lookup_failed', 'The lookup table could not be updated.' );
+	 *                     }
+	 *                 }
+	 *                 foreach ( $context->deleted() as $product ) {
+	 *                     if ( ! my_extension_delete_lookup_row( $product->get_id() ) ) {
+	 *                         return new WP_Error( 'lookup_failed', 'The lookup table could not be updated.' );
+	 *                     }
+	 *                 }
+	 *                 return null;
+	 *             },
+	 *         )
+	 *     );
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array $args {
+	 *     After-save callback arguments.
+	 *
+	 *     @type string   $resource  Kind of object whose save runs the callback: an ExtensibleAbilitiesResource
+	 *                               constant.
+	 *     @type string   $namespace Slug of the extension that owns the callback, such as `my_extension`.
+	 *     @type callable $callback  `function( AfterSaveContext $context ): ?WP_Error`. Receives the objects the call
+	 *                               saved, deleted and trashed, its primary object, and the field values it sent, and
+	 *                               returns a WP_Error to refuse the change, or null.
+	 * }
 	 */
-	public static function add_fields_to_object( array $output, string $resource_name, $subject ): array {
-		if ( empty( self::$fields[ $resource_name ] ) || ! self::is_enabled() ) {
-			return $output;
-		}
-
-		$extensions = array();
-		foreach ( self::$fields[ $resource_name ] as $namespace => $fields ) {
-			foreach ( $fields as $field => $args ) {
-				try {
-					$value = call_user_func( $args['get_callback'], $subject );
-				} catch ( \Throwable $e ) {
-					wc_get_logger()->error(
-						sprintf( 'Ability field "%s.%s" of "%s" failed: %s', $namespace, $field, $resource_name, $e->getMessage() ),
-						array( 'source' => 'extensible-abilities' )
-					);
-					continue;
-				}
-				if ( ! self::matches_schema( $args, $value ) ) {
-					continue;
-				}
-				$sanitized = rest_sanitize_value_from_schema( $value, $args['schema'], $field );
-				if ( ! is_wp_error( $sanitized ) ) {
-					$extensions[ $namespace ][ $field ] = $sanitized;
-				}
-			}
-		}
-		if ( ! empty( $extensions ) ) {
-			$output['extensions'] = $extensions;
-		}
-		return $output;
+	public static function register_after_save( array $args ): void {
+		ExtensibleAbilitiesRuntime::register_after_save( $args );
 	}
 
 	/**
-	 * Add the `extensions` property to an object schema when the feature is on.
-	 * It lists each namespace with its fields. Call it after the
-	 * `woocommerce_extensible_abilities_init` action, when the ability builds its
-	 * schema. The schema stays unchanged when no field is registered for the resource.
+	 * Add a callback for the side effects of a change, such as sending email, making HTTP requests or charging a
+	 * payment, once the change is final.
 	 *
-	 * @since 11.3.0
+	 * It runs once for each call that saves, deletes or trashes an object of the resource, after the save is
+	 * committed, and cannot refuse the change. Cause side effects from here, not from a WooCommerce hook that fires
+	 * during the save, because a rollback does not undo them. This includes the stock hooks, such as
+	 * `woocommerce_low_stock`, which Core's own stock changes fire during the save, such as when an order's status
+	 * reduces stock.
 	 *
-	 * @param array<string, mixed> $schema   Object schema.
-	 * @param string               $resource_name Resource.
-	 * @return array<string, mixed>
+	 * When the callback throws, the change stays saved and the other callbacks still run. The client is told the
+	 * change is saved, so it does not send it again, and nothing retries the side effect. Retry it from the
+	 * extension, such as with a scheduled action.
+	 *
+	 * Example:
+	 *
+	 *     ExtensibleAbilities::register_after_complete(
+	 *         array(
+	 *             'resource'  => ExtensibleAbilitiesResource::PRODUCT,
+	 *             'namespace' => 'my_extension',
+	 *             'callback'  => function ( AfterCompleteContext $context ) {
+	 *                 foreach ( $context->saved() as $product ) {
+	 *                     my_extension_notify_service( $product->get_id() );
+	 *                 }
+	 *             },
+	 *         )
+	 *     );
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array $args {
+	 *     After-complete callback arguments.
+	 *
+	 *     @type string   $resource  Kind of object whose save runs the callback: an ExtensibleAbilitiesResource
+	 *                               constant.
+	 *     @type string   $namespace Slug of the extension that owns the callback, such as `my_extension`.
+	 *     @type callable $callback  `function( AfterCompleteContext $context ): void`. Receives the objects the call
+	 *                               saved, deleted and trashed, its primary object, and the field values it sent. It
+	 *                               may save and cause side effects. To report a failure, it throws: a returned
+	 *                               WP_Error is ignored.
+	 * }
 	 */
-	public static function add_fields_schema( array $schema, string $resource_name ): array {
-		if ( ! self::is_enabled() || empty( self::$fields[ $resource_name ] ) ) {
-			return $schema;
-		}
-
-		$extensions = array(
-			'type'                 => 'object',
-			'description'          => __( 'Values that extensions add, keyed by extension namespace, then field.', 'woocommerce' ),
-			'additionalProperties' => false,
-		);
-		foreach ( self::$fields[ $resource_name ] ?? array() as $namespace => $fields ) {
-			$extensions['properties'][ $namespace ] = array(
-				'type'                 => 'object',
-				'properties'           => array_map(
-					static function ( array $args ): array {
-						return $args['schema'];
-					},
-					$fields
-				),
-				'additionalProperties' => false,
-			);
-		}
-		$schema['properties']['extensions'] = $extensions;
-		return $schema;
+	public static function register_after_complete( array $args ): void {
+		ExtensibleAbilitiesRuntime::register_after_complete( $args );
 	}
 
 	/**
-	 * Fields of a resource, keyed by namespace, then field.
+	 * Add a callback that loads the data of an extension's fields for many objects at once.
 	 *
-	 * @internal
+	 * It is a performance optimization. When an ability returns a list, the prime callback gets the whole list,
+	 * so the extension loads its data in one query instead of one per object. Each get_callback of the namespace
+	 * then receives the entry of its object. A namespace has one prime callback per resource. Prime callbacks run
+	 * only when an ability lists objects, not in the response of a write.
 	 *
-	 * @since 11.3.0
+	 * Example:
 	 *
-	 * @param string $resource_name Resource.
-	 * @return array<string, array<string, array<string, mixed>>>
+	 *     ExtensibleAbilities::register_prime(
+	 *         array(
+	 *             'resource'  => ExtensibleAbilitiesResource::PRODUCT,
+	 *             'namespace' => 'my_extension',
+	 *             'callback'  => function ( array $products ) {
+	 *                 $ids = array_map( fn( $product ) => $product->get_id(), $products );
+	 *                 return my_extension_get_gift_messages( $ids ); // array( product ID => entry ).
+	 *             },
+	 *         )
+	 *     );
+	 *
+	 * @since 11.4.0
+	 *
+	 * @param array $args {
+	 *     Prime arguments.
+	 *
+	 *     @type string   $resource  Kind of object the list holds: an ExtensibleAbilitiesResource constant.
+	 *     @type string   $namespace Slug of the extension that owns the callback, such as `my_extension`.
+	 *     @type callable $callback  `function( object[] $objects ): array`. Receives the objects to format and returns
+	 *                               an array keyed by object ID, with only the objects that have data. An object it
+	 *                               leaves out gets an empty array. A get_callback can get null instead of an entry,
+	 *                               such as in the response of a write, so it also loads the data of its object by
+	 *                               itself.
+	 * }
 	 */
-	public static function get_fields( string $resource_name ): array {
-		return self::$fields[ $resource_name ] ?? array();
-	}
-
-	/**
-	 * Validators of a resource.
-	 *
-	 * @internal
-	 *
-	 * @param string $resource_name Resource.
-	 * @return array<int, array<string, mixed>>
-	 */
-	public static function get_validators( string $resource_name ): array {
-		return self::$validators[ $resource_name ] ?? array();
-	}
-
-	/**
-	 * Whether a value matches its field schema. A value other than null that
-	 * does not match is logged and reported one time for each field.
-	 *
-	 * @param array<string, mixed> $args  Field arguments.
-	 * @param mixed                $value Value that the get_callback returned.
-	 * @return bool
-	 */
-	private static function matches_schema( array $args, $value ): bool {
-		$valid = rest_validate_value_from_schema( $value, $args['schema'], $args['field'] );
-		if ( true === $valid ) {
-			return true;
-		}
-
-		$key = $args['resource'] . '.' . $args['namespace'] . '.' . $args['field'];
-		if ( null === $value || isset( self::$reported[ $key ] ) ) {
-			return false;
-		}
-
-		self::$reported[ $key ] = true;
-		wc_get_logger()->error(
-			sprintf( 'Ability field "%s.%s" of "%s" was left out because its value does not match its schema: %s', $args['namespace'], $args['field'], $args['resource'], $valid->get_error_message() ),
-			array( 'source' => 'extensible-abilities' )
-		);
-		wc_doing_it_wrong(
-			__CLASS__ . '::register_field',
-			sprintf(
-				/* translators: 1: extension namespace, 2: field name, 3: resource name, 4: validation error. */
-				__( 'Ability field "%1$s.%2$s" of "%3$s" was left out because its value does not match its schema: %4$s', 'woocommerce' ),
-				$args['namespace'],
-				$args['field'],
-				$args['resource'],
-				$valid->get_error_message()
-			),
-			'11.3.0'
-		);
-		return false;
+	public static function register_prime( array $args ): void {
+		ExtensibleAbilitiesRuntime::register_prime( $args );
 	}
 }

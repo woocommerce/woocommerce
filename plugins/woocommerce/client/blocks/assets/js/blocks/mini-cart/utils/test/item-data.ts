@@ -8,6 +8,8 @@ import {
 	isItemDataEntryVisible,
 	isLastVisibleEntry,
 	buildCartItemDataAttr,
+	renderEntryFieldHTML,
+	resolveCartItemDataEntry,
 } from '../item-data';
 
 /**
@@ -77,6 +79,43 @@ describe( 'getEntryFieldRaw tests', () => {
 
 	test( 'value: falls back to an empty string when nothing usable is present', () => {
 		expect( getEntryFieldRaw( { key: 'k' }, 'value' ) ).toBe( '' );
+	} );
+} );
+
+describe( 'resolveCartItemDataEntry tests', () => {
+	test( 'returns the iteration entry when it is one of the cart item entries', () => {
+		const first = entry( 'Color', 'Blue' );
+		const second = entry( 'Size', 'L' );
+
+		expect( resolveCartItemDataEntry( [ first, second ], second ) ).toBe(
+			second
+		);
+	} );
+
+	test( 'ignores an entry that is not one of the cart item entries', () => {
+		const stored = entry( 'Color', 'Blue' );
+		// Same values, but a different object.
+		const copy = entry( 'Color', 'Blue' );
+		const other = entry( 'Size', 'L' );
+
+		expect( resolveCartItemDataEntry( [ stored ], copy ) ).toBeUndefined();
+		expect( resolveCartItemDataEntry( [ stored ], other ) ).toBeUndefined();
+	} );
+
+	test( 'returns the first entry when there is no context entry', () => {
+		const first = entry( 'Color', 'Blue' );
+
+		expect(
+			resolveCartItemDataEntry( [ first, entry( 'Size' ) ], undefined )
+		).toBe( first );
+	} );
+
+	test( 'returns undefined when the cart item has no entries', () => {
+		const other = entry( 'Color', 'Blue' );
+
+		expect( resolveCartItemDataEntry( undefined, other ) ).toBeUndefined();
+		expect( resolveCartItemDataEntry( [], other ) ).toBeUndefined();
+		expect( resolveCartItemDataEntry( [], undefined ) ).toBeUndefined();
 	} );
 } );
 
@@ -395,5 +434,70 @@ describe( 'buildCartItemDataAttr tests', () => {
 			value: 'Red',
 			className: 'wc-block-components-product-details__color',
 		} );
+	} );
+} );
+
+describe( 'renderEntryFieldHTML tests', () => {
+	let el: HTMLElement;
+
+	beforeEach( () => {
+		el = document.createElement( 'span' );
+	} );
+
+	test( 'renders the display field as real markup', () => {
+		renderEntryFieldHTML(
+			el,
+			entry( 'Engraving', 'Best Wishes', {
+				display: '<em>Best Wishes</em>',
+			} ),
+			'value'
+		);
+
+		expect( el.querySelectorAll( 'em' ) ).toHaveLength( 1 );
+		expect( el.querySelector( 'em' )?.textContent ).toBe( 'Best Wishes' );
+	} );
+
+	test( 'decodes entity-encoded characters in the value', () => {
+		renderEntryFieldHTML( el, entry( 'Size', '1 &lt; 2' ), 'value' );
+
+		expect( el.textContent ).toBe( '1 < 2' );
+	} );
+
+	test( 'leaves entity-encoded tags as text instead of DOM elements', () => {
+		renderEntryFieldHTML(
+			el,
+			entry( 'Note', '&lt;b&gt;important&lt;/b&gt;' ),
+			'value'
+		);
+
+		expect( el.querySelectorAll( 'b' ) ).toHaveLength( 0 );
+		expect( el.textContent ).toBe( '<b>important</b>' );
+	} );
+
+	test( 'suffixes the name field with a colon', () => {
+		renderEntryFieldHTML( el, entry( 'Gift Message' ), 'name' );
+
+		expect( el.textContent ).toBe( 'Gift Message:' );
+	} );
+
+	test( 'writes nothing when there is no usable field value', () => {
+		el.innerHTML = 'untouched';
+
+		renderEntryFieldHTML( el, malformed(), 'value' );
+		renderEntryFieldHTML( el, malformed(), 'name' );
+		renderEntryFieldHTML( el, undefined, 'value' );
+
+		expect( el.innerHTML ).toBe( 'untouched' );
+	} );
+
+	test( 'applies the format callback before writing', () => {
+		renderEntryFieldHTML(
+			el,
+			entry( 'Size', '1 &lt; 2' ),
+			'value',
+			( html ) => `${ html }…`
+		);
+
+		expect( el.textContent ).toBe( '1 < 2…' );
 	} );
 } );

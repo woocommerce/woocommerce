@@ -115,6 +115,12 @@ class ProductSchema extends AbstractSchema {
 				'type'        => 'string',
 				'context'     => [ 'view', 'edit', 'embed' ],
 			],
+			'global_unique_id'      => [
+				'description' => __( 'GTIN, UPC, EAN or ISBN, as entered for the product or variation. Empty when none is set.', 'woocommerce' ),
+				'type'        => 'string',
+				'context'     => [ 'view', 'edit', 'embed' ],
+				'readonly'    => true,
+			],
 			'prices'                => [
 				'description' => __( 'Price data provided using the smallest unit of the currency.', 'woocommerce' ),
 				'type'        => 'object',
@@ -611,6 +617,7 @@ class ProductSchema extends AbstractSchema {
 				}
 			)
 		);
+		$this->prime_product_hierarchical_taxonomies_cache( $product );
 
 		return [
 			'id'                    => $product->get_id(),
@@ -621,6 +628,7 @@ class ProductSchema extends AbstractSchema {
 			'variation'             => $this->prepare_html_response( $product->is_type( ProductType::VARIATION ) ? wc_get_formatted_variation( $product, true, true, false ) : '' ),
 			'permalink'             => $product->get_permalink(),
 			'sku'                   => $this->prepare_html_response( $product->get_sku() ),
+			'global_unique_id'      => (string) $product->get_global_unique_id(),
 			'short_description'     => $short_description,
 			'description'           => $description,
 			'on_sale'               => $product->is_on_sale(),
@@ -682,6 +690,42 @@ class ProductSchema extends AbstractSchema {
 		$parent_id = $product->get_parent_id();
 
 		return $parent_id && '' !== get_post_field( 'post_password', $parent_id, 'raw' );
+	}
+
+	/**
+	 * Prime hierarchical terms cache to reduce queries while generating terms lists in get_item_response method.
+	 *
+	 * @param \WC_Product $product Product instance.
+	 * @return void
+	 */
+	private function prime_product_hierarchical_taxonomies_cache( \WC_Product $product ): void {
+		$term_hierarchy_ids = array();
+		foreach ( array( 'product_cat', 'product_brand' ) as $taxonomy ) {
+			$product_terms      = get_object_term_cache( $product->get_id(), $taxonomy );
+			$product_terms      = is_array( $product_terms ) ? $product_terms : array();
+			$taxonomy_hierarchy = ! empty( $product_terms ) ? _get_term_hierarchy( $taxonomy ) : array();
+			if ( ! empty( $taxonomy_hierarchy ) ) {
+				// Populate flat map of child to parent relations.
+				$parent_map = array();
+				foreach ( $taxonomy_hierarchy as $parent_id => $children ) {
+					foreach ( $children as $child_id ) {
+						$parent_map[ $child_id ] = $parent_id;
+					}
+				}
+				// Collect the chain of parent term IDs for cache priming below.
+				foreach ( $product_terms as $term ) {
+					$current = $term->term_id;
+					while ( isset( $parent_map[ $current ] ) && ! in_array( $parent_map[ $current ], $term_hierarchy_ids, true ) ) {
+						$parent_id            = $parent_map[ $current ];
+						$term_hierarchy_ids[] = $parent_id;
+						$current              = $parent_id;
+					}
+				}
+			}
+		}
+		if ( ! empty( $term_hierarchy_ids ) ) {
+			_prime_term_caches( array_unique( $term_hierarchy_ids ), false );
+		}
 	}
 
 	/**
@@ -961,12 +1005,31 @@ class ProductSchema extends AbstractSchema {
 			$sale_price    = $product->get_variation_sale_price();
 		} else {
 			$regular_price = $product->get_regular_price();
-			$sale_price    = $product->get_sale_price();
+			$sale_price    = $product->is_on_sale() ? $product->get_sale_price() : '';
 		}
 
-		$prices['price']         = $this->prepare_money_response( $price_function( $product ), $price_decimals );
-		$prices['regular_price'] = $this->prepare_money_response( $price_function( $product, [ 'price' => $regular_price ] ), $price_decimals );
-		$prices['sale_price']    = $this->prepare_money_response( $price_function( $product, [ 'price' => $sale_price ] ), $price_decimals );
+		// Prices split as the cart splits them, so they match the cart line.
+		$prices['price']         = $this->prepare_money_response( $price_function( $product, [ 'round_tax' => true ] ), $price_decimals );
+		$prices['regular_price'] = $this->prepare_money_response(
+			$price_function(
+				$product,
+				[
+					'price'     => $regular_price,
+					'round_tax' => true,
+				]
+			),
+			$price_decimals
+		);
+		$prices['sale_price']    = $this->prepare_money_response(
+			$price_function(
+				$product,
+				[
+					'price'     => $sale_price,
+					'round_tax' => true,
+				]
+			),
+			$price_decimals
+		);
 		$prices['price_range']   = $this->get_price_range( $product, $tax_display_mode );
 
 		return $this->prepare_currency_response( $prices );
@@ -1019,7 +1082,7 @@ class ProductSchema extends AbstractSchema {
 
 			foreach ( $children as $child ) {
 				if ( '' !== $child->get_price() ) {
-					$child_prices[] = $price_function( $child );
+					$child_prices[] = $price_function( $child, [ 'round_tax' => true ] );
 				}
 			}
 

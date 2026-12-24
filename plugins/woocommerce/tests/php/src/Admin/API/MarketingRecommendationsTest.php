@@ -49,7 +49,7 @@ class MarketingRecommendationsTest extends WC_REST_Unit_Test_Case {
 		Init::delete_specs_transient();
 
 		// Mock the response from woocommerce.com API.
-		$this->response_mock_ref = function( $preempt, $parsed_args, $url ) {
+		$this->response_mock_ref = function ( $preempt, $parsed_args, $url ) {
 			if ( str_contains( $url, 'https://woocommerce.com/wp-json/wccom/marketing-tab/1.3/recommendations.json' ) ) {
 				return array(
 					'success' => true,
@@ -114,15 +114,6 @@ class MarketingRecommendationsTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * Tear down.
-	 */
-	public function tearDown(): void {
-		remove_filter( 'pre_http_request', $this->response_mock_ref );
-
-		parent::tearDown();
-	}
-
-	/**
 	 * Tests that the marketing channel recommendations are returned by the endpoint.
 	 */
 	public function test_returns_recommended_marketing_channels() {
@@ -135,6 +126,8 @@ class MarketingRecommendationsTest extends WC_REST_Unit_Test_Case {
 		// Confirm the current data returns expected title.
 		$this->assertCount( 1, $data );
 		$this->assertEquals( 'Example Marketing Channel', $data[0]['title'] );
+		$this->assertSame( 'channels', $data[0]['section'] );
+		$this->assertSame( '', $data[0]['learn_more_url'] );
 
 		// Remove filter to test that a new request should return the cached data.
 		remove_filter( 'pre_http_request', $this->response_mock_ref );
@@ -143,6 +136,8 @@ class MarketingRecommendationsTest extends WC_REST_Unit_Test_Case {
 
 		$this->assertCount( 1, $data );
 		$this->assertEquals( 'Example Marketing Channel', $data[0]['title'] );
+		$this->assertSame( 'channels', $data[0]['section'] );
+		$this->assertSame( '', $data[0]['learn_more_url'] );
 	}
 
 	/**
@@ -180,5 +175,94 @@ class MarketingRecommendationsTest extends WC_REST_Unit_Test_Case {
 
 		$this->assertEquals( 400, $response->get_status() );
 		$this->assertEquals( 'rest_invalid_param', $data['code'] );
+	}
+	/**
+	 * @testdox Should normalize section metadata from Woo.com and from cached recommendations.
+	 * @testWith ["cross-channels", "cross-channels"]
+	 *           ["channels", "channels"]
+	 *           ["unsupported", "channels"]
+	 *           [null, "channels"]
+	 *           [123, "channels"]
+	 *           [["cross-channels"], "channels"]
+	 *
+	 * @param mixed  $section Remote section metadata.
+	 * @param string $expected Expected normalized section.
+	 */
+	public function test_section_metadata_and_cache( $section, string $expected ): void {
+		update_option( 'woocommerce_show_marketplace_suggestions', 'yes' );
+		$add_section = static function ( $response ) use ( $section ) {
+			if ( ! is_array( $response ) || ! isset( $response['body'] ) ) {
+				return $response;
+			}
+			$items               = json_decode( $response['body'], true );
+			$items[0]['section'] = $section;
+			$response['body']    = wp_json_encode( $items );
+			return $response;
+		};
+		add_filter( 'pre_http_request', $add_section, 11 );
+
+		$request = new WP_REST_Request( 'GET', self::ENDPOINT );
+		$request->set_query_params( array( 'category' => 'channels' ) );
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $expected, $response->get_data()[0]['section'] );
+
+		remove_filter( 'pre_http_request', $this->response_mock_ref );
+		remove_filter( 'pre_http_request', $add_section, 11 );
+		$cached = $this->server->dispatch( $request )->get_data();
+		$this->assertSame( 'example-channel', $cached[0]['product'] );
+		$this->assertSame( $expected, $cached[0]['section'] );
+	}
+
+	/**
+	 * @testdox Should preserve recommendation install permissions.
+	 */
+	public function test_recommendations_require_install_permission(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'shop_manager' ) ) );
+		$request = new WP_REST_Request( 'GET', self::ENDPOINT );
+		$request->set_query_params( array( 'category' => 'channels' ) );
+
+		$this->assertSame( 403, $this->server->dispatch( $request )->get_status() );
+	}
+
+	/**
+	 * @testdox Should sanitize learn more URLs from fresh and cached recommendations.
+	 * @testWith ["https://example.com/learn?a=1&b=2", "https://example.com/learn?a=1&b=2"]
+	 *           ["http://example.com/learn more", "http://example.com/learn%20more"]
+	 *           ["javascript:alert(1)", ""]
+	 *           ["data:text/html,test", ""]
+	 *           [null, ""]
+	 *           [["https://example.com/"], ""]
+	 *
+	 * @param mixed  $url Remote URL metadata.
+	 * @param string $expected Sanitized URL.
+	 */
+	public function test_learn_more_url_and_cache( $url, string $expected ): void {
+		update_option( 'woocommerce_show_marketplace_suggestions', 'yes' );
+		$add_url = static function ( $response ) use ( $url ) {
+			if ( ! is_array( $response ) || ! isset( $response['body'] ) ) {
+				return $response;
+			}
+			$items                      = json_decode( $response['body'], true );
+			$items[0]['learn_more_url'] = $url;
+			$response['body']           = wp_json_encode( $items );
+			return $response;
+		};
+		add_filter( 'pre_http_request', $add_url, 11 );
+
+		$request = new WP_REST_Request( 'GET', self::ENDPOINT );
+		$request->set_query_params( array( 'category' => 'channels' ) );
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $expected, $response->get_data()[0]['learn_more_url'] );
+		$this->assertSame( 'https://woocommerce.com/products/example-channel', $response->get_data()[0]['url'] );
+
+		remove_filter( 'pre_http_request', $this->response_mock_ref );
+		remove_filter( 'pre_http_request', $add_url, 11 );
+		$cached = $this->server->dispatch( $request )->get_data();
+		$this->assertSame( 'example-channel', $cached[0]['product'] );
+		$this->assertSame( $expected, $cached[0]['learn_more_url'] );
 	}
 }

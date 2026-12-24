@@ -168,13 +168,13 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 	public function test_downloads_remaining_count(): void {
 		self::remove_download_handlers();
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Ok for unit tests.
-		file_put_contents( WP_CONTENT_DIR . '/uploads/woocommerce_uploads/supersheet-123.ods', str_pad( '', 100 ) );
+		file_put_contents( $this->woocommerce_upload_path( 'supersheet-123.ods' ), str_pad( '', 100 ) );
 
 		list( $product, $order ) = $this->build_downloadable_product_and_order_one(
 			array(
 				array(
 					'name' => 'Supersheet 123',
-					'file' => content_url( 'uploads/woocommerce_uploads/supersheet-123.ods' ),
+					'file' => $this->woocommerce_upload_url( 'supersheet-123.ods' ),
 				),
 			)
 		);
@@ -948,7 +948,7 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 				array(
 					array(
 						'name' => 'Protected download',
-						'file' => content_url( 'uploads/woocommerce_uploads/protected-download.pdf' ),
+						'file' => $this->woocommerce_upload_url( 'protected-download.pdf' ),
 					),
 				)
 			);
@@ -993,7 +993,7 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 			array(
 				array(
 					'name' => 'Protected download',
-					'file' => content_url( 'uploads/woocommerce_uploads/protected-download.pdf' ),
+					'file' => $this->woocommerce_upload_url( 'protected-download.pdf' ),
 				),
 			)
 		);
@@ -1018,7 +1018,7 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 			array(
 				array(
 					'name' => 'Protected download',
-					'file' => content_url( 'uploads/woocommerce_uploads/protected-download.pdf' ),
+					'file' => $this->woocommerce_upload_url( 'protected-download.pdf' ),
 				),
 			)
 		);
@@ -1045,7 +1045,7 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 				array(
 					array(
 						'name' => 'Protected download',
-						'file' => content_url( 'uploads/woocommerce_uploads/protected-download.pdf' ),
+						'file' => $this->woocommerce_upload_url( 'protected-download.pdf' ),
 					),
 				)
 			);
@@ -1084,6 +1084,65 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox An email download link should reject a missing order even when a matching permission remains.
+	 * @testWith [false]
+	 *           [true]
+	 * @param bool $without_order_id Whether the permission has no order ID.
+	 */
+	public function test_download_product_rejects_permission_without_order( bool $without_order_id ): void {
+		list( $product, $order ) = $this->build_downloadable_product_and_order_one(
+			array(
+				array(
+					'name' => 'Protected download',
+					'file' => $this->woocommerce_upload_url( 'protected-download.pdf' ),
+				),
+			)
+		);
+		$download                = current( WC_Data_Store::load( 'customer-download' )->get_downloads( array( 'order_id' => $order->get_id() ) ) );
+		$order_id                = $order->get_id();
+		$order_key               = $order->get_order_key();
+		$email                   = $download->get_user_email();
+		$file_id                 = $download->get_download_id();
+		$order->delete( true );
+
+		$orphan = new WC_Customer_Download();
+		$orphan->set_props(
+			array(
+				'product_id'          => $product->get_id(),
+				'download_id'         => $file_id,
+				'order_id'            => $without_order_id ? 0 : $order_id,
+				'order_key'           => $order_key,
+				'user_email'          => $email,
+				'downloads_remaining' => 5,
+			)
+		);
+		$orphan->save();
+
+		self::remove_download_handlers();
+		$original_get = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Preserve request state for this download authorization test.
+		try {
+			$_GET    = array(
+				'download_file' => $product->get_id(),
+				'order'         => $order_key,
+				'email'         => $email,
+				'key'           => $file_id,
+			);
+			$message = '';
+			try {
+				WC_Download_Handler::download_product();
+			} catch ( WPDieException $e ) {
+				$message = $e->getMessage();
+			}
+			$this->assertStringContainsString( 'Invalid order.', $message, 'A permission must not authorize a missing order.' );
+			$orphan = new WC_Customer_Download( $orphan->get_id() );
+			$this->assertSame( 5, $orphan->get_downloads_remaining(), 'Rejected downloads must not consume the orphan permission.' );
+		} finally {
+			$_GET = $original_get;
+			self::restore_download_handlers();
+		}
+	}
+
+	/**
 	 * Values which are present in the request but empty after sanitization.
 	 *
 	 * @return array<string, array<string>>
@@ -1093,6 +1152,32 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 			'order key' => array( 'order', ' ' ),
 			'email'     => array( 'email', 'x' ),
 		);
+	}
+
+	/**
+	 * Filesystem path of a file in the WooCommerce uploads directory, which WordPress 7.2
+	 * relocates for the test suite.
+	 *
+	 * @param string $file File name.
+	 * @return string
+	 */
+	private function woocommerce_upload_path( string $file ): string {
+		return version_compare( $GLOBALS['wp_version'], '7.2-alpha', '>=' )
+			? trailingslashit( wp_upload_dir()['basedir'] ) . 'woocommerce_uploads/' . $file
+			: WP_CONTENT_DIR . '/uploads/woocommerce_uploads/' . $file;
+	}
+
+	/**
+	 * URL of a file in the WooCommerce uploads directory, which WordPress 7.2 relocates for
+	 * the test suite.
+	 *
+	 * @param string $file File name.
+	 * @return string
+	 */
+	private function woocommerce_upload_url( string $file ): string {
+		return version_compare( $GLOBALS['wp_version'], '7.2-alpha', '>=' )
+			? trailingslashit( wp_upload_dir()['baseurl'] ) . 'woocommerce_uploads/' . $file
+			: content_url( 'uploads/woocommerce_uploads/' . $file );
 	}
 
 	/**

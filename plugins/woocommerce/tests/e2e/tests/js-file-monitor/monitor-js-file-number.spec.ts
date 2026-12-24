@@ -8,6 +8,11 @@ import { test, expect } from '@playwright/test';
  */
 import { ADMIN_STATE_PATH } from '../../playwright.config';
 
+// On PHP below 8.1, WooCommerce shows the PHP 8.1 requirement admin notice, which
+// enqueues wc-admin-notices.js. Remove this once that notice is removed in WooCommerce 11.6.
+const phpVersion = process.env.WP_ENV_PHP_VERSION;
+const php81NoticeScripts = phpVersion && parseFloat( phpVersion ) < 8.1 ? 1 : 0;
+
 const pageGroups = [
 	{
 		name: 'shopper pages',
@@ -51,7 +56,7 @@ const pageGroups = [
 				url: 'wp-admin/post-new.php?post_type=product',
 				// WP 7.2 disables admin script concatenation by default.
 				// https://github.com/WordPress/wordpress-develop/pull/13090
-				expectedCount: 154,
+				expectedCount: 154 + php81NoticeScripts,
 			},
 			{
 				name: 'Analytics page',

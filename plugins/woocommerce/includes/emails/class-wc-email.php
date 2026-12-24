@@ -5,7 +5,7 @@
  * @package WooCommerce\Emails
  */
 
-use Automattic\WooCommerce\EmailEditor\Engine\Personalizer;
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\Html2Text;
 use Automattic\WooCommerce\Internal\Email\EmailHeaders;
 use Automattic\WooCommerce\Internal\EmailEditor\BlockEmailRenderer;
 use Automattic\WooCommerce\Internal\EmailEditor\TransactionalEmailPersonalizer;
@@ -195,6 +195,13 @@ class WC_Email extends WC_Settings_API {
 	public $email_group = '';
 
 	/**
+	 * The last-resort plain-text rule, which removes entities no earlier rule handles.
+	 *
+	 * @var string
+	 */
+	private const PLAIN_TEXT_CATCH_ALL_RULE = '/&[^&\s;]+;/i';
+
+	/**
 	 *  List of preg* regular expression patterns to search for,
 	 *  used in conjunction with $plain_replace.
 	 *  https://raw.github.com/ushahidi/wp-silcc/master/class.html2text.inc
@@ -206,7 +213,7 @@ class WC_Email extends WC_Settings_API {
 		"/\r/",                                                  // Non-legal carriage return.
 		'/&(nbsp|#0*160);/i',                                    // Non-breaking space.
 		'/&(quot|rdquo|ldquo|#0*8220|#0*8221|#0*147|#0*148);/i', // Double quotes.
-		'/&(apos|rsquo|lsquo|#0*8216|#0*8217);/i',               // Single quotes.
+		'/&(apos|rsquo|lsquo|#0*39|#x0*27|#0*8216|#0*8217);/i',  // Single quotes.
 		'/&gt;/i',                                               // Greater-than.
 		'/&lt;/i',                                               // Less-than.
 		'/&#0*38;/i',                                            // Ampersand.
@@ -220,7 +227,7 @@ class WC_Email extends WC_Settings_API {
 		'/&(pound|#0*163);/i',                                   // Pound sign.
 		'/&(euro|#0*8364);/i',                                   // Euro sign.
 		'/&(dollar|#0*36);/i',                                   // Dollar sign.
-		'/&[^&\s;]+;/i',                                         // Unknown/unhandled entities.
+		self::PLAIN_TEXT_CATCH_ALL_RULE,                         // Unknown/unhandled entities.
 		'/[ ]{2,}/',                                             // Runs of spaces, post-handling.
 	);
 
@@ -297,6 +304,13 @@ class WC_Email extends WC_Settings_API {
 	public $block_email_editor_enabled;
 
 	/**
+	 * Whether the email being sent is a block email, whose plain text part is built from its HTML.
+	 *
+	 * @var bool
+	 */
+	private $is_block_email = false;
+
+	/**
 	 * Whether Cc/Bcc recipients can be configured for this email.
 	 *
 	 * False for emails that carry a credential such as a password reset key.
@@ -364,30 +378,31 @@ class WC_Email extends WC_Settings_API {
 		add_action( 'phpmailer_init', array( $this, 'handle_multipart' ) );
 		add_action( 'woocommerce_update_options_email_' . $this->id, array( $this, 'process_admin_options' ) );
 
-		// Use priority 1 to ensure our skip classes are added before lazy loading plugins process the images.
+		// Use priority 1 to ensure our attribute changes are applied before lazy loading plugins process the images.
 		add_filter( 'wp_get_attachment_image_attributes', array( $this, 'prevent_lazy_loading_on_attachment' ), 1, 1 );
 	}
 
 	/**
 	 * Handle multipart mail.
 	 *
-	 * @param  PHPMailer $mailer PHPMailer object.
-	 * @return PHPMailer
+	 * @param  \PHPMailer\PHPMailer\PHPMailer $mailer PHPMailer object.
+	 * @return \PHPMailer\PHPMailer\PHPMailer
 	 */
 	public function handle_multipart( $mailer ) {
 		if ( ! $this->sending ) {
 			return $mailer;
 		}
 
+		$alt_body = '';
 		if ( 'multipart' === $this->get_email_type() ) {
-			$mailer->AltBody = wordwrap( // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
-				preg_replace( $this->plain_search, $this->plain_replace, wp_strip_all_tags( $this->get_content_plain() ) )
-			);
-		} else {
-			$mailer->AltBody = ''; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+			$alt_body = $this->is_block_email
+				? Html2Text::convert( $mailer->Body, array( 'ignore_errors' => true ) ) // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+				: wordwrap( $this->apply_plain_text_rules( wp_strip_all_tags( $this->get_content_plain() ) ) );
 		}
+		$mailer->AltBody = $alt_body; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
 
-		$this->sending = false;
+		$this->is_block_email = false;
+		$this->sending        = false;
 		return $mailer;
 	}
 
@@ -586,8 +601,8 @@ class WC_Email extends WC_Settings_API {
 		 */
 		$subject = apply_filters( 'woocommerce_email_subject_' . $this->id, $this->format_string( $this->get_option_or_transient( 'subject', $this->get_default_subject() ) ), $this->object, $this );
 		if ( $this->block_email_editor_enabled ) {
-			// Because the new email editor uses rich-text component for subject editing, to be ensure that the subject is always in plain text, we need to strip all tags.
-			$subject = wp_strip_all_tags( $this->personalizer->personalize_transactional_content( $subject, $this, Personalizer::RENDERING_CONTEXT_TEXT ) );
+			// The block email editor edits the subject as rich text, so convert it to personalized plain text.
+			$subject = $this->personalizer->personalize_transactional_rich_text_as_plain_text( $subject, $this );
 		}
 		return $subject;
 	}
@@ -611,7 +626,7 @@ class WC_Email extends WC_Settings_API {
 		 */
 		$preheader = apply_filters( 'woocommerce_email_preheader' . $this->id, $this->format_string( $this->get_option_or_transient( 'preheader', '' ) ), $this->object, $this );
 		if ( $this->block_email_editor_enabled ) {
-			$preheader = $this->personalizer->personalize_transactional_content( $preheader, $this, Personalizer::RENDERING_CONTEXT_TEXT );
+			$preheader = $this->personalizer->personalize_transactional_rich_text_as_plain_text( $preheader, $this );
 		}
 		return $preheader;
 	}
@@ -863,7 +878,11 @@ class WC_Email extends WC_Settings_API {
 	 * @return string
 	 */
 	public function get_option( $key, $empty_value = null ) {
-		$value = parent::get_option( $key, $empty_value );
+		// Don't pass $empty_value to parent::get_option(), which mutates $this->settings[$key] in memory.
+		$value = parent::get_option( $key );
+		if ( ! is_null( $empty_value ) && '' === $value ) {
+			$value = $empty_value;
+		}
 		return apply_filters( 'woocommerce_email_get_option', $value, $this, $value, $key, $empty_value );
 	}
 
@@ -911,19 +930,59 @@ class WC_Email extends WC_Settings_API {
 	public function get_content() {
 		$this->sending = true;
 
-		$block_email_content = $this->get_block_email_html_content();
+		$block_email_content  = $this->get_block_email_html_content();
+		$this->is_block_email = (bool) $block_email_content;
 		if ( $block_email_content ) {
 			$this->email_type = 'plain' === $this->email_type ? 'html' : $this->email_type;
 			return $block_email_content;
 		}
 
 		if ( 'plain' === $this->get_email_type() ) {
-			$email_content = wordwrap( preg_replace( $this->plain_search, $this->plain_replace, wp_strip_all_tags( $this->get_content_plain() ) ), 70 );
+			$email_content = wordwrap( $this->apply_plain_text_rules( wp_strip_all_tags( $this->get_content_plain() ) ), 70 );
 		} else {
 			$email_content = $this->get_content_html();
 		}
 
 		return $email_content;
+	}
+
+	/**
+	 * Convert plain template output to plain text with the $plain_search rules.
+	 *
+	 * Entities that the rules before the catch-all don't handle are decoded instead of dropped, so symbols such as ¥ or ₹ stay.
+	 * If an extension removed the catch-all, changed its replacement or set the rules to a string, the rules run as they are.
+	 *
+	 * @param string $text Plain template output without tags.
+	 * @return string
+	 */
+	private function apply_plain_text_rules( string $text ): string {
+		if ( ! is_array( $this->plain_search ) || ! is_array( $this->plain_replace ) ) {
+			return (string) preg_replace( $this->plain_search, $this->plain_replace, $text );
+		}
+
+		// preg_replace() pairs patterns and replacements by order, not by key.
+		$search    = array_values( $this->plain_search );
+		$replace   = array_values( $this->plain_replace );
+		$catch_all = array_search( self::PLAIN_TEXT_CATCH_ALL_RULE, $search, true );
+
+		if ( false === $catch_all || '' !== ( $replace[ $catch_all ] ?? '' ) ) {
+			return (string) preg_replace( $search, $replace, $text );
+		}
+
+		$text = (string) preg_replace( array_slice( $search, 0, $catch_all ), array_slice( $replace, 0, $catch_all ), $text );
+		$text = (string) preg_replace_callback(
+			self::PLAIN_TEXT_CATCH_ALL_RULE,
+			static function ( array $entity ): string {
+				// UTF-8 rather than the blog charset: html_entity_decode() warns on charsets it doesn't support.
+				$character = html_entity_decode( $entity[0], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+
+				// Entities that decode to control characters, such as &#10; or &#9;, are removed so they can't break or shift lines.
+				return ( $character === $entity[0] || preg_match( '/[\x00-\x1F\x7F]/', $character ) ) ? '' : $character;
+			},
+			$text
+		);
+
+		return (string) preg_replace( array_slice( $search, $catch_all + 1 ), array_slice( $replace, $catch_all + 1 ), $text );
 	}
 
 	/**
@@ -1327,12 +1386,20 @@ class WC_Email extends WC_Settings_API {
 		$placeholder_text  = sprintf( __( 'Available placeholders: %s', 'woocommerce' ), '<code>' . esc_html( implode( '</code>, <code>', array_keys( $this->placeholders ) ) ) . '</code>' );
 		$this->form_fields = array(
 			'enabled'            => array(
-				'title'   => __( 'Enable/Disable', 'woocommerce' ),
-				'type'    => 'checkbox',
-				'label'   => __( 'Enable this email notification', 'woocommerce' ),
-				'default' => 'yes',
+				'abilities' => array(
+					'read'  => true,
+					'write' => true,
+				),
+				'title'     => __( 'Enable/Disable', 'woocommerce' ),
+				'type'      => 'checkbox',
+				'label'     => __( 'Enable this email notification', 'woocommerce' ),
+				'default'   => 'yes',
 			),
 			'subject'            => array(
+				'abilities'   => array(
+					'read'  => true,
+					'write' => true,
+				),
 				'title'       => __( 'Subject', 'woocommerce' ),
 				'type'        => 'text',
 				'desc_tip'    => true,
@@ -1341,6 +1408,10 @@ class WC_Email extends WC_Settings_API {
 				'default'     => '',
 			),
 			'heading'            => array(
+				'abilities'   => array(
+					'read'  => true,
+					'write' => true,
+				),
 				'title'       => __( 'Email heading', 'woocommerce' ),
 				'type'        => 'text',
 				'desc_tip'    => true,
@@ -1349,6 +1420,10 @@ class WC_Email extends WC_Settings_API {
 				'default'     => '',
 			),
 			'additional_content' => array(
+				'abilities'   => array(
+					'read'  => true,
+					'write' => true,
+				),
 				'title'       => __( 'Additional content', 'woocommerce' ),
 				'description' => __( 'Text to appear below the main email content.', 'woocommerce' ) . ' ' . $placeholder_text,
 				'css'         => 'width:400px; height: 75px;',
@@ -1358,6 +1433,10 @@ class WC_Email extends WC_Settings_API {
 				'desc_tip'    => true,
 			),
 			'email_type'         => array(
+				'abilities'   => array(
+					'read'  => true,
+					'write' => true,
+				),
 				'title'       => __( 'Email type', 'woocommerce' ),
 				'type'        => 'select',
 				'description' => __( 'Choose which format of email to send.', 'woocommerce' ),
@@ -1861,7 +1940,7 @@ class WC_Email extends WC_Settings_API {
 	}
 
 	/**
-	 * Prevent lazy loading on attachment images in email context by adding skip classes.
+	 * Prevent lazy loading on attachment images in email context by removing web-only attributes and adding skip classes.
 	 * This is hooked into the wp_get_attachment_image_attributes filter.
 	 *
 	 * @param array $attributes The image attributes array.
@@ -1872,6 +1951,9 @@ class WC_Email extends WC_Settings_API {
 		if ( ! $this->sending ) {
 			return $attributes;
 		}
+
+		// Apple Mail does not load images marked loading="lazy", and the others do nothing in email.
+		unset( $attributes['loading'], $attributes['decoding'], $attributes['fetchpriority'], $attributes['srcset'], $attributes['sizes'] );
 
 		// Skip classes to prevent lazy loading plugins from applying lazy loading.
 		// These are the most common skip classes used by popular lazy loading plugins.

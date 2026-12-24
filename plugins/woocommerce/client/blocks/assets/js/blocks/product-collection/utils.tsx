@@ -35,12 +35,15 @@ import {
 	SetPreviewState,
 	ProductCollectionUIStatesInEditor,
 	CoreCollectionNames,
+	LayoutOptions,
 } from './types';
 import {
 	coreQueryPaginationBlockName,
 	DEFAULT_QUERY,
 	DEFAULT_ATTRIBUTES,
 	INNER_BLOCKS_TEMPLATE,
+	DEFAULT_CAROUSEL_COLUMNS,
+	MAX_CAROUSEL_COLUMNS,
 } from './constants';
 import blockJson from './block.json';
 import {
@@ -149,7 +152,7 @@ export function getDefaultValueOfInherit() {
 }
 
 /**
- * Add Product Collection block to the parent or ancestor array of the Core Pagination block.
+ * Add Product Collection block to the ancestor array of the Core Pagination block.
  * This enhancement allows the Core Pagination block to be available for the Product Collection block.
  */
 export const addProductCollectionToQueryPaginationParentOrAncestor = () => {
@@ -165,15 +168,6 @@ export const addProductCollectionToQueryPaginationParentOrAncestor = () => {
 				return {
 					...blockSettings,
 					ancestor: [ ...blockSettings.ancestor, blockJson.name ],
-				};
-			}
-
-			// Below condition is to support WP >=6.4 where Pagination specifies the parent.
-			// Can be removed when minimum WP version is set to 6.5 and higher.
-			if ( blockSettings?.parent ) {
-				return {
-					...blockSettings,
-					parent: [ ...blockSettings.parent, blockJson.name ],
 				};
 			}
 
@@ -496,8 +490,50 @@ export const getDefaultQueryForSettingsSection = (
 	pages: DEFAULT_QUERY.pages,
 } );
 
-export const getDefaultDisplayLayout = () =>
-	DEFAULT_ATTRIBUTES.displayLayout as ProductCollectionDisplayLayout;
+export const getDefaultDisplayLayout = (): Required<
+	Omit< ProductCollectionDisplayLayout, 'carouselColumns' >
+> =>
+	DEFAULT_ATTRIBUTES.displayLayout as Required<
+		Omit< ProductCollectionDisplayLayout, 'carouselColumns' >
+	>;
+
+/**
+ * Drop column settings the current layout does not use.
+ * Stack ignores `columns` and `shrinkColumns`, so those keys are left out of
+ * the attributes that get saved in the block comment.
+ * Carousel uses `carouselColumns` instead of `columns`.
+ */
+export function sanitizeDisplayLayout(
+	displayLayout?: Partial< ProductCollectionDisplayLayout > | null
+): ProductCollectionDisplayLayout {
+	if ( displayLayout?.type === LayoutOptions.STACK ) {
+		return { type: displayLayout.type };
+	}
+
+	if ( displayLayout?.type === LayoutOptions.CAROUSEL ) {
+		const carouselColumns =
+			typeof displayLayout?.carouselColumns === 'number' &&
+			Number.isFinite( displayLayout?.carouselColumns )
+				? displayLayout?.carouselColumns
+				: DEFAULT_CAROUSEL_COLUMNS;
+		return {
+			type: displayLayout.type,
+			carouselColumns: Math.min(
+				MAX_CAROUSEL_COLUMNS,
+				Math.max( 1, carouselColumns )
+			),
+			shrinkColumns: displayLayout?.shrinkColumns ?? true,
+		};
+	}
+
+	const defaults = getDefaultDisplayLayout();
+
+	return {
+		type: displayLayout?.type ?? defaults.type,
+		columns: displayLayout?.columns ?? defaults.columns,
+		shrinkColumns: displayLayout?.shrinkColumns ?? defaults.shrinkColumns,
+	};
+}
 
 export const getDefaultSettings = (
 	currentAttributes: ProductCollectionAttributes
@@ -585,7 +621,7 @@ export const useGetProduct = ( productId: number | undefined ) => {
 						productId
 					) ) as ProductResponseItem;
 					setProduct( fetchedProduct );
-				} catch ( error ) {
+				} catch {
 					setProduct( null );
 				} finally {
 					setIsLoading( false );

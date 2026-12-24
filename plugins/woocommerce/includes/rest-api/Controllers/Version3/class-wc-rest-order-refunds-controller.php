@@ -12,8 +12,8 @@ defined( 'ABSPATH' ) || exit;
 
 use Automattic\WooCommerce\Internal\RestApiParameterUtil;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
-use Automattic\WooCommerce\Internal\RestApi\Routes\V4\Refunds\DataUtils;
-use Automattic\WooCommerce\Internal\RestApi\Routes\V4\Refunds\Schema\RefundPreviewSchema;
+use Automattic\WooCommerce\Internal\RestApi\Refunds\DataUtils;
+use Automattic\WooCommerce\Internal\RestApi\Refunds\Schema\RefundPreviewSchema;
 use Automattic\WooCommerce\Utilities\MetaDataUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 
@@ -29,7 +29,7 @@ class WC_REST_Order_Refunds_Controller extends WC_REST_Order_Refunds_V2_Controll
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v3';
 
@@ -334,8 +334,8 @@ class WC_REST_Order_Refunds_Controller extends WC_REST_Order_Refunds_V2_Controll
 	 * Get the shared refund calculation engine.
 	 *
 	 * DataUtils is the calculation/validation engine shared with the wc/v4
-	 * refunds endpoints (the V4 segment in its namespace is historical); using
-	 * it here keeps wc/v3 and wc/v4 refund math identical.
+	 * refunds endpoints; using it here keeps wc/v3 and wc/v4 refund math
+	 * identical.
 	 *
 	 * @return DataUtils
 	 */
@@ -392,8 +392,8 @@ class WC_REST_Order_Refunds_Controller extends WC_REST_Order_Refunds_V2_Controll
 	 * @return WP_Error|WC_Data The prepared item, or WP_Error object on failure.
 	 */
 	protected function prepare_object_for_database( $request, $creating = false ) {
-		// The opt-in compute_totals mode routes through the shared wc/v4 refund
-		// calculation pipeline. It is a separate path so that requests without the
+		// The opt-in compute_totals mode routes through the shared refund engine
+		// (DataUtils). It is a separate path so that requests without the
 		// flag behave exactly as before, including degenerate forms such as
 		// quantity-only line items producing a 0.00 refund. The schema declares
 		// compute_totals as boolean with a false default, so the REST layer has
@@ -441,6 +441,9 @@ class WC_REST_Order_Refunds_Controller extends WC_REST_Order_Refunds_V2_Controll
 		);
 
 		if ( is_wp_error( $refund ) ) {
+			if ( 'woocommerce_refund_post_payment_error' === $refund->get_error_code() ) {
+				return $refund;
+			}
 			return new WP_Error( 'woocommerce_rest_cannot_create_order_refund', $refund->get_error_message(), 500 );
 		}
 
@@ -637,6 +640,9 @@ class WC_REST_Order_Refunds_Controller extends WC_REST_Order_Refunds_V2_Controll
 		// Same code and status as the legacy path above so a wc_create_refund
 		// failure looks identical to clients regardless of the compute_totals flag.
 		if ( is_wp_error( $refund ) ) {
+			if ( 'woocommerce_refund_post_payment_error' === $refund->get_error_code() ) {
+				return $refund;
+			}
 			return new WP_Error( 'woocommerce_rest_cannot_create_order_refund', $refund->get_error_message(), array( 'status' => 500 ) );
 		}
 

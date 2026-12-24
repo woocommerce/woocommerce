@@ -4,10 +4,14 @@
  *
  * Extensions create, update and read plans through explicit argument arrays: the engine records
  * the payloads it is given and interprets none of them. It checks integrity only (a
- * non-empty name, a registered status, object-shaped policies), then lets the plan's
- * owning extension validate the write through `woocommerce_subscriptions_engine_validate_plan`.
- * Any caller may read any plan; an update names the plan's owning extension and never
- * reaches a plan of another one (authorization is the caller's concern). Reads return
+ * non-empty name that fits its column, a registered status, object-shaped policies), then
+ * lets the plan's owning extension validate the write through `woocommerce_subscriptions_engine_validate_plan`.
+ * Delete removes a plan and its meta by id and owner: it checks only the owner and fires no
+ * validation hook.
+ * Any caller may read any plan. Every write names the expected owner (`extension_slug`), the
+ * plan's owning extension, also when acting for that extension, and never reaches a plan of
+ * another one: such a plan reads as missing. This guards against mistakes; it is not
+ * authorization (that is the caller's concern). Reads return
  * read-only {@see PlanView}s. The engine opens no transaction and keeps no cache.
  *
  * Plan policies are stored as given; the engine does not read them.
@@ -91,10 +95,11 @@ final class Plans {
 	 * (`woocommerce_subscriptions_engine_validate_plan`) arrive together.
 	 *
 	 * @param array<string, mixed> $args Plan fields: `extension_slug` (required, the owning
-	 *                                   extension), `name` (required, non-empty), `status` (a
-	 *                                   registered plan status, default `active`), and
-	 *                                   `billing_policy`, `pricing_policy`, `delivery_policy`
-	 *                                   (string-keyed arrays the owning extension interprets, or null).
+	 *                                   extension), `name` (required, non-empty, at most
+	 *                                   255 characters), `status` (a registered plan status,
+	 *                                   default `active`), and `billing_policy`,
+	 *                                   `pricing_policy`, `delivery_policy` (string-keyed
+	 *                                   arrays the owning extension interprets, or null).
 	 * @return PlanView The new plan, built from the written fields (no re-read).
 	 * @throws ValidationException If a required key is missing or a value is invalid (each error
 	 *                             with the engine code, `field` and `params`), or the owning extension
@@ -107,7 +112,10 @@ final class Plans {
 
 		$validator      = new ArgumentValidator();
 		$extension_slug = $validator->get_nullable_string( 'extension_slug', $filtered_args['extension_slug'] ?? null );
-		$fields         = self::get_plan_fields( $validator, $filtered_args + array( 'name' => '' ) );
+		if ( null !== $extension_slug && '' !== $extension_slug ) {
+			$validator->get_extension_slug( 'extension_slug', $extension_slug );
+		}
+		$fields = self::get_plan_fields( $validator, $filtered_args + array( 'name' => '' ) );
 		try {
 			$validator->throw_errors();
 		} catch ( InvalidInputException $e ) {
@@ -157,13 +165,14 @@ final class Plans {
 	 *                             with the engine code, `field` and `params`), or the owning extension
 	 *                             refuses the plan; entity and extension refusals arrive in one exception.
 	 * @throws RuntimeException If a validation callback throws (the callback's throwable is chained
-	 *                          as the previous exception) or the update fails (no previous exception).
+	 *                          as the previous exception), or the plan read or the update fails (no
+	 *                          previous exception).
 	 */
 	public static function update( int $plan_id, array $args ): ?PlanView {
 		$filtered_args = ArgumentFilter::filter_known_keys( __METHOD__, $args, self::PLAN_KEYS );
 
 		$validator      = new ArgumentValidator();
-		$extension_slug = $validator->get_non_empty_string( 'extension_slug', $filtered_args['extension_slug'] ?? null );
+		$extension_slug = $validator->get_extension_slug( 'extension_slug', $filtered_args['extension_slug'] ?? null );
 		$changes        = self::get_plan_fields( $validator, $filtered_args );
 		try {
 			$validator->throw_errors();
@@ -202,52 +211,91 @@ final class Plans {
 	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
 
 	/**
-	 * Add a meta value to a plan, like `add_post_meta()`. A key may hold several values.
-	 * The plan is not looked up: meta for an unknown plan id is a caller error.
+	 * Add a meta value to a plan of the given extension, like `add_post_meta()`. A key may hold
+	 * several values. A plan of another extension reads as missing.
 	 *
-	 * @param int    $plan_id Plan id.
-	 * @param string $key     Meta key.
-	 * @param mixed  $value   Meta value; serialized when not scalar.
-	 * @param bool   $unique  When true, add nothing if the key already exists. Advisory: checked
-	 *                        before the insert with no unique index, so concurrent adds can both write.
+	 * @param int    $plan_id        Plan id.
+	 * @param string $extension_slug The expected owner (the plan's owning extension).
+	 * @param string $key            Meta key.
+	 * @param mixed  $value          Meta value; serialized when not scalar.
+	 * @param bool   $unique         When true, add nothing if the key already exists. Advisory: no
+	 *                               unique index, so concurrent adds can both write.
 	 * @return int|null The meta row id; null when `$unique` and the key exists.
-	 * @throws InvalidArgumentException If `$key` is empty.
+	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
+	 * @throws InvalidArgumentException If no plan of that extension has the id.
+	 * @throws RuntimeException If the key cannot be stored, or a read or write fails.
 	 */
-	public static function add_meta( int $plan_id, string $key, $value, bool $unique = false ): ?int {
-		return ( new PlanRepository() )->add_meta( $plan_id, $key, $value, $unique );
+	public static function add_meta( int $plan_id, string $extension_slug, string $key, $value, bool $unique = false ): ?int {
+		self::assert_scope( $extension_slug, $key );
+
+		return ( new PlanRepository() )->add_meta( $plan_id, $extension_slug, $key, $value, $unique );
 	}
 
 	/**
-	 * Update a plan's meta values for `$key`, like `update_post_meta()`: adds the key
-	 * when absent, else rewrites every value, or only the values equal to `$prev_value`.
-	 * The absent-key check runs before the write with no unique index, so it is not a lock.
-	 * The plan is not looked up: meta for an unknown plan id is a caller error.
+	 * Update the meta values for `$key` of a plan of the given extension, like
+	 * `update_post_meta()`: adds the key when absent, else rewrites every value, or only the
+	 * values equal to `$prev_value`. A plan of another extension reads as missing.
 	 *
-	 * @param int    $plan_id    Plan id.
-	 * @param string $key        Meta key.
-	 * @param mixed  $value      New value; serialized when not scalar.
-	 * @param mixed  $prev_value Only update values equal to this; null updates all. Any other
-	 *                           value ('' and false included) matches literally.
+	 * @param int    $plan_id        Plan id.
+	 * @param string $extension_slug The expected owner (the plan's owning extension).
+	 * @param string $key            Meta key.
+	 * @param mixed  $value          New value; serialized when not scalar.
+	 * @param mixed  $prev_value     Only update values equal to this; null updates all. Any other
+	 *                               value ('' and false included) matches literally.
 	 * @return bool True when a value was added or changed; false when nothing changed.
-	 * @throws InvalidArgumentException If `$key` is empty.
+	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
+	 * @throws InvalidArgumentException If no plan of that extension has the id.
+	 * @throws RuntimeException If the key cannot be stored, or a read or write fails.
 	 */
-	public static function update_meta( int $plan_id, string $key, $value, $prev_value = null ): bool {
-		return ( new PlanRepository() )->update_meta( $plan_id, $key, $value, $prev_value );
+	public static function update_meta( int $plan_id, string $extension_slug, string $key, $value, $prev_value = null ): bool {
+		self::assert_scope( $extension_slug, $key );
+
+		return ( new PlanRepository() )->update_meta( $plan_id, $extension_slug, $key, $value, $prev_value );
 	}
 
 	/**
-	 * Delete a plan's meta values for `$key`, like `delete_post_meta()`.
+	 * Delete the meta values for `$key` of a plan of the given extension, like
+	 * `delete_post_meta()`. Unlike `delete_post_meta()`, the owner comes second: an old-shape
+	 * call `delete_meta( $id, $key, $value )` reads as owner `$key`, key `$value`, and is not safe.
 	 *
-	 * @param int    $plan_id Plan id.
-	 * @param string $key     Meta key.
-	 * @param mixed  $value   Only delete values equal to this; null deletes every value for the key.
-	 *                        Any other value ('' and false included) matches literally.
-	 * @return bool True when at least one value was deleted.
-	 * @throws InvalidArgumentException If `$key` is empty.
+	 * @param int    $plan_id        Plan id.
+	 * @param string $extension_slug The expected owner (the plan's owning extension).
+	 * @param string $key            Meta key.
+	 * @param mixed  $value          Only delete values equal to this; null deletes every value for the key.
+	 *                               Any other value ('' and false included) matches literally.
+	 * @return bool True when at least one value was deleted; false also when no plan of that extension has the id.
+	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
+	 * @throws RuntimeException If the delete fails.
 	 */
-	public static function delete_meta( int $plan_id, string $key, $value = null ): bool {
-		return ( new PlanRepository() )->delete_meta( $plan_id, $key, $value );
+	public static function delete_meta( int $plan_id, string $extension_slug, string $key, $value = null ): bool {
+		self::assert_scope( $extension_slug, $key );
+
+		return ( new PlanRepository() )->delete_meta( $plan_id, $extension_slug, $key, $value );
 	}
+
+	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
+	/**
+	 * Delete a plan of the given extension and all its meta. A plan of another extension reads
+	 * as missing. No hook fires.
+	 *
+	 * @param int    $plan_id        Plan id.
+	 * @param string $extension_slug The expected owner (the plan's owning extension).
+	 * @return bool True when the plan and its meta were removed; false when no plan of that extension has the id.
+	 * @throws ValidationException If `$extension_slug` is not a valid extension slug.
+	 * @throws RuntimeException If the delete fails.
+	 */
+	public static function delete( int $plan_id, string $extension_slug ): bool {
+		$validator = new ArgumentValidator();
+		$validator->get_extension_slug( 'extension_slug', $extension_slug );
+		try {
+			$validator->throw_errors();
+		} catch ( InvalidInputException $e ) {
+			throw ValidationException::from_core( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- from_core() escapes the message.
+		}
+
+		return ( new PlanRepository() )->delete( $plan_id, $extension_slug );
+	}
+	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
 
 	/**
 	 * Read plan meta (WordPress `get_post_meta()` semantics), oldest value first.
@@ -257,6 +305,7 @@ final class Plans {
 	 * @param bool   $single  With a key: return the first value only.
 	 * @return mixed Empty key: values grouped by key. Key + `$single`: the first value, or ''
 	 *               when absent. Key only: the list of values (`[]` when absent).
+	 * @throws RuntimeException If the read fails.
 	 */
 	public static function get_meta( int $plan_id, string $key = '', bool $single = false ) {
 		return ( new PlanRepository() )->get_meta( $plan_id, $key, $single );
@@ -267,6 +316,7 @@ final class Plans {
 	 *
 	 * @param int $plan_id Plan id.
 	 * @return PlanView|null The plan, or null when none exists.
+	 * @throws RuntimeException If the read fails.
 	 */
 	public static function get( int $plan_id ): ?PlanView {
 		$plan = ( new PlanRepository() )->find( $plan_id );
@@ -274,6 +324,7 @@ final class Plans {
 		return null === $plan ? null : PlanView::from_plan( $plan );
 	}
 
+	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
 	/**
 	 * List plans, oldest id first. Without args: every extension's plans in every status.
 	 *
@@ -284,8 +335,9 @@ final class Plans {
 	 * @param array<string, mixed> $args {
 	 *     Optional. Query args.
 	 *
-	 *     @type string|string[] $extension_slug Owning extension slug, or a list of them (duplicates are
-	 *                                           ignored; `any` is refused). Absent: every extension.
+	 *     @type string|string[] $extension_slug Owning extension slug, or a list of them, each 1-64 of
+	 *                                           `[a-z0-9_-]` (duplicates are ignored; `any` is refused).
+	 *                                           Absent: every extension.
 	 *     @type string|string[] $status         Plan status, or a list of them. Absent: every status.
 	 *     @type int[]           $ids            Only these plan ids: a list of positive integers (digit
 	 *                                           strings are cast). A non-list or a non-positive id throws.
@@ -294,8 +346,10 @@ final class Plans {
 	 * }
 	 * @return array<int, PlanView>
 	 * @throws ValidationException If a value is invalid, with every invalid value reported: an empty
-	 *                             or non-string slug or status, `any` as a slug, a non-positive or
+	 *                             or non-string slug or status, a slug that is not a valid extension
+	 *                             slug (1-64 of `[a-z0-9_-]`), `any` as a slug, a non-positive or
 	 *                             non-integer id or limit, a negative or non-integer offset.
+	 * @throws RuntimeException If the read fails.
 	 */
 	public static function list( array $args = array() ): array {
 		$filtered_args = ArgumentFilter::filter_known_keys( __METHOD__, $args, self::LIST_KEYS );
@@ -308,7 +362,20 @@ final class Plans {
 			'offset'  => $validator->get_non_negative_int( 'offset', $filtered_args['offset'] ?? 0 ),
 		);
 		if ( array_key_exists( 'extension_slug', $filtered_args ) ) {
-			$extension_slugs = array_values( array_unique( (array) $validator->get_string_list( 'extension_slug', $filtered_args['extension_slug'] ) ) );
+			$raw_slugs       = $filtered_args['extension_slug'];
+			$extension_slugs = (array) $validator->get_string_list( 'extension_slug', $raw_slugs );
+			if ( is_array( $raw_slugs ) && array_values( $raw_slugs ) === $raw_slugs ) {
+				// Each non-empty string item gets the format check even when another item failed the
+				// list check; empty and non-string items already carry that check's error.
+				foreach ( $raw_slugs as $index => $slug ) {
+					if ( is_string( $slug ) && '' !== $slug ) {
+						$validator->get_extension_slug( ArgumentValidator::get_item_field( 'extension_slug', $index ), $slug );
+					}
+				}
+			} elseif ( is_string( $raw_slugs ) && '' !== $raw_slugs ) {
+				$validator->get_extension_slug( 'extension_slug', $raw_slugs );
+			}
+			$extension_slugs = array_values( array_unique( $extension_slugs ) );
 			if ( in_array( 'any', $extension_slugs, true ) ) {
 				$validator->add(
 					new InvalidInputException(
@@ -338,6 +405,26 @@ final class Plans {
 			},
 			( new PlanRepository() )->query( $query )
 		);
+	}
+	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
+
+	/**
+	 * Check the positional scope arguments of a meta write, the expected owner and the key,
+	 * reporting every error at once.
+	 *
+	 * @param string $extension_slug The expected owner.
+	 * @param string $key            Meta key.
+	 * @throws ValidationException If the owner is not a valid extension slug, or the key is empty or too long.
+	 */
+	private static function assert_scope( string $extension_slug, string $key ): void {
+		$validator = new ArgumentValidator();
+		$validator->get_extension_slug( 'extension_slug', $extension_slug );
+		$validator->get_bounded_string( 'key', $key, ArgumentValidator::META_KEY_MAX_LENGTH );
+		try {
+			$validator->throw_errors();
+		} catch ( InvalidInputException $e ) {
+			throw ValidationException::from_core( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- from_core() escapes the message.
+		}
 	}
 
 	/**
@@ -470,10 +557,10 @@ final class Plans {
 			 * reported as a general 400; one with the code `rest_invalid_param` is reported
 			 * without its data.
 			 * The view is the would-be state after the write (its id is 0 on create) and is
-			 * read-only. It also fires when the engine refuses the plan itself (an empty name,
-			 * an unregistered status): validate your own payloads and do not rely on `name`,
-			 * `status` or `extension_slug` being valid. The engine's errors and yours are
-			 * reported together. A callback that throws fails the write as a server error.
+			 * read-only. It also fires when the engine refuses the plan itself (an empty or
+			 * over-long name, an unregistered status): validate your own payloads and do not
+			 * rely on `name`, `status` or `extension_slug` being valid. The engine's errors and
+			 * yours are reported together. A callback that throws fails the write as a server error.
 			 *
 			 * Changed with plans as records: `$plan` is a read-only {@see PlanView}. Earlier
 			 * engine versions passed the Core `Plan` entity; a callback still typed on `Plan`

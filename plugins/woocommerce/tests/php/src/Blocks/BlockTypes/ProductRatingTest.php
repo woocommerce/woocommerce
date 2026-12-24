@@ -43,7 +43,7 @@ class ProductRatingTest extends WC_Unit_Test_Case {
 
 			$product->set_reviews_allowed( $product_reviews_allowed );
 			$product->save();
-			\WC_Comments::clear_transients( $product->get_id() );
+			\WC_Comments::maybe_update_product_average_rating( $product->get_id() );
 			clean_post_cache( $product->get_id() );
 
 			$product = wc_get_product( $product->get_id() );
@@ -262,6 +262,26 @@ class ProductRatingTest extends WC_Unit_Test_Case {
 				}
 			}
 		}
+	}
+
+	/**
+	 * @testdox Product Rating adds its own text alignment class.
+	 */
+	public function test_render_adds_text_align_class(): void {
+		$product = $this->create_rated_product();
+		$parsed  = parse_blocks( '<!-- wp:woocommerce/product-rating {"textAlign":"center"} /-->' )[0];
+
+		$markup = ( new \WP_Block(
+			$parsed,
+			array(
+				'postId'  => $product->get_id(),
+				'queryId' => 1,
+			)
+		) )->render();
+
+		$wrapper = new \WP_HTML_Tag_Processor( $markup );
+		$this->assertTrue( $wrapper->next_tag(), 'Product Rating should render a wrapper element.' );
+		$this->assertTrue( $wrapper->has_class( 'has-text-align-center' ), 'The wrapper should carry the text alignment class.' );
 	}
 
 	/**

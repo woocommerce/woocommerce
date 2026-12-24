@@ -1,6 +1,69 @@
 /*global inlineEditPost, woocommerce_admin, woocommerce_quick_edit */
 jQuery(
 	function( $ ) {
+		const taxonomyScopes = [];
+
+		function init_bulk_edit_taxonomies() {
+			taxonomyScopes.length = 0;
+			const bulk_row = $( '#bulk-edit.inline-editor' );
+			const checkedProducts = $( '#the-list .check-column input[name="post[]"]:checked' );
+			if ( ! bulk_row.length || ! checkedProducts.length ) {
+				return;
+			}
+
+			[ 'product_cat', 'product_brand' ].forEach( function( taxonomy ) {
+				const list = $( 'ul.' + taxonomy + '-checklist', bulk_row );
+				const checkboxes = list.find( 'input[type="checkbox"]' );
+				if ( ! checkboxes.length ) {
+					return;
+				}
+
+				const taxonomy_field = 'wc_bulk_edit_taxonomies[' + taxonomy + ']';
+				const mixed_field = 'wc_bulk_edit_indeterminate[' + taxonomy + '][]';
+				list.find( 'input[name="' + taxonomy_field + '"], input[name="' + mixed_field + '"]' ).remove();
+				checkboxes.prop( 'checked', false ).prop( 'indeterminate', false ).removeAttr( 'aria-label' );
+
+				const categories = {};
+				let has_data = true;
+				checkedProducts.each( function() {
+					const id = $( this ).val();
+					const terms = $( '#' + taxonomy + '_' + id );
+					if ( ! terms.length ) {
+						has_data = false;
+						return;
+					}
+					const checked = terms.text().split( ',' );
+					checked.map( function( cid ) {
+						categories[ cid ] || ( categories[ cid ] = 0 );
+						categories[ cid ]++;
+					} );
+				} );
+				if ( ! has_data ) {
+					return;
+				}
+
+				checkboxes.each( function() {
+					if ( categories[ $( this ).val() ] == checkedProducts.length ) {
+						$( this ).prop( 'checked', true );
+					} else if ( categories[ $( this ).val() ] > 0 ) {
+						$( this ).prop( 'indeterminate', true );
+						if ( ! $( this ).parent().find( 'input[name="' + mixed_field + '"]' ).length ) {
+							const label = $( this ).parent().text();
+							$( this ).after( '<input type="hidden" name="' + mixed_field + '" value="' + $( this ).val() + '">' )
+								.attr( 'aria-label', label.trim() + ': ' + woocommerce_quick_edit.strings.some_products_have_term );
+						}
+					}
+				} );
+
+				$( 'input[name="tax_input[' + taxonomy + '][]"]:indeterminate', bulk_row ).on( 'change', function() {
+					$( this ).removeAttr( 'aria-label' ).parent().find( 'input[name="' + mixed_field + '"]' ).remove();
+				} );
+
+				const scope = $( '<input>', { type: 'hidden', name: taxonomy_field } ).insertAfter( checkboxes.first() );
+				taxonomyScopes.push( { scope, checkboxes, categories } );
+			} );
+		}
+
 		function init_sale_datepickers( $row ) {
 			if ( ! $.fn.datepicker ) {
 				return;
@@ -179,8 +242,23 @@ jQuery(
 				$( 'input.text', '.inline-edit-row' ).val( '' );
 				$( '#woocommerce-fields' ).find( 'select' ).prop( 'selectedIndex', 0 );
 				$( '#woocommerce-fields-bulk' ).find( '.inline-edit-group .change-input' ).hide();
+				init_bulk_edit_taxonomies();
 			}
 		);
+
+		$( '#posts-filter' ).on( 'submit', function() {
+			if ( ! this.querySelector( '#bulk-edit.inline-editor' ) ) {
+				return;
+			}
+
+			for ( const { scope, checkboxes, categories } of taxonomyScopes ) {
+				// Include checked terms and possible removals.
+				const seen = checkboxes.filter( function() {
+					return ! this.indeterminate && ( this.checked || categories[ this.value ] > 0 );
+				} ).map( function() { return this.value; } ).get().join( ',' );
+				scope.val( seen );
+			}
+		} );
 
 		$( '#wpbody' ).on(
 			'change',

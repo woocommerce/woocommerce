@@ -7,29 +7,36 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\AbilityDefinition;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
-use Automattic\WooCommerce\Utilities\OrderUtil;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderStatusPreviewTrait;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Registers the WooCommerce order update status ability.
+ * The WooCommerce order update status ability. It runs the steps of
+ * ActionableAbility. The validators see the new status in memory, and save() then changes it with
+ * WC_Order::update_status(), so its hooks run as on the order screen.
  */
-class OrderUpdateStatus extends AbstractDomainAbility implements AbilityDefinition {
+class OrderUpdateStatus extends ActionableAbility {
 
+	use DomainAbilityHelpers;
 	use OrderAbilityTrait;
+	use OrderStatusPreviewTrait;
 
 	/**
-	 * Get the ability name.
+	 * The new status and its note, while save() still has to change it.
 	 *
-	 * @return string
-	 *
-	 * @since 10.9.0
+	 * @var array{0: string, 1: string}|null
 	 */
-	public static function get_name(): string {
-		return 'woocommerce/order-update-status';
-	}
+	private ?array $pending_status = null;
+
+	/**
+	 * Ability name.
+	 */
+	public const ABILITY_NAME = 'woocommerce/order-update-status';
 
 	/**
 	 * Get the ability registration arguments.
@@ -46,9 +53,8 @@ class OrderUpdateStatus extends AbstractDomainAbility implements AbilityDefiniti
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
-			'input_schema'        => self::get_input_schema(),
+			'input_schema'        => self::build_input_schema(),
 			'output_schema'       => self::get_entity_output_schema( 'order', self::get_order_output_schema() ),
-			'execute_callback'    => array( __CLASS__, 'execute' ),
 			'permission_callback' => array( __CLASS__, 'can_edit_order' ),
 			'meta'                => array(
 				'show_in_rest' => true,
@@ -66,39 +72,37 @@ class OrderUpdateStatus extends AbstractDomainAbility implements AbilityDefiniti
 	}
 
 	/**
-	 * Update an order status.
+	 * Resource that the ability changes.
+	 *
+	 * @return string
+	 */
+	public function get_resource(): string {
+		return 'order';
+	}
+
+	/**
+	 * Load the order to change.
 	 *
 	 * @param array $input Ability input.
-	 * @return array|\WP_Error
-	 *
-	 * @since 10.9.0
+	 * @return \WC_Order|\WP_Error
 	 */
-	public static function execute( array $input ) {
-		$order = self::get_order_from_input( $input );
+	public function load( array $input ) {
+		return self::get_order_from_input( $input );
+	}
 
-		if ( is_wp_error( $order ) ) {
-			return $order;
-		}
+	/**
+	 * Check the new status, and show it to the fields and the validators with the feature on. With the feature off, change
+	 * it with WC_Order::update_status(), which also saves, so save() does nothing.
+	 *
+	 * @param \WC_Order $subject Order.
+	 * @param array     $input   Ability input.
+	 * @return null|\WP_Error
+	 */
+	public function change( $subject, array $input ) {
+		$this->pending_status = null;
+		$status               = $input['status'];
 
-		if ( empty( $input['status'] ) ) {
-			return new \WP_Error(
-				'woocommerce_order_status_required',
-				__( 'Order status is required.', 'woocommerce' ),
-				array( 'status' => 400 )
-			);
-		}
-
-		$status = OrderUtil::remove_status_prefix( sanitize_key( $input['status'] ) );
-
-		if ( ! in_array( $status, self::get_query_order_status_slugs(), true ) ) {
-			return new \WP_Error(
-				'woocommerce_order_status_invalid',
-				__( 'Order status is invalid.', 'woocommerce' ),
-				array( 'status' => 400 )
-			);
-		}
-
-		if ( $status === $order->get_status() ) {
+		if ( $status === $subject->get_status() ) {
 			return new \WP_Error(
 				'woocommerce_order_status_unchanged',
 				__(
@@ -109,7 +113,7 @@ class OrderUpdateStatus extends AbstractDomainAbility implements AbilityDefiniti
 			);
 		}
 
-		if ( ! $order->is_valid_status( $status ) ) {
+		if ( ! $subject->is_valid_status( $status ) ) {
 			return new \WP_Error(
 				'woocommerce_order_status_invalid',
 				/* translators: %s: order status slug. */
@@ -118,31 +122,59 @@ class OrderUpdateStatus extends AbstractDomainAbility implements AbilityDefiniti
 			);
 		}
 
-		try {
-			$updated = $order->update_status(
-				$status,
-				isset( $input['note'] ) ? wp_kses_post( $input['note'] ) : '',
-				true
-			);
-		} catch ( \Exception $e ) {
-			return new \WP_Error(
-				'woocommerce_order_status_update_failed',
-				$e->getMessage(),
-				array( 'status' => 400 )
-			);
+		if ( ! ExtensibleAbilitiesRuntime::is_enabled() ) {
+			return self::update_status( $subject, $status, self::get_note( $input ), true );
 		}
 
-		if ( ! $updated ) {
-			return new \WP_Error(
-				'woocommerce_order_status_update_failed',
-				__( 'Failed to update order status.', 'woocommerce' ),
-				array( 'status' => 500 )
-			);
+		$this->pending_status = array( $status, self::get_note( $input ) );
+		self::preview_status( $subject, $status );
+		return null;
+	}
+
+	/**
+	 * Drop the preview, so save() changes it with its hooks to the status that the validators saw.
+	 *
+	 * @param object $subject Order.
+	 */
+	protected function after_validators( $subject ): void {
+		if ( null !== $this->pending_status && $subject instanceof \WC_Order ) {
+			$this->pending_status[0] = self::end_status_preview( $subject );
+		}
+	}
+
+	/**
+	 * Change the status and save the order. With the feature off, change() already did.
+	 *
+	 * @param \WC_Order $subject Order.
+	 * @return null|\WP_Error
+	 */
+	public function save( $subject ) {
+		return null === $this->pending_status ? null : self::update_status( $subject, $this->pending_status[0], $this->pending_status[1], true );
+	}
+
+	/**
+	 * The ability output for the saved order.
+	 *
+	 * @param \WC_Order $subject Saved order.
+	 * @return array|\WP_Error
+	 */
+	public function prepare_response( $subject ) {
+		$order = self::format_saved_order_for_response( $subject );
+		if ( is_wp_error( $order ) ) {
+			return $order;
 		}
 
-		return array(
-			'order' => self::format_order_for_response( $order, false ),
-		);
+		return array( 'order' => $order );
+	}
+
+	/**
+	 * Get the status change note from the input.
+	 *
+	 * @param array $input Ability input.
+	 * @return string
+	 */
+	private static function get_note( array $input ): string {
+		return isset( $input['note'] ) ? wp_kses_post( $input['note'] ) : '';
 	}
 
 	/**
@@ -150,7 +182,7 @@ class OrderUpdateStatus extends AbstractDomainAbility implements AbilityDefiniti
 	 *
 	 * @return array
 	 */
-	private static function get_input_schema(): array {
+	private static function build_input_schema(): array {
 		return array(
 			'type'                 => 'object',
 			'properties'           => array(

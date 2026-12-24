@@ -46,18 +46,6 @@ class AbilitiesApiIntegrationTest extends \WC_REST_Unit_Test_Case {
 	private $original_init_action_count;
 
 	/**
-	 * Check if Abilities API is in WordPress core.
-	 *
-	 * WordPress 6.9+ has the Abilities API in core with different class names than the vendor package.
-	 * We detect this by checking for the core class name (plural "Categories" instead of singular "Category").
-	 *
-	 * @return bool True if Abilities API is in core, false if using vendor package.
-	 */
-	private function are_abilities_in_wp_core(): bool {
-		return class_exists( 'WP_Ability_Categories_Registry' );
-	}
-
-	/**
 	 * Set up before each test
 	 */
 	public function setUp(): void {
@@ -67,30 +55,11 @@ class AbilitiesApiIntegrationTest extends \WC_REST_Unit_Test_Case {
 		$this->abilities_categories_init_action = 'wp_abilities_api_categories_init';
 		$this->category_registry_class          = 'WP_Ability_Categories_Registry';
 
-		// WordPress 6.9+ requires did_action('init') to return truthy before abilities API can be used.
-		// Save the original value and set to 1. Doesn't hurt pre-6.9 versions.
+		// The Abilities API requires did_action('init') to return truthy before it can be used.
 		$this->original_init_action_count = $wp_actions['init'] ?? null;
 		$wp_actions['init']               = 1; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 
 		parent::setUp();
-
-		// Ensure Abilities API REST routes are registered if needed.
-		if ( function_exists( 'wp_register_ability' ) && class_exists( 'WP_REST_Abilities_Init' ) ) {
-			$routes = $this->server->get_routes();
-
-			// Check if any Abilities API routes are already registered.
-			$has_abilities_routes = false;
-			foreach ( $routes as $route => $handlers ) {
-				if ( strpos( $route, '/wp-abilities/v1/' ) === 0 ) {
-					$has_abilities_routes = true;
-					break;
-				}
-			}
-
-			if ( ! $has_abilities_routes ) {
-				\WP_REST_Abilities_Init::register_routes( $this->server );
-			}
-		}
 	}
 
 	/**
@@ -108,7 +77,7 @@ class AbilitiesApiIntegrationTest extends \WC_REST_Unit_Test_Case {
 		// Clean up test category.
 		$this->cleanup_category( 'test' );
 
-		// Reset abilities registry singleton to allow fresh abilities_api_init in next test.
+		// Reset abilities registry singleton to allow fresh wp_abilities_api_init in next test.
 		if ( class_exists( 'WP_Abilities_Registry' ) ) {
 			$reflection        = new \ReflectionClass( 'WP_Abilities_Registry' );
 			$instance_property = $reflection->getProperty( 'instance' );
@@ -381,14 +350,6 @@ class AbilitiesApiIntegrationTest extends \WC_REST_Unit_Test_Case {
 	 * @group abilities-api
 	 */
 	public function test_rest_endpoints_are_registered() {
-		// WordPress 6.9+ uses core controllers with different namespace, earlier versions use vendor package.
-		$are_abilities_in_wp_core = $this->are_abilities_in_wp_core();
-		if ( $are_abilities_in_wp_core ) {
-			$this->assertTrue( class_exists( 'WP_REST_Abilities_V1_List_Controller' ), 'WordPress 6.9+ should have WP_REST_Abilities_V1_List_Controller class' );
-		} else {
-			$this->assertTrue( class_exists( '\WP_REST_Abilities_Init' ), 'Bootstrap should load WP_REST_Abilities_Init class' );
-		}
-
 		$list_endpoint = '/wp-abilities/v1/abilities';
 		$run_endpoint  = '/wp-abilities/v1/abilities/(?P<name>[a-zA-Z0-9\\-\\/]+?)/run';
 
@@ -402,11 +363,11 @@ class AbilitiesApiIntegrationTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * Test fetching abilities via REST API.
+	 * @testdox The REST list includes registered abilities on whichever page they land.
 	 *
 	 * @group abilities-api
 	 */
-	public function test_rest_fetch_abilities() {
+	public function test_rest_fetch_abilities(): void {
 		$ability_id_1                 = 'woocommerce-test/rest-fetch-1';
 		$ability_id_2                 = 'woocommerce-test/rest-fetch-2';
 		$this->registered_abilities[] = $ability_id_1;
@@ -472,29 +433,38 @@ class AbilitiesApiIntegrationTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 
-		// Create REST request.
 		$list_endpoint = '/wp-abilities/v1/abilities';
-		$request       = new \WP_REST_Request( 'GET', $list_endpoint );
 		// Set up authentication for admin user.
 		wp_set_current_user( 1 );
-		$response = $this->server->dispatch( $request );
 
-		$this->assertEquals( 200, $response->get_status(), 'REST API should return 200 status' );
-
-		$data = $response->get_data();
-		$this->assertIsArray( $data, 'Response should be an array' );
-
-		// Find our test abilities in the response.
+		// The test abilities register last, so walk every page rather than depend on how many Core registers.
 		$found_abilities = array();
-		foreach ( $data as $ability_data ) {
-			if ( isset( $ability_data['name'] ) && in_array( $ability_data['name'], array( $ability_id_1, $ability_id_2 ), true ) ) {
-				$found_abilities[] = $ability_data['name'];
+		$page            = 1;
+		do {
+			$request = new \WP_REST_Request( 'GET', $list_endpoint );
+			$request->set_param( 'page', $page );
+			$response = $this->server->dispatch( $request );
 
-				// Verify ability structure.
-				$this->assertArrayHasKey( 'label', $ability_data, 'Ability should have label' );
-				$this->assertArrayHasKey( 'description', $ability_data, 'Ability should have description' );
+			$this->assertEquals( 200, $response->get_status(), 'REST API should return 200 status' );
+
+			$data = $response->get_data();
+			$this->assertIsArray( $data, 'Response should be an array' );
+
+			foreach ( $data as $ability_data ) {
+				if ( isset( $ability_data['name'] ) && in_array( $ability_data['name'], array( $ability_id_1, $ability_id_2 ), true ) ) {
+					$found_abilities[] = $ability_data['name'];
+
+					// Verify ability structure.
+					$this->assertArrayHasKey( 'label', $ability_data, 'Ability should have label' );
+					$this->assertArrayHasKey( 'description', $ability_data, 'Ability should have description' );
+				}
 			}
-		}
+
+			$headers = $response->get_headers();
+			$this->assertArrayHasKey( 'X-WP-TotalPages', $headers, 'Response should report its page count' );
+			$total_pages = (int) $headers['X-WP-TotalPages'];
+			++$page;
+		} while ( $page <= $total_pages );
 
 		$this->assertCount( 2, $found_abilities, 'Should find both test abilities in REST response' );
 		$this->assertContains( $ability_id_1, $found_abilities, 'First test ability should be in REST response' );
@@ -690,9 +660,7 @@ class AbilitiesApiIntegrationTest extends \WC_REST_Unit_Test_Case {
 	 * @param string $ability_id The ability ID to clean up.
 	 */
 	private function cleanup_ability( $ability_id ) {
-		if ( function_exists( 'wp_unregister_ability' ) ) {
-			wp_unregister_ability( $ability_id );
-		}
+		wp_unregister_ability( $ability_id );
 	}
 
 	/**
@@ -701,8 +669,6 @@ class AbilitiesApiIntegrationTest extends \WC_REST_Unit_Test_Case {
 	 * @param string $category_id The category ID to clean up.
 	 */
 	private function cleanup_category( $category_id ) {
-		if ( function_exists( 'wp_unregister_ability_category' ) ) {
-			wp_unregister_ability_category( $category_id );
-		}
+		wp_unregister_ability_category( $category_id );
 	}
 }

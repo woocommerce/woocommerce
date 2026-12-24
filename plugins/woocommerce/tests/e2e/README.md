@@ -160,6 +160,54 @@ If you need to create a new pre-defined environment, you can follow these steps:
 > Creating an environment directory starting with `_local` will make it ignored by git, so you can store your local environment configurations without worrying about accidentally committing them.
 > Example: _local_my-own-jn-testing-site
 
+### QIT environment
+
+`tests/e2e/envs/qit` builds the `woocommerce/core-e2e-tests` and `woocommerce/core-api-tests` test packages that [QIT](https://qit.woo.com/) runs against extensions. The WooCommerce team maintains it: the spec lists, the mu-plugins, the runner and the package manifests.
+
+- `e2e-specs.txt` and `api-specs.txt` list the specs each package runs, one path per line, relative to `tests/e2e`. A spec runs on QIT only when it is in a list. The packages copy the listed specs unchanged.
+- `playwright.config.ts` defines the `qit-e2e` and `qit-api` projects from those lists. It excludes tests tagged `@skip-on-qit` (`tags.SKIP_ON_QIT`) or `@skip-on-external-env`.
+- `bin/run-playwright.php` is what QIT runs. It maps the QIT site's URL and admin credentials to `BASE_URL`, `ADMIN_USER` and `ADMIN_PASSWORD`, and sets `IS_QIT=true`.
+- With `IS_QIT=true`, `wpCLI()` sends commands to the site's REST bridge (`mu-plugins/wp-cli-bridge.php`) instead of `wp-env`, because QIT sites have no `wp-env`. The bridge supports only the commands the listed specs use and rejects any other.
+
+Tag a test `@skip-on-qit` when it is in a listed spec but can't pass on a QIT site, for example because it needs a WP-CLI command the bridge doesn't support or a site set up the way `wp-env` sets it up. When you add a spec to a list, check that its `wpCLI()` calls are ones the bridge supports, and add any it needs. Tag a test that uses `setFilterValue()` (`utils/filters.ts`) too: QIT sites don't read the `e2e-filters` cookie, so its filters wouldn't take effect.
+
+To check which tests a list selects, against the local E2E environment (there is no `env-setup.sh`, so pass `-x`):
+
+```bash
+pnpm test:e2e:with-env -x qit --project=qit-e2e --list
+```
+
+To build both packages from this branch into a directory, from `plugins/woocommerce`:
+
+```bash
+node tests/e2e/envs/qit/build-packages.mjs "$(mktemp -d)"
+```
+
+The build fails before copying anything if a list has a blank, repeated or missing entry, or a path outside `tests/`.
+
+The `QIT test packages` workflow (`.github/workflows/qit-test-packages.yml`) builds both packages, checks their manifests with the QIT CLI's parser and zips them on every pull request that touches the files they are built from. In `woocommerce/woocommerce` it also publishes them: both zips under each label in turn, then `package:show` must return each zip's checksum, and the run stops at the first failure.
+
+- Each time the `Nightly builds` workflow succeeds, `trunk` publishes `nightly` from the commit that run built, which it records in its `nightly-commit-<attempt>` artifact. When it fails or doesn't run, `nightly` stays where it is.
+- A push to `release/x.y` publishes `x.y-rc-<7-character commit SHA>`, and `x.y` too until the line has its first final tag `x.y.0`: QIT resolves a beta or RC store to `x.y`, and falls back to `nightly` while no `x.y` exists. A push that is no longer the branch head when its publish starts skips its label.
+- Publishing a GitHub release for the tag `x.y.z` moves `x.y`, and `latest` too when x.y is the line of the stable version on WordPress.org. Beta and RC releases publish nothing themselves.
+
+A manual run on `trunk`, a release branch or a release tag publishes the same labels; on `trunk` it builds the commit `Nightly builds` recorded last. Publishes from release branches and tags wait for each other in one queue, and `nightly` publishes in another. The publish job works out the labels when it starts. A commit that is no longer the latest successful nightly's, a tag that is no longer the newest of its line, or a release branch commit that is no longer the branch head publishes nothing, so a re-run never moves a label back.
+
+QIT runs a store on 11.5.2 against the `11.5` tests, so once the line has a final tag they follow its last release tag, not fixes still on the release branch. When a release of a new line is published before the stable tag moves to that line, `latest` stays on the previous line and the run says so. When `Release: Update stable tag` moves the stable tag to a new line whose release is already published, it starts a run from that line's newest release tag, which moves `latest`. A release published after the stable tag moves `latest` from its own run.
+
+The workflow alerts Slack #qit when a build or publish from `trunk`, a release branch or a tag fails or is cancelled, and when a `Nightly builds` run on `trunk` doesn't succeed. `Release: Update stable tag` alerts there too when it moves the stable tag but doesn't start the run a new stable line needs, or fails before it knows whether one is needed. Nothing alerts for a nightly, a release branch push or a published release whose run GitHub never creates, for example because the workflow is disabled. Both alerts need the `QIT_SLACK_CHANNEL` repository secret, with the channel's ID, and the bot behind `E2E_SLACK_TOKEN` must be able to post in that channel. Otherwise the alert's Slack step fails.
+
+When a later run publishes `nightly` from `trunk`, it replies in the thread of each `trunk` alert it fixes. The alert for a `Nightly builds` run that left no record of its commit, as when its build fails, stays open until a nightly that started after it is published. Each alert is kept as a `qit-nightly-alert-<nightly>-<timestamp>` artifact, with the `Nightly builds` run and attempt that led to it (or `manual`) and its Slack timestamp, and the answered ones in `qit-nightly-closed-alerts-<attempt>`; if the second isn't uploaded, or is deleted, its alerts are answered again. To retry a run, use "Re-run failed jobs": "Re-run all jobs" can drop the artifacts of the run's earlier attempts, so its own alert gets no reply and the ones it answered can be answered again. If a reply fails, the publish still succeeds and the next one tries again, for alerts of the last 31 days. Alerts from release branches, tags and `Release: Update stable tag` get no reply.
+
+CI publishes nothing for a line below `VERSION_FLOOR` in `ci/labels.mjs`. Raise it when QIT stops running an older line from these packages.
+
+Run the packaging tests from `plugins/woocommerce`. The manifest tests need a checkout of [the QIT CLI](https://github.com/woocommerce/qit-cli) at the commit the workflow pins, with `composer install --no-dev` run in its `src/`. Without `QIT_CLI_SRC` they are skipped, or fail when `CI` is set.
+
+```bash
+QIT_CLI_SRC=/path/to/qit-cli/src node --test tests/e2e/envs/qit/ci/*.test.mjs
+vendor/bin/phpunit --no-configuration tests/e2e/envs/qit/tests/RunPlaywrightTest.php
+```
+
 ## Writing e2e tests
 
 There are no hard rules for writing tests, but use your common sense when it comes to code duplication and layers of
@@ -231,11 +279,12 @@ How a helper is wired up depends on when it needs to be active:
     - `woocommerce-e2e-test-helper` — the general-purpose helper bundle, covering four concerns in one plugin:
         - **Filter setter** — registers WordPress filters from an `e2e-filters` cookie so tests can override filtered values on the fly.
         - **Process waiting actions** — runs the Action Scheduler queue synchronously when a request carries the `?process-waiting-actions` query param (used by the analytics suite so order data lands in reports immediately).
-        - **Test helper REST API** — endpoints (`e2e-feature-flags`, `e2e-options`, `e2e-environment`, `e2e-theme`) for toggling feature flags, setting/deleting options, reading environment info and switching themes during a test.
+        - **Test helper REST API** — endpoints (`e2e-feature-flags`, `e2e-options`, `e2e-theme`) for toggling feature flags, setting/deleting options and switching themes during a test.
         - **Timing overrides** — fixed filters removing production delays and throttles that only slow tests down or make them flaky: WordPress' comment flood protection, and the 1-minute wait before the first Back in Stock Notifications batch. Unconditional rather than cookie-driven, because they must also apply to REST requests made outside the browser.
     - `wc-email-template-sync-test-helper` — see below (email template sync fixtures for RSM-146).
 - **Per-test block plugins** live in `tests/e2e/test-plugins/blocks/`, mounted (not auto-activated) via the `woocommerce-blocks-test-plugins` mapping. They change store behavior, so they must not act for every test.
     - The plugins in `COOKIE_GATED_TEST_PLUGINS` (`utils/blocks/test-plugins.ts`) are activated once by `blocks setup`. Each one acts only on requests that send a cookie named after its slug. A spec turns one on for its own browser context with `enableTestPlugin( context, '<plugin>' )`, so the spec can run in `blocks-parallel`.
+    - To change a store option for one spec, call `overrideOptions( context, { <option>: <value> } )` instead of writing the option. The `option-override` plugin then changes the option only for that browser context. Add new options to the allowed list in `option-override.php`.
     - The other plugins are activated and deactivated by the spec that needs them (e.g. `wp plugin activate woocommerce-blocks-test-plugins/<file>.php`). Specs that do this are serial, because the plugin acts for all workers and `activatePlugin` races other specs on the `active_plugins` option.
 
 `woocommerce-cleanup` also lives under `test-plugins/`, but it is **not** in the wp-env `plugins` array — it's an on-demand site-reset tool installed only by the external (non-wp-env) setup path, `bin/test-env-setup-external.sh`.
@@ -263,15 +312,16 @@ To run the full suite (the PR-tier plus nightly-only scenarios):
 pnpm test:e2e:email-update-propagation:nightly
 ```
 
-In CI, the full suite runs as part of the existing "Core e2e tests" job — no separate workflow entry is required.
+In CI, the full suite runs as part of the existing "E2E tests: parallel" jobs — no separate workflow entry is required.
 
 ## Test reports
 
-The tests would generate three kinds of reports after the run:
+The tests generate these reports after the run:
 
-- A Playwright HTML report.
 - A Playwright JSON report.
-- Allure results.
+- A [CTRF](https://ctrf.io/) JSON report.
+- A Playwright HTML report, on local runs only.
+- A JUnit report, in CI only.
 
 By default, they are saved inside the `test-results` folder.
 
@@ -288,45 +338,6 @@ pnpm exec playwright show-report tests/e2e/test-results/playwright-report
 
 For more details about the Playwright HTML report, see
 their [HTML Reporter](https://playwright.dev/docs/test-reporters#html-reporter) documentation.
-
-### Viewing the Allure report
-
-This assumes that you're already familiar with reports generated by
-the [Allure Framework](https://github.com/allure-framework), particularly:
-
-- What the `allure-results` and `allure-report` folders are, and how they're different from each other.
-- Allure commands like `allure generate` and `allure open`.
-
-Use the `allure generate` command to generate an HTML report from the `allure-results` directory created at the end of
-the test run. Then, use the `allure open` command to open it on your browser. For example, assuming that:
-
-- You're at the root of the WooCommerce monorepo
-- You want to generate the `allure-report` folder in `plugins/woocommerce/tests/e2e/test-results`
-
-Then you would need to use the following commands:
-
-```bash
-pnpm exec allure generate --clean plugins/woocommerce/tests/e2e/test-results/allure-results --output plugins/woocommerce/tests/e2e/test-results/allure-report
-pnpm exec allure open plugins/woocommerce/tests/e2e/test-results/allure-report
-```
-
-A browser window should open the Allure report.
-
-If you're on [WSL](https://learn.microsoft.com/en-us/windows/wsl/about) however, you might get this message right after
-running the `allure open` command:
-
-```bash
-Starting web server...
-2022-12-09 18:52:01.323:INFO::main: Logging initialized @286ms to org.eclipse.jetty.util.log.StdErrLog
-Can not open browser because this capability is not supported on your platform. You can use the link below to open the report manually.
-Server started at <http://127.0.1.1:38917/>. Press <Ctrl+C> to exit
-```
-
-In this case, take note of the port number (38917 in the example above) and then use it to navigate to localhost. Taking
-the example above, you should be able to view the Allure report on localhost:38917 in your browser.
-
-To know more about the `allure-playwright` integration, see
-their [GitHub documentation](https://github.com/allure-framework/allure-js/tree/master/packages/allure-playwright).
 
 ## Debugging tests
 

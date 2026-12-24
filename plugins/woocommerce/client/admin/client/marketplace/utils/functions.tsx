@@ -178,6 +178,8 @@ async function fetchSearchResults(
 								product.billing_period_interval,
 							currency: product.currency,
 							hasQualityBadge: product.has_quality_badge ?? false,
+							freeTrialLengthDays:
+								product.free_trial_length_days ?? null,
 						};
 					}
 				);
@@ -334,6 +336,23 @@ function setProductAutoUpdate(
 	} );
 }
 
+/**
+ * Ask the store for the WooCommerce.com link where the admin can review a subscribed product.
+ */
+function getReviewUrl( subscription: Subscription ): Promise< string > {
+	const data = new URLSearchParams();
+	data.append( 'product_key', subscription.product_key );
+
+	return apiFetch< { url: string } >( {
+		path: '/wc/v3/marketplace/subscriptions/review-url',
+		method: 'POST',
+		headers: {
+			'Content-Type': 'application/x-www-form-urlencoded',
+		},
+		body: data,
+	} ).then( ( response ) => response.url );
+}
+
 function disconnectProduct( subscription: Subscription ): Promise< void > {
 	if ( subscription.active === false ) {
 		return Promise.resolve();
@@ -380,6 +399,9 @@ const getWpAjaxErrorData = ( error: unknown ): WpAjaxError[ 'data' ] => {
 
 /** Core's error code for a package that needs a newer PHP than the site runs. */
 const PHP_REQUIREMENT_ERROR_CODE = 'incompatible_php_required_version';
+
+/** WooCommerce's error code for an update that needs a newer WooCommerce than the store runs. */
+const WC_REQUIREMENT_ERROR_CODE = 'incompatible_wc_required_version';
 
 function wpAjax(
 	action: string,
@@ -501,7 +523,8 @@ function addNotice(
 	status?: NoticeStatus,
 	options?: Partial< NoticeOptions >
 ) {
-	if ( status === NoticeStatus.Error ) {
+	// Success notices are snackbars; the others stay on the page until dismissed.
+	if ( status && status !== NoticeStatus.Success ) {
 		void dispatch( noticeStore ).addNotice(
 			productKey,
 			message,
@@ -550,27 +573,47 @@ const getRefreshErrorMessage = ( error: unknown ): string => {
 };
 
 /**
- * Build the notice for a failed My Subscriptions update, explaining WordPress and PHP requirement failures by error code.
+ * Build the notice for an install or update that failed because the extension needs a newer WordPress, PHP or WooCommerce.
+ *
+ * @param operation       Whether an install or an update failed.
+ * @param productName     The extension's name.
+ * @param error           The error the install or update failed with.
+ * @param requiredVersion The version the extension needs, when known.
+ * @return The notice, or null when the failure is for another reason.
  */
-const getUpdateErrorNotice = (
+const getRequirementErrorNotice = (
+	operation: 'install' | 'update',
 	productName: string,
 	error: unknown,
-	onRetry: () => void
-): { message: string; actions: NoticeAction[] } => {
-	const { message: wpMessage, code } = getWpAjaxErrorData( error );
+	requiredVersion = ''
+): { message: string; actions: NoticeAction[] } | null => {
+	const { code } = getWpAjaxErrorData( error );
 	const wccomSettings = getAdminSetting( 'wccomHelper', {} );
 
+	const isInstall = operation === 'install';
+
 	switch ( code ) {
-		case 'incompatible_wp_required_version':
+		case 'incompatible_wp_required_version': {
+			const message = isInstall
+				? sprintf(
+						// translators: %s is the product name.
+						__(
+							'%s couldn’t be installed. It requires a newer version of WordPress.',
+							'woocommerce'
+						),
+						productName
+					)
+				: sprintf(
+						// translators: %s is the product name.
+						__(
+							'%s couldn’t be updated. This version requires a newer version of WordPress.',
+							'woocommerce'
+						),
+						productName
+					);
+
 			return {
-				message: sprintf(
-					// translators: %s is the product name.
-					__(
-						'%s couldn’t be updated. This version requires a newer version of WordPress.',
-						'woocommerce'
-					),
-					productName
-				),
+				message,
 				actions: wccomSettings.updateCoreUrl
 					? [
 							{
@@ -580,16 +623,28 @@ const getUpdateErrorNotice = (
 						]
 					: [],
 			};
-		case PHP_REQUIREMENT_ERROR_CODE:
+		}
+		case PHP_REQUIREMENT_ERROR_CODE: {
+			const message = isInstall
+				? sprintf(
+						// translators: %s is the product name.
+						__(
+							'%s couldn’t be installed. It requires a newer version of PHP.',
+							'woocommerce'
+						),
+						productName
+					)
+				: sprintf(
+						// translators: %s is the product name.
+						__(
+							'%s couldn’t be updated. This version requires a newer version of PHP.',
+							'woocommerce'
+						),
+						productName
+					);
+
 			return {
-				message: sprintf(
-					// translators: %s is the product name.
-					__(
-						'%s couldn’t be updated. This version requires a newer version of PHP.',
-						'woocommerce'
-					),
-					productName
-				),
+				message,
 				actions: wccomSettings.updatePhpUrl
 					? [
 							{
@@ -600,7 +655,68 @@ const getUpdateErrorNotice = (
 						]
 					: [],
 			};
+		}
+		// Only updates check this requirement.
+		case WC_REQUIREMENT_ERROR_CODE: {
+			const message = requiredVersion
+				? sprintf(
+						// translators: %1$s is the product name, %2$s is the WooCommerce version it needs.
+						__(
+							'%1$s couldn’t be updated. This version requires WooCommerce %2$s or later.',
+							'woocommerce'
+						),
+						productName,
+						requiredVersion
+					)
+				: sprintf(
+						// translators: %s is the product name.
+						__(
+							'%s couldn’t be updated. This version requires a newer version of WooCommerce.',
+							'woocommerce'
+						),
+						productName
+					);
+
+			return {
+				message,
+				actions: wccomSettings.updatePluginsUrl
+					? [
+							{
+								label: __(
+									'Update WooCommerce',
+									'woocommerce'
+								),
+								url: wccomSettings.updatePluginsUrl,
+							},
+						]
+					: [],
+			};
+		}
 	}
+
+	return null;
+};
+
+/**
+ * Build the notice for a failed My Subscriptions update, explaining WordPress, PHP and WooCommerce requirement failures by error code.
+ */
+const getUpdateErrorNotice = (
+	productName: string,
+	error: unknown,
+	onRetry: () => void,
+	requiredVersion = ''
+): { message: string; actions: NoticeAction[] } => {
+	const requirementNotice = getRequirementErrorNotice(
+		'update',
+		productName,
+		error,
+		requiredVersion
+	);
+	if ( requirementNotice ) {
+		return requirementNotice;
+	}
+
+	const { message: wpMessage } = getWpAjaxErrorData( error );
 
 	let message = sprintf(
 		// translators: %s is the product name.
@@ -722,6 +838,7 @@ export {
 	connectProduct,
 	activateProductPlugin,
 	setProductAutoUpdate,
+	getReviewUrl,
 	enableAutorenewalUrl,
 	fetchCategories,
 	fetchDiscoverPageData,
@@ -737,9 +854,11 @@ export {
 	updateProduct,
 	addNotice,
 	getRefreshErrorMessage,
+	getRequirementErrorNotice,
 	getUpdateErrorNotice,
 	getWpAjaxErrorData,
 	PHP_REQUIREMENT_ERROR_CODE,
+	WC_REQUIREMENT_ERROR_CODE,
 	removeNotice,
 	renewUrl,
 	subscribeUrl,

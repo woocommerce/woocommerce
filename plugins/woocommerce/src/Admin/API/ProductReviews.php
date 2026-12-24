@@ -19,7 +19,7 @@ class ProductReviews extends \WC_REST_Product_Reviews_Controller {
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc-analytics';
 

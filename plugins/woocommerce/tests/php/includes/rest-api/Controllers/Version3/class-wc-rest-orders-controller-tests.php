@@ -1,5 +1,7 @@
 <?php
 
+use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
+use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Caches\OrderCache;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareUnitTestSuiteTrait;
@@ -70,8 +72,11 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	public function tearDown(): void {
 		unregister_post_type( 'shop_test' );
 
+		foreach ( array( 'test/rest-floor', 'test/rest-gift-wrap', 'test/rest-notes' ) as $field_id ) {
+			__internal_woocommerce_blocks_deregister_checkout_field( $field_id );
+		}
+
 		$this->toggle_cot_feature_and_usage( $this->cot_state );
-		remove_all_filters( 'wc_allow_changing_orders_storage_while_sync_is_pending' );
 
 		parent::tearDown();
 	}
@@ -129,6 +134,7 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 			'is_editable',
 			'needs_payment',
 			'needs_processing',
+			'additional_checkout_fields',
 		);
 
 		if ( $with_cogs_enabled ) {
@@ -251,6 +257,128 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox GMT date filters should treat a date with an explicit offset as the same instant on a non-UTC site.
+	 *
+	 * @dataProvider data_provider_gmt_date_filters_with_offset
+	 *
+	 * @param bool   $hpos_enabled   Whether HPOS is the authoritative order storage.
+	 * @param string $param          The date filter parameter.
+	 * @param string $value          The date filter value.
+	 * @param bool   $expect_matched Whether the order should be returned.
+	 */
+	public function test_orders_gmt_date_filters_respect_explicit_offsets( bool $hpos_enabled, string $param, string $value, bool $expect_matched ): void {
+		global $wpdb;
+
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		update_option( 'timezone_string', 'Europe/Athens' );
+
+		$utc_date = '2026-09-24 14:40:20';
+		$order    = new WC_Order();
+		$order->set_date_created( strtotime( $utc_date . ' UTC' ) );
+		$order->save();
+
+		// Saving stamps the current time as the modification date, so pin it in storage.
+		if ( $hpos_enabled ) {
+			$wpdb->update( OrdersTableDataStore::get_orders_table_name(), array( 'date_updated_gmt' => $utc_date ), array( 'id' => $order->get_id() ) );
+		} else {
+			$wpdb->update( $wpdb->posts, array( 'post_modified_gmt' => $utc_date ), array( 'ID' => $order->get_id() ) );
+		}
+
+		$request = new WP_REST_Request( 'GET', '/wc/v3/orders' );
+		$request->set_param( 'include', array( $order->get_id() ) );
+		$request->set_param( 'dates_are_gmt', true );
+		$request->set_param( $param, $value );
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			$expect_matched ? array( $order->get_id() ) : array(),
+			wp_list_pluck( $response->get_data(), 'id' ),
+			"Order modified and created at {$utc_date} UTC should " . ( $expect_matched ? '' : 'not ' ) . "match {$param}={$value}."
+		);
+	}
+
+	/**
+	 * Data provider for test_orders_gmt_date_filters_respect_explicit_offsets.
+	 *
+	 * @return array
+	 */
+	public function data_provider_gmt_date_filters_with_offset(): array {
+		$cases = array(
+			'after, Z'                   => array( 'after', '2026-09-24T14:39:52Z', true ),
+			'before, Z'                  => array( 'before', '2026-09-24T14:39:52Z', false ),
+			'modified_after, Z'          => array( 'modified_after', '2026-09-24T14:39:52Z', true ),
+			'modified_before, Z'         => array( 'modified_before', '2026-09-24T14:39:52Z', false ),
+			'modified_after, +02:00'     => array( 'modified_after', '2026-09-24T16:00:00+02:00', true ),
+			'modified_before, +02:00'    => array( 'modified_before', '2026-09-24T16:00:00+02:00', false ),
+			'modified_after, no offset'  => array( 'modified_after', '2026-09-24T14:39:52', true ),
+			'modified_before, no offset' => array( 'modified_before', '2026-09-24T14:39:52', false ),
+			// Boundaries between the order's UTC and local times only match when the GMT columns are compared.
+			'after, Z, later'            => array( 'after', '2026-09-24T15:00:00Z', false ),
+			'before, Z, later'           => array( 'before', '2026-09-24T15:00:00Z', true ),
+			'modified_after, Z, later'   => array( 'modified_after', '2026-09-24T15:00:00Z', false ),
+			'modified_before, Z, later'  => array( 'modified_before', '2026-09-24T15:00:00Z', true ),
+		);
+
+		$storage_modes = array(
+			'HPOS'  => true,
+			'posts' => false,
+		);
+
+		$data = array();
+		foreach ( $storage_modes as $storage => $hpos_enabled ) {
+			foreach ( $cases as $label => $case ) {
+				$data[ "{$storage}: {$label}" ] = array_merge( array( $hpos_enabled ), $case );
+			}
+		}
+
+		return $data;
+	}
+
+	/**
+	 * @testdox GMT date filters should pass offset dates to the object query filter as UTC, and other dates unchanged.
+	 *
+	 * @testWith ["2026-09-24T14:39:52Z", "2026-09-24 14:39:52"]
+	 *           ["2026-09-24T16:39:52+02:00", "2026-09-24 14:39:52"]
+	 *           ["2026-09-24T16:39:52+02", "2026-09-24 14:39:52"]
+	 *           ["2026-09-24T09:09:52-05:30", "2026-09-24 14:39:52"]
+	 *           ["2026-09-24T14:39:52.750Z", "2026-09-24 14:39:52"]
+	 *           ["2026-09-25T00:30:00+03:00", "2026-09-24 21:30:00"]
+	 *           ["2026-09-24T14:39:52", "2026-09-24T14:39:52"]
+	 *           ["2026-09-24 14:39:52", "2026-09-24 14:39:52"]
+	 *           ["2026-09-24T14:39:52.123", "2026-09-24T14:39:52.123"]
+	 *
+	 * @param string $value    The date filter value.
+	 * @param string $expected The value expected in the object query.
+	 */
+	public function test_orders_gmt_date_filters_pass_utc_values_to_object_query( string $value, string $expected ): void {
+		update_option( 'timezone_string', 'Europe/Athens' );
+
+		$date_query = null;
+		add_filter(
+			'woocommerce_rest_shop_order_object_query',
+			function ( $args ) use ( &$date_query ) {
+				$date_query = $args['date_query'] ?? null;
+				return $args;
+			}
+		);
+
+		$request = new WP_REST_Request( 'GET', '/wc/v3/orders' );
+		$request->set_param( 'dates_are_gmt', true );
+		$request->set_param( 'after', $value );
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertContains(
+			array(
+				'column' => 'post_date_gmt',
+				'after'  => $expected,
+			),
+			$date_query
+		);
+	}
+
+	/**
 	 * Tests creating an order.
 	 */
 	public function test_orders_create(): void {
@@ -302,6 +430,99 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		foreach ( array_keys( $order_params['billing'] ) as $address_key ) {
 			$this->assertEquals( $order_params['billing'][ $address_key ], $order->{"get_billing_{$address_key}"}( 'edit' ) );
 		}
+	}
+
+	/**
+	 * @testdox Creating an order keeps the entered tax-inclusive price when non-base price adjustment is off.
+	 * @dataProvider orders_create_non_base_location_cases
+	 *
+	 * @param array $extra_params  Extra order params to send.
+	 * @param bool  $has_customer  Whether the order has a customer with a saved base-country address.
+	 * @param float $expected_rate Tax rate the line price should exclude.
+	 */
+	public function test_orders_create_keeps_tax_inclusive_price_when_non_base_prices_are_not_adjusted( array $extra_params, bool $has_customer, float $expected_rate ): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_default_country', 'BE' );
+		update_option( 'woocommerce_tax_based_on', 'billing' );
+		add_filter( 'woocommerce_adjust_non_base_location_prices', '__return_false' );
+
+		$rates = array(
+			'BE' => '6.0000',
+			'NL' => '9.0000',
+		);
+		foreach ( $rates as $country => $rate ) {
+			WC_Tax::_insert_tax_rate(
+				array(
+					'tax_rate_country'  => $country,
+					'tax_rate'          => $rate,
+					'tax_rate_name'     => "$country VAT",
+					'tax_rate_priority' => 1,
+					'tax_rate_class'    => '',
+				)
+			);
+		}
+
+		$product      = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'regular_price' => '24',
+				'price'         => '24',
+			)
+		);
+		$order_params = array(
+			'billing'    => array( 'country' => 'NL' ),
+			'line_items' => array(
+				array(
+					'product_id' => $product->get_id(),
+					'quantity'   => 1,
+				),
+			),
+		) + $extra_params;
+
+		if ( $has_customer ) {
+			$customer = WC_Helper_Customer::create_customer( 'rest-tax-location-customer', wp_generate_password(), 'rest-tax-location@example.com' );
+			$customer->set_billing_country( 'BE' );
+			$customer->save();
+			$order_params['customer_id'] = $customer->get_id();
+		}
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/orders' );
+		$request->set_body_params( $order_params );
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 201, $response->get_status(), 'Creating the order should return HTTP 201.' );
+
+		$order = wc_get_order( $response->get_data()['id'] );
+		$item  = current( $order->get_items() );
+		// The line is split into whole cents at the order location's rate: 24 less its rounded tax.
+		$this->assertEqualsWithDelta( 24 - round( 24 * $expected_rate / ( 1 + $expected_rate ), 2 ), (float) $item->get_subtotal(), 0.0001, 'The line price should exclude the tax rate for the order location.' );
+		$this->assertEquals( 24, (float) $order->get_total(), 'The order total should match the entered tax-inclusive price.' );
+	}
+
+	/**
+	 * Cases for the non-base location price test. Billing is NL (9%), the store base is BE (6%).
+	 *
+	 * @return array
+	 */
+	public function orders_create_non_base_location_cases(): array {
+		return array(
+			'guest'                  => array( array(), false, 0.09 ),
+			'customer saved in BE'   => array( array(), true, 0.09 ),
+			'local pickup uses base' => array(
+				array(
+					'shipping_lines' => array(
+						array(
+							'method_id'    => 'local_pickup',
+							'method_title' => 'Local pickup',
+							'total'        => '0',
+						),
+					),
+				),
+				false,
+				0.06,
+			),
+		);
 	}
 
 	/**
@@ -1663,6 +1884,177 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * Line items that point to a missing product.
+	 *
+	 * @return array<string, array{callable(): array<string, int|string>}>
+	 */
+	public function provide_line_items_with_missing_product(): array {
+		return array(
+			'deleted variation' => array(
+				static function (): array {
+					$variable  = WC_Helper_Product::create_variation_product();
+					$variation = wc_get_product( $variable->get_children()[0] );
+					$line_item = array(
+						'product_id'   => $variable->get_id(),
+						'variation_id' => $variation->get_id(),
+					);
+					$variation->delete( true );
+
+					return $line_item;
+				},
+			),
+			'unknown SKU'       => array(
+				static function (): array {
+					return array( 'sku' => 'missing-sku' );
+				},
+			),
+		);
+	}
+
+	/**
+	 * @testdox POST /orders rejects a line item for a missing product ($_dataName), and creates no order.
+	 * @dataProvider provide_line_items_with_missing_product
+	 *
+	 * @param callable $build_line_item Builds the line item payload.
+	 */
+	public function test_create_order_rejects_line_item_with_missing_product( callable $build_line_item ): void {
+		$line_item   = $build_line_item();
+		$query_args  = array(
+			'return' => 'ids',
+			'limit'  => -1,
+		);
+		$order_count = count( wc_get_orders( $query_args ) );
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/orders' );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_body( wp_json_encode( array( 'line_items' => array( $line_item ) ) ) );
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 400, $response->get_status(), 'The request should be rejected.' );
+		$this->assertSame( 'woocommerce_rest_invalid_product_id', $response->get_data()['code'], 'The error should name the invalid product.' );
+		$this->assertCount( $order_count, wc_get_orders( $query_args ), 'No order should be created.' );
+	}
+
+	/**
+	 * @testdox POST /orders adds a custom line item that has a name and total but no product.
+	 */
+	public function test_create_order_with_custom_line_item(): void {
+		$request = new WP_REST_Request( 'POST', '/wc/v3/orders' );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'line_items' => array(
+						array(
+							'name'     => 'Gift wrap',
+							'quantity' => 2,
+							'total'    => '5.00',
+						),
+					),
+				)
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 201, $response->get_status(), 'The order should be created.' );
+		$item = current( wc_get_order( $response->get_data()['id'] )->get_items() );
+		$this->assertSame( 0, $item->get_product_id(), 'The item should have no product.' );
+		$this->assertSame( 'Gift wrap', $item->get_name(), 'The item should keep its name.' );
+		$this->assertSame( 2, $item->get_quantity(), 'The item should keep its quantity.' );
+		$this->assertSame( 5.0, (float) $item->get_total(), 'The item should keep its total.' );
+	}
+
+	/**
+	 * @testdox PUT /orders with a deleted product leaves earlier new items and their stock unchanged.
+	 */
+	public function test_update_order_with_deleted_product_saves_no_earlier_items(): void {
+		list( $order ) = $this->create_order_with_line_item();
+		$order->set_status( OrderStatus::PROCESSING );
+		$order->save();
+		$stocked = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'manage_stock'   => true,
+				'stock_quantity' => 10,
+			)
+		);
+
+		$deleted    = WC_Helper_Product::create_simple_product();
+		$deleted_id = $deleted->get_id();
+		$deleted->delete( true );
+
+		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'line_items' => array(
+						array(
+							'product_id' => $stocked->get_id(),
+							'quantity'   => 2,
+						),
+						array( 'product_id' => $deleted_id ),
+					),
+				)
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 400, $response->get_status(), 'The request should be rejected.' );
+		$this->assertSame( 'woocommerce_rest_invalid_product_id', $response->get_data()['code'], 'The error should name the invalid product.' );
+		$this->assertCount( 1, wc_get_order( $order->get_id() )->get_items(), 'The order should keep only its original line item.' );
+		$this->assertSame( 10, wc_get_product( $stocked->get_id() )->get_stock_quantity(), 'The stock should not change.' );
+	}
+
+	/**
+	 * @testdox PUT /orders still updates an existing line item whose product was deleted.
+	 */
+	public function test_update_existing_line_item_with_deleted_product_succeeds(): void {
+		list( $order, $item_id ) = $this->create_order_with_line_item();
+		$product_id              = ( new WC_Order_Item_Product( $item_id ) )->get_product_id();
+		wc_get_product( $product_id )->delete( true );
+
+		$response = $this->dispatch_line_item_update(
+			$order->get_id(),
+			array(
+				'id'         => $item_id,
+				'product_id' => $product_id,
+				'quantity'   => 2,
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status(), 'The update should succeed.' );
+		$this->assertSame( 2, ( new WC_Order_Item_Product( $item_id ) )->get_quantity(), 'The quantity should be updated.' );
+	}
+
+	/**
+	 * @testdox prepare_line_items() rejects a new line item for a deleted product, for subclasses that skip the up-front check.
+	 */
+	public function test_prepare_line_items_rejects_new_line_item_with_deleted_product(): void {
+		$deleted    = WC_Helper_Product::create_simple_product();
+		$deleted_id = $deleted->get_id();
+		$deleted->delete( true );
+
+		$controller = new class() extends WC_REST_Orders_Controller {
+			/**
+			 * Public wrapper for prepare_line_items().
+			 *
+			 * @param array $posted Line item data.
+			 * @return WC_Order_Item_Product
+			 */
+			public function call_prepare_line_items( array $posted ) {
+				return $this->prepare_line_items( $posted );
+			}
+		};
+
+		$this->expectException( WC_REST_Exception::class );
+		$this->expectExceptionMessage( 'Invalid product ID.' );
+		$this->expectExceptionCode( 400 );
+
+		$controller->call_prepare_line_items( array( 'product_id' => $deleted_id ) );
+	}
+
+	/**
 	 * Builds a variable product with a single variation carrying a real "color" attribute.
 	 *
 	 * @return array Two-element array: the WC_Product_Variable parent and its WC_Product_Variation.
@@ -1815,8 +2207,100 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertSame( $variation->get_id(), $reloaded->get_product()->get_id(), 'get_product() should continue to resolve to the variation.' );
 		$this->assertSame( $parent->get_id(), $response_item['product_id'], 'The response should retain the variable parent product ID.' );
 		$this->assertSame( $variation->get_id(), $response_item['variation_id'], 'The response should retain the variation ID.' );
-		$this->assertSame( $parent->get_name(), $reloaded->get_name(), 'The line-item name should retain its pre-regression resynchronization behavior.' );
-		$this->assertSame( $parent->get_tax_class(), $reloaded->get_tax_class(), 'The line-item tax class should retain its pre-regression resynchronization behavior.' );
+		$this->assertSame( 'Historical line item name', $reloaded->get_name(), 'Naming the line\'s own parent should leave the name it was sold under alone.' );
+		$this->assertSame( '', $reloaded->get_tax_class(), 'Naming the line\'s own parent should leave the tax class it was sold under alone.' );
+	}
+
+	/**
+	 * @testdox PUT /orders naming a line's own product keeps the name and tax class it was sold with, on a completed order too.
+	 */
+	public function test_update_line_item_with_unchanged_product_keeps_name_and_tax_class(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$order   = WC_Helper_Order::create_order( 1, $product );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item           = current( $order->get_items() );
+		$sold_name      = $item->get_name();
+		$sold_tax_class = $item->get_tax_class();
+
+		$product->set_name( 'Renamed after the sale' );
+		$product->set_tax_class( 'reduced-rate' );
+		$product->save();
+		$this->assertSame( 'reduced-rate', $product->get_tax_class(), 'Precondition: the product moved to another tax class.' );
+
+		$response = $this->dispatch_line_item_update(
+			$order->get_id(),
+			array(
+				'id'         => $item->get_id(),
+				'product_id' => $product->get_id(),
+				'quantity'   => 3,
+			)
+		);
+		$this->assertSame( 200, $response->get_status(), 'An update naming the line\'s own product should succeed.' );
+
+		$reloaded = new WC_Order_Item_Product( $item->get_id() );
+		$this->assertSame( 3, $reloaded->get_quantity(), 'The posted quantity should be applied.' );
+		$this->assertSame( $sold_name, $reloaded->get_name(), 'The line should keep the name it was sold under.' );
+		$this->assertSame( $sold_tax_class, $reloaded->get_tax_class(), 'The line should keep the tax class it was sold under.' );
+		$this->assertSame( $sold_tax_class, $response->get_data()['line_items'][0]['tax_class'], 'The response should report the stored tax class.' );
+	}
+
+	/**
+	 * @testdox PUT /orders switching a line to another product takes that product's name and tax class.
+	 */
+	public function test_update_line_item_with_another_product_takes_its_name_and_tax_class(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$order   = WC_Helper_Order::create_order( 1, $product );
+		$item    = current( $order->get_items() );
+		$other   = WC_Helper_Product::create_simple_product();
+		$other->set_name( 'The other product' );
+		$other->set_tax_class( 'reduced-rate' );
+		$other->save();
+
+		$response = $this->dispatch_line_item_update(
+			$order->get_id(),
+			array(
+				'id'         => $item->get_id(),
+				'product_id' => $other->get_id(),
+			)
+		);
+		$this->assertSame( 200, $response->get_status(), 'Switching the line to another product should succeed.' );
+
+		$reloaded = new WC_Order_Item_Product( $item->get_id() );
+		$this->assertSame( $other->get_id(), $reloaded->get_product_id(), 'The line should point at the other product.' );
+		$this->assertSame( 'The other product', $reloaded->get_name(), 'The line should take the other product\'s name.' );
+		$this->assertSame( 'reduced-rate', $reloaded->get_tax_class(), 'The line should take the other product\'s tax class.' );
+	}
+
+	/**
+	 * @testdox PUT /orders echoing a line's variation keeps the name and tax class it was sold with.
+	 */
+	public function test_update_line_item_with_echoed_variation_keeps_name_and_tax_class(): void {
+		list( $parent, $variation ) = $this->create_variable_product_with_color_variation();
+		list( $order, $item_id )    = $this->create_order_with_variation_line_item( $variation );
+		$item                       = new WC_Order_Item_Product( $item_id );
+		$item->set_name( 'Historical line item name' );
+		$item->set_tax_class( '' );
+		$item->save();
+		$variation->set_tax_class( 'reduced-rate' );
+		$variation->save();
+
+		$response = $this->dispatch_line_item_update(
+			$order->get_id(),
+			array(
+				'id'           => $item_id,
+				'product_id'   => $parent->get_id(),
+				'variation_id' => $variation->get_id(),
+				'quantity'     => 2,
+			)
+		);
+		$this->assertSame( 200, $response->get_status(), 'Echoing the line\'s own variation should succeed.' );
+
+		$reloaded = new WC_Order_Item_Product( $item_id );
+		$this->assertSame( 2, $reloaded->get_quantity(), 'The posted quantity should be applied.' );
+		$this->assertSame( $variation->get_id(), $reloaded->get_variation_id(), 'The variation should be kept.' );
+		$this->assertSame( 'Historical line item name', $reloaded->get_name(), 'The line should keep the name it was sold under.' );
+		$this->assertSame( '', $reloaded->get_tax_class(), 'The line should keep the tax class it was sold under.' );
 	}
 
 	/**
@@ -1845,9 +2329,9 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox PUT /orders rethrows extension validation errors while the existing variation is still valid.
+	 * @testdox PUT /orders with an unchanged parent leaves an existing variation alone, so an extension veto on restoring it is never consulted.
 	 */
-	public function test_update_line_item_rethrows_extension_validation_error_for_existing_variation(): void {
+	public function test_update_line_item_with_unchanged_parent_does_not_restore_an_existing_variation(): void {
 		list( $parent, $variation ) = $this->create_variable_product_with_color_variation();
 		list( $order, $item_id )    = $this->create_order_with_variation_line_item( $variation );
 		$extension_validation_armed = false;
@@ -1886,9 +2370,8 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 
 		$this->assertSame( 'product_variation', get_post_type( $variation->get_id() ), 'Precondition: the stored variation still exists.' );
 		$this->assertTrue( $extension_validation_armed, 'Precondition: the filtered order item subclass handled the update.' );
-		$this->assertSame( 400, $response->get_status(), 'Extension validation should reject the update.' );
-		$this->assertSame( 'order_item_product_invalid_variation_id', $response->get_data()['code'], 'The extension validation error should be preserved.' );
-		$this->assertSame( $variation->get_id(), (int) wc_get_order_item_meta( $item_id, '_variation_id' ), 'The failed update should not demote the line item.' );
+		$this->assertSame( 200, $response->get_status(), 'Nothing is restored, so the extension veto has nothing to reject.' );
+		$this->assertSame( $variation->get_id(), (int) wc_get_order_item_meta( $item_id, '_variation_id' ), 'The line item should keep its variation.' );
 	}
 
 	/**
@@ -2535,5 +3018,454 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertTrue( $order->get_data_store()->get_recorded_coupon_usage_counts( $order ) );
 		$this->assertEquals( 1, ( new WC_Coupon( 'usage-coupon-a' ) )->get_usage_count() );
 		$this->assertEquals( 1, ( new WC_Coupon( 'usage-coupon-b' ) )->get_usage_count() );
+	}
+
+	/**
+	 * Register one additional checkout field of each kind used by the tests.
+	 */
+	private function register_additional_checkout_fields(): void {
+		woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'test/rest-floor',
+				'label'    => 'Floor',
+				'location' => 'address',
+				'type'     => 'select',
+				'options'  => array(
+					array(
+						'label' => 'Ground',
+						'value' => 'g',
+					),
+					array(
+						'label' => 'First',
+						'value' => '1',
+					),
+				),
+			)
+		);
+		woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'test/rest-gift-wrap',
+				'label'    => 'Gift wrap',
+				'location' => 'contact',
+				'type'     => 'checkbox',
+			)
+		);
+		woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'test/rest-notes',
+				'label'    => 'Delivery notes',
+				'location' => 'order',
+				'type'     => 'text',
+			)
+		);
+	}
+
+	/**
+	 * Create an order with values saved for the test additional checkout fields.
+	 *
+	 * @param bool $gift_wrap The value saved for the checkbox field.
+	 * @return WC_Order
+	 */
+	private function create_order_with_additional_checkout_fields( bool $gift_wrap ): WC_Order {
+		$checkout_fields = Package::container()->get( CheckoutFields::class );
+		$order           = OrderHelper::create_order( $this->user );
+		$checkout_fields->persist_field_for_order( 'test/rest-floor', '1', $order, 'billing', false );
+		$checkout_fields->persist_field_for_order( 'test/rest-floor', 'g', $order, 'shipping', false );
+		$checkout_fields->persist_field_for_order( 'test/rest-gift-wrap', $gift_wrap, $order, 'other', false );
+		$checkout_fields->persist_field_for_order( 'test/rest-notes', 'Leave at door', $order, 'other', false );
+		$order->save();
+
+		return $order;
+	}
+
+	/**
+	 * @testdox Additional checkout fields are returned with labels, display values and stored values.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_order_includes_additional_checkout_fields( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order = $this->create_order_with_additional_checkout_fields( true );
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			array(
+				'billing'  => array(
+					array(
+						'id'        => 'test/rest-floor',
+						'label'     => 'Floor',
+						'type'      => 'select',
+						'value'     => 'First',
+						'raw_value' => '1',
+					),
+				),
+				'shipping' => array(
+					array(
+						'id'        => 'test/rest-floor',
+						'label'     => 'Floor',
+						'type'      => 'select',
+						'value'     => 'Ground',
+						'raw_value' => 'g',
+					),
+				),
+				'contact'  => array(
+					array(
+						'id'        => 'test/rest-gift-wrap',
+						'label'     => 'Gift wrap',
+						'type'      => 'checkbox',
+						'value'     => 'Yes',
+						'raw_value' => true,
+					),
+				),
+				'order'    => array(
+					array(
+						'id'        => 'test/rest-notes',
+						'label'     => 'Delivery notes',
+						'type'      => 'text',
+						'value'     => 'Leave at door',
+						'raw_value' => 'Leave at door',
+					),
+				),
+			),
+			$response->get_data()['additional_checkout_fields'],
+			'Each field should have exactly the id, label, type, value and raw_value keys.'
+		);
+	}
+
+	/**
+	 * @testdox An unchecked checkbox field is returned as "No" with a false stored value.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_order_additional_checkout_fields_unchecked_checkbox( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order = $this->create_order_with_additional_checkout_fields( false );
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) );
+
+		$contact = $response->get_data()['additional_checkout_fields']['contact'];
+		$this->assertSame( 'No', $contact[0]['value'], 'An unchecked checkbox should display as No.' );
+		$this->assertFalse( $contact[0]['raw_value'], 'An unchecked checkbox should have a false stored value.' );
+	}
+
+	/**
+	 * @testdox Additional checkout fields are present with empty groups when the order has no saved values.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_order_without_additional_checkout_field_values_has_empty_groups( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order = OrderHelper::create_order( $this->user );
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) );
+
+		$this->assertSame(
+			array(
+				'billing'  => array(),
+				'shipping' => array(),
+				'contact'  => array(),
+				'order'    => array(),
+			),
+			$response->get_data()['additional_checkout_fields']
+		);
+	}
+
+	/**
+	 * @testdox Each order in the orders list includes its additional checkout fields.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_orders_list_includes_additional_checkout_fields( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order_with_fields    = $this->create_order_with_additional_checkout_fields( true );
+		$order_without_fields = OrderHelper::create_order( $this->user );
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders' ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$fields_by_order_id = array_column( $response->get_data(), 'additional_checkout_fields', 'id' );
+		$this->assertSame( 'Leave at door', $fields_by_order_id[ $order_with_fields->get_id() ]['order'][0]['value'] );
+		$this->assertSame( array(), $fields_by_order_id[ $order_without_fields->get_id() ]['order'] );
+	}
+
+	/**
+	 * Data provider for the _fields parameter test, run with HPOS on and off.
+	 *
+	 * @return array[] Cases of HPOS enabled, `_fields` value and expected top-level keys.
+	 */
+	public function provide_additional_checkout_fields_param_cases(): array {
+		$fields_params = array(
+			'fields requested'     => array( 'id,additional_checkout_fields', array( 'id', 'additional_checkout_fields' ) ),
+			'fields not requested' => array( 'id', array( 'id' ) ),
+		);
+
+		$hpos_modes = array(
+			'HPOS on'  => true,
+			'HPOS off' => false,
+		);
+
+		$cases = array();
+		foreach ( $hpos_modes as $hpos_label => $hpos_enabled ) {
+			foreach ( $fields_params as $fields_label => $fields_param ) {
+				$cases[ "$hpos_label, $fields_label" ] = array_merge( array( $hpos_enabled ), $fields_param );
+			}
+		}
+
+		return $cases;
+	}
+
+	/**
+	 * @testdox Additional checkout fields are returned only when the _fields parameter requests them.
+	 *
+	 * @dataProvider provide_additional_checkout_fields_param_cases
+	 *
+	 * @param bool     $hpos_enabled  Whether HPOS is enabled.
+	 * @param string   $fields_param  Value of the `_fields` parameter.
+	 * @param string[] $expected_keys Top-level keys the response should have.
+	 */
+	public function test_additional_checkout_fields_follow_fields_param( bool $hpos_enabled, string $fields_param, array $expected_keys ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order = $this->create_order_with_additional_checkout_fields( true );
+
+		$request = new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() );
+		$request->set_param( '_fields', $fields_param );
+		$response = $this->server->dispatch( $request );
+
+		$data = $response->get_data();
+		$this->assertSame( $expected_keys, array_keys( $data ) );
+		if ( in_array( 'additional_checkout_fields', $expected_keys, true ) ) {
+			$this->assertSame( 'First', $data['additional_checkout_fields']['billing'][0]['value'] );
+		}
+	}
+
+	/**
+	 * @testdox A saved value is left out once its field is no longer registered.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_additional_checkout_fields_leave_out_deregistered_fields( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order = $this->create_order_with_additional_checkout_fields( true );
+		__internal_woocommerce_blocks_deregister_checkout_field( 'test/rest-notes' );
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) );
+
+		$fields = $response->get_data()['additional_checkout_fields'];
+		$this->assertSame( array(), $fields['order'], 'A deregistered field should not be listed.' );
+		$this->assertSame( 'test/rest-gift-wrap', $fields['contact'][0]['id'], 'Fields that are still registered should be listed.' );
+	}
+
+	/**
+	 * @testdox A registered field is left out of a group where the order has no value for it.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_additional_checkout_fields_leave_out_fields_without_value( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$checkout_fields = Package::container()->get( CheckoutFields::class );
+		$order           = OrderHelper::create_order( $this->user );
+		$checkout_fields->persist_field_for_order( 'test/rest-floor', '1', $order, 'billing', false );
+		$order->save();
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) );
+
+		$fields = $response->get_data()['additional_checkout_fields'];
+		$this->assertSame( 'test/rest-floor', $fields['billing'][0]['id'], 'The field with a saved billing value should be listed.' );
+		$this->assertSame( array(), $fields['shipping'], 'The same field without a shipping value should not be listed.' );
+	}
+
+	/**
+	 * @testdox A field with a stored value that is not scalar is left out instead of failing the response.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_additional_checkout_fields_leave_out_non_scalar_values( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order = $this->create_order_with_additional_checkout_fields( true );
+		$order->update_meta_data( CheckoutFields::get_group_key( 'billing' ) . 'test/rest-floor', array( '1' ) );
+		$order->save();
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$fields = $response->get_data()['additional_checkout_fields'];
+		$this->assertSame( array(), $fields['billing'], 'A field with an array value should not be listed.' );
+		$this->assertSame( 'Ground', $fields['shipping'][0]['value'], 'Fields with valid values should still be listed.' );
+	}
+
+	/**
+	 * Data provider for the filtered field value test, run with HPOS on and off.
+	 *
+	 * @return array[] Cases of HPOS enabled, value saved on the order and expected raw_value.
+	 */
+	public function provide_filtered_additional_field_cases(): array {
+		$saved_values = array(
+			'value saved'       => array( 'Leave at door', 'Leave at door' ),
+			'no value saved'    => array( null, '' ),
+			'array value saved' => array( array( 'x' ), '' ),
+		);
+
+		$hpos_modes = array(
+			'HPOS on'  => true,
+			'HPOS off' => false,
+		);
+
+		$cases = array();
+		foreach ( $hpos_modes as $hpos_label => $hpos_enabled ) {
+			foreach ( $saved_values as $saved_label => $saved_value ) {
+				$cases[ "$hpos_label, $saved_label" ] = array_merge( array( $hpos_enabled ), $saved_value );
+			}
+		}
+
+		return $cases;
+	}
+
+	/**
+	 * @testdox The value shows the filtered order meta, while raw_value keeps the value saved on the order.
+	 *
+	 * @dataProvider provide_filtered_additional_field_cases
+	 *
+	 * @param bool              $hpos_enabled       Whether HPOS is enabled.
+	 * @param string|array|null $saved_value        Value saved for the text field, or null to save nothing.
+	 * @param string            $expected_raw_value Expected raw_value in the response.
+	 */
+	public function test_additional_checkout_fields_raw_value_ignores_meta_filter( bool $hpos_enabled, $saved_value, string $expected_raw_value ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order = OrderHelper::create_order( $this->user );
+		if ( is_array( $saved_value ) ) {
+			$order->update_meta_data( CheckoutFields::get_group_key( 'other' ) . 'test/rest-notes', $saved_value );
+			$order->save();
+		} elseif ( null !== $saved_value ) {
+			Package::container()->get( CheckoutFields::class )->persist_field_for_order( 'test/rest-notes', $saved_value, $order, 'other', false );
+			$order->save();
+		}
+
+		add_filter( 'woocommerce_order_get_' . CheckoutFields::get_group_key( 'other' ) . 'test/rest-notes', fn() => 'Filtered note' );
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) );
+
+		$fields = $response->get_data()['additional_checkout_fields'];
+		$this->assertSame( 'Filtered note', $fields['order'][0]['value'], 'The value should show the filtered text.' );
+		$this->assertSame( $expected_raw_value, $fields['order'][0]['raw_value'], 'The raw_value should be the value saved on the order.' );
+	}
+
+	/**
+	 * @testdox The value decodes HTML entities saved by checkout, while raw_value keeps them.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_additional_checkout_fields_value_decodes_html_entities( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order = OrderHelper::create_order( $this->user );
+		Package::container()->get( CheckoutFields::class )->persist_field_for_order( 'test/rest-notes', 'Tom &amp; Jerry&#039;s', $order, 'other', false );
+		$order->save();
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) );
+
+		$fields = $response->get_data()['additional_checkout_fields'];
+		$this->assertSame( "Tom & Jerry's", $fields['order'][0]['value'], 'The value should have HTML entities decoded.' );
+		$this->assertSame( 'Tom &amp; Jerry&#039;s', $fields['order'][0]['raw_value'], 'The raw_value should keep the value as saved.' );
+	}
+
+	/**
+	 * @testdox Updating an order ignores additional checkout fields sent in the request.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_order_update_ignores_additional_checkout_fields( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order        = $this->create_order_with_additional_checkout_fields( true );
+		$shipping_key = CheckoutFields::get_group_key( 'shipping' ) . 'test/rest-floor';
+		$order->delete_meta_data( $shipping_key );
+		$order->save();
+		$meta_keys     = array(
+			CheckoutFields::get_group_key( 'billing' ) . 'test/rest-floor',
+			$shipping_key,
+			CheckoutFields::get_group_key( 'other' ) . 'test/rest-gift-wrap',
+			CheckoutFields::get_group_key( 'other' ) . 'test/rest-notes',
+		);
+		$stored_before = array_map( fn( $key ) => $order->get_meta( $key ), $meta_keys );
+		$fields_before = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) )->get_data()['additional_checkout_fields'];
+
+		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
+		$request->set_body_params(
+			array(
+				'customer_note'              => 'Updated note',
+				'additional_checkout_fields' => array(
+					'billing'  => array(
+						array(
+							'id'    => 'test/rest-floor',
+							'value' => 'g',
+						),
+					),
+					'shipping' => array(
+						array(
+							'id'    => 'test/rest-floor',
+							'value' => '1',
+						),
+					),
+					'contact'  => array(
+						array(
+							'id'    => 'test/rest-gift-wrap',
+							'value' => false,
+						),
+					),
+					'order'    => array(
+						array(
+							'id'    => 'test/rest-notes',
+							'value' => 'Changed note',
+						),
+					),
+				),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'Updated note', $response->get_data()['customer_note'], 'Writable fields should still be updated.' );
+		$this->assertSame( $fields_before, $response->get_data()['additional_checkout_fields'], 'The response should show the fields as they were before the update.' );
+		$reloaded_order = wc_get_order( $order->get_id() );
+		$this->assertSame( $stored_before, array_map( fn( $key ) => $reloaded_order->get_meta( $key ), $meta_keys ), 'The stored field values should not change.' );
+		$this->assertSame( '', $reloaded_order->get_meta( $shipping_key ), 'A field without a value should not get one.' );
 	}
 }

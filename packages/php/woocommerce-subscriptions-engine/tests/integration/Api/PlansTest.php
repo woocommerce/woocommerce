@@ -156,6 +156,7 @@ class PlansTest extends EngineIntegrationTestCase {
 			'non-string status'   => array( array( 'status' => 5 ), ValidationErrorCode::INVALID_TYPE, 'status' ),
 			'empty name'          => array( array( 'name' => '' ), ValidationErrorCode::REQUIRED, 'name' ),
 			'whitespace name'     => array( array( 'name' => '   ' ), ValidationErrorCode::REQUIRED, 'name' ),
+			'over-long name'      => array( array( 'name' => str_repeat( 'n', 256 ) ), ValidationErrorCode::TOO_LONG, 'name' ),
 			'non-string name'     => array( array( 'name' => 12 ), ValidationErrorCode::INVALID_TYPE, 'name' ),
 			'list policy'         => array( array( 'pricing_policy' => array( 'a', 'b' ) ), ValidationErrorCode::INVALID_TYPE, 'pricing_policy' ),
 			'scalar policy'       => array( array( 'billing_policy' => 'monthly' ), ValidationErrorCode::INVALID_TYPE, 'billing_policy' ),
@@ -214,6 +215,26 @@ class PlansTest extends EngineIntegrationTestCase {
 			array( array( ValidationErrorCode::REQUIRED, 'name' ) )
 		);
 		$this->assertSame( 'This field is required.', $e->get_errors()->get_error_message( ValidationErrorCode::REQUIRED ) );
+	}
+
+	/**
+	 * @testdox a name of 255 multibyte characters is stored whole on create and on update; spaces around it do not count.
+	 */
+	public function test_a_name_of_the_longest_length_is_stored(): void {
+		$longest = str_repeat( 'é', 255 );
+
+		$id = $this->create( array( 'name' => ' ' . $longest . ' ' ) );
+		$this->assertSame( $longest, $this->stored( $id )->get_name() );
+
+		$longest = str_repeat( 'ü', 255 );
+		Plans::update(
+			$id,
+			array(
+				'extension_slug' => self::OWNER,
+				'name'           => ' ' . $longest . ' ',
+			)
+		);
+		$this->assertSame( $longest, $this->stored( $id )->get_name() );
 	}
 
 	/**
@@ -547,6 +568,18 @@ class PlansTest extends EngineIntegrationTestCase {
 			)
 		);
 		$this->assertNull( Plans::update( $id, array( 'extension_slug' => 'other-extension' ) ), 'A fieldless update is scoped too.' );
+		$this->assert_validation_errors(
+			function () use ( $id ): void {
+				Plans::update(
+					$id,
+					array(
+						'extension_slug' => strtoupper( self::OWNER ),
+						'name'           => 'Hijacked',
+					)
+				);
+			},
+			array( array( ValidationErrorCode::INVALID_PATTERN, 'extension_slug' ) )
+		);
 
 		$this->assertSame( 0, $validated, 'The validate action never sees a plan of another extension.' );
 		$this->assertSame( $before, $this->stored( $id )->to_storage() );
@@ -580,6 +613,7 @@ class PlansTest extends EngineIntegrationTestCase {
 			'non-string status'   => array( array( 'status' => 5 ), ValidationErrorCode::INVALID_TYPE, 'status' ),
 			'empty name'          => array( array( 'name' => '' ), ValidationErrorCode::REQUIRED, 'name' ),
 			'whitespace name'     => array( array( 'name' => '   ' ), ValidationErrorCode::REQUIRED, 'name' ),
+			'over-long name'      => array( array( 'name' => str_repeat( 'n', 256 ) ), ValidationErrorCode::TOO_LONG, 'name' ),
 			'non-string name'     => array( array( 'name' => 12 ), ValidationErrorCode::INVALID_TYPE, 'name' ),
 			'list policy'         => array( array( 'pricing_policy' => array( 'a', 'b' ) ), ValidationErrorCode::INVALID_TYPE, 'pricing_policy' ),
 			'scalar policy'       => array( array( 'billing_policy' => 'monthly' ), ValidationErrorCode::INVALID_TYPE, 'billing_policy' ),
@@ -1038,9 +1072,9 @@ class PlansTest extends EngineIntegrationTestCase {
 	public function test_meta_methods_round_trip(): void {
 		$id = $this->create();
 
-		$this->assertIsInt( Plans::add_meta( $id, 'note', 'one' ) );
-		$this->assertNull( Plans::add_meta( $id, 'note', 'two', true ) );
-		$this->assertTrue( Plans::update_meta( $id, 'flag', array( 'a' => 1 ) ) );
+		$this->assertIsInt( Plans::add_meta( $id, self::OWNER, 'note', 'one' ) );
+		$this->assertNull( Plans::add_meta( $id, self::OWNER, 'note', 'two', true ) );
+		$this->assertTrue( Plans::update_meta( $id, self::OWNER, 'flag', array( 'a' => 1 ) ) );
 		$this->assertSame( array( 'one' ), Plans::get_meta( $id, 'note' ) );
 		$this->assertSame( array( 'a' => 1 ), Plans::get_meta( $id, 'flag', true ) );
 		$this->assertSame(
@@ -1050,7 +1084,7 @@ class PlansTest extends EngineIntegrationTestCase {
 			),
 			Plans::get_meta( $id )
 		);
-		$this->assertTrue( Plans::delete_meta( $id, 'note' ) );
+		$this->assertTrue( Plans::delete_meta( $id, self::OWNER, 'note' ) );
 		$this->assertSame( '', Plans::get_meta( $id, 'note', true ) );
 	}
 
@@ -1058,17 +1092,17 @@ class PlansTest extends EngineIntegrationTestCase {
 	 * @testdox meta reads for a missing plan are empty.
 	 */
 	public function test_meta_reads_for_a_missing_plan_are_empty(): void {
-		$this->assertFalse( Plans::delete_meta( 999999, 'note' ) );
+		$this->assertFalse( Plans::delete_meta( 999999, self::OWNER, 'note' ) );
 		$this->assertSame( '', Plans::get_meta( 999999, 'note', true ) );
 		$this->assertSame( array(), Plans::get_meta( 999999 ) );
 	}
 
 	/**
-	 * @testdox meta writes do not look up the plan.
+	 * @testdox meta writes scope by the owner in the write statement itself, with no read first.
 	 */
-	public function test_meta_writes_do_not_look_up_the_plan(): void {
+	public function test_meta_writes_scope_by_owner_in_the_write_statement(): void {
 		$id = $this->create();
-		Plans::add_meta( $id, 'note', 'one' );
+		Plans::add_meta( $id, self::OWNER, 'flag', 'off' );
 
 		$queries = array();
 		$capture = static function ( $query ) use ( &$queries ) {
@@ -1077,39 +1111,139 @@ class PlansTest extends EngineIntegrationTestCase {
 		};
 		add_filter( 'query', $capture );
 		try {
-			Plans::add_meta( $id, 'note', 'two' );
-			Plans::update_meta( $id, 'flag', 'on' );
+			Plans::add_meta( $id, self::OWNER, 'note', 'one' );
+			Plans::update_meta( $id, self::OWNER, 'flag', 'on' );
+			Plans::delete_meta( $id, self::OWNER, 'note' );
 		} finally {
 			remove_filter( 'query', $capture );
 		}
 
-		$plans_table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_PLANS );
+		$this->assertCount( 3, $queries, 'One statement per write.' );
+		$this->assertStringStartsWith( 'INSERT INTO', $queries[0] );
+		$this->assertStringStartsWith( 'UPDATE', $queries[1] );
+		$this->assertStringStartsWith( 'DELETE', $queries[2] );
 		foreach ( $queries as $query ) {
-			$this->assertDoesNotMatchRegularExpression( '/\\b' . preg_quote( $plans_table, '/' ) . '\\b/', $query, 'A meta write reads only the meta table.' );
+			$this->assertStringContainsString( 'p.extension_slug = ', $query, 'Each write matches the owner.' );
 		}
-		$this->assertSame( array( 'one', 'two' ), Plans::get_meta( $id, 'note' ) );
 		$this->assertSame( 'on', Plans::get_meta( $id, 'flag', true ) );
 	}
 
 	/**
-	 * @testdox deleting a plan removes its meta.
+	 * @testdox meta writes report an empty owner together with an empty or over-long key, and store nothing.
 	 */
-	public function test_deleting_a_plan_removes_its_meta(): void {
-		$id = $this->create();
-		Plans::add_meta( $id, 'note', 'one' );
+	public function test_meta_writes_report_owner_and_key_errors_together(): void {
+		$id   = $this->create();
+		$keys = array(
+			array( '', array( ValidationErrorCode::REQUIRED, 'key' ) ),
+			array( str_repeat( 'k', 256 ), array( ValidationErrorCode::TOO_LONG, 'key', array( 'max' => 255 ) ) ),
+		);
 
-		$this->assertTrue( ( new PlanRepository() )->delete( $id ) );
-
-		$this->assertSame( array(), Plans::get_meta( $id, 'note' ) );
+		foreach ( $keys as list( $key, $key_error ) ) {
+			foreach ( array( 'add_meta', 'update_meta', 'delete_meta' ) as $method ) {
+				$this->assert_validation_errors(
+					static function () use ( $id, $method, $key ): void {
+						Plans::{$method}( $id, '', $key, 'x' );
+					},
+					array( array( ValidationErrorCode::REQUIRED, 'extension_slug' ), $key_error )
+				);
+			}
+		}
+		$this->assertSame( array(), Plans::get_meta( $id ) );
 	}
 
 	/**
-	 * @testdox an empty meta key is rejected.
+	 * @testdox a meta key of 255 multibyte characters is stored.
 	 */
-	public function test_an_empty_meta_key_is_rejected(): void {
-		$this->expectException( InvalidArgumentException::class );
+	public function test_a_meta_key_at_the_length_limit_is_stored(): void {
+		$id  = $this->create();
+		$key = str_repeat( 'é', 255 );
 
-		Plans::add_meta( $this->create(), '', 'x' );
+		Plans::add_meta( $id, self::OWNER, $key, 'v' );
+
+		$this->assertSame( array( $key => array( 'v' ) ), Plans::get_meta( $id ) );
+	}
+
+	/**
+	 * @testdox delete removes the plan and its meta.
+	 */
+	public function test_delete_removes_the_plan_and_its_meta(): void {
+		$id = $this->create();
+		Plans::add_meta( $id, self::OWNER, 'note', 'one' );
+		Plans::add_meta( $id, self::OWNER, 'flag', 'on' );
+
+		$this->assertTrue( Plans::delete( $id, self::OWNER ) );
+
+		$this->assertNull( Plans::get( $id ) );
+		$this->assertSame( array(), Plans::get_meta( $id ) );
+	}
+
+	/**
+	 * @testdox delete under another extension slug returns false and keeps the plan and its meta.
+	 */
+	public function test_delete_under_another_extension_slug_keeps_the_plan(): void {
+		$id = $this->create();
+		Plans::add_meta( $id, self::OWNER, 'note', 'one' );
+
+		$this->assertFalse( Plans::delete( $id, 'other-extension' ) );
+
+		$this->assertInstanceOf( PlanView::class, Plans::get( $id ) );
+		$this->assertSame( array( 'one' ), Plans::get_meta( $id, 'note' ) );
+	}
+
+	/**
+	 * @testdox delete of a missing plan returns false.
+	 */
+	public function test_delete_of_a_missing_plan_returns_false(): void {
+		$this->assertFalse( Plans::delete( 999999, self::OWNER ) );
+	}
+
+	/**
+	 * @return array<string, array{0: string, 1: string}>
+	 */
+	public function provide_invalid_delete_slugs(): array {
+		return array(
+			'empty'     => array( '', ValidationErrorCode::REQUIRED ),
+			'uppercase' => array( 'LITE', ValidationErrorCode::INVALID_PATTERN ),
+			'space'     => array( 'li te', ValidationErrorCode::INVALID_PATTERN ),
+			'too long'  => array( str_repeat( 'a', 65 ), ValidationErrorCode::INVALID_PATTERN ),
+		);
+	}
+
+	/**
+	 * @testdox delete with an invalid extension slug throws and keeps the plan.
+	 * @dataProvider provide_invalid_delete_slugs
+	 *
+	 * @param string $slug Invalid extension slug.
+	 * @param string $code Expected error code.
+	 */
+	public function test_delete_with_an_invalid_extension_slug_throws( string $slug, string $code ): void {
+		$id = $this->create();
+
+		$this->assert_validation_errors(
+			static function () use ( $id, $slug ): void {
+				Plans::delete( $id, $slug );
+			},
+			array( array( $code, 'extension_slug' ) )
+		);
+
+		$this->assertInstanceOf( PlanView::class, Plans::get( $id ) );
+	}
+
+	/**
+	 * @testdox a failed delete throws instead of reporting the plan missing, and keeps the plan.
+	 */
+	public function test_a_failed_delete_throws(): void {
+		$id = $this->create();
+
+		$this->fail_next_query( '/^\s*DELETE p, m FROM \S*selling_plans\b/' );
+		try {
+			Plans::delete( $id, self::OWNER );
+			$this->fail( 'Expected delete() to throw.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertStringContainsString( "Failed to delete plan {$id}", $e->getMessage() );
+		}
+
+		$this->assertInstanceOf( PlanView::class, Plans::get( $id ) );
 	}
 
 	/**
@@ -1147,6 +1281,60 @@ class PlansTest extends EngineIntegrationTestCase {
 		$this->assertSame( array( 'opaque' => true ), $plan->get_pricing_policy() );
 		$this->assertNull( Plans::get( 999999 ) );
 		$this->assertNull( Plans::get( 0 ) );
+	}
+
+	/**
+	 * @testdox update and get throw on a failed plan read instead of reporting the plan missing.
+	 */
+	public function test_update_and_get_throw_on_a_failed_plan_read(): void {
+		$id = $this->create();
+
+		$this->fail_next_query( '/^\s*SELECT p\.\* FROM \S*selling_plans p /' );
+		try {
+			Plans::update(
+				$id,
+				array(
+					'extension_slug' => self::OWNER,
+					'name'           => 'Renamed',
+				)
+			);
+			$this->fail( 'Expected update() to throw.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertStringContainsString( "Failed to read plan {$id}", $e->getMessage() );
+		}
+
+		$this->fail_next_query( '/^\s*SELECT \* FROM \S*selling_plans WHERE id/' );
+		try {
+			Plans::get( $id );
+			$this->fail( 'Expected get() to throw.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertStringContainsString( "Failed to read plan {$id}", $e->getMessage() );
+		}
+
+		$this->assertSame( 'Monthly', $this->stored( $id )->get_name() );
+	}
+
+	/**
+	 * @testdox list and get_meta throw on a failed read instead of returning an empty value.
+	 */
+	public function test_list_and_get_meta_throw_on_a_failed_read(): void {
+		$id = $this->create();
+
+		$this->fail_next_query( '/^\s*SELECT \* FROM \S*selling_plans\b.* LIMIT /s' );
+		try {
+			Plans::list();
+			$this->fail( 'Expected list() to throw.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertStringContainsString( 'Failed to read plans', $e->getMessage() );
+		}
+
+		$this->fail_next_query( '/^\s*SELECT meta_key, meta_value FROM \S*selling_plan_meta/' );
+		try {
+			Plans::get_meta( $id, 'note', true );
+			$this->fail( 'Expected get_meta() to throw.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertStringContainsString( "Failed to read plan meta for plan {$id}", $e->getMessage() );
+		}
 	}
 
 	/**

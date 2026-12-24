@@ -129,6 +129,7 @@ describe( 'product filters interactivity store', () => {
 			{
 				value: 'blue',
 				type: 'attribute/color',
+				label: 'blue',
 				activeLabel: 'Color: blue',
 			},
 		] );
@@ -163,6 +164,7 @@ describe( 'product filters interactivity store', () => {
 			{
 				value: 'gray',
 				type: 'attribute/color',
+				label: 'Gray',
 				activeLabel: 'Color: Gray',
 				attributeQueryType: 'or',
 			},
@@ -176,6 +178,99 @@ describe( 'product filters interactivity store', () => {
 
 		expect( context.activeFilters ).toEqual( [] );
 		expect( mockRegisteredStore.state.params ).toEqual( {} );
+	} );
+
+	// In stock and Red are already selected, then the shopper clicks Blue.
+	// Returns what is selected afterwards.
+	function clickBlueAfterRed( selectionMode: 'single' | 'multiple' ) {
+		if ( ! mockRegisteredStore ) {
+			throw new Error( 'Product filters store was not registered.' );
+		}
+
+		const context = {
+			isOverlayOpened: false,
+			params: {},
+			activeFilters: [
+				{
+					type: 'status',
+					value: 'instock',
+					activeLabel: 'Availability: In stock',
+				},
+				{
+					type: 'attribute/color',
+					value: 'red',
+					activeLabel: 'Color: Red',
+				},
+			],
+			item: {
+				id: 'color-blue',
+				type: 'attribute/color',
+				label: 'Blue',
+				value: 'blue',
+				selected: false,
+			},
+			activeLabelTemplate: 'Color: {{label}}',
+			filterType: 'attribute/color',
+			selectionMode,
+		};
+
+		mockGetContext.mockReturnValue( context );
+		mockRegisteredStore.actions.toggle();
+
+		return context.activeFilters.map( ( filter ) => filter.value );
+	}
+
+	it( 'keeps only Blue selected with single select', () => {
+		expect( clickBlueAfterRed( 'single' ) ).toEqual( [
+			'instock',
+			'blue',
+		] );
+	} );
+
+	it( 'keeps Red and Blue selected with multiple select', () => {
+		expect( clickBlueAfterRed( 'multiple' ) ).toEqual( [
+			'instock',
+			'red',
+			'blue',
+		] );
+	} );
+
+	it( 'retains unavailable selections and labels from existing filter payloads', () => {
+		if ( ! mockRegisteredStore ) {
+			throw new Error( 'Product filters store was not registered.' );
+		}
+		mockGetContext.mockReturnValue( {
+			filterType: 'attribute/color',
+			activeFilters: [
+				{
+					type: 'attribute/color',
+					value: 'blue',
+					activeLabel: 'Color: Blue',
+				},
+				{
+					type: 'attribute/color',
+					value: 'yellow',
+					label: 'Yellow',
+					activeLabel: 'Color: Yellow',
+				},
+				{
+					type: 'status',
+					value: 'instock',
+					label: 'In stock',
+					activeLabel: 'Availability: In stock',
+				},
+			],
+		} );
+		mockGetServerContext.mockReturnValue( {
+			items: [
+				{ type: 'attribute/color', value: 'blue', label: 'Blue' },
+			],
+		} );
+		expect(
+			mockRegisteredStore.state.selectedItems.map(
+				( item ) => item.label
+			)
+		).toEqual( [ 'Blue', 'Yellow' ] );
 	} );
 
 	it( 'returns no selectable items when server context items are not an array', () => {

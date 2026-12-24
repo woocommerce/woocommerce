@@ -1045,11 +1045,13 @@ class WC_Helper {
 			wp_die( 'Could not verify nonce' );
 		}
 
+		$funnel_id         = wp_generate_uuid4();
 		$redirect_url_args = array(
 			'page'             => self::get_source_page(),
 			'section'          => 'helper',
 			'wc-helper-return' => 1,
 			'wc-helper-nonce'  => wp_create_nonce( 'connect' ),
+			'funnel_id'        => $funnel_id,
 		);
 
 		if ( isset( $_GET['install'] ) ) {
@@ -1094,8 +1096,12 @@ class WC_Helper {
 
 		/**
 		 * Fires when the Helper connection process is initiated.
+		 *
+		 * @since 11.4.0 Added the `$funnel_id` parameter.
+		 *
+		 * @param string $funnel_id Id of this connect attempt, carried through WooCommerce.com in the redirect URI.
 		 */
-		do_action( 'woocommerce_helper_connect_start' );
+		do_action( 'woocommerce_helper_connect_start', $funnel_id );
 
 		// Ignore all previously dismissed connected notices.
 		delete_metadata( 'user', 0, \Automattic\WooCommerce\Admin\PluginsHelper::DISMISS_CONNECT_NOTICE, '', true );
@@ -1136,12 +1142,18 @@ class WC_Helper {
 			wp_die( 'Something went wrong' );
 		}
 
+		$funnel_id = WC_Helper_API::validate_funnel_id( wp_unslash( $_GET['funnel_id'] ?? '' ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+
 		// Bail if the user clicked deny.
 		if ( ! empty( $_GET['deny'] ) ) {
 			/**
 			 * Fires when the Helper connection process is denied/cancelled.
+			 *
+			 * @since 11.4.0 Added the `$funnel_id` parameter.
+			 *
+			 * @param string $funnel_id Id of this connect attempt, empty when the return URL has no valid one.
 			 */
-			do_action( 'woocommerce_helper_denied' );
+			do_action( 'woocommerce_helper_denied', $funnel_id );
 
 			wp_safe_redirect(
 				self::get_helper_redirect_url(
@@ -1160,15 +1172,21 @@ class WC_Helper {
 			wp_die( 'Something went wrong' );
 		}
 
+		$access_token_body = array(
+			'request_token' => wp_unslash( $_GET['request_token'] ), // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			'home_url'      => home_url(),
+		);
+
+		if ( '' !== $funnel_id ) {
+			$access_token_body['funnel_id'] = $funnel_id;
+		}
+
 		// Obtain an access token.
 		$request = WC_Helper_API::post(
 			'oauth/access_token',
 			array(
 				'timeout' => 30,
-				'body'    => array(
-					'request_token' => wp_unslash( $_GET['request_token'] ), // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-					'home_url'      => home_url(),
-				),
+				'body'    => $access_token_body,
 			)
 		);
 
@@ -1189,8 +1207,12 @@ class WC_Helper {
 
 		/**
 		 * Fires when the Helper connection process has completed successfully.
+		 *
+		 * @since 11.4.0 Added the `$funnel_id` parameter.
+		 *
+		 * @param string $funnel_id Id of this connect attempt, empty when the return URL has no valid one.
 		 */
-		do_action( 'woocommerce_helper_connected' );
+		do_action( 'woocommerce_helper_connected', $funnel_id );
 
 		// Enable tracking when connected.
 		if ( class_exists( 'WC_Tracker' ) ) {
@@ -1537,6 +1559,92 @@ class WC_Helper {
 		);
 
 		return WC_Helper_API::add_auth_parameters( $install_url );
+	}
+
+	/**
+	 * Ask WooCommerce.com where to send a store admin who wants to review a subscribed product.
+	 *
+	 * WooCommerce.com decides who can review and returns either its review link or a page explaining why not.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @internal Used by the marketplace subscriptions REST API.
+	 *
+	 * @param string $product_key Subscription product key.
+	 * @return string|WP_Error A WooCommerce.com URL, or an error when there is nowhere safe to send the admin.
+	 */
+	public static function get_subscription_review_url( string $product_key ) {
+		$try_again   = __( 'We couldn\'t open the review form on WooCommerce.com. Try again in a few minutes.', 'woocommerce' );
+		$unknown_key = new WP_Error(
+			'woocommerce_helper_review_unknown_subscription',
+			__( 'We couldn\'t find a subscription for this product. Refresh My Subscriptions and try again.', 'woocommerce' ),
+			array( 'status' => 400 )
+		);
+		if ( '' === $product_key ) {
+			return $unknown_key;
+		}
+
+		$subscriptions = self::get_subscriptions();
+		if ( empty( $subscriptions ) ) {
+			return new WP_Error( 'woocommerce_helper_review_url_failed', $try_again, array( 'status' => 502 ) );
+		}
+
+		if ( ! in_array( $product_key, array_column( $subscriptions, 'product_key' ), true ) ) {
+			return $unknown_key;
+		}
+
+		$response = WC_Helper_API::post(
+			'review-url',
+			array(
+				'authenticated' => true,
+				'body'          => wp_json_encode( array( 'product_key' => $product_key ) ),
+			)
+		);
+
+		$code = wp_remote_retrieve_response_code( $response );
+		$body = json_decode( wp_remote_retrieve_body( $response ), true );
+		$url  = is_array( $body ) && isset( $body['url'] ) && is_string( $body['url'] ) ? $body['url'] : '';
+
+		if ( 200 !== $code || ! self::is_woocommerce_com_url( $url ) ) {
+			$error  = is_wp_error( $response ) ? $response : null;
+			$detail = $error ? $error->get_error_message() : $code . ', url host: ' . ( wp_parse_url( $url, PHP_URL_HOST ) ?? 'none' );
+			self::log( 'Call to review-url returned an unusable response (' . $detail . ')', 'error' );
+
+			// A missing or revoked token needs a reconnect, so say so, still as a 502: a 401 would read as the admin's own login failing.
+			$reconnect = ( $error && 'authentication' === $error->get_error_code() ) || in_array( (int) $code, array( 401, 403 ), true );
+			return new WP_Error(
+				'woocommerce_helper_review_url_failed',
+				$reconnect ? __( 'Authentication failed. Please try again after a few minutes. If the issue persists, disconnect your store from WooCommerce.com and reconnect.', 'woocommerce' ) : $try_again,
+				array(
+					'status'          => 502,
+					'upstream_status' => (int) $code,
+				)
+			);
+		}
+
+		return $url;
+	}
+
+	/**
+	 * Check that a URL points at WooCommerce.com, using the same scheme, host and port as the woo_com_base_url filter.
+	 *
+	 * @param string $url URL to check.
+	 * @return bool
+	 */
+	private static function is_woocommerce_com_url( string $url ): bool {
+		// Browsers read a backslash or credentials differently from wp_parse_url(), so the host could differ.
+		if ( str_contains( $url, '\\' ) ) {
+			return false;
+		}
+
+		$base = wp_parse_url( self::get_woocommerce_com_base_url() );
+		$url  = wp_parse_url( $url );
+
+		return isset( $base['scheme'], $base['host'], $url['scheme'], $url['host'] )
+			&& ! isset( $url['user'] ) && ! isset( $url['pass'] )
+			&& strtolower( $url['scheme'] ) === strtolower( $base['scheme'] )
+			&& strtolower( $url['host'] ) === strtolower( $base['host'] )
+			&& ( $url['port'] ?? null ) === ( $base['port'] ?? null );
 	}
 
 	/**
@@ -2325,11 +2433,16 @@ class WC_Helper {
 
 			$subscription['has_update']              = false;
 			$subscription['update_requires_php_met'] = true;
+			$subscription['update_requires_wc']      = '';
 			if ( $subscription['local']['installed'] && ! empty( $updates[ $subscription['product_id'] ] ) ) {
 				$subscription['has_update'] = version_compare( $updates[ $subscription['product_id'] ]['version'], $subscription['local']['version'], '>' );
 				// Mirrors core's pre-download check (no error code); a malformed value counts as met, as before.
 				$requires_php                            = $updates[ $subscription['product_id'] ]['requires_php'] ?? '';
 				$subscription['update_requires_php_met'] = ! is_scalar( $requires_php ) || is_php_version_compatible( (string) $requires_php );
+				// The WooCommerce version the update needs, when this store runs an older one. A copy from WordPress.org isn't held back.
+				if ( ! empty( $subscription['local']['updates_from_wccom'] ) ) {
+					$subscription['update_requires_wc'] = WC_Helper_Updater::get_unmet_wc_requirement( $updates[ $subscription['product_id'] ] );
+				}
 			}
 
 			if ( ! empty( $updates[ $subscription['product_id'] ] ) ) {
@@ -3033,9 +3146,16 @@ class WC_Helper {
 			}
 
 			$product_id = $data['_product_id'];
-			if ( version_compare( $updates[ $product_id ]['version'], $data['Version'], '>' ) ) {
-				++$available;
+			if ( version_compare( $updates[ $product_id ]['version'], $data['Version'], '<=' ) ) {
+				continue;
 			}
+
+			// An update that needs a newer WooCommerce can't come first, so it isn't counted.
+			if ( '' !== WC_Helper_Updater::get_unmet_wc_requirement( $updates[ $product_id ] ) ) {
+				continue;
+			}
+
+			++$available;
 		}
 
 		if ( ! $available ) {
