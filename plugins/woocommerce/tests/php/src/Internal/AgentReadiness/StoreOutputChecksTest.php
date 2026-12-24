@@ -170,8 +170,12 @@ class StoreOutputChecksTest extends WC_Unit_Test_Case {
 			)
 		);
 		update_option( 'wp_page_for_privacy_policy', $draft );
-		update_option( 'woocommerce_refund_returns_page_id', wc_get_page_id( 'shop' ) > 0 ? wc_get_page_id( 'shop' ) : 0 );
-		$this->assertTrue( $run()['no_policy'], 'A draft, or a store page, is not a policy page, as in the setup steps' );
+		$this->assertTrue( $run()['no_policy'], 'A draft is not a policy page, as in the setup steps' );
+
+		$shop = self::factory()->post->create( array( 'post_type' => 'page' ) );
+		update_option( 'woocommerce_shop_page_id', $shop );
+		update_option( 'woocommerce_refund_returns_page_id', $shop );
+		$this->assertTrue( $run()['no_policy'], 'A published store page is not a policy page, as in the setup steps' );
 
 		$privacy = self::factory()->post->create( array( 'post_type' => 'page' ) );
 		update_option( 'wp_page_for_privacy_policy', $privacy );
