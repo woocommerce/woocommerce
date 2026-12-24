@@ -60,7 +60,7 @@ class ScheduledActionRun extends AbstractDomainAbility implements AbilityDefinit
 		return array(
 			'label'               => __( 'Run scheduled action', 'woocommerce' ),
 			'description'         => __(
-				'Run one pending background job now, or retry a failed one: a copy that is already scheduled for later runs now, otherwise a new copy is added to the queue. Only actions that woocommerce/scheduled-actions-query returns with can_run can be run: analytics order imports and product lookup table updates. Subscription renewals, emails, webhooks and extension jobs cannot.',
+				'Run one pending background job now, or retry a failed one: a copy that is already scheduled for later runs now, otherwise a new copy is added to the queue. Only actions that woocommerce/scheduled-actions-query returns with can_run can be run: analytics order imports, product lookup table updates and jobs that an extension made available.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -175,8 +175,30 @@ class ScheduledActionRun extends AbstractDomainAbility implements AbilityDefinit
 	private static function is_runnable_job( \ActionScheduler_Action $action ): bool {
 		$hook = $action->get_hook();
 
-		return in_array( $hook, self::RUNNABLE_HOOKS, true )
+		return in_array( $hook, self::get_runnable_hooks(), true )
 			&& ( self::ORDER_BATCH_HOOK !== $hook || array() === $action->get_args() );
+	}
+
+	/**
+	 * Core's hooks and those an extension added.
+	 *
+	 * @return string[]
+	 */
+	private static function get_runnable_hooks(): array {
+		/**
+		 * Filter the hooks of the scheduled actions that the scheduled-action-run ability can run.
+		 *
+		 * The ability runs an action before it is due and retries a failed one, whatever its arguments. Add a hook
+		 * only when its job can run early and more than once without harm: not one that charges a customer, sends
+		 * a message or deletes data. All callbacks on the hook run.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param string[] $hooks Hook names.
+		 */
+		$hooks = apply_filters( 'woocommerce_ability_scheduled_action_run_hooks', self::RUNNABLE_HOOKS );
+
+		return self::sanitize_filtered_hooks( $hooks, self::RUNNABLE_HOOKS, 'woocommerce_ability_scheduled_action_run_hooks' );
 	}
 
 	/**
@@ -285,9 +307,13 @@ class ScheduledActionRun extends AbstractDomainAbility implements AbilityDefinit
 	 * @return string
 	 */
 	private static function get_effect( \ActionScheduler_Action $action, ?array $to_run ): string {
-		$job = 0 === strpos( (string) $action->get_hook(), 'wc-admin_' )
-			? __( 'It imports order data into Analytics.', 'woocommerce' )
-			: __( 'It updates the product lookup tables, which the store uses to sort and filter products.', 'woocommerce' );
+		if ( ! in_array( $action->get_hook(), self::RUNNABLE_HOOKS, true ) ) {
+			$job = __( 'An extension or custom code made this job available, so WooCommerce does not know what it does.', 'woocommerce' );
+		} elseif ( 0 === strpos( $action->get_hook(), 'wc-admin_' ) ) {
+			$job = __( 'It imports order data into Analytics.', 'woocommerce' );
+		} else {
+			$job = __( 'It updates the product lookup tables, which the store uses to sort and filter products.', 'woocommerce' );
+		}
 
 		if ( null === $to_run ) {
 			return $job . ' ' . __( 'The call adds a new copy of the failed action to the queue.', 'woocommerce' );

@@ -365,6 +365,100 @@ class ScheduledActionAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should run an extension job that the run filter adds, and still refuse to cancel it.
+	 */
+	public function test_run_filter_adds_extension_job(): void {
+		$calls = 0;
+		add_action(
+			self::OTHER_HOOK,
+			static function () use ( &$calls ): void {
+				++$calls;
+			}
+		);
+		add_filter( 'woocommerce_ability_scheduled_action_run_hooks', static fn( $hooks ) => array_merge( $hooks, array( self::OTHER_HOOK ) ) );
+		$id = $this->schedule( self::OTHER_HOOK );
+
+		$listed      = $this->query->execute( array( 'include' => array( $id ) ) )['actions'][0];
+		$unconfirmed = $this->run->execute( array( 'id' => $id ) );
+		$cancel      = $this->cancel->execute( $this->confirmed( $id ) );
+		$this->assertSame( 0, $calls, 'Nothing should run without confirmation.' );
+		$result = $this->run->execute( $this->confirmed( $id ) );
+
+		$this->assertTrue( $listed['can_run'] );
+		$this->assertFalse( $listed['can_cancel'] );
+		$this->assertStringContainsString( 'WooCommerce does not know what it does', $unconfirmed->get_error_message() );
+		$this->assertSame( 'woocommerce_scheduled_action_not_allowed', $cancel->get_error_code() );
+		$this->assertNotWPError( $result );
+		$this->assertSame( 'ran', $result['result'] );
+		$this->assertSame( 1, $calls );
+	}
+
+	/**
+	 * @testdox Should cancel a recurring extension job that the cancel filter adds, after saying that its later runs end.
+	 */
+	public function test_cancel_filter_adds_extension_job(): void {
+		add_filter( 'woocommerce_ability_scheduled_action_cancel_hooks', static fn( $hooks ) => array_merge( $hooks, array( self::OTHER_HOOK ) ) );
+		$id = as_schedule_recurring_action( time() + HOUR_IN_SECONDS, DAY_IN_SECONDS, self::OTHER_HOOK, array(), self::GROUP );
+
+		$listed      = $this->query->execute( array( 'include' => array( $id ) ) )['actions'][0];
+		$unconfirmed = $this->cancel->execute( array( 'id' => $id ) );
+		$run         = $this->run->execute( $this->confirmed( $id ) );
+		$result      = $this->cancel->execute( $this->confirmed( $id ) );
+
+		$this->assertTrue( $listed['can_cancel'] );
+		$this->assertFalse( $listed['can_run'] );
+		$this->assertStringContainsString( 'its later runs end too', $unconfirmed->get_error_message() );
+		$this->assertSame( 'woocommerce_scheduled_action_not_allowed', $run->get_error_code() );
+		$this->assertNotWPError( $result );
+		$this->assertSame( 'canceled', $result['action']['status'] );
+		$this->assertFalse( as_next_scheduled_action( self::OTHER_HOOK, array(), self::GROUP ) );
+	}
+
+	/**
+	 * @testdox Should let a filter remove a Core job.
+	 */
+	public function test_run_filter_removes_core_job(): void {
+		add_filter( 'woocommerce_ability_scheduled_action_run_hooks', '__return_empty_array' );
+		$id = $this->schedule( self::RUNNABLE_HOOK );
+
+		$result = $this->run->execute( $this->confirmed( $id ) );
+
+		$this->assertSame( 'woocommerce_scheduled_action_not_allowed', $result->get_error_code() );
+		$this->assertSame( 'pending', \ActionScheduler::store()->get_status( $id ) );
+	}
+
+	/**
+	 * @testdox Should keep the Core jobs and report the mistake when $filter does not return a list.
+	 * @dataProvider provider_hook_filters
+	 *
+	 * @param string $filter Filter name.
+	 * @param string $hook   Core hook the filter should not remove.
+	 * @param string $field  Field that says whether the action is accepted.
+	 */
+	public function test_filter_must_return_a_list( string $filter, string $hook, string $field ): void {
+		$this->setExpectedIncorrectUsage( $filter );
+		add_filter( $filter, '__return_null' );
+		$core  = $this->schedule( $hook );
+		$other = $this->schedule( self::OTHER_HOOK );
+
+		$result = $this->query->execute( array( 'include' => array( $core, $other ) ) );
+
+		$this->assertSame( array( true, false ), array_column( $result['actions'], $field ) );
+	}
+
+	/**
+	 * The filters with a Core hook each one accepts.
+	 *
+	 * @return array<string, array{0: string, 1: string, 2: string}>
+	 */
+	public function provider_hook_filters(): array {
+		return array(
+			'run'    => array( 'woocommerce_ability_scheduled_action_run_hooks', self::RUNNABLE_HOOK, 'can_run' ),
+			'cancel' => array( 'woocommerce_ability_scheduled_action_cancel_hooks', self::CANCELABLE_HOOK, 'can_cancel' ),
+		);
+	}
+
+	/**
 	 * @testdox Should run the order import batch only without a cursor.
 	 */
 	public function test_order_batch_with_cursor_is_not_runnable(): void {

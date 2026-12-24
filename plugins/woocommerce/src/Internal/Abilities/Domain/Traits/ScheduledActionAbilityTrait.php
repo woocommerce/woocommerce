@@ -116,6 +116,23 @@ trait ScheduledActionAbilityTrait {
 	}
 
 	/**
+	 * Keep the usable names of a filtered hook list. A corrupt action has an empty hook, so that never matches.
+	 *
+	 * @param mixed    $hooks       Value the filter returned.
+	 * @param string[] $core_hooks  Hooks to use when the value is not a list.
+	 * @param string   $filter_name Filter to name in the notice.
+	 * @return string[]
+	 */
+	private static function sanitize_filtered_hooks( $hooks, array $core_hooks, string $filter_name ): array {
+		if ( ! is_array( $hooks ) ) {
+			wc_doing_it_wrong( $filter_name, 'The filter must return a list of hook names.', '11.5.0' );
+			return $core_hooks;
+		}
+
+		return array_filter( $hooks, static fn( $hook ) => is_string( $hook ) && '' !== $hook );
+	}
+
+	/**
 	 * Refuse a pending action that a queue run already picked up, so it does not run twice or get canceled midway.
 	 *
 	 * @param int $id Action ID.

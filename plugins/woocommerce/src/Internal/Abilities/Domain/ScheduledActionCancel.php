@@ -50,7 +50,7 @@ class ScheduledActionCancel extends AbstractDomainAbility implements AbilityDefi
 		return array(
 			'label'               => __( 'Cancel scheduled action', 'woocommerce' ),
 			'description'         => __(
-				'Cancel one pending background job for good. Only actions that woocommerce/scheduled-actions-query returns with can_cancel can be canceled: analytics report exports. Subscription renewals and extension jobs cannot.',
+				'Cancel one pending background job for good. Only actions that woocommerce/scheduled-actions-query returns with can_cancel can be canceled: analytics report exports and jobs that an extension made available.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -88,7 +88,7 @@ class ScheduledActionCancel extends AbstractDomainAbility implements AbilityDefi
 		}
 
 		$action = $loaded['action'];
-		if ( ! in_array( $action->get_hook(), self::CANCELABLE_HOOKS, true ) ) {
+		if ( ! in_array( $action->get_hook(), self::get_cancelable_hooks(), true ) ) {
 			return new \WP_Error(
 				'woocommerce_scheduled_action_not_allowed',
 				__( 'This scheduled action cannot be canceled here, because the store or an extension may depend on it.', 'woocommerce' ),
@@ -112,10 +112,12 @@ class ScheduledActionCancel extends AbstractDomainAbility implements AbilityDefi
 		}
 
 		if ( ! ( $input['confirm'] ?? false ) ) {
-			return self::get_confirmation_error(
-				$action,
-				__( 'The call cancels it for good, so the work it has left is not done. It cannot be resumed, only started again.', 'woocommerce' )
-			);
+			$effect = __( 'The call cancels it for good, so the work it has left is not done. It cannot be resumed.', 'woocommerce' );
+			if ( $action->get_schedule()->is_recurring() ) {
+				$effect .= ' ' . __( 'It is a recurring action, so its later runs end too.', 'woocommerce' );
+			}
+
+			return self::get_confirmation_error( $action, $effect );
 		}
 
 		try {
@@ -149,6 +151,27 @@ class ScheduledActionCancel extends AbstractDomainAbility implements AbilityDefi
 	 */
 	public static function is_cancelable( \ActionScheduler_Action $action, string $status ): bool {
 		return \ActionScheduler_Store::STATUS_PENDING === $status
-			&& in_array( $action->get_hook(), self::CANCELABLE_HOOKS, true );
+			&& in_array( $action->get_hook(), self::get_cancelable_hooks(), true );
+	}
+
+	/**
+	 * Core's hooks and those an extension added.
+	 *
+	 * @return string[]
+	 */
+	private static function get_cancelable_hooks(): array {
+		/**
+		 * Filter the hooks of the scheduled actions that the scheduled-action-cancel ability can cancel.
+		 *
+		 * The ability cancels a pending action for good, whatever its arguments, and a recurring one does not
+		 * run again. Add a hook only when the store keeps working without the job.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param string[] $hooks Hook names.
+		 */
+		$hooks = apply_filters( 'woocommerce_ability_scheduled_action_cancel_hooks', self::CANCELABLE_HOOKS );
+
+		return self::sanitize_filtered_hooks( $hooks, self::CANCELABLE_HOOKS, 'woocommerce_ability_scheduled_action_cancel_hooks' );
 	}
 }
