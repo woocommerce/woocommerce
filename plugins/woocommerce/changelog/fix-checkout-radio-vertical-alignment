@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Centre the Checkout shipping and payment radio inputs on the first line of their labels so they stay aligned regardless of the option padding.
