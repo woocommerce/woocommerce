@@ -806,6 +806,29 @@ describe( 'woocommerce store – product scopes', () => {
 		expect( state.productScope.cartItem ).toBeNull();
 	} );
 
+	it( 'counts the line whose value is empty where the selection has no value', () => {
+		const line = lineByKey( 'skates-8-9' );
+		// As "Order again" leaves an attribute the order has no value for.
+		loadStore( [
+			{
+				...line,
+				variation: [
+					line.variation[ 0 ],
+					{ ...line.variation[ 1 ], value: '' },
+				],
+			},
+		] );
+		declare(
+			scope( 28, [
+				{ attribute: 'Size', value: '8' },
+				{ attribute: 'Size', value: null as unknown as string },
+			] )
+		);
+
+		expect( state.productScope.cartItems ).toHaveLength( 1 );
+		expect( state.productScope.cartItem?.key ).toBe( 'skates-8-9' );
+	} );
+
 	describe( 'a scope kept in a variable', () => {
 		const members = ( {
 			productId,

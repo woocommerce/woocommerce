@@ -168,7 +168,7 @@ const readSelection = ( selection: unknown ): Selection | null =>
 				)
 				.map( ( { attribute, value } ) => ( {
 					attribute,
-					// `null`, no value, matches no term and no cart line.
+					// `null`, no value, matches no term and no value of a cart line.
 					value: readValue( value ) as string,
 				} ) )
 		: null;

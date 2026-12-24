@@ -29,7 +29,8 @@ const { state: productsState } = store< ProductsStore >(
  *
  * @param cartItem           The cart line.
  * @param selectedAttributes The selection. An entry whose value is `null`
- *                           matches no attribute the line has a value for.
+ *                           matches only an attribute whose value in the line
+ *                           is missing or empty.
  * @return `true` when every attribute of the line is selected.
  */
 export const doesCartItemMatchAttributes = (
@@ -61,11 +62,14 @@ export const doesCartItemMatchAttributes = (
 			const termSlug =
 				terms?.find( ( term ) => term.name === termName )?.slug ||
 				termName; // Fallback to termName if no matching term is found.
-			return (
-				attributeNamesMatch( selectedAttr.attribute, attribute ) &&
-				// A product scope's selection can have an entry with no value.
-				selectedAttr.value?.toLowerCase() === termSlug?.toLowerCase()
-			);
+			if ( ! attributeNamesMatch( selectedAttr.attribute, attribute ) ) {
+				return false;
+			}
+			// A product scope's selection can have an entry with no value.
+			if ( ( selectedAttr.value ?? null ) === null ) {
+				return ! termSlug;
+			}
+			return selectedAttr.value.toLowerCase() === termSlug?.toLowerCase();
 		} )
 	);
 };

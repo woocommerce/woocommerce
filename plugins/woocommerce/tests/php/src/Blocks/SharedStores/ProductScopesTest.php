@@ -464,6 +464,21 @@ class ProductScopesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A selection with no value for an attribute counts the line whose value for it is empty.
+	 */
+	public function test_selection_with_a_missing_value_counts_the_line_with_an_empty_one(): void {
+		$line = $this->line( 'skates-8-9' );
+		// As "Order again" leaves an attribute the order has no value for.
+		$line['variation'][1]['value'] = '';
+		$this->seed( array( $line ) );
+
+		$this->render( $this->declare( $this->scope( 28, $this->two_sizes( '8', null ) ) ) );
+
+		$this->assertSame( array( $line ), $this->read[0]['cartItems'] );
+		$this->assertSame( $line, $this->read[0]['cartItem'] );
+	}
+
+	/**
 	 * @testdox A text in place of a selection is no selection wherever it comes from.
 	 */
 	public function test_text_in_place_of_a_selection_is_no_selection(): void {
