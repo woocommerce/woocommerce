@@ -29,6 +29,8 @@ export type Subscription = {
 	has_updates: boolean;
 	/** Whether this site's PHP meets the available update's `requires_php`. */
 	update_requires_php_met: boolean;
+	/** The WooCommerce version the available update needs, when this store runs an older one. Empty otherwise. */
+	update_requires_wc?: string;
 	version: string;
 	subscription_installed: boolean;
 	subscription_available: boolean;
