@@ -129,6 +129,9 @@ class StoreOutputChecks {
 				$ok      = $skipped ? null : $ok;
 				$source  = 'redirect_loop';
 				$seen_at = $this->sitemap_loop;
+				if ( ! $skipped ) {
+					$check = array_merge( $check, ReadinessCopy::sitemap_loop() );
+				}
 			}
 			if ( 'llms_txt_links_resolve' === $check['id'] && false === $ok ) {
 				// Where the file comes from picks the fix, and the broken link is named.
@@ -776,17 +779,19 @@ class StoreOutputChecks {
 		$robots  = $this->robots_txt( $responses );
 		$queue   = array_values( array_unique( array_map( array( self::class, 'absolute_url' ), self::sitemap_urls( (string) $robots ) ) ) );
 		$seen    = array_fill_keys( $queue, true );
-		$budget  = count( $queue ) + self::MAX_CHILD_SITEMAPS;
+		$listed  = count( $queue );
+		$budget  = $listed + self::MAX_CHILD_SITEMAPS;
 		$unknown = null === $robots;
 		$loaded  = false;
 
 		$this->sitemap_loop = '';
 		for ( $i = 0; isset( $queue[ $i ] ) && $i < $budget; $i++ ) {
-			$body = $this->sitemap_body( $responses, $queue[ $i ], $unknown );
+			$body = $this->sitemap_body( $responses, $queue[ $i ], $i >= $listed, $unknown );
 			if ( null === $body ) {
 				continue;
 			}
-			$loaded = true;
+			// A page served in place of a missing sitemap doesn't rule out the loop as the cause.
+			$loaded = $loaded || self::is_sitemap( $body );
 			if ( $test( $body ) ) {
 				return true;
 			}
@@ -819,16 +824,18 @@ class StoreOutputChecks {
 	/**
 	 * Body of a sitemap response with status 200, or null. A failed request, or
 	 * any status other than 200, 404 or 410 (a firewall's 403, a 5xx), marks the check unknown.
-	 * A redirect loop doesn't: it is kept in `$sitemap_loop` instead.
+	 * A redirect loop doesn't: it is kept in `$sitemap_loop` instead. In a child sitemap it does,
+	 * because the index loaded and the child no one could read may be the one that lists products.
 	 *
 	 * @param StoreResponses $responses Store responses.
 	 * @param string         $url       URL or path.
+	 * @param bool           $is_child  Whether a sitemap index named this sitemap.
 	 * @param bool           $unknown   Whether a sitemap could not be loaded. Passed by reference.
 	 * @return string|null
 	 */
-	private function sitemap_body( StoreResponses $responses, string $url, bool &$unknown ): ?string {
+	private function sitemap_body( StoreResponses $responses, string $url, bool $is_child, bool &$unknown ): ?string {
 		$response = $responses->get( $url );
-		if ( null === $response && $responses->redirects( $url )['loop'] ) {
+		if ( null === $response && ! $is_child && $responses->redirects( $url )['loop'] ) {
 			// Crawlers can't open a sitemap that redirects in a loop either, so this is a failure, not couldn't check.
 			$this->sitemap_loop = '' === $this->sitemap_loop ? self::absolute_url( $url ) : $this->sitemap_loop;
 			return null;
@@ -1851,6 +1858,15 @@ class StoreOutputChecks {
 	}
 
 	/**
+	 * Whether a body is a sitemap or a sitemap index, not a page.
+	 *
+	 * @param string $body Response body.
+	 */
+	private static function is_sitemap( string $body ): bool {
+		return 1 === preg_match( '#<(urlset|sitemapindex)[\s>]#i', $body );
+	}
+
+	/**
 	 * Whether a sitemap index names a product sitemap (product-sitemap.xml,
 	 * wp-sitemap-posts-product-1.xml, or ?sitemap-subtype=product), or a urlset lists a product page.
 	 * A category sitemap and a page that isn't a sitemap never count.
@@ -1858,7 +1874,7 @@ class StoreOutputChecks {
 	 * @param string $xml Sitemap body.
 	 */
 	private static function names_products( string $xml ): bool {
-		if ( ! preg_match( '#<(urlset|sitemapindex)[\s>]#i', $xml ) ) {
+		if ( ! self::is_sitemap( $xml ) ) {
 			return false;
 		}
 		if ( 1 === preg_match( '#<loc>[^<]*(?:product-sitemap|wp-sitemap-posts-product-)[^<]*\.xml\s*</loc>#i', $xml ) ) {

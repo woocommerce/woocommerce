@@ -152,7 +152,7 @@ class ReportAbility implements AbilityDefinition {
 									),
 									'skipped'    => array(
 										'type'        => 'boolean',
-										'description' => __( 'On output checks: true when none of the products checked has the detail, such as a barcode, so there was nothing to check.', 'woocommerce' ),
+										'description' => __( 'On output checks: true when none of the products checked has the detail, such as a barcode, so there was nothing to check, or when the sitemap redirects in a loop, so its dates could not be read.', 'woocommerce' ),
 									),
 									'no_product' => array(
 										'type'        => 'boolean',

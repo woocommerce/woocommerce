@@ -140,7 +140,7 @@ final class ReadinessCopy {
 				? __( 'Your sitemap redirects in a loop, so AI assistants and search engines can’t open it.', 'woocommerce' )
 				/* translators: %s: sitemap URL. */
 				: sprintf( __( 'Your sitemap at %s redirects in a loop, so AI assistants and search engines can’t open it.', 'woocommerce' ), $link );
-			$check[4] = __( 'Check the sitemap settings in your SEO plugin, and any plugin that adds redirects.', 'woocommerce' );
+			$check[4] = self::sitemap_loop()['fix'];
 		}
 		$store_name = trim( wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ) );
 		if ( 'llms_txt_valid' === $id && '' !== $store_name ) {
@@ -179,6 +179,18 @@ final class ReadinessCopy {
 					'text' => __( 'UCP Playground', 'woocommerce' ),
 				)
 				: null,
+		);
+	}
+
+	/**
+	 * The report's label and fix for a sitemap that redirects in a loop, in place of those for a missing sitemap.
+	 *
+	 * @return array{label:string,fix:string}
+	 */
+	public static function sitemap_loop(): array {
+		return array(
+			'label' => __( 'Your sitemap redirects in a loop', 'woocommerce' ),
+			'fix'   => __( 'Check the sitemap settings in your SEO plugin, and any plugin that adds redirects.', 'woocommerce' ),
 		);
 	}
 

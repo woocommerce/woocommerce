@@ -540,6 +540,8 @@ class StoreOutputChecksTest extends WC_Unit_Test_Case {
 		$this->assertFalse( $checks['sitemap_lists_products']['ok'] );
 		$this->assertSame( 'redirect_loop', $checks['sitemap_lists_products']['source'] );
 		$this->assertSame( home_url( '/sitemap.xml' ), $checks['sitemap_lists_products']['seen_at'] );
+		$this->assertSame( ReadinessCopy::sitemap_loop()['label'], $checks['sitemap_lists_products']['label'], 'The report names the loop too' );
+		$this->assertSame( ReadinessCopy::sitemap_loop()['fix'], $checks['sitemap_lists_products']['fix'], 'and does not say to turn the sitemap on' );
 		$this->assertNull( $checks['sitemap_lastmod']['ok'] );
 		$this->assertTrue( $checks['sitemap_lastmod']['skipped'], 'One cause shows once' );
 		$this->assertStringContainsString( 'loop', ReadinessCopy::store_check( 'sitemap_lists_products', 'redirect_loop' )['found'] );
@@ -573,6 +575,47 @@ class StoreOutputChecksTest extends WC_Unit_Test_Case {
 		$checks = array_column( $this->sut->all(), null, 'id' );
 		$this->assertFalse( $checks['sitemap_lists_products']['ok'], 'A sitemap that loaded without products fails' );
 		$this->assertSame( '', $checks['sitemap_lists_products']['source'], 'for listing no products, not for the loop' );
+	}
+
+	/**
+	 * @testdox A child sitemap that redirects in a loop under an index that loaded is couldn't check, as when it answers 503.
+	 */
+	public function test_child_sitemap_redirect_loop_is_unknown(): void {
+		add_filter( 'wp_sitemaps_enabled', '__return_false' );
+		$this->serve(
+			array(
+				'/robots.txt'        => array( 404, '' ),
+				'/sitemap_index.xml' => array( 200, '<sitemapindex><sitemap><loc>' . home_url( '/shop-items.xml' ) . '</loc></sitemap></sitemapindex>' ),
+				'/sitemap.xml'       => array( 404, '' ),
+				'/shop-items.xml'    => array( 301, '', array( 'Location' => home_url( '/items.xml' ) ) ),
+				'/items.xml'         => array( 301, '', array( 'Location' => home_url( '/shop-items.xml' ) ) ),
+			)
+		);
+		$checks = array_column( $this->sut->all(), null, 'id' );
+
+		$this->assertNull( $checks['sitemap_lists_products']['ok'], 'The child no one could read may list products' );
+		$this->assertNull( $checks['sitemap_lastmod']['ok'], 'and may have dates' );
+		$this->assertFalse( $checks['sitemap_lastmod']['skipped'] );
+	}
+
+	/**
+	 * @testdox A page answering 200 in place of a missing sitemap does not hide another sitemap's redirect loop.
+	 */
+	public function test_page_in_place_of_a_sitemap_does_not_hide_the_loop(): void {
+		add_filter( 'wp_sitemaps_enabled', '__return_false' );
+		$this->serve(
+			array(
+				'/robots.txt'        => array( 404, '' ),
+				'/sitemap_index.xml' => array( 200, '<!doctype html><title>Page not found</title>' ),
+				'/sitemap.xml'       => array( 301, '', array( 'Location' => home_url( '/wp-sitemap.xml' ) ) ),
+				'/wp-sitemap.xml'    => array( 301, '', array( 'Location' => home_url( '/sitemap.xml' ) ) ),
+			)
+		);
+		$checks = array_column( $this->sut->all(), null, 'id' );
+
+		$this->assertFalse( $checks['sitemap_lists_products']['ok'] );
+		$this->assertSame( 'redirect_loop', $checks['sitemap_lists_products']['source'] );
+		$this->assertTrue( $checks['sitemap_lastmod']['skipped'] );
 	}
 
 	/**
