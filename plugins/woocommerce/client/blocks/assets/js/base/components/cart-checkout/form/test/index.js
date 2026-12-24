@@ -149,7 +149,7 @@ describe( 'Form Component', () => {
 		);
 	} );
 
-	test( 'does not show a state validation error before interaction', () => {
+	test( 'shows a state validation error only after interaction', async () => {
 		const renderForm = () =>
 			renderInCheckoutProvider(
 				<Form
@@ -173,6 +173,16 @@ describe( 'Form Component', () => {
 		expect( stateInput.options[ 0 ] ).toBeDisabled();
 		expect( stateInput ).toHaveAttribute( 'aria-invalid', 'false' );
 		expect( screen.queryByRole( 'alert' ) ).not.toBeInTheDocument();
+
+		await act( async () => {
+			await userEvent.click( stateInput );
+			await userEvent.tab();
+		} );
+
+		expect( stateInput ).toHaveAttribute( 'aria-invalid', 'true' );
+		expect( screen.getByRole( 'alert' ) ).toHaveTextContent(
+			'Please select a valid option'
+		);
 	} );
 
 	test( 'input fields update when changing the country', async () => {

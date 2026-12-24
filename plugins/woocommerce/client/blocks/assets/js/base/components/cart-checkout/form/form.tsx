@@ -229,7 +229,9 @@ const Form = <
 				validateState(
 					addressType,
 					values,
-					previousValues,
+					previousValues && 'state' in previousValues
+						? previousValues
+						: undefined,
 					stateField
 				);
 			}
