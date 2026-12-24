@@ -31,8 +31,9 @@ class DropdownTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertMatchesRegularExpression( '/value="red"[^>]*>\s*Red \(3\)\s*</', $markup );
-		$this->assertMatchesRegularExpression( '/value="blue"[^>]*>\s*Blue \(0\)\s*</', $markup );
+		$options = $this->get_option_texts( $markup );
+		$this->assertSame( 'Red (3)', $options['red'] ?? null );
+		$this->assertSame( 'Blue (0)', $options['blue'] ?? null );
 	}
 
 	/**
@@ -49,7 +50,7 @@ class DropdownTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertMatchesRegularExpression( '/value="red"[^>]*>\s*Red\s*</', $markup );
+		$this->assertSame( 'Red', $this->get_option_texts( $markup )['red'] ?? null );
 	}
 
 	/**
@@ -75,5 +76,28 @@ class DropdownTest extends WC_Unit_Test_Case {
 		);
 
 		return $block->render();
+	}
+
+	/**
+	 * Get the text of each option that has a value, keyed by that value.
+	 *
+	 * @param string $markup Rendered markup.
+	 * @return array<string, string> Option text by value.
+	 */
+	private function get_option_texts( string $markup ): array {
+		$document                = new \DOMDocument();
+		$previous_libxml_setting = libxml_use_internal_errors( true );
+		$document->loadHTML( '<!DOCTYPE html><html><body>' . $markup . '</body></html>', LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD );
+		libxml_clear_errors();
+		libxml_use_internal_errors( $previous_libxml_setting );
+
+		$texts = array();
+		foreach ( $document->getElementsByTagName( 'option' ) as $option ) {
+			if ( '' !== $option->getAttribute( 'value' ) ) {
+				$texts[ $option->getAttribute( 'value' ) ] = trim( $option->textContent ); // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- DOMNode defines this public property name.
+			}
+		}
+
+		return $texts;
 	}
 }
