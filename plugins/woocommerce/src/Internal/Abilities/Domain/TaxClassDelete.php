@@ -153,12 +153,11 @@ class TaxClassDelete extends AbstractDomainAbility implements AbilityDefinition 
 		// Another request can cache the class again before the delete is committed.
 		wp_cache_delete( 'tax-rate-classes', 'taxes' );
 		\WC_Cache_Helper::invalidate_cache_group( 'taxes' );
+		// Saved cart shipping rates carry their taxes. After an error, the delete might still be stored.
+		\WC_Cache_Helper::get_transient_version( 'shipping', true );
 		if ( is_wp_error( $deleted ) ) {
 			return $deleted;
 		}
-
-		// Saved cart shipping rates carry their taxes.
-		\WC_Cache_Helper::get_transient_version( 'shipping', true );
 
 		return array(
 			'class'         => self::format_class( $tax_class ),

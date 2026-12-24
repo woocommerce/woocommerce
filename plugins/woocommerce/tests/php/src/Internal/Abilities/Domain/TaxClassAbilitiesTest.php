@@ -514,6 +514,30 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refresh the saved shipping rates when it is unknown whether the delete was stored.
+	 */
+	public function test_delete_refreshes_shipping_rates_after_lost_write(): void {
+		global $wpdb;
+
+		set_transient( 'shipping-transient-version', 'before' );
+		$delete_rates = "DELETE FROM {$wpdb->prefix}woocommerce_tax_rates ";
+		$lose_write   = static function ( $query ) use ( $wpdb, $delete_rates ) {
+			if ( 0 === strpos( $query, $delete_rates ) ) {
+				$wpdb->last_error = 'Lock wait timeout exceeded; try restarting transaction';
+			}
+			return $query;
+		};
+		add_filter( 'query', $lose_write );
+
+		$result = $this->run_ability( 'woocommerce/tax-class-delete', array( 'slug' => 'reduced-rate' ) );
+
+		remove_filter( 'query', $lose_write );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_transaction_rolled_back', $result->get_error_code() );
+		$this->assertNotSame( 'before', \WC_Cache_Helper::get_transient_version( 'shipping' ) );
+	}
+
+	/**
 	 * @testdox Should not list a deleted class that another request cached before the delete was committed.
 	 */
 	public function test_delete_clears_cache_after_commit(): void {
