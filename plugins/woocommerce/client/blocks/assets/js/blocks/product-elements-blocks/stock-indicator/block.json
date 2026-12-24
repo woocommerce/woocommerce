@@ -8,6 +8,9 @@
 		"isDescendantOfAllProducts": {
 			"type": "boolean",
 			"default": false
+		},
+		"hideWhenInStock": {
+			"type": "boolean"
 		}
 	},
 	"supports": {
