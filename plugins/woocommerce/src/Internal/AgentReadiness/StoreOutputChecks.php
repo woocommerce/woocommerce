@@ -82,7 +82,9 @@ class StoreOutputChecks {
 		// The home page first: when it can't be reached, no other request is made.
 		$responses->home_page();
 		$results = array();
-		foreach ( $this->checks() as $check ) {
+		$checks  = $this->checks();
+		$first   = array_filter( $checks, static fn( array $check ): bool => in_array( $check['id'], self::RUN_FIRST, true ) );
+		foreach ( $first + $checks as $position => $check ) {
 			if ( StoreConditions::is_off( $check['id'] ) ) {
 				continue;
 			}
@@ -138,7 +140,7 @@ class StoreOutputChecks {
 				$source  = $this->llms_txt_source( $responses, true );
 				$seen_at = $this->broken_llms_link;
 			}
-			$results[] = array(
+			$results[ $position ] = array(
 				'id'         => $check['id'],
 				'ok'         => $ok,
 				'blocks'     => $check['blocks'],
@@ -154,7 +156,7 @@ class StoreOutputChecks {
 				'skipped'    => $skipped,
 				// Not checked rather than couldn't check: the check reads a product page and there was no product to open.
 				'no_product' => $this->take_no_product_page() && null === $ok,
-				// Couldn't check because a page it read took longer than StoreResponses::TIMEOUT.
+				// Couldn't check because a page it needs took longer than StoreResponses::TIMEOUT, or was skipped after MAX_TIMEOUTS timeouts.
 				'timed_out'  => null === $ok && ! $pending && $timed_out,
 				'seen_at'    => $seen_at,
 				'source'     => $source,
@@ -163,7 +165,8 @@ class StoreOutputChecks {
 			);
 			$responses->focus( null );
 		}
-		return $results;
+		ksort( $results );
+		return array_values( $results );
 	}
 
 	/**
@@ -220,6 +223,12 @@ class StoreOutputChecks {
 		}
 		return $ok;
 	}
+
+	/**
+	 * Checks that read no product page. They run first, so slow product pages can't use up
+	 * StoreResponses::MAX_TIMEOUTS before them. Results keep the order of checks().
+	 */
+	private const RUN_FIRST = array( 'llms_txt_present', 'llms_txt_valid', 'ucp_profile', 'ucp_profile_version', 'ucp_endpoints_live', 'ucp_checkout' );
 
 	private const MAX_LISTED_SITEMAPS = 5;
 
@@ -430,8 +439,8 @@ class StoreOutputChecks {
 				'blocks'  => 'listing',
 				'name'    => __( 'Pages let search and AI crawlers index them', 'woocommerce' ),
 				'label'   => __( 'Pages ask search and AI crawlers not to index them', 'woocommerce' ),
-				'why'     => __( 'A noindex, noai or noimageai robots rule keeps your pages and products out of search and AI answers.', 'woocommerce' ),
-				'fix'     => __( 'Remove noindex, noai and noimageai from the robots settings in your SEO plugin, or ask your hosting provider about an X-Robots-Tag header.', 'woocommerce' ),
+				'why'     => __( 'A noindex or none robots rule keeps your pages and products out of search and AI answers.', 'woocommerce' ),
+				'fix'     => __( 'Remove noindex and none from the robots settings in your SEO plugin, or ask your hosting provider about an X-Robots-Tag header.', 'woocommerce' ),
 				'fix_url' => '',
 			),
 			array(
@@ -1931,7 +1940,7 @@ class StoreOutputChecks {
 	 * @param string $rules Lowercase robots rules.
 	 */
 	private static function restricts_indexing( string $rules ): bool {
-		$blocking = array( 'noindex', 'none', 'noai', 'noimageai' );
+		$blocking = array( 'noindex', 'none' );
 		$valued   = array( 'max-image-preview', 'max-snippet', 'max-video-preview', 'unavailable_after' );
 		foreach ( explode( ',', $rules ) as $directive ) {
 			$directive = trim( $directive );

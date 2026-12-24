@@ -51,7 +51,8 @@ export const CheckedCard = ( {
 									pending: true,
 									stalled: false,
 									message:
-										view.run.message ||
+										( view.run.pending &&
+											view.run.message ) ||
 										__(
 											'Checking your store',
 											'woocommerce'

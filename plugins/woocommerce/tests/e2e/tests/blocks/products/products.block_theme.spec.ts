@@ -36,28 +36,8 @@ const CATEGORY_PAGE = '/product-category/clothing/tshirts/';
 const LEGACY_BLOCK_NAME = 'woocommerce/legacy-template';
 
 const test = base.extend< { categoryTemplate: WPTemplate } >( {
-	// A template for the Tshirts category only, so no other page changes.
-	categoryTemplate: async ( { requestUtils }, use ) => {
-		// A stopped run can leave the template, and a second one gets a
-		// different slug, which the Tshirts page does not use.
-		await requestUtils
-			.rest( {
-				method: 'DELETE',
-				path: `/wp/v2/templates/${ BLOCK_THEME_SLUG }//taxonomy-product_cat-tshirts`,
-				params: { force: true },
-			} )
-			.catch( ( error ) => {
-				if ( error?.code !== 'rest_template_not_found' ) {
-					throw error;
-				}
-			} );
-		const template = ( await requestUtils.createTemplate( 'wp_template', {
-			slug: 'taxonomy-product_cat-tshirts',
-			title: 'Products by Category: Tshirts',
-			content: '',
-		} ) ) as WPTemplate;
-		await use( template );
-		await requestUtils.revertTemplate( 'wp_template', template.id );
+	categoryTemplate: async ( { createCategoryTemplate }, use ) => {
+		await use( await createCategoryTemplate( 'tshirts' ) );
 	},
 } );
 
@@ -207,5 +187,42 @@ test.describe(
 			expect( classicProducts.length ).toBeGreaterThan( 1 );
 			expect( classicProducts ).toEqual( productQueryProducts );
 		} );
+	}
+);
+
+test(
+	'Products block matches the classic template block on product search results',
+	{ lock: locks.SEARCH_RESULTS_TEMPLATE },
+	async ( { admin, editor, page, requestUtils, cleanup } ) => {
+		const templateId = `${ BLOCK_THEME_SLUG }//product-search-results`;
+		cleanup( () =>
+			requestUtils.revertTemplate( 'wp_template', templateId )
+		);
+		await admin.visitSiteEditor( {
+			postId: templateId,
+			postType: 'wp_template',
+			canvas: 'edit',
+		} );
+		await editor.setContent( '' );
+		await insertProductsQuery( editor );
+		await editor.insertBlock( { name: LEGACY_BLOCK_NAME } );
+		await editor.canvas.locator( 'body' ).click();
+
+		await editor.saveSiteEditorEntities( {
+			isOnlyCurrentEntityDirty: true,
+		} );
+
+		await page.goto( '/?s=shirt&post_type=product' );
+		await expect(
+			page.locator( '.woocommerce-loop-product__title' ).first()
+		).toBeVisible();
+
+		const classicProducts =
+			await getProductsNameFromClassicTemplate( page );
+		const productQueryProducts =
+			await getProductsNameFromProductQuery( page );
+
+		expect( classicProducts.length ).toBeGreaterThan( 1 );
+		expect( classicProducts ).toEqual( productQueryProducts );
 	}
 );

@@ -1,6 +1,6 @@
 {
 	"name": "@woocommerce/extension-tooling",
-	"version": "1.5.0",
+	"version": "1.6.0",
 	"description": "Shared build and development tools for WooCommerce extensions.",
 	"author": "Automattic",
 	"license": "GPL-3.0-or-later",
@@ -43,6 +43,8 @@
 		"test": "node --test"
 	},
 	"dependencies": {
+		"js-yaml": "4.3.2",
+		"picomatch": "2.3.2",
 		"uglify-js": "3.19.3"
 	},
 	"devDependencies": {
@@ -65,6 +67,8 @@
 						"bin/*",
 						"configs/**",
 						"{src,test}/**/*.js",
+						"test/fixtures/local-ci-js-receipts.json",
+						"test/fixtures/local-ci-routing.json",
 						"test/fixtures/**/*.php"
 					],
 					"events": [

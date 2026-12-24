@@ -45,4 +45,29 @@ final class WC_Product_Grouped_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 		$child2->delete();
 		$grouped->delete();
 	}
+
+	/**
+	 * @testdox Saving a grouped product with a free child stores 0.0 as min_price in the lookup table.
+	 */
+	public function test_save_with_free_child_stores_zero_min_price_in_lookup_table(): void {
+		global $wpdb;
+
+		$child = new WC_Product_Simple();
+		$child->set_regular_price( 0 );
+		$child->save();
+
+		$grouped = new WC_Product_Grouped();
+		$grouped->set_children( array( $child->get_id() ) );
+		$grouped->save();
+
+		$min_price = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT min_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d",
+				$grouped->get_id()
+			)
+		);
+
+		$this->assertNotNull( $min_price, 'A free child price should not produce a NULL grouped min_price.' );
+		$this->assertSame( 0.0, (float) $min_price, 'A free child should set the grouped min_price to 0.0.' );
+	}
 }

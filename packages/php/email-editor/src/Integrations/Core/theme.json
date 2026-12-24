@@ -3,6 +3,11 @@
 	"version": 3,
 	"settings": {
 		"blocks": {
+			"core/button": {
+				"background": {
+					"backgroundImage": true
+				}
+			},
 			"core/column": {
 				"background": {
 					"backgroundImage": true
@@ -27,9 +32,24 @@
 					"button": false
 				}
 			},
+			"core/heading": {
+				"background": {
+					"backgroundImage": true
+				}
+			},
 			"core/image": {
 				"lightbox": {
 					"allowEditing": false
+				}
+			},
+			"core/list": {
+				"background": {
+					"backgroundImage": true
+				}
+			},
+			"core/paragraph": {
+				"background": {
+					"backgroundImage": true
 				}
 			},
 			"core/post-content": {

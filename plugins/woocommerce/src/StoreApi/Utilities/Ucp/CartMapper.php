@@ -45,6 +45,10 @@ class CartMapper {
 			is_array( $context['messages'] ?? null ) ? $context['messages'] : array(),
 			$this->error_messages( (array) ( $cart['errors'] ?? array() ) )
 		);
+		$warning  = Utils::minor_unit_warning( $payload['currency'], (int) ( $cart['totals']['currency_minor_unit'] ?? wc_get_price_decimals() ) );
+		if ( null !== $warning ) {
+			$messages[] = $warning;
+		}
 		if ( ! empty( $messages ) ) {
 			$payload['messages'] = $messages;
 		}
@@ -55,7 +59,7 @@ class CartMapper {
 	/**
 	 * Build the UCP line items.
 	 *
-	 * `item.id` is the variation id for variations, matching the ids catalog hands out.
+	 * `item.id` is the variant id for variations, matching the ids catalog hands out.
 	 *
 	 * @param array $items Store API cart items.
 	 * @return array
@@ -75,7 +79,7 @@ class CartMapper {
 			}
 
 			$item = array(
-				'id'    => (string) $cart_item['id'],
+				'id'    => (string) ( $cart_item['catalog_id'] ?? $cart_item['id'] ),
 				'title' => $title,
 				'price' => (int) $cart_item['prices']['price'],
 			);
@@ -226,12 +230,14 @@ class CartMapper {
 	 *
 	 * `WC_Session_Handler` clones the cart of the guest session named by the `session`
 	 * argument. That is a link token, never the cart id: the URL is shared, and the id is a credential.
+	 * The token is for the session the route bound after validating the id, not read off the id again,
+	 * which may expire mid-request.
 	 *
-	 * @param string $cart_id Cart identifier.
+	 * @param string $cart_id Cart identifier, passed to the filter.
 	 * @return string
 	 */
 	public function continue_url( string $cart_id ): string {
-		$customer_id  = Utils::session_id_payload( $cart_id )['user_id'];
+		$customer_id  = WC()->session ? (string) WC()->session->get_customer_id() : '';
 		$continue_url = wc_get_cart_url();
 
 		if ( '' !== $customer_id ) {

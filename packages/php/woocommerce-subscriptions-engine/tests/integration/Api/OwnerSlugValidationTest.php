@@ -218,6 +218,11 @@ class OwnerSlugValidationTest extends EngineIntegrationTestCase {
 			case 'Plans::list':
 				$this->assertSame( array( $this->plan_id ), self::get_ids( $result ) );
 				return;
+			case 'Plans::delete':
+				// Each data set gets a fresh plan from setUp(), so deleting it here affects no other case.
+				$this->assertTrue( $result );
+				$this->assertNull( Plans::get( $this->plan_id ) );
+				return;
 		}
 
 		// transition_cycle, update_meta and delete_meta report a write with true.
@@ -247,6 +252,7 @@ class OwnerSlugValidationTest extends EngineIntegrationTestCase {
 			'Plans::add_meta',
 			'Plans::update_meta',
 			'Plans::delete_meta',
+			'Plans::delete',
 			'Plans::list',
 		);
 
@@ -377,6 +383,8 @@ class OwnerSlugValidationTest extends EngineIntegrationTestCase {
 				return Plans::update_meta( $this->plan_id, $slug, 'note', 'x' );
 			case 'Plans::delete_meta':
 				return Plans::delete_meta( $this->plan_id, $slug, 'note' );
+			case 'Plans::delete':
+				return Plans::delete( $this->plan_id, $slug );
 			case 'Plans::list':
 				return Plans::list( array( 'extension_slug' => $slug ) );
 		}

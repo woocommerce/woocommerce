@@ -290,7 +290,7 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 		remove_filter( 'woocommerce_payment_gateways', $register );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_payment_gateway_needs_setup', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_payment_gateway_needs_setup', $result->get_error_code() );
 		$this->assertSame( array( 'enabled' => 'no' ), get_option( 'woocommerce_unconnected_gateway_settings' ) );
 	}
 
@@ -472,7 +472,7 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_payment_gateway_title_invalid', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_payment_gateway_title_invalid', $result->get_error_code() );
 		$this->assertSame( 'Check payments', get_option( 'woocommerce_cheque_settings' )['title'] );
 	}
 
@@ -489,7 +489,7 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_payment_gateway_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_payment_gateway_not_found', $result->get_error_code() );
 	}
 
 	/**

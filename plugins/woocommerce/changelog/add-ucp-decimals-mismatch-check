@@ -1,0 +1,4 @@
+Significance: patch
+Type: add
+
+Warn when the store's number of decimals doesn't match its currency, which makes AI assistants misread prices.

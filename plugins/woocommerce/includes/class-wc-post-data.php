@@ -230,17 +230,21 @@ class WC_Post_Data {
 	 * @return void
 	 */
 	public static function product_type_changed( $product, $from, $to ) {
+		// Decide by class, so a type that extends WC_Product_Variable under its own name loses its variations too.
+		$from_variable = is_a( WC_Product_Factory::get_product_classname( $product->get_id(), $from ), WC_Product_Variable::class, true );
+		$should_delete = $from_variable && ! $product instanceof WC_Product_Variable;
+
 		/**
 		 * Filter to prevent variations from being deleted while switching from a variable product type to a variable product type.
 		 *
 		 * @since 5.0.0
 		 *
-		 * @param bool       A boolean value of true will delete the variations.
+		 * @param bool       $should_delete A boolean value of true will delete the variations.
 		 * @param WC_Product $product Product data.
-		 * @return string    $from    Origin type.
+		 * @param string     $from    Origin type.
 		 * @param string     $to      New type.
 		 */
-		if ( apply_filters( 'woocommerce_delete_variations_on_product_type_change', ProductType::VARIABLE === $from && ProductType::VARIABLE !== $to, $product, $from, $to ) ) {
+		if ( apply_filters( 'woocommerce_delete_variations_on_product_type_change', $should_delete, $product, $from, $to ) ) {
 			// If the product is no longer variable, we should ensure all variations are removed.
 			$data_store = WC_Data_Store::load( 'product-variable' );
 			$data_store->delete_variations( $product->get_id(), true );
