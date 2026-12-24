@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix missing and extra orders in date filters across daylight saving changes with high-performance order storage.
