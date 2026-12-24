@@ -67,6 +67,10 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SetupTaskDismiss;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SetupTasksQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SettingsGroupsQuery;
+use Automattic\WooCommerce\Internal\Abilities\Domain\WebhookCreate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\WebhookDelete;
+use Automattic\WooCommerce\Internal\Abilities\Domain\WebhooksQuery;
+use Automattic\WooCommerce\Internal\Abilities\Domain\WebhookUpdate;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -147,6 +151,10 @@ class AbilitiesLoader {
 		SetupTaskDismiss::class,
 		CustomerCreate::class,
 		CustomerUpdate::class,
+		WebhooksQuery::class,
+		WebhookCreate::class,
+		WebhookUpdate::class,
+		WebhookDelete::class,
 	);
 
 	/**
