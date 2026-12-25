@@ -279,7 +279,7 @@
 /plugins/woocommerce/templates/emails/block/*fulfillment*.php @woocommerce/escargot
 /plugins/woocommerce/templates/emails/plain/*fulfillment*.php @woocommerce/escargot
 /plugins/woocommerce/templates/order/order-details-fulfillment*.php @woocommerce/escargot
-/plugins/woocommerce/src/Internal/RestApi/Routes/V4/Fulfillments/ @woocommerce/escargot @woocommerce/rubik
+/plugins/woocommerce/src/Internal/RestApi/Routes/V4/Fulfillments/ @woocommerce/escargot
 
 # Tax calculation
 /plugins/woocommerce/includes/class-wc-tax.php @woocommerce/escargot
