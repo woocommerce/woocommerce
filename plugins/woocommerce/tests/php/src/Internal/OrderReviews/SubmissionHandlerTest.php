@@ -50,6 +50,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		update_option( 'moderation_keys', '' );
 		update_option( 'disallowed_keys', '' );
 		update_option( 'comment_registration', $this->comment_registration );
+		delete_option( 'woocommerce_review_rating_verification_required' );
 		delete_option( 'woocommerce_feature_customer_review_request_enabled' );
 		parent::tearDown();
 	}
@@ -314,7 +315,9 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox A plugin that fails on $hook, after the review is stored, does not make it look unsaved.
-	 * @testWith ["wp_insert_comment"]
+	 * @testWith ["woocommerce_update_product"]
+	 *           ["wp_update_comment_count"]
+	 *           ["wp_insert_comment"]
 	 *           ["comment_post"]
 	 *           ["delete_comment"]
 	 *
@@ -340,16 +343,24 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A review a plugin deletes and then refuses is reported with the plugin's reason.
+	 * @testdox A plugin that refuses a review on the product form's hooks stops only that one: $_dataName.
+	 *
+	 * @dataProvider provide_product_form_refusals
+	 *
+	 * @param string      $hook    Hook the plugin uses.
+	 * @param callable    $refuse  What the plugin does, given the hook's first argument.
+	 * @param string|null $message Message expected next to the refused review.
 	 */
-	public function test_review_deleted_and_refused_by_a_plugin_is_an_error(): void {
+	public function test_refusal_on_the_product_form_hooks_stops_only_that_review( string $hook, callable $refuse, ?string $message ): void {
 		$built = $this->make_order( 2 );
+		// Reviews a guest order, so each save runs as a guest and has to switch back.
+		$visitor_id = self::factory()->user->create();
+		wp_set_current_user( $visitor_id );
 		add_action(
-			'comment_post',
-			function ( $comment_id ) {
-				if ( 'Blocked.' === get_comment( $comment_id )->comment_content ) {
-					wp_delete_comment( $comment_id, true );
-					wp_die( 'Please solve the CAPTCHA.' );
+			$hook,
+			function ( $id ) use ( $refuse ) {
+				if ( 'Blocked.' === ( $_POST['comment'] ?? '' ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput -- test fixture.
+					$refuse( $id );
 				}
 			}
 		);
@@ -357,8 +368,199 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$results = $this->submit_rows( $built['order'], $this->two_rows( $built, 'Blocked.', 'Good.' ) );
 
 		$this->assertSame( 'insert_failed', $results[0]['error'] ?? null );
-		$this->assertSame( 'Please solve the CAPTCHA.', $results[0]['message'] ?? null );
+		$this->assertSame( $message, $results[0]['message'] ?? null );
+		$this->assertSame( 0, $this->count_reviews( $built['product_ids'][0] ) );
 		$this->assertSame( 'ok', $results[1]['status'] );
+		$this->assertSame( 1, $this->count_reviews( $built['product_ids'][1] ) );
+		$this->assertSame( $visitor_id, get_current_user_id() );
+		$this->assertArrayNotHasKey( 'comment', $_POST ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- test fixture.
+	}
+
+	/**
+	 * @return array<string, array{string, callable, string|null}>
+	 */
+	public function provide_product_form_refusals(): array {
+		return array(
+			'exception before saving' => array(
+				'pre_comment_on_post',
+				function () {
+					throw new \RuntimeException( 'Internal detail.' );
+				},
+				null,
+			),
+			'deleted silently'        => array(
+				'comment_post',
+				function ( $id ) {
+					wp_delete_comment( $id, true );
+				},
+				null,
+			),
+			'deleted with a reason'   => array(
+				'comment_post',
+				function ( $id ) {
+					wp_delete_comment( $id, true );
+					wp_die( 'Please solve the CAPTCHA.' );
+				},
+				'Please solve the CAPTCHA.',
+			),
+		);
+	}
+
+	/**
+	 * @testdox Saving a review of someone who can post any HTML leaves their HTML filters as they were.
+	 */
+	public function test_html_filters_are_restored_for_an_administrator(): void {
+		$admin_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		if ( is_multisite() ) {
+			grant_super_admin( $admin_id );
+		}
+		$built = $this->make_order( 1 );
+		$built['order']->set_customer_id( $admin_id );
+		$built['order']->save();
+		wp_set_current_user( $admin_id );
+
+		$this->assertSame( 'ok', $this->submit_text( $built, 'Good.' )['status'] );
+		$this->assertFalse( has_filter( 'content_save_pre', 'wp_filter_post_kses' ) );
+	}
+
+	/**
+	 * @testdox Plugins see each review the way the product form sends it, next to the fields they added themselves.
+	 */
+	public function test_plugins_see_the_product_form_fields(): void {
+		$built = $this->make_order( 2 );
+		$rows  = $this->two_rows( $built, 'A\\B is good.', 'Fine.' );
+		$seen  = array();
+		add_action(
+			'pre_comment_on_post',
+			function ( $post_id ) use ( &$seen ) {
+				$seen[] = array( $post_id ) + wp_unslash( $_POST ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- test fixture.
+			}
+		);
+
+		$_POST  = array(
+			'order_id'     => $built['order']->get_id(),
+			'key'          => $built['order']->get_order_key(),
+			'_wcnonce'     => wp_create_nonce( SubmissionHandler::ACTION ),
+			'plugin_field' => 'token',
+			'reviews'      => $rows,
+		);
+		$_POST  = wp_slash( $_POST ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- test fixture.
+		$before = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- test fixture.
+		$this->dispatch();
+
+		$this->assertSame( $before, $_POST ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- test fixture.
+		$this->assertSame( $built['product_ids'], array_column( $seen, 0 ) );
+		$this->assertSame( array_map( 'strval', $built['product_ids'] ), array_column( $seen, 'comment_post_ID' ) );
+		$this->assertSame( array( 'Jane Doe', 'Jane Doe' ), array_column( $seen, 'author' ) );
+		$this->assertSame( array( 'A\\B is good.', 'Fine.' ), array_column( $seen, 'comment' ) );
+		$this->assertSame( array( '5', '5' ), array_column( $seen, 'rating' ) );
+		$this->assertSame( array( 'jane@example.test', 'jane@example.test' ), array_column( $seen, 'email' ) );
+		$this->assertSame( array( 'token', 'token' ), array_column( $seen, 'plugin_field' ) );
+	}
+
+	/**
+	 * @testdox The order's own customer sends no name or email, as on the product form.
+	 */
+	public function test_owner_sends_no_name_or_email(): void {
+		$built = $this->make_order( 1 );
+		$user  = self::factory()->user->create();
+		$built['order']->set_customer_id( $user );
+		$built['order']->save();
+		wp_set_current_user( $user );
+		$seen = array();
+		add_action(
+			'pre_comment_on_post',
+			function () use ( &$seen ) {
+				$seen = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- test fixture.
+			}
+		);
+
+		$this->assertSame( 'ok', $this->submit_text( $built, 'Good.' )['status'] );
+		$this->assertSame( 'Good.', $seen['comment'] );
+		$this->assertArrayNotHasKey( 'author', $seen );
+		$this->assertArrayNotHasKey( 'email', $seen );
+	}
+
+	/**
+	 * @testdox Comments are counted once every review is stored, even when a plugin deletes a post in between.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $initial Whether counting was already put off.
+	 */
+	public function test_comments_are_counted_after_the_reviews_are_stored( bool $initial ): void {
+		$built = $this->make_order( 2 );
+		$seen  = array();
+		add_action(
+			'comment_post',
+			function () use ( &$seen ) {
+				$seen[] = wp_defer_comment_counting();
+				wp_delete_post( self::factory()->post->create(), true );
+			}
+		);
+		$counted = array();
+		add_action(
+			'wp_update_comment_count',
+			function ( $post_id ) use ( &$counted ) {
+				$counted[] = $post_id;
+			}
+		);
+
+		wp_defer_comment_counting( $initial );
+		$this->submit_rows( $built['order'], $this->two_rows( $built, 'Good.', 'Fine.' ) );
+		$after = wp_defer_comment_counting();
+		wp_defer_comment_counting( false );
+
+		$this->assertSame( array( true, true ), $seen );
+		$this->assertSame( $initial, $after );
+		$this->assertEqualsCanonicalizing( $built['product_ids'], $counted );
+		$this->assertSame( '1', get_post( $built['product_ids'][1] )->comment_count );
+	}
+
+	/**
+	 * @testdox The order proves the purchase when only verified owners can review, and the product form keeps its check.
+	 */
+	public function test_verified_owners_setting_does_not_block_the_order(): void {
+		update_option( 'woocommerce_review_rating_verification_required', 'yes' );
+		$built = $this->make_order( 1 );
+
+		$this->assertSame( 'ok', $this->submit_text( $built, 'Good.' )['status'] );
+		$this->assertNotFalse( has_action( 'pre_comment_on_post', array( \WC_Comments::class, 'validate_product_review_verified_owners' ) ) );
+	}
+
+	/**
+	 * @testdox A comment a plugin saves on $hook while a review is being saved keeps its own details.
+	 * @testWith ["pre_comment_on_post"]
+	 *           ["preprocess_comment"]
+	 *           ["pre_comment_author_email"]
+	 *
+	 * @param string $hook Hook the plugin saves its comment on.
+	 */
+	public function test_comment_saved_by_a_plugin_is_left_alone( string $hook ): void {
+		$built = $this->make_order_with_email( 'a&b@example.test' );
+		$other = 0;
+		$save  = function ( $value ) use ( &$other, &$save, $hook, $built ) {
+			remove_filter( $hook, $save );
+			$other = wp_new_comment(
+				array(
+					'comment_post_ID'      => $built['product_ids'][0],
+					'comment_author'       => 'Plugin',
+					'comment_author_email' => 'plugin@example.test',
+					'comment_author_url'   => '',
+					'comment_content'      => 'Note.',
+				)
+			);
+			return $value;
+		};
+		add_filter( $hook, $save );
+
+		$review = $this->submit_text( $built, 'Good.' );
+
+		$this->assertSame( 'plugin@example.test', get_comment( $other )->comment_author_email );
+		$this->assertSame( '', get_comment_meta( $other, ItemEligibility::ORDER_META_KEY, true ) );
+		$this->assertNotSame( $other, $review['comment_id'] );
+		$this->assertSame( 'a&b@example.test', get_comment( $review['comment_id'] )->comment_author_email );
+		$this->assertSame( (string) $built['order']->get_id(), get_comment_meta( $review['comment_id'], ItemEligibility::ORDER_META_KEY, true ) );
 	}
 
 	/**
@@ -700,7 +902,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A review without text is refused, whether it is new or an edit that empties an existing one.
+	 * @testdox A review without text is refused.
 	 * @testWith [""]
 	 *           ["   "]
 	 *           ["<img src=x>"]
@@ -717,31 +919,6 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'text_required', $new['error'] );
 		$this->assertSame( 'Please write a review for this product.', $new['message'] );
 		$this->assertCount( 0, get_comments( array( 'post_id' => $product ) ) );
-
-		$saved = $this->submit_review( $order, $product, $item, 5, 'Great.' );
-		$edit  = $this->submit_review( $order, $product, $item, 5, $text );
-		$this->assertSame( 'text_required', $edit['error'] );
-		$this->assertSame( 'Great.', get_comment( $saved['comment_id'] )->comment_content );
-	}
-
-	/**
-	 * @testdox A stars-only review saved before text was required can be submitted again.
-	 */
-	public function test_existing_stars_only_review_is_still_accepted(): void {
-		$built = $this->make_order( 1 );
-		$saved = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5, 'Great.' );
-		wp_update_comment(
-			array(
-				'comment_ID'      => $saved['comment_id'],
-				'comment_content' => '',
-			)
-		);
-
-		$again = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 3, '' );
-
-		$this->assertSame( 'ok', $again['status'] );
-		$this->assertSame( $saved['comment_id'], $again['comment_id'] );
-		$this->assertSame( '3', get_comment_meta( (int) $saved['comment_id'], 'rating', true ) );
 	}
 
 	/**
@@ -808,22 +985,20 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A first review waits for approval when the store requires a previously approved comment, and an edit does not publish it.
+	 * @testdox A first review waits for approval when the store requires a previously approved comment.
 	 */
 	public function test_first_review_waits_when_a_previously_approved_comment_is_required(): void {
 		update_option( 'comment_previously_approved', '1' );
 		$built = $this->make_order( 1 );
 
 		$first = $this->submit_text( $built, 'Great product.' );
-		$edit  = $this->submit_text( $built, 'Great product, still.' );
 
 		$this->assertSame( 'pending_moderation', $first['status'] );
-		$this->assertSame( 'pending_moderation', $edit['status'] );
 		$this->assertSame( 'unapproved', wp_get_comment_status( $first['comment_id'] ) );
 	}
 
 	/**
-	 * @testdox A customer with an approved review is published right away, and stays published after an edit.
+	 * @testdox A customer with an approved review is published right away.
 	 */
 	public function test_customer_with_an_approved_review_is_published(): void {
 		update_option( 'comment_previously_approved', '1' );
@@ -832,26 +1007,8 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$built = $this->make_order( 1 );
 
 		$review = $this->submit_text( $built, 'Second order.' );
-		$edit   = $this->submit_text( $built, 'Second order, edited.' );
 
 		$this->assertSame( 'ok', $review['status'] );
-		$this->assertSame( 'ok', $edit['status'] );
-	}
-
-	/**
-	 * @testdox Editing a published guest review keeps it published when the email belongs to an account.
-	 */
-	public function test_edit_of_a_published_review_with_an_account_email_stays_published(): void {
-		update_option( 'comment_previously_approved', '1' );
-		$built = $this->make_order( 1 );
-		self::factory()->user->create( array( 'user_email' => $built['order']->get_billing_email() ) );
-		$first = $this->submit_text( $built, 'Great prodct.' );
-		wp_set_comment_status( $first['comment_id'], 'approve' );
-
-		$edit = $this->submit_text( $built, 'Great product.' );
-
-		$this->assertSame( 'pending_moderation', $first['status'] );
-		$this->assertSame( 'ok', $edit['status'] );
 	}
 
 	/**
@@ -987,20 +1144,6 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		}
 		$this->assertSame( 1, $ok_count );
 		$this->assertSame( 1, $error_count );
-	}
-
-	/**
-	 * @testdox Editing text while ratings are turned off keeps the stored rating.
-	 */
-	public function test_editing_with_ratings_off_keeps_the_stored_rating(): void {
-		$built = $this->make_order( 1 );
-		$this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 4, 'Works well.' );
-		update_option( 'woocommerce_enable_review_rating', 'no' );
-
-		$row = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 0, 'Still works well.' );
-
-		$this->assertSame( 'ok', $row['status'] );
-		$this->assertSame( '4', get_comment_meta( (int) $row['comment_id'], 'rating', true ) );
 	}
 
 	/**
@@ -1633,7 +1776,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The name on a review: $name typed by a $visitor is stored as $expected.
+	 * @testdox The author of a review: $name typed by a $visitor is stored as $expected.
 	 * @testWith ["guest", "1", "O'Neil \\o/", "O'Neil \\o/"]
 	 *           ["guest", "0", "", "Anonymous"]
 	 *           ["guest", "1", null, "Jane Doe"]
@@ -1655,6 +1798,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 			$built['order']->save();
 		}
 		wp_set_current_user( 'guest' === $visitor ? 0 : $user_id );
+		$visitor_id = get_current_user_id();
 
 		$this->stage_named_submission( $built, $name );
 		$response = $this->dispatch();
@@ -1663,6 +1807,11 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( $expected, wp_specialchars_decode( $comment->comment_author, ENT_QUOTES ) );
 		$this->assertSame( 'owner' === $visitor ? $user_id : 0, (int) $comment->user_id );
+		$this->assertSame(
+			'owner' === $visitor ? get_userdata( $user_id )->user_email : $built['order']->get_billing_email(),
+			$comment->comment_author_email
+		);
+		$this->assertSame( $visitor_id, get_current_user_id() );
 	}
 
 	/**

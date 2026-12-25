@@ -645,7 +645,7 @@
 	}
 
 	/**
-	 * Intercept form submit and POST it to admin-ajax.
+	 * Intercept form submit and POST it to wc-ajax.
 	 *
 	 * @param {HTMLFormElement} form
 	 * @param {function(): boolean} validate Returns true when the form is
@@ -653,6 +653,13 @@
 	 */
 	function initAjaxSubmit( form, validate ) {
 		var ajaxUrl = form.getAttribute( 'data-ajax-url' );
+		// Template overrides from before 11.5.0 carry the admin-ajax URL, which
+		// no longer handles this form. Any other URL is the theme's own choice.
+		if ( /\/admin-ajax\.php$/.test( ajaxUrl || '' ) ) {
+			ajaxUrl =
+				( window.wcOrderReview && window.wcOrderReview.ajax_url ) ||
+				ajaxUrl;
+		}
 		if ( ! ajaxUrl ) {
 			return;
 		}

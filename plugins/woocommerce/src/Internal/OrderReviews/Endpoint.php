@@ -9,6 +9,7 @@ namespace Automattic\WooCommerce\Internal\OrderReviews;
 
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use WC_AJAX;
 use WC_Order;
 use WP_Post;
 
@@ -875,9 +876,8 @@ class Endpoint {
 		 * Filter whether an order that belongs to a registered customer requires
 		 * that customer to be signed in before it can be reviewed.
 		 *
-		 * Register it unconditionally: this runs both on the front end and in
-		 * `admin-ajax.php`, so an `is_admin()` guard around `add_filter()` would
-		 * open the page but leave every submission refused. Returning false does
+		 * Register it unconditionally: this runs both when the page is shown and
+		 * when the form is submitted over `wc-ajax`. Returning false does
 		 * not reopen the page on a store that also requires an account to
 		 * comment, since that requirement is checked separately.
 		 *
@@ -891,8 +891,7 @@ class Endpoint {
 
 	/**
 	 * Whether the store's "users must be registered and logged in to comment"
-	 * setting blocks this visitor. `wp_new_comment()` never applies it, so this
-	 * flow has to ask for itself.
+	 * setting blocks this visitor, asked before the form is shown or submitted.
 	 *
 	 * @since 11.4.0
 	 *
@@ -1055,6 +1054,8 @@ class Endpoint {
 			'wc-order-review',
 			'wcOrderReview',
 			array(
+				// Template overrides from before 11.5.0 still post to admin-ajax, which no longer handles this action.
+				'ajax_url'               => WC_AJAX::get_endpoint( SubmissionHandler::ACTION ),
 				'review_rating_required' => wc_review_ratings_enabled() && wc_review_ratings_required() ? 'yes' : 'no',
 				'i18n'                   => array(
 					'ok'                 => __( 'Thanks, your review is live.', 'woocommerce' ),

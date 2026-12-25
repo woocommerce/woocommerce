@@ -321,26 +321,18 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox An edited review is checked against the submitter's current details, and keeps the stored ones.
+	 * @testdox A review is checked against the submitter's own details.
 	 * @testWith ["REMOTE_ADDR", "198.51.100.99"]
 	 *           ["HTTP_USER_AGENT", "Blocked browser"]
 	 *
-	 * @param string $field Server variable that changes before the edit.
-	 * @param string $value Its value during the edit, also set as a moderation key.
+	 * @param string $field Server variable to set.
+	 * @param string $value Its value, also set as a moderation key.
 	 */
-	public function test_edit_is_checked_against_the_request_details( string $field, string $value ): void {
-		$built                      = $this->make_order();
-		$_SERVER['REMOTE_ADDR']     = '198.51.100.4';
-		$_SERVER['HTTP_USER_AGENT'] = 'Review browser';
-		$this->submit_single_review( $built, 'Nice.' );
+	public function test_review_is_checked_against_the_request_details( string $field, string $value ): void {
 		update_option( 'moderation_keys', $value );
 		$_SERVER[ $field ] = $value;
 
-		$edited = $this->submit_single_review( $built, 'Nice, edited.' );
-
-		$this->assertSame( '0', $edited->comment_approved );
-		$this->assertSame( '198.51.100.4', $edited->comment_author_IP );
-		$this->assertSame( 'Review browser', $edited->comment_agent );
+		$this->assertSame( '0', $this->submit_single_review( $this->make_order(), 'Nice.' )->comment_approved );
 	}
 
 	/**
@@ -381,7 +373,7 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Top-level comment form fields do not trigger the product page rating hooks.
+	 * @testdox Top-level comment form fields do not change the review.
 	 */
 	public function test_top_level_comment_form_fields_do_not_change_the_review(): void {
 		update_option( 'woocommerce_review_rating_required', 'yes' );
@@ -863,15 +855,15 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A review whose text exceeds the column size does not break the handler.
+	 * @testdox A review that is too long is refused with the reason, as on the product page.
 	 */
-	public function test_oversized_text_does_not_break_the_handler(): void {
+	public function test_oversized_text_is_refused(): void {
 		$built = $this->make_order();
 
 		$response = $this->submit_row( $built, array( 'text' => str_repeat( '<b>x</b>', 12000 ) ) );
 
-		$this->assertTrue( $response['success'] );
-		$this->assertArrayHasKey( 0, $response['data']['results'] );
+		$this->assertSame( 'insert_failed', $response['data']['results'][0]['error'] ?? null );
+		$this->assertSame( 'Error: Your comment is too long.', $response['data']['results'][0]['message'] ?? null );
 	}
 
 	/**

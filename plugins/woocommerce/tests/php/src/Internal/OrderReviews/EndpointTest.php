@@ -956,6 +956,9 @@ class EndpointTest extends WC_Unit_Test_Case {
 		$this->assertSame( $has_stars, str_contains( $html, 'woocommerce-star-rating__input' ) );
 		$this->assertSame( $has_stars, str_contains( $html, 'Your rating' ) );
 		$this->assertStringContainsString( '"review_rating_required":"' . $required_for_page . '"', $data );
+		$ajax_url = \WC_AJAX::get_endpoint( SubmissionHandler::ACTION );
+		$this->assertStringContainsString( '"ajax_url":"' . $ajax_url . '"', $data );
+		$this->assertStringContainsString( 'data-ajax-url="' . esc_url( $ajax_url ) . '"', $html );
 		$this->assertSame( $has_stars, str_contains( $data, 'Add a rating' ) );
 	}
 

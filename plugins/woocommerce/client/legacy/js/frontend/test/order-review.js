@@ -219,12 +219,38 @@ describe( 'Review Order frontend behavior', () => {
 
 			expect( window.fetch ).toHaveBeenCalledTimes( 1 );
 			expect(
-				document.querySelector(
-					'.woocommerce-review-order__item-status--error'
-				)
+				document.querySelector( '.woocommerce-review-order__form-error' )
 			).not.toBeNull();
 		}
 	);
+
+	test.each( [
+		[ 'https://example.test/wp-admin/admin-ajax.php', '/?wc-ajax=save' ],
+		[ 'https://example.test/theme', 'https://example.test/theme' ],
+		[
+			'https://example.test/wp-admin/admin-ajax.php?action=theme',
+			'https://example.test/wp-admin/admin-ajax.php?action=theme',
+		],
+	] )( 'a template with the URL %s posts to %s', ( templateUrl, expected ) => {
+		window.wcOrderReview = { ajax_url: '/?wc-ajax=save' };
+		window.fetch = jest.fn( () => new Promise( () => {} ) );
+		global.fetch = window.fetch;
+		window.FormData = TestFormData;
+		document.body.innerHTML = `
+			<form class="woocommerce-review-order__form" data-ajax-url="${ templateUrl }">
+				<div class="woocommerce-review-order__item">
+					<input class="woocommerce-star-rating__input" name="rating" type="radio" value="5" />
+				</div>
+				<button class="woocommerce-review-order__submit" type="submit">Submit</button>
+			</form>
+		`;
+		initializeReviewOrder();
+
+		document.querySelector( 'input' ).click();
+		document.querySelector( 'button' ).click();
+
+		expect( window.fetch.mock.calls[ 0 ][ 0 ] ).toBe( expected );
+	} );
 
 	test( 'keeps the submit button reachable while gating it', () => {
 		const ajaxUrl = 'https://example.test/wp-admin/admin-ajax.php';

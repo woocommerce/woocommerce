@@ -138,8 +138,8 @@ $meta_tag = wp_is_block_theme() ? 'address' : 'p';
 	<form
 		class="woocommerce-review-order__form"
 		method="post"
-		action="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>"
-		data-ajax-url="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>"
+		action="<?php echo esc_url( WC_AJAX::get_endpoint( 'woocommerce_submit_order_reviews' ) ); ?>"
+		data-ajax-url="<?php echo esc_url( WC_AJAX::get_endpoint( 'woocommerce_submit_order_reviews' ) ); ?>"
 		autocomplete="off"
 		novalidate
 	>

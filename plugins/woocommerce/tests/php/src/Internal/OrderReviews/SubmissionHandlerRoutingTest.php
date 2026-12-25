@@ -14,7 +14,7 @@ use WPAjaxDieContinueException;
  * End-to-end wiring test for the submit_order_reviews AJAX action.
  *
  * Complements SubmissionHandlerTest (which calls handle() directly) by proving
- * the registered admin-ajax action actually routes to the handler for guests.
+ * the registered wc-ajax action actually routes to the handler for guests.
  */
 class SubmissionHandlerRoutingTest extends WC_Unit_Test_Case {
 
@@ -27,7 +27,7 @@ class SubmissionHandlerRoutingTest extends WC_Unit_Test_Case {
 		// Drive the production registration path: the flag was off at bootstrap,
 		// so re-run the init-hooked resolver now that it's on. tearDown() drops the
 		// container's resolved-instance cache, so each test re-resolves a fresh
-		// SubmissionHandler whose auto-init() registers both wp_ajax_* hooks.
+		// SubmissionHandler whose auto-init() registers the wc_ajax_* hook.
 		WC()->maybe_init_order_reviews();
 		update_option( 'comment_moderation', '0' );
 		update_option( 'comment_previously_approved', '0' );
@@ -40,8 +40,8 @@ class SubmissionHandlerRoutingTest extends WC_Unit_Test_Case {
 	public function tearDown(): void {
 		// Drop the container's resolved-instance cache so the next setUp()
 		// re-resolves a fresh SubmissionHandler. Without this, the cached instance
-		// would skip its auto-init() on the next resolve and the wp_ajax_* hooks
-		// would never register, regressing test_action_hooks_are_registered.
+		// would skip its auto-init() on the next resolve and the wc_ajax_* hook
+		// would never register, regressing test_action_hook_is_registered.
 		wc_get_container()->reset_all_resolved();
 		delete_option( 'woocommerce_feature_customer_review_request_enabled' );
 		delete_option( 'comment_moderation' );
@@ -51,23 +51,19 @@ class SubmissionHandlerRoutingTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Both the authenticated and nopriv AJAX actions are wired through the production init path.
+	 * @testdox The AJAX action is wired through the production init path.
 	 */
-	public function test_action_hooks_are_registered(): void {
+	public function test_action_hook_is_registered(): void {
 		$handler = wc_get_container()->get( SubmissionHandler::class );
 
 		$this->assertNotFalse(
-			has_action( 'wp_ajax_' . SubmissionHandler::ACTION, array( $handler, 'handle' ) ),
-			'Authenticated submit_order_reviews action should be wired when the feature is enabled.'
-		);
-		$this->assertNotFalse(
-			has_action( 'wp_ajax_nopriv_' . SubmissionHandler::ACTION, array( $handler, 'handle' ) ),
-			'Guest submit_order_reviews action should be wired when the feature is enabled.'
+			has_action( 'wc_ajax_' . SubmissionHandler::ACTION, array( $handler, 'handle' ) ),
+			'The submit_order_reviews action should be wired when the feature is enabled.'
 		);
 	}
 
 	/**
-	 * @testdox A guest request routes through admin-ajax to the handler and inserts a review.
+	 * @testdox A guest request routes through wc-ajax to the handler and inserts a review.
 	 */
 	public function test_guest_submission_routes_end_to_end(): void {
 		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
@@ -105,7 +101,7 @@ class SubmissionHandlerRoutingTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Fire the registered nopriv action and capture the JSON envelope it emits.
+	 * Fire the registered action and capture the JSON envelope it emits.
 	 *
 	 * @return array{success:bool,data:mixed}
 	 */
@@ -118,7 +114,7 @@ class SubmissionHandlerRoutingTest extends WC_Unit_Test_Case {
 
 		ob_start();
 		try {
-			do_action( 'wp_ajax_nopriv_' . SubmissionHandler::ACTION );
+			do_action( 'wc_ajax_' . SubmissionHandler::ACTION );
 		} catch ( WPAjaxDieContinueException $e ) {
 			// Expected: wp_send_json_* always calls wp_die().
 			unset( $e );
