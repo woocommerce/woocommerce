@@ -178,7 +178,7 @@ class SubmissionHandler {
 			$order
 		);
 
-		if ( ! in_array( $order->get_status(), $eligible_statuses, true ) ) {
+		if ( ! in_array( $order->get_status(), $eligible_statuses, true ) || ! is_email( $order->get_billing_email() ) ) {
 			wp_send_json_error( array( 'message' => __( 'Order not found.', 'woocommerce' ) ), 404 );
 		}
 
@@ -732,6 +732,10 @@ class SubmissionHandler {
 		$product_ids    = array();
 		foreach ( $eligible_items as $item ) {
 			if ( ! $item instanceof \WC_Order_Item_Product ) {
+				continue;
+			}
+			// A product the page does not offer must not keep the order incomplete.
+			if ( ItemEligibility::STATUS_SKIP === ItemEligibility::decide( $item, $order )['status'] ) {
 				continue;
 			}
 			$product_id   = (int) $item->get_product_id();

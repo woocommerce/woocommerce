@@ -1484,49 +1484,51 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A trashed review still blocks resubmission on an order with no billing email.
+	 * @testdox An order is complete once every product that takes reviews has one.
 	 */
-	public function test_trash_verdict_holds_for_an_order_without_a_billing_email(): void {
-		// Built without an address rather than by clearing one: WC_Order keeps the stored
-		// value when an existing billing email is set back to an empty string.
+	public function test_order_is_complete_without_a_product_that_takes_no_reviews(): void {
+		$built = $this->make_order( 2 );
+		$order = $built['order'];
+		wp_update_post(
+			array(
+				'ID'          => $built['product_ids'][1],
+				'post_status' => 'draft',
+			)
+		);
+
+		$this->submit_review( $order, $built['product_ids'][0], $built['item_ids'][0], 5, 'Great.' );
+
+		$this->assertNotEmpty( wc_get_order( $order->get_id() )->get_meta( SubmissionHandler::COMPLETED_META_KEY ) );
+	}
+
+	/**
+	 * @testdox A submission for an order with no billing email is refused, like on the page.
+	 */
+	public function test_rejects_order_without_a_billing_email(): void {
+		// WC_Order keeps the stored value when an existing email is cleared, so build one without it.
 		$order = new WC_Order();
-		$order->set_billing_first_name( 'Phone' );
-		$order->set_billing_last_name( 'Order' );
 		$order->set_status( OrderStatus::COMPLETED );
+		$product = WC_Helper_Product::create_simple_product();
+		$order->add_product( $product, 1 );
 		$order->save();
-
-		$wc_product = WC_Helper_Product::create_simple_product();
-		$order->add_product( $wc_product, 1 );
-		$order->save();
-
-		$items   = array_values( $order->get_items() );
-		$product = $wc_product->get_id();
-		$item    = $items[0]->get_id();
-
-		$this->assertSame(
-			'',
-			wc_get_order( $order->get_id() )->get_billing_email(),
-			'The order must really have no billing email, or this proves nothing.'
-		);
-
-		$first = $this->submit_review( $order, $product, $item, 4, 'First take.' );
-		wp_trash_comment( (int) $first['comment_id'] );
-
-		$second = $this->submit_review( $order, $product, $item, 5, 'Second take.' );
-
-		$this->assertSame( 'error', $second['status'], 'The guard must not depend on a billing email.' );
-		$this->assertSame( 'update_failed', $second['error'] );
-		$this->assertCount(
-			1,
-			get_comments(
+		$_POST = array(
+			'order_id' => $order->get_id(),
+			'key'      => $order->get_order_key(),
+			'_wcnonce' => wp_create_nonce( SubmissionHandler::ACTION ),
+			'reviews'  => array(
 				array(
-					'post_id' => $product,
-					'type'    => 'review',
-					'status'  => 'any',
-				)
+					'product_id'    => $product->get_id(),
+					'order_item_id' => current( $order->get_items() )->get_id(),
+					'rating'        => 5,
+					'text'          => 'Great.',
+				),
 			),
-			'The refusal must not leave a second review behind.'
 		);
+
+		$response = $this->dispatch_once();
+
+		$this->assertSame( 'Order not found.', $response['message'] );
+		$this->assertCount( 0, get_comments( array( 'post_id' => $product->get_id() ) ) );
 	}
 
 	/**
