@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep a shipping method's settings when removing it from its zone fails.

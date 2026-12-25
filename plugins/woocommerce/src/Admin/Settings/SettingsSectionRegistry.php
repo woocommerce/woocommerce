@@ -12,7 +12,10 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Registry for sections that extensions add to existing WooCommerce settings pages.
  *
+ * Registered sections still appear on the classic settings pages until the registry is removed.
+ *
  * @since 10.9.0
+ * @deprecated 11.5.0 Add sections with the `woocommerce_get_sections_{$page_id}` and `woocommerce_get_settings_{$page_id}` filters.
  */
 final class SettingsSectionRegistry {
 
@@ -59,15 +62,18 @@ final class SettingsSectionRegistry {
 	 * @return bool True when registered.
 	 *
 	 * @since 10.9.0
+	 * @deprecated 11.5.0 Add sections with the `woocommerce_get_sections_{$page_id}` filter.
 	 */
 	public function register( SettingsSectionInterface $section ): bool {
+		wc_deprecated_function( __METHOD__, '11.5.0', 'the woocommerce_get_sections_{$page_id} filter' );
+
 		$parent_page_id = $this->normalize_id( $section->get_parent_page_id() );
 		$section_id     = $this->normalize_id( $section->get_id() );
 
 		if ( '' === $parent_page_id || '' === $section_id ) {
 			wc_doing_it_wrong(
 				__METHOD__,
-				esc_html__( 'Settings sections must declare a non-empty parent page id and section id.', 'woocommerce' ),
+				esc_html( 'Settings sections must declare a non-empty parent page id and section id.' ),
 				'10.9.0'
 			);
 			return false;
@@ -77,8 +83,7 @@ final class SettingsSectionRegistry {
 			wc_doing_it_wrong(
 				__METHOD__,
 				sprintf(
-					/* translators: 1: parent settings page id, 2: settings section id. */
-					esc_html__( 'A settings section is already registered for "%1$s/%2$s".', 'woocommerce' ),
+					esc_html( 'A settings section is already registered for "%1$s/%2$s".' ),
 					esc_html( $parent_page_id ),
 					esc_html( $section_id )
 				),
@@ -91,8 +96,7 @@ final class SettingsSectionRegistry {
 			wc_doing_it_wrong(
 				__METHOD__,
 				sprintf(
-					/* translators: 1: parent settings page id, 2: settings section id. */
-					esc_html__( 'The settings section "%1$s/%2$s" conflicts with an existing payment gateway section.', 'woocommerce' ),
+					esc_html( 'The settings section "%1$s/%2$s" conflicts with an existing payment gateway section.' ),
 					esc_html( $parent_page_id ),
 					esc_html( $section_id )
 				),
@@ -173,8 +177,14 @@ final class SettingsSectionRegistry {
 			 * @param SettingsSectionRegistry $registry Settings section registry.
 			 *
 			 * @since 10.9.0
+			 * @deprecated 11.5.0 Use the `woocommerce_get_sections_{$page_id}` filter.
 			 */
-			do_action( 'woocommerce_settings_sections_registration', $this );
+			wc_do_deprecated_action(
+				'woocommerce_settings_sections_registration',
+				array( $this ),
+				'11.5.0',
+				'woocommerce_get_sections_{$page_id}'
+			);
 		} catch ( \Throwable $e ) {
 			wc_get_logger()->error(
 				sprintf(

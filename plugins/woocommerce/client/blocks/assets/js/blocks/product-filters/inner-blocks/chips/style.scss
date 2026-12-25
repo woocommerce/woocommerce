@@ -78,6 +78,11 @@
 	}
 }
 
+// Looks unavailable but stays clickable, e.g. an out-of-stock variation.
+.wc-block-product-filter-chips__item.looks-disabled {
+	opacity: 0.5;
+}
+
 :where(.wc-block-product-filter-chips__label) {
 	display: inline-flex;
 	align-items: center;
@@ -151,7 +156,7 @@
 		width: 2.3em;
 		height: 2.3em;
 		border-radius: 50%;
-		border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+		border: 1px solid color-mix(in srgb, currentColor 60%, transparent);
 		flex-shrink: 0;
 	}
 

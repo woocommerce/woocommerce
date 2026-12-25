@@ -10,38 +10,57 @@ import { differenceWith } from 'lodash';
  */
 import { STORE_KEY } from '~/marketing/data-multichannel/constants';
 import type { RecommendedChannel } from '~/marketing/data-multichannel/types';
+import { getAdminSetting } from '~/utils/admin-settings';
 
 type UseRecommendedChannels = {
 	loading: boolean;
 	data?: Array< RecommendedChannel >;
 };
 
-export const useRecommendedChannels = (): UseRecommendedChannels => {
-	return useSelect( ( select ) => {
-		const { hasFinishedResolution, getRecommendedChannels } =
-			select( STORE_KEY );
-		const { data, error } = getRecommendedChannels() as {
-			data?: RecommendedChannel[];
-			error?: unknown;
-		};
+// Comes from PHP because the REST user capabilities report install_plugins
+// for site admins on multisite, even though they can't install plugins.
+const { canInstallPlugins = true } = getAdminSetting( 'marketing', {} );
 
-		const { getActivePlugins } = select( pluginsStore );
-		const activePlugins = getActivePlugins();
+export const useRecommendedChannels = (
+	installingPlugins?: string[]
+): UseRecommendedChannels => {
+	return useSelect(
+		( select ) => {
+			if ( ! canInstallPlugins ) {
+				return { loading: false, data: [] };
+			}
 
-		/**
-		 * Recommended channels that are not in "active" state,
-		 * i.e. channels that are not installed or not activated yet.
-		 */
-		const nonActiveRecommendedChannels =
-			data &&
-			differenceWith( data, activePlugins, ( a, b ) => {
-				return a.product === b;
-			} );
+			const { hasFinishedResolution, getRecommendedChannels } =
+				select( STORE_KEY );
+			const { data, error } = getRecommendedChannels() as {
+				data?: RecommendedChannel[];
+				error?: unknown;
+			};
 
-		return {
-			loading: ! hasFinishedResolution( 'getRecommendedChannels', [] ),
-			data: nonActiveRecommendedChannels,
-			error,
-		};
-	}, [] );
+			const { getActivePlugins } = select( pluginsStore );
+			const activePlugins = getActivePlugins();
+
+			/**
+			 * Retain pending activations in feed order until their registered-channel refresh finishes.
+			 */
+			const visibleRecommendedChannels =
+				data &&
+				differenceWith( data, activePlugins, ( a, b ) => {
+					return (
+						a.product === b &&
+						! installingPlugins?.includes( a.product )
+					);
+				} );
+
+			return {
+				loading: ! hasFinishedResolution(
+					'getRecommendedChannels',
+					[]
+				),
+				data: visibleRecommendedChannels,
+				error,
+			};
+		},
+		[ installingPlugins ]
+	);
 };

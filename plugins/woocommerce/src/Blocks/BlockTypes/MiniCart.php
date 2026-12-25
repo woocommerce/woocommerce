@@ -16,6 +16,7 @@ use Automattic\WooCommerce\Admin\Features\Features;
 use Automattic\WooCommerce\Enums\TaxDisplayMode;
 use Automattic\WooCommerce\Blocks\Utils\BlocksSharedState;
 use Automattic\WooCommerce\Internal\ComingSoon\ComingSoonHelper;
+use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\Block_Delimiter;
 
 /**
@@ -47,6 +48,23 @@ class MiniCart extends AbstractBlock {
 	 * @var string
 	 */
 	protected $display_cart_prices_including_tax = false;
+
+	/**
+	 * Scopes the render_block_context filter to the overlay render.
+	 *
+	 * The overlay is a template part rendered by its own do_blocks() call,
+	 * outside the mini-cart block's tree, we can't use context to pass it down.
+	 *
+	 * @var bool
+	 */
+	private $is_providing_reference_context = false;
+
+	/**
+	 * Overlay markup built during block render, echoed on wp_footer.
+	 *
+	 * @var string
+	 */
+	private $overlay_markup = '';
 
 	/**
 	 * Block Hook API placements.
@@ -104,6 +122,9 @@ class MiniCart extends AbstractBlock {
 		add_action( 'wp_loaded', array( $this, 'register_empty_cart_message_block_pattern' ) );
 		add_filter( 'hooked_block_woocommerce/mini-cart', array( $this, 'modify_hooked_block_attributes' ), 10, 5 );
 		add_filter( 'hooked_block_types', array( $this, 'register_hooked_block' ), 9, 4 );
+
+		// Provide a `cart` product reference to inner blocks rendered in the overlay.
+		add_filter( 'render_block_context', array( $this, 'handle_render_block_context' ), 10, 1 );
 	}
 
 	/**
@@ -118,11 +139,9 @@ class MiniCart extends AbstractBlock {
 	 * @return array|null
 	 */
 	public function modify_hooked_block_attributes( $parsed_hooked_block, $hooked_block_type, $relative_position, $parsed_anchor_block, $context ) {
-		$mini_cart_block_font_size = wp_get_global_styles( array( 'blocks', 'woocommerce/mini-cart', 'typography', 'fontSize' ) );
-
+		$mini_cart_block_font_size = StyleAttributesUtils::get_global_styles( array( 'blocks', 'woocommerce/mini-cart', 'typography', 'fontSize' ) );
 		if ( ! is_string( $mini_cart_block_font_size ) ) {
-			$navigation_block_font_size = wp_get_global_styles( array( 'blocks', 'core/navigation', 'typography', 'fontSize' ) );
-
+			$navigation_block_font_size = StyleAttributesUtils::get_global_styles( array( 'blocks', 'core/navigation', 'typography', 'fontSize' ) );
 			if ( is_string( $navigation_block_font_size ) ) {
 				$parsed_hooked_block['attrs']['style']['typography']['fontSize'] = $navigation_block_font_size;
 			}
@@ -150,7 +169,7 @@ class MiniCart extends AbstractBlock {
 	 *                           not in the post content on editor load.
 	 */
 	protected function enqueue_data( array $attributes = array() ) {
-		if ( is_cart() || is_checkout() ) {
+		if ( $this->is_cart_or_checkout_page() ) {
 			return;
 		}
 
@@ -274,12 +293,14 @@ class MiniCart extends AbstractBlock {
 		 * In the cart and checkout pages, the block is either rendered hidden or removed.
 		 * It is not interactive, so it can fall back to the existing implementation.
 		 */
-		if ( is_cart() || is_checkout() ) {
+		if ( $this->is_cart_or_checkout_page() ) {
 			return $content . $this->get_markup( MiniCartUtils::migrate_attributes_to_color_panel( $attributes ) );
 		}
 
 		// The view script module is deliberately not declared in block.json, so it is only
 		// enqueued here and never on the cart and checkout pages handled above.
+		// Classic WordPress scripts cannot be imported into script modules, so expose wp-hooks through its global.
+		wp_enqueue_script( 'wp-hooks' );
 		wp_enqueue_script_module( $this->get_full_block_name() );
 
 		// Enqueue all integration scripts registered for this block.
@@ -296,24 +317,21 @@ class MiniCart extends AbstractBlock {
 		$cart = $this->get_cart_instance();
 
 		if ( $cart ) {
-			$classes_styles           = StyleAttributesUtils::get_classes_and_styles_by_attributes( $attributes );
-			$icon_color               = isset( $attributes['iconColor']['color'] ) ? esc_attr( $attributes['iconColor']['color'] ) : 'currentColor';
-			$product_count_color      = isset( $attributes['productCountColor']['color'] ) ? $attributes['productCountColor']['color'] : '';
-			$styles                   = $product_count_color ? 'background:' . esc_attr( $product_count_color ) : '';
-			$icon                     = MiniCartUtils::get_svg_icon( $attributes['miniCartIcon'] ?? '', $icon_color );
-			$product_count_visibility = isset( $attributes['productCountVisibility'] ) ? $attributes['productCountVisibility'] : 'greater_than_zero';
-			$wrapper_classes          = sprintf( 'wc-block-mini-cart wp-block-woocommerce-mini-cart %s', $classes_styles['classes'] );
-			$wrapper_styles           = $classes_styles['styles'];
-			// Pre-render the template part so nested blocks enqueue their assets before the overlay is printed in wp_footer.
-			$template_part_contents           = $this->get_template_part_contents( false );
-			$template_part_contents           = $this->render_template_part_contents( $template_part_contents );
-			$cart_item_count                  = $cart ? $cart->get_cart_contents_count() : 0;
+			$classes_styles                   = StyleAttributesUtils::get_classes_and_styles_by_attributes( $attributes );
+			$icon_color                       = isset( $attributes['iconColor']['color'] ) ? esc_attr( $attributes['iconColor']['color'] ) : 'currentColor';
+			$product_count_color              = isset( $attributes['productCountColor']['color'] ) ? $attributes['productCountColor']['color'] : '';
+			$styles                           = $product_count_color ? 'background:' . esc_attr( $product_count_color ) : '';
+			$icon                             = MiniCartUtils::get_svg_icon( $attributes['miniCartIcon'] ?? '', $icon_color );
+			$product_count_visibility         = isset( $attributes['productCountVisibility'] ) ? $attributes['productCountVisibility'] : 'greater_than_zero';
+			$wrapper_classes                  = sprintf( 'wc-block-mini-cart wp-block-woocommerce-mini-cart %s', $classes_styles['classes'] );
+			$wrapper_styles                   = $classes_styles['styles'];
+			$cart_item_count                  = $cart->get_cart_contents_count();
 			$display_cart_price_including_tax = get_option( 'woocommerce_tax_display_cart' ) === TaxDisplayMode::INCLUSIVE;
-			$cart_item_count                  = $cart ? $cart->get_cart_contents_count() : 0;
 			$badge_is_visible                 = ( 'always' === $product_count_visibility ) || ( 'never' !== $product_count_visibility && $cart_item_count > 0 );
 			$formatted_subtotal               = '';
 			$html                             = new \WP_HTML_Tag_Processor( wc_price( $cart->get_displayed_subtotal() ) );
 			$on_cart_click_behaviour          = isset( $attributes['onCartClickBehaviour'] ) ? $attributes['onCartClickBehaviour'] : 'open_drawer';
+			$display_style                    = $attributes['displayStyle'] ?? 'icon_only';
 
 			if ( $html->next_tag( 'bdi' ) ) {
 				while ( $html->next_token() ) {
@@ -373,6 +391,7 @@ class MiniCart extends AbstractBlock {
 
 			// Render the minicart overlay in the body, outside of the block itself.
 			if ( ! has_action( 'wp_footer', array( $this, 'render_mini_cart_overlay' ) ) ) {
+				$this->overlay_markup = $this->build_mini_cart_overlay();
 				add_action( 'wp_footer', array( $this, 'render_mini_cart_overlay' ) );
 			}
 			ob_start();
@@ -381,13 +400,13 @@ class MiniCart extends AbstractBlock {
 			<div
 				data-wp-interactive="woocommerce/mini-cart"
 				data-wp-init="callbacks.setupJQueryEventBridge"
-				data-wp-on-document--wc-blocks_added_to_cart="woocommerce::actions.refreshCartItems"
-				data-wp-on-document--wc-blocks_removed_from_cart="woocommerce::actions.refreshCartItems"
+				data-wp-on-document--wc-blocks_added_to_cart="woocommerce::actions.refreshCart"
+				data-wp-on-document--wc-blocks_removed_from_cart="woocommerce::actions.refreshCart"
 				<?php if ( 'open_drawer' === $attributes['addToCartBehaviour'] ) : ?>
 				data-wp-on-document--wc-blocks_added_to_cart---open-drawer="actions.openDrawer"
 				<?php endif; ?>
 				data-wp-watch="callbacks.disableScrollingOnBody"
-				data-wp-init--mark-as-hydrated="callbacks.markAsHydrated"
+				data-wp-init---mark-as-hydrated="callbacks.markAsHydrated"
 				<?php // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				<?php echo wp_interactivity_data_wp_context( $context ); ?>
 				class="<?php echo esc_attr( $wrapper_classes ); ?>"
@@ -399,6 +418,7 @@ class MiniCart extends AbstractBlock {
 					class="wc-block-mini-cart__button"
 					<?php echo $button_role; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				>
+					<?php if ( 'text_only' !== $display_style ) : ?>
 					<span class="wc-block-mini-cart__quantity-badge">
 						<?php
 							// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
@@ -416,6 +436,15 @@ class MiniCart extends AbstractBlock {
 							</span>
 						<?php endif; ?>
 					</span>
+					<?php endif; ?>
+					<?php if ( 'icon_only' !== $display_style ) : ?>
+						<span class="wc-block-mini-cart__label">
+							<?php esc_html_e( 'Cart', 'woocommerce' ); ?>
+							<?php if ( 'text_only' === $display_style && 'never' !== $product_count_visibility ) : ?>
+								<span class="wc-block-mini-cart__label-count" data-wp-bind--hidden="!state.badgeIsVisible">(<span data-wp-text="state.totalItemsInCart"></span>)</span>
+							<?php endif; ?>
+						</span>
+					<?php endif; ?>
 					<?php if ( $cart_always_shows_price ) : ?>
 						<span data-wp-text="state.formattedSubtotal" class="wc-block-mini-cart__amount" translate="no" style="<?php echo 'color:' . esc_attr( $price_color ); ?>">
 						</span>
@@ -441,12 +470,32 @@ class MiniCart extends AbstractBlock {
 	/**
 	 * Echoes the Interactivity API Mini Cart overlay markup.
 	 *
-	 * @since 11.1.0
+	 * @since 11.3.0
 	 * @return void
 	 */
 	public function render_mini_cart_overlay() {
+		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		echo $this->overlay_markup;
+	}
+
+	/**
+	 * Build the Interactivity API Mini Cart overlay markup.
+	 *
+	 * Called while the block itself renders (before the `head` is printed on
+	 * block themes), so script modules that inner blocks enqueue during this
+	 * render still reach the import map.
+	 *
+	 * @return string The overlay markup.
+	 */
+	private function build_mini_cart_overlay() {
 		$template_part_contents = $this->get_template_part_contents( false );
-		$template_part_contents = $this->render_template_part_contents( $template_part_contents );
+
+		$this->is_providing_reference_context = true;
+		try {
+			$template_part_contents = $this->render_template_part_contents( $template_part_contents );
+		} finally {
+			$this->is_providing_reference_context = false;
+		}
 		ob_start();
 		?>
 		<div
@@ -464,7 +513,9 @@ class MiniCart extends AbstractBlock {
 				data-wp-bind--role="state.drawerRole"
 				data-wp-bind--aria-modal="state.isOpen"
 				data-wp-bind--aria-hidden="!state.isOpen"
+				data-wp-bind--inert="!state.isOpen"
 				data-wp-bind--tabindex="state.drawerTabIndex"
+				aria-label="<?php esc_attr_e( 'Cart', 'woocommerce' ); ?>"
 				class="wc-block-mini-cart__drawer wc-block-components-drawer is-mobile"
 			>
 				<div class="wc-block-components-drawer__content">
@@ -478,8 +529,7 @@ class MiniCart extends AbstractBlock {
 			</div>
 		</div>
 		<?php
-		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-		echo wp_interactivity_process_directives( ob_get_clean() );
+		return wp_interactivity_process_directives( (string) ob_get_clean() );
 	}
 
 	/**
@@ -636,14 +686,16 @@ class MiniCart extends AbstractBlock {
 		$icon                = MiniCartUtils::get_svg_icon( $attributes['miniCartIcon'] ?? '', $icon_color );
 
 		$product_count_visibility = isset( $attributes['productCountVisibility'] ) ? $attributes['productCountVisibility'] : 'greater_than_zero';
+		$display_style            = $attributes['displayStyle'] ?? 'icon_only';
 
-		$button_html = '<span class="wc-block-mini-cart__quantity-badge">
+		$button_html = ( 'text_only' !== $display_style ? '<span class="wc-block-mini-cart__quantity-badge">
 			' . $icon . '
 			' . ( 'never' !== $product_count_visibility ? '<span class="wc-block-mini-cart__badge" style="' . esc_attr( $styles ) . '"></span>' : '' ) . '
-		</span>
+		</span>' : '' ) . '
+		' . ( 'icon_only' !== $display_style ? '<span class="wc-block-mini-cart__label">' . esc_html__( 'Cart', 'woocommerce' ) . '</span>' : '' ) . '
 		' . $this->get_cart_price_markup( $attributes );
 
-		if ( is_cart() || is_checkout() ) {
+		if ( $this->is_cart_or_checkout_page() ) {
 			if ( $this->should_not_render_mini_cart( $attributes ) ) {
 				return '';
 			}
@@ -747,5 +799,41 @@ class MiniCart extends AbstractBlock {
 	 */
 	public function should_not_render_mini_cart( array $attributes ) {
 		return isset( $attributes['cartAndCheckoutRenderStyle'] ) && 'hidden' !== $attributes['cartAndCheckoutRenderStyle'];
+	}
+
+	/**
+	 * Provide a `cart` product reference to inner blocks rendered in the
+	 * Mini Cart overlay.
+	 *
+	 * The overlay is rendered out of the regular block tree (via `do_blocks()`
+	 * in the footer), so this is exposed through the `render_block_context`
+	 * filter rather than a static `providesContext` declaration.
+	 *
+	 * @internal For exclusive use of the render_block_context filter.
+	 *
+	 * @param array $context The block context.
+	 * @return array The block context, with the product reference added while the overlay renders.
+	 */
+	public function handle_render_block_context( $context ) {
+		if ( ! $this->is_providing_reference_context ) {
+			return $context;
+		}
+
+		$context['woocommerce/productCollection/referenceType'] = 'cart';
+		return $context;
+	}
+
+	/**
+	 * Check whether the current page is the cart or checkout page, where the block is not interactive.
+	 *
+	 * Goes through LegacyProxy so tests can mock the result: once WOOCOMMERCE_CART or WOOCOMMERCE_CHECKOUT
+	 * is defined, is_cart() or is_checkout() returns true for the rest of the request.
+	 *
+	 * @return bool
+	 */
+	private function is_cart_or_checkout_page(): bool {
+		$legacy_proxy = wc_get_container()->get( LegacyProxy::class );
+
+		return (bool) $legacy_proxy->call_function( 'is_cart' ) || (bool) $legacy_proxy->call_function( 'is_checkout' );
 	}
 }

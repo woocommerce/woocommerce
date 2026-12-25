@@ -48,7 +48,7 @@ type DisplayStyleSwitcherProps = {
 	clientId: string;
 	currentStyle: string;
 	onChange: ( value: string ) => void;
-	contextKey?: string;
+	contextKey?: string | readonly string[];
 	getFallbackDisplayStyleInsertionPoint?: GetFallbackDisplayStyleInsertionPoint;
 };
 
@@ -76,7 +76,7 @@ function hasInnerBlockDisplayStyleSupport(
 function isDisplayStyleCandidate(
 	blockType: DisplayStyleBlockType,
 	parentBlockName: string | undefined,
-	contextKey: string
+	contextKey: string | readonly string[]
 ): boolean {
 	if ( ! parentBlockName ) {
 		return false;
@@ -88,18 +88,27 @@ function isDisplayStyleCandidate(
 
 	return (
 		getBlockTypeList( blockType.ancestor ).includes( parentBlockName ) &&
-		getBlockTypeList( blockType.usesContext ).includes( contextKey )
+		getBlockTypeList( contextKey ).some( ( key ) =>
+			getBlockTypeList( blockType.usesContext ).includes( key )
+		)
 	);
 }
 
 function getDisplayStyleOptions(
 	parentBlockName: string | undefined,
-	contextKey: string
+	contextKey: string | readonly string[]
 ): DisplayStyleBlockType[] {
-	return ( getBlockTypes() as DisplayStyleBlockType[] ).filter(
-		( blockType ) =>
+	const contextKeys = getBlockTypeList( contextKey );
+	const getContextIndex = ( blockType: DisplayStyleBlockType ) =>
+		contextKeys.findIndex( ( key ) =>
+			getBlockTypeList( blockType.usesContext ).includes( key )
+		);
+
+	return ( getBlockTypes() as DisplayStyleBlockType[] )
+		.filter( ( blockType ) =>
 			isDisplayStyleCandidate( blockType, parentBlockName, contextKey )
-	);
+		)
+		.sort( ( a, b ) => getContextIndex( a ) - getContextIndex( b ) );
 }
 
 function getCurrentDisplayStyleBlock(
@@ -146,7 +155,9 @@ export const DisplayStyleSwitcher = ( {
 	const [ displayStyleBlocksAttributes, setDisplayStyleBlocksAttributes ] =
 		useState< Record< string, Record< string, unknown > > >( {} );
 
-	if ( displayStyleOptions.length === 0 ) return null;
+	if ( displayStyleOptions.length === 0 ) {
+		return null;
+	}
 
 	return (
 		<ToggleGroupControl
@@ -224,10 +235,12 @@ export function resetDisplayStyleBlock(
 	clientId: string,
 	defaultStyle: string,
 	getFallbackDisplayStyleInsertionPoint?: GetFallbackDisplayStyleInsertionPoint,
-	contextKey = SELECTABLE_ITEMS_CONTEXT
+	contextKey: string | readonly string[] = SELECTABLE_ITEMS_CONTEXT
 ) {
 	const parentBlock = select( 'core/block-editor' ).getBlock( clientId );
-	if ( ! parentBlock ) return;
+	if ( ! parentBlock ) {
+		return;
+	}
 
 	const displayStyleOptions = getDisplayStyleOptions(
 		parentBlock.name,

@@ -16,8 +16,6 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		parent::tearDown();
-		$this->disable_cogs_feature();
-		remove_all_filters( 'woocommerce_get_cogs_total_value' );
 		self::disable_direct_product_attribute_lookup_updates();
 	}
 
@@ -45,12 +43,18 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 	 * Setup items we need repeatedly across tests in this class.
 	 */
 	public function set_up() {
+		parent::set_up();
+
 		self::enable_direct_product_attribute_lookup_updates();
 		$this->admin_user           = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		$this->shop_manager_user    = self::factory()->user->create( array( 'role' => 'shop_manager' ) );
 		$this->download_directories = wc_get_container()->get( Download_Directories::class );
 
+		// Start from exactly these two enabled rules. Deleting and adding rules also clears the
+		// valid-path cache Register keeps for the whole process, which the rollback leaves behind:
+		// a test that disables a rule would otherwise make later tests reject this product's files.
 		$this->download_directories->set_mode( Download_Directories::MODE_ENABLED );
+		$this->download_directories->delete_all();
 		$this->download_directories->add_approved_directory( 'https://always.trusted/' );
 		$this->download_directories->add_approved_directory( 'https://new.supplier/' );
 
@@ -66,8 +70,6 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 				),
 			)
 		);
-
-		parent::set_up();
 	}
 
 	/**
@@ -421,7 +423,6 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 	 * See https://github.com/woocommerce/woocommerce/issues/41676 for more details.
 	 */
 	public function test_validate_props_respects_non_default_no_stock_threshold_for_float_stock_quantity() {
-		$previous_threshold = get_option( 'woocommerce_notify_no_stock_amount' );
 		update_option( 'woocommerce_notify_no_stock_amount', 5 );
 		remove_filter( 'woocommerce_stock_amount', 'intval' );
 		add_filter( 'woocommerce_stock_amount', 'floatval' );
@@ -448,7 +449,6 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 
 		remove_filter( 'woocommerce_stock_amount', 'floatval' );
 		add_filter( 'woocommerce_stock_amount', 'intval' );
-		update_option( 'woocommerce_notify_no_stock_amount', $previous_threshold );
 	}
 
 	/**
@@ -458,7 +458,6 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 	 * and stay in stock. With abs(), the threshold is compared by magnitude, so -5 behaves like 5.
 	 */
 	public function test_validate_props_treats_negative_no_stock_threshold_by_magnitude() {
-		$previous_threshold = get_option( 'woocommerce_notify_no_stock_amount' );
 		update_option( 'woocommerce_notify_no_stock_amount', -5 );
 		remove_filter( 'woocommerce_stock_amount', 'intval' );
 		add_filter( 'woocommerce_stock_amount', 'floatval' );
@@ -485,7 +484,6 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 
 		remove_filter( 'woocommerce_stock_amount', 'floatval' );
 		add_filter( 'woocommerce_stock_amount', 'intval' );
-		update_option( 'woocommerce_notify_no_stock_amount', $previous_threshold );
 	}
 
 	/**
@@ -588,5 +586,150 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 
 		wp_set_current_user( $this->admin_user );
 		$this->assertTrue( $product->is_viewable(), "A product with a $parent_kind parent is viewable by admins." );
+	}
+
+	/**
+	 * @testdox Should persist normalized customs values as internal product data and remove cleared metadata.
+	 * @testWith ["customs_commodity_code", "01.02-03", "010203"]
+	 *           ["customs_country_of_origin", " ro ", "RO"]
+	 *           ["customs_description", " Cotton  shirt ", "Cotton shirt"]
+	 * @param string $field Property name.
+	 * @param string $input Input value.
+	 * @param string $expected Stored value.
+	 */
+	public function test_customs_properties_persist_and_clear( string $field, string $input, string $expected ): void {
+		$sut = new WC_Product_Simple();
+		$this->assertNull( $sut->{"get_$field"}(), 'New products should not have customs data.' );
+		$sut->{"set_$field"}( $input );
+		$product_id = $sut->save();
+		$sut        = new WC_Product_Simple( $product_id );
+
+		$this->assertSame( $expected, $sut->{"get_$field"}( 'edit' ), 'Customs data should round-trip through the product data store.' );
+		$this->assertSame( $expected, get_post_meta( $product_id, '_' . $field, true ), 'The underscore-prefixed metadata should contain the normalized value.' );
+		$this->assertNotContains( '_' . $field, wp_list_pluck( $sut->get_meta_data(), 'key' ), 'Customs fields should be internal metadata.' );
+
+		$sut->{"set_$field"}( null );
+		$sut->save();
+		$sut = new WC_Product_Simple( $product_id );
+
+		$this->assertNull( $sut->{"get_$field"}( 'edit' ), 'Cleared customs properties should reload as null.' );
+		$this->assertFalse( metadata_exists( 'post', $product_id, '_' . $field ), 'Clearing customs data should remove its metadata row.' );
+	}
+
+	/**
+	 * @testdox Should preserve a product value when a customs setter receives invalid data.
+	 * @testWith ["customs_country_of_origin", "RO", "ZZ"]
+	 *           ["customs_description", "Cotton shirt", "Size<M shirt"]
+	 * @param string $field Property name.
+	 * @param string $valid Original value.
+	 * @param string $invalid Invalid value.
+	 */
+	public function test_customs_setters_reject_invalid_updates( string $field, string $valid, string $invalid ): void {
+		$sut = new WC_Product_Simple();
+		$sut->{"set_$field"}( $valid );
+
+		try {
+			$sut->{"set_$field"}( $invalid );
+			$this->fail( 'An invalid update should throw a data exception.' );
+		} catch ( WC_Data_Exception $exception ) {
+			$this->assertSame( $valid, $sut->{"get_$field"}( 'edit' ), 'Validation should happen before changing the product.' );
+		}
+	}
+
+	/**
+	 * @testdox Should load invalid stored customs metadata as-is.
+	 */
+	public function test_customs_invalid_stored_values_are_read_without_validation(): void {
+		$description = str_repeat( 'a', 40 );
+		$product_id  = ( new WC_Product_Simple() )->save();
+		update_post_meta( $product_id, '_customs_country_of_origin', 'ZZ' );
+		update_post_meta( $product_id, '_customs_description', $description );
+
+		$sut = new WC_Product_Simple( $product_id );
+
+		$this->assertSame( 'ZZ', $sut->get_customs_country_of_origin( 'edit' ), 'An invalid stored country should be read without throwing.' );
+		$this->assertSame( $description, $sut->get_customs_description( 'edit' ), 'An over-long stored description should be read without throwing.' );
+	}
+
+	/**
+	 * @testdox Shows a price without tax as the cart line splits it, wherever it's shown.
+	 */
+	public function test_prices_without_tax_match_the_cart_line(): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_tax_display_shop', 'excl' );
+		update_option( 'woocommerce_tax_display_cart', 'excl' );
+		WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate'          => '20.0000',
+				'tax_rate_name'     => 'VAT',
+				'tax_rate_priority' => '1',
+				'tax_rate_order'    => '1',
+				'tax_rate_class'    => '',
+			)
+		);
+		// The cart splits 1.41 at 20% VAT into 1.17 + 0.24 (0.235 rounded half up).
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '1.41' ) );
+		$on_sale = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'regular_price' => '1.50',
+				'sale_price'    => '1.41',
+			)
+		);
+
+		$price_html = $product->get_price_html();
+		$sale_html  = $on_sale->get_price_html();
+		$cart_price = WC()->cart->get_product_price( $product );
+		$cart_row   = WC()->cart->get_product_subtotal( $product, 1 );
+		update_option( 'woocommerce_price_display_suffix', '{price_excluding_tax}' );
+		$suffix = $product->get_price_suffix();
+
+		update_option( 'woocommerce_price_display_suffix', '' );
+		update_option( 'woocommerce_calc_taxes', 'no' );
+		update_option( 'woocommerce_prices_include_tax', 'no' );
+
+		$this->assertSame( wc_price( 1.17 ), $price_html, 'Product page price' );
+		$this->assertSame( wc_format_sale_price( 1.25, 1.17 ), $sale_html, 'Product page sale price' );
+		$this->assertSame( wc_price( 1.17 ), $cart_price, 'Cart unit price' );
+		$this->assertSame( wc_price( 1.17 ), $cart_row, 'Cart row total for 1' );
+		$this->assertSame( ' <small class="woocommerce-price-suffix">' . wc_price( 1.17 ) . '</small>', $suffix, 'Price suffix' );
+	}
+
+	/**
+	 * @testdox Deleting a product that was never saved returns false.
+	 */
+	public function test_delete_returns_false_for_unsaved_product(): void {
+		$product = new WC_Product_Simple();
+
+		$this->assertFalse( $product->delete(), 'Trashing an unsaved product should report failure.' );
+		$this->assertFalse( $product->delete( true ), 'Permanently deleting an unsaved product should report failure.' );
+	}
+
+	/**
+	 * @testdox Permanently deleting a product through the object that trashed it returns false and leaves the product in the trash.
+	 */
+	public function test_force_delete_after_trash_returns_false(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$id      = $product->get_id();
+
+		$this->assertTrue( $product->delete(), 'Trashing should succeed.' );
+		$this->assertSame( 0, $product->get_id(), 'Trashing should clear the object ID.' );
+
+		$this->assertFalse( $product->delete( true ), 'Deleting through an object without an ID should report failure.' );
+		$this->assertSame( ProductStatus::TRASH, get_post_status( $id ), 'The product should stay in the trash.' );
+	}
+
+	/**
+	 * @testdox A trashed product can be permanently deleted after loading it again.
+	 */
+	public function test_force_delete_after_trash_with_reloaded_product(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$id      = $product->get_id();
+		$product->delete();
+
+		$this->assertTrue( wc_get_product( $id )->delete( true ), 'Permanently deleting the reloaded product should succeed.' );
+		$this->assertNull( get_post( $id ), 'The product should no longer exist.' );
 	}
 }

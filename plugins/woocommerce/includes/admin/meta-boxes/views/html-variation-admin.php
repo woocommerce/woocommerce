@@ -9,6 +9,7 @@
  * @var array $variation_data array of variation data @deprecated 4.4.0.
  */
 
+use Automattic\WooCommerce\Internal\ProductCustoms\ClassicEditorFields;
 use Automattic\WooCommerce\Utilities\I18nUtil;
 
 defined( 'ABSPATH' ) || exit;
@@ -117,6 +118,18 @@ defined( 'ABSPATH' ) || exit;
 						'wrapper_class' => 'form-row',
 					)
 				);
+
+				woocommerce_wp_text_input(
+					array(
+						'id'            => "variable_mpn{$loop}", // @phpstan-ignore variable.undefined (The including meta box supplies $loop.)
+						'name'          => "variable_mpn[{$loop}]", // @phpstan-ignore variable.undefined (The including meta box supplies $loop.)
+						'value'         => $variation_object->get_mpn( 'edit' ),
+						'label'         => '<abbr title="' . esc_attr__( 'Manufacturer part number', 'woocommerce' ) . '">' . esc_html__( 'MPN', 'woocommerce' ) . '</abbr>',
+						'desc_tip'      => true,
+						'description'   => __( 'Enter the manufacturer part number for this variation.', 'woocommerce' ),
+						'wrapper_class' => 'form-row',
+					)
+				);
 				?>
 				</div>
 			</div>
@@ -153,7 +166,7 @@ defined( 'ABSPATH' ) || exit;
 				if ( wc_tax_enabled() ) {
 					$tax_text  = wc_prices_include_tax()
 						? __( 'incl. tax', 'woocommerce' )
-						: __( 'ex. tax', 'woocommerce' );
+						: __( 'excl. tax', 'woocommerce' );
 					$tax_label = ' (' . $tax_text . ')';
 				}
 
@@ -431,6 +444,10 @@ defined( 'ABSPATH' ) || exit;
 				</p>
 
 				<?php
+				if ( isset( $product_object, $loop ) ) {
+					wc_get_container()->get( ClassicEditorFields::class )->render_fields( $variation_object, $product_object, $loop );
+				}
+
 				if ( wc_tax_enabled() ) {
 					woocommerce_wp_select(
 						array(

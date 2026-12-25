@@ -38,7 +38,16 @@ class WC_Helper_Updater {
 		add_action( 'pre_set_site_transient_update_themes', array( __CLASS__, 'transient_update_themes' ), 21, 1 );
 		add_action( 'upgrader_process_complete', array( __CLASS__, 'upgrader_process_complete' ) );
 		add_action( 'upgrader_pre_download', array( __CLASS__, 'block_expired_updates' ), 10, 2 );
+		// Runs first, so a callback that serves the package can't install the update before this check.
+		add_filter( 'upgrader_pre_download', array( __CLASS__, 'block_update_needing_newer_wp' ), 1, 4 );
+		add_filter( 'upgrader_pre_download', array( __CLASS__, 'block_update_needing_newer_wc' ), 1, 4 );
 		add_action( 'admin_init', array( __CLASS__, 'add_hook_for_modifying_update_notices' ) );
+		// Late, so another callback can't switch the update back on.
+		add_filter( 'auto_update_plugin', array( __CLASS__, 'skip_auto_update_needing_newer_wp' ), PHP_INT_MAX, 2 );
+		add_filter( 'auto_update_theme', array( __CLASS__, 'skip_auto_update_needing_newer_wp' ), PHP_INT_MAX, 2 );
+		add_filter( 'auto_update_plugin', array( __CLASS__, 'skip_auto_update_needing_newer_wc' ), PHP_INT_MAX, 2 );
+		add_filter( 'auto_update_theme', array( __CLASS__, 'skip_auto_update_needing_newer_wc' ), PHP_INT_MAX, 2 );
+		add_filter( 'wp_prepare_themes_for_js', array( __CLASS__, 'add_theme_notice_for_update_needing_newer_wc' ) );
 	}
 
 	/**
@@ -48,6 +57,9 @@ class WC_Helper_Updater {
 		if ( ! WC_Woo_Update_Manager_Plugin::is_plugin_active() || ! WC_Helper::is_site_connected() ) {
 			add_action( 'load-plugins.php', array( __CLASS__, 'setup_update_plugins_messages' ), 11 );
 		}
+		add_action( 'load-plugins.php', array( __CLASS__, 'setup_message_for_updates_needing_newer_wp' ), 11 );
+		add_action( 'load-plugins.php', array( __CLASS__, 'setup_message_for_updates_needing_newer_wc' ), 11 );
+		add_action( 'load-themes.php', array( __CLASS__, 'setup_theme_message_for_updates_needing_newer_wc' ), 11 );
 		if ( WC_Helper::is_site_connected() ) {
 			add_action( 'load-plugins.php', array( __CLASS__, 'setup_message_for_expired_and_expiring_subscriptions' ), 11 );
 			add_action( 'load-plugins.php', array( __CLASS__, 'setup_message_for_plugins_without_subscription' ), 11 );
@@ -64,6 +76,86 @@ class WC_Helper_Updater {
 	public static function setup_message_for_expired_and_expiring_subscriptions() {
 		foreach ( WC_Helper::get_local_woo_plugins() as $plugin ) {
 			add_action( 'in_plugin_update_message-' . $plugin['_filename'], array( __CLASS__, 'display_notice_for_expired_and_expiring_subscriptions' ), 10, 2 );
+		}
+	}
+
+	/**
+	 * Add the hook for modifying default WPCore update notices on the plugins management page.
+	 * This is for updates that need a newer WordPress than the site runs.
+	 *
+	 * @since 11.4.0
+	 */
+	public static function setup_message_for_updates_needing_newer_wp(): void {
+		self::add_update_row_message( array( __CLASS__, 'display_notice_for_update_needing_newer_wp' ) );
+	}
+
+	/**
+	 * Add the hook for modifying default WPCore update notices on the plugins management page.
+	 * This is for updates that need a newer WooCommerce than the store runs.
+	 *
+	 * @since 11.5.0
+	 */
+	public static function setup_message_for_updates_needing_newer_wc(): void {
+		self::add_update_row_message( array( __CLASS__, 'display_notice_for_update_needing_newer_wc' ) );
+	}
+
+	/**
+	 * Runs on load-themes.php, adds the WooCommerce requirement message to the update rows of the network Themes screen.
+	 *
+	 * WordPress only prints these rows on multisite. The single-site Themes screen is covered by
+	 * add_theme_notice_for_update_needing_newer_wc().
+	 *
+	 * @since 11.5.0
+	 */
+	public static function setup_theme_message_for_updates_needing_newer_wc(): void {
+		foreach ( WC_Helper::get_local_woo_themes() as $theme ) {
+			add_action( 'in_theme_update_message-' . $theme['_stylesheet'], array( __CLASS__, 'display_notice_for_update_needing_newer_wc' ), 10, 2 );
+		}
+	}
+
+	/**
+	 * Runs on wp_prepare_themes_for_js, explains on the Themes screen that a theme update needs a newer WooCommerce.
+	 *
+	 * The package is withheld for these updates, so WordPress only says the update is unavailable.
+	 *
+	 * @since 11.5.0
+	 * @param mixed $prepared_themes Theme data for the Themes screen, keyed by stylesheet.
+	 * @return mixed The theme data, with the message added to the update text of each held-back theme.
+	 */
+	public static function add_theme_notice_for_update_needing_newer_wc( $prepared_themes ) {
+		if ( ! is_array( $prepared_themes ) ) {
+			return $prepared_themes;
+		}
+
+		$transient = get_site_transient( 'update_themes' );
+		$offers    = is_object( $transient ) && isset( $transient->response ) && is_array( $transient->response ) ? $transient->response : array();
+
+		foreach ( $offers as $stylesheet => $offer ) {
+			$stylesheet = (string) $stylesheet;
+			$requires   = self::get_unmet_wc_requirement( $offer );
+			if ( '' === $requires || ! is_array( $prepared_themes[ $stylesheet ] ?? null ) || ! is_string( $prepared_themes[ $stylesheet ]['update'] ?? null ) ) {
+				continue;
+			}
+
+			if ( ! self::is_woo_update_offer( (object) array( 'theme' => $stylesheet ) ) ) {
+				continue;
+			}
+
+			$prepared_themes[ $stylesheet ]['update'] .= '<p>' . self::kses_notice( self::get_wc_requirement_notice( $requires ) ) . '</p>';
+		}
+
+		return $prepared_themes;
+	}
+
+	/**
+	 * Hooks a callback into the update row of every local WooCommerce.com plugin.
+	 *
+	 * @since 11.5.0
+	 * @param callable $callback The callback that prints the message.
+	 */
+	private static function add_update_row_message( callable $callback ): void {
+		foreach ( WC_Helper::get_local_woo_plugins() as $plugin ) {
+			add_action( 'in_plugin_update_message-' . $plugin['_filename'], $callback, 10, 2 );
 		}
 	}
 
@@ -116,6 +208,7 @@ class WC_Helper_Updater {
 			 * @param int   $product_id Woo product id assigned to the plugin.
 			 */
 			$item = apply_filters( 'update_woo_com_subscription_details', $item, $data, $plugin['_product_id'] );
+			$item = self::withhold_package_needing_newer_wc( $item, $data );
 
 			if ( self::is_autoupdate_forced( $data, $item ) ) {
 				$item['autoupdate'] = true;
@@ -123,6 +216,11 @@ class WC_Helper_Updater {
 
 			if ( isset( $data['requires_php'] ) ) {
 				$item['requires_php'] = $data['requires_php'];
+			}
+
+			$requires = self::get_required_wp_version( $data );
+			if ( '' !== $requires ) {
+				$item['requires'] = $requires;
 			}
 
 			if ( isset( $data['tested'] ) ) {
@@ -188,9 +286,16 @@ class WC_Helper_Updater {
 			 * @param int   $product_id Woo product id assigned to the plugin.
 			 */
 			$item = apply_filters( 'update_woo_com_subscription_details', $item, $data, $theme['_product_id'] );
+			$item = self::withhold_package_needing_newer_wc( $item, $data );
 
 			if ( isset( $data['requires_php'] ) ) {
 				$item['requires_php'] = $data['requires_php'];
+			}
+
+			// Core's theme update row and Updates screen read this and withhold the update.
+			$requires = self::get_required_wp_version( $data );
+			if ( '' !== $requires ) {
+				$item['requires'] = $requires;
 			}
 
 			if ( self::is_autoupdate_forced( $data, $item ) ) {
@@ -238,6 +343,291 @@ class WC_Helper_Updater {
 		}
 
 		return 0 !== strpos( $item['package'], 'woocommerce-com-expired-' );
+	}
+
+	/**
+	 * Gets the minimum WordPress version an update needs, from an update-check product or an update offer.
+	 *
+	 * The value arrives from a remote response or from a filtered update offer, so anything that
+	 * isn't a version number, optionally with a pre-release suffix such as -RC1, is treated as no requirement.
+	 *
+	 * @since 11.4.0
+	 * @param array $data Update-check product data, or an update offer cast to an array.
+	 * @return string The version, or an empty string when there is none.
+	 */
+	private static function get_required_wp_version( $data ): string {
+		return self::sanitize_required_version( is_array( $data ) ? ( $data['requires'] ?? null ) : null );
+	}
+
+	/**
+	 * Gets the minimum WooCommerce version an update needs, from an update-check product or an update offer.
+	 *
+	 * @since 11.5.0
+	 * @param array $data Update-check product data, or an update offer cast to an array.
+	 * @return string The version, or an empty string when there is none.
+	 */
+	private static function get_required_wc_version( $data ): string {
+		return self::sanitize_required_version( is_array( $data ) ? ( $data['requires_wc'] ?? null ) : null );
+	}
+
+	/**
+	 * Returns a required version from a remote response or a filtered update offer, if it is a version number.
+	 *
+	 * Anything else, including a version with text around it, is treated as no requirement.
+	 *
+	 * @since 11.5.0
+	 * @param mixed $requires The value to check.
+	 * @return string The version, optionally with a pre-release suffix such as -RC1, or an empty string.
+	 */
+	private static function sanitize_required_version( $requires ): string {
+		if ( ! is_string( $requires ) && ! is_int( $requires ) && ! is_float( $requires ) ) {
+			return '';
+		}
+
+		$requires = trim( (string) $requires );
+
+		return 1 === preg_match( '/^\d+(\.\d+){0,3}(-[0-9A-Za-z.]+)?$/', $requires ) ? $requires : '';
+	}
+
+	/**
+	 * Gets the WooCommerce version an update needs, when the store runs an older one.
+	 *
+	 * A pre-release of the required version meets it, so a store on 10.3.0-beta.1 can install an
+	 * update that needs 10.3.
+	 *
+	 * @internal For use by WooCommerce.com integration code only.
+	 * @since 11.5.0
+	 * @param mixed $offer Update-check product data, or an update offer: an object for plugins, an array for themes.
+	 * @return string The version the store doesn't meet, or an empty string when it meets the requirement or there is none.
+	 */
+	public static function get_unmet_wc_requirement( $offer ): string {
+		$requires = self::get_required_wc_version( is_object( $offer ) ? get_object_vars( $offer ) : $offer );
+		if ( '' === $requires ) {
+			return '';
+		}
+
+		$version = explode( '-', (string) WC()->version, 2 )[0];
+
+		return version_compare( $version, $requires, '>=' ) ? '' : $requires;
+	}
+
+	/**
+	 * Copies the WooCommerce requirement into an update item, and removes its package when the store doesn't meet it.
+	 *
+	 * WordPress doesn't know this requirement. Without a package, its update rows show no "update now"
+	 * link, and an update started another way stops in block_update_needing_newer_wc().
+	 *
+	 * @since 11.5.0
+	 * @param array $item Update item built for the update transient.
+	 * @param array $data Product data returned by the Helper API update check.
+	 * @return array The item.
+	 */
+	private static function withhold_package_needing_newer_wc( $item, $data ): array {
+		$item = is_array( $item ) ? $item : array();
+
+		$requires_wc = self::get_required_wc_version( $data );
+		if ( '' === $requires_wc ) {
+			return $item;
+		}
+
+		$item['requires_wc'] = $requires_wc;
+		if ( '' !== self::get_unmet_wc_requirement( $item ) ) {
+			$item['package'] = '';
+			// WC_Install::clear_update_offers() looks for this after a WooCommerce update.
+			$item['requires_wc_unmet'] = true;
+		}
+
+		return $item;
+	}
+
+	/**
+	 * Gets the WordPress version an update offer needs, when the site runs an older one.
+	 *
+	 * @since 11.4.0
+	 * @param mixed $offer The update offer: an object for plugins, an array for themes.
+	 * @return string The version the site doesn't meet, or an empty string when it meets the requirement or there is none.
+	 */
+	private static function get_unmet_wp_requirement( $offer ): string {
+		$requires = self::get_required_wp_version( is_object( $offer ) ? get_object_vars( $offer ) : $offer );
+
+		return is_wp_version_compatible( $requires ) ? '' : $requires;
+	}
+
+	/**
+	 * Skips an automatic update to a WooCommerce.com extension version that needs a newer WordPress.
+	 *
+	 * Core's auto-updater checks only the PHP requirement, and the single-item upgrade it runs skips
+	 * the requirement check a manual update gets. Without this, an auto-update or a forced update
+	 * installs a version the site can't run, and leaves it active.
+	 *
+	 * @since 11.4.0
+	 * @param bool|null $update Whether to update the item.
+	 * @param mixed     $item   The update offer.
+	 * @return bool|null False when the update needs a newer WordPress, otherwise $update unchanged.
+	 */
+	public static function skip_auto_update_needing_newer_wp( $update, $item ) {
+		return self::skip_auto_update_with_unmet_requirement( $update, $item, self::get_unmet_wp_requirement( $item ) );
+	}
+
+	/**
+	 * Skips an automatic update to a WooCommerce.com extension version that needs a newer WooCommerce.
+	 *
+	 * The package is already withheld for these updates. Skipping them too avoids a failed update
+	 * email to every admin, and covers an offer whose package another plugin filled in later.
+	 *
+	 * @since 11.5.0
+	 * @param bool|null $update Whether to update the item.
+	 * @param mixed     $item   The update offer.
+	 * @return bool|null False when the update needs a newer WooCommerce, otherwise $update unchanged.
+	 */
+	public static function skip_auto_update_needing_newer_wc( $update, $item ) {
+		return self::skip_auto_update_with_unmet_requirement( $update, $item, self::get_unmet_wc_requirement( $item ) );
+	}
+
+	/**
+	 * Turns an automatic update off when it is for a WooCommerce.com extension and has a requirement the site doesn't meet.
+	 *
+	 * It only turns an update off, so a null "not decided" stays null for core's settings screens.
+	 *
+	 * @since 11.5.0
+	 * @param bool|null $update   Whether to update the item.
+	 * @param mixed     $item     The update offer.
+	 * @param string    $requires The version the site doesn't meet, or an empty string.
+	 * @return bool|null False when the update is turned off, otherwise $update unchanged.
+	 */
+	private static function skip_auto_update_with_unmet_requirement( $update, $item, string $requires ) {
+		if ( ! $update || '' === $requires || ! is_object( $item ) ) {
+			return $update;
+		}
+
+		return self::is_woo_update_offer( $item ) ? false : $update;
+	}
+
+	/**
+	 * Checks whether an update offer is for a locally installed WooCommerce.com extension.
+	 *
+	 * @since 11.4.0
+	 * @param object $item The update offer.
+	 * @return bool
+	 */
+	private static function is_woo_update_offer( $item ): bool {
+		if ( isset( $item->plugin ) && is_string( $item->plugin ) ) {
+			return array_key_exists( $item->plugin, WC_Helper::get_local_woo_plugins() );
+		}
+
+		if ( isset( $item->theme ) && is_string( $item->theme ) ) {
+			return in_array( $item->theme, wp_list_pluck( WC_Helper::get_local_woo_themes(), '_stylesheet' ), true );
+		}
+
+		return false;
+	}
+
+	/**
+	 * Runs on in_plugin_update_message-{file-name}, explains that an update needs a newer WordPress.
+	 *
+	 * Core's plugin update row only reads the PHP requirement, so it offers "update now" for a
+	 * version that will fail to install.
+	 *
+	 * @since 11.4.0
+	 * @param array  $plugin_data An array of plugin metadata.
+	 * @param object $response    An object of metadata about the available plugin update.
+	 * @return void
+	 */
+	public static function display_notice_for_update_needing_newer_wp( $plugin_data, $response ) {
+		$requires = self::get_unmet_wp_requirement( $response );
+		if ( '' === $requires ) {
+			return;
+		}
+
+		self::print_update_row_message( self::get_wp_requirement_notice( $requires ) );
+	}
+
+	/**
+	 * Message saying an update needs a newer WordPress, telling users who can update it to do so first.
+	 *
+	 * The HTML version links to the WordPress Updates screen. The plain-text version is for errors,
+	 * which callers may show as text.
+	 *
+	 * @since 11.4.0
+	 * @param string $requires The minimum WordPress version the update needs.
+	 * @param bool   $as_html  Whether to return HTML with a link, or plain text.
+	 * @return string
+	 */
+	private static function get_wp_requirement_notice( string $requires, bool $as_html = true ): string {
+		$notice = sprintf(
+			/* translators: 1: WordPress version the update needs, 2: WordPress version the site runs. */
+			__( 'This update needs WordPress %1$s or later, and this site runs WordPress %2$s.', 'woocommerce' ),
+			$as_html ? esc_html( $requires ) : $requires,
+			$as_html ? esc_html( wp_get_wp_version() ) : wp_get_wp_version()
+		);
+
+		if ( ! current_user_can( 'update_core' ) ) {
+			return $notice;
+		}
+
+		if ( ! $as_html ) {
+			return $notice . ' ' . __( 'Update WordPress first.', 'woocommerce' );
+		}
+
+		return $notice . ' ' . sprintf(
+			/* translators: %s: URL of the WordPress Updates screen. */
+			__( '<a href="%s">Update WordPress</a> first.', 'woocommerce' ),
+			esc_url( self_admin_url( 'update-core.php' ) )
+		);
+	}
+
+	/**
+	 * Runs on in_plugin_update_message-{file-name}, explains that an update needs a newer WooCommerce.
+	 *
+	 * @since 11.5.0
+	 * @param array  $plugin_data An array of plugin metadata.
+	 * @param object $response    An object of metadata about the available plugin update.
+	 * @return void
+	 */
+	public static function display_notice_for_update_needing_newer_wc( $plugin_data, $response ) {
+		unset( $plugin_data ); // Avoid parameter not used PHPCS errors.
+
+		$requires = self::get_unmet_wc_requirement( $response );
+		if ( '' === $requires ) {
+			return;
+		}
+
+		self::print_update_row_message( self::get_wc_requirement_notice( $requires ) );
+	}
+
+	/**
+	 * Message saying an update needs a newer WooCommerce, telling users who can update it to do so first.
+	 *
+	 * The HTML version links to the WordPress Updates screen. The plain-text version is for errors,
+	 * which callers may show as text.
+	 *
+	 * @since 11.5.0
+	 * @param string $requires The minimum WooCommerce version the update needs.
+	 * @param bool   $as_html  Whether to return HTML with a link, or plain text.
+	 * @return string
+	 */
+	private static function get_wc_requirement_notice( string $requires, bool $as_html = true ): string {
+		$version = (string) WC()->version;
+		$notice  = sprintf(
+			/* translators: 1: WooCommerce version the update needs, 2: WooCommerce version the store runs. */
+			__( 'This update needs WooCommerce %1$s or later, and this store runs WooCommerce %2$s.', 'woocommerce' ),
+			$as_html ? esc_html( $requires ) : $requires,
+			$as_html ? esc_html( $version ) : $version
+		);
+
+		if ( ! current_user_can( 'update_plugins' ) ) {
+			return $notice;
+		}
+
+		if ( ! $as_html ) {
+			return $notice . ' ' . __( 'Update WooCommerce first.', 'woocommerce' );
+		}
+
+		return $notice . ' ' . sprintf(
+			/* translators: %s: URL of the WordPress Updates screen. */
+			__( '<a href="%s">Update WooCommerce</a> first.', 'woocommerce' ),
+			esc_url( self_admin_url( 'update-core.php' ) )
+		);
 	}
 
 	/**
@@ -505,6 +895,53 @@ class WC_Helper_Updater {
 	}
 
 	/**
+	 * Active WooCommerce.com plugins that have no subscription on this store.
+	 *
+	 * A connected store uses the same check as the Plugins screen "Subscribe" notice. A store that
+	 * isn't connected has no subscription for any of them. Returns null when an active plugin needs
+	 * checking but the subscription list is unknown: the last fetch failed (for example, rate limited),
+	 * or it isn't cached and $fetch is false.
+	 *
+	 * @since 11.3.0
+	 *
+	 * @param bool $fetch Whether to fetch the subscription list from WooCommerce.com when it isn't cached.
+	 *                    False keeps this call local; a page that can't afford to block passes it.
+	 * @return array|null Plugin data from WC_Helper::get_local_woo_plugins(), keyed by plugin file.
+	 */
+	public static function get_plugins_without_subscription( bool $fetch = true ): ?array {
+		$plugins = array_filter(
+			WC_Helper::get_local_woo_plugins(),
+			static function ( $plugin_file ) {
+				return WC_Woo_Update_Manager_Plugin::WOO_UPDATE_MANAGER_PLUGIN_MAIN_FILE !== $plugin_file
+					&& is_plugin_active( $plugin_file );
+			},
+			ARRAY_FILTER_USE_KEY
+		);
+
+		if ( empty( $plugins ) || ! WC_Helper::is_site_connected() ) {
+			return $plugins;
+		}
+
+		if ( ! $fetch && ! WC_Helper::has_cached_subscriptions() ) {
+			return null;
+		}
+
+		$plugins = array_filter(
+			$plugins,
+			static function ( $plugin ) {
+				return empty( self::get_subscriptions_for_product( $plugin['_product_id'] ) );
+			}
+		);
+
+		// Read after the subscriptions fetch above, so a failure from it is already recorded.
+		if ( null !== WC_Helper::get_api_error() ) {
+			return null;
+		}
+
+		return $plugins;
+	}
+
+	/**
 	 * WooCommerce.com product page URL for a plugin, from the update data Core already holds.
 	 *
 	 * @since 11.2.0
@@ -711,18 +1148,32 @@ class WC_Helper_Updater {
 			return;
 		}
 
+		// The Update Manager wouldn't make this update available, so only the WooCommerce requirement is shown.
+		if ( '' !== self::get_unmet_wc_requirement( $response ) ) {
+			return;
+		}
+
 		if ( ! WC_Woo_Update_Manager_Plugin::is_plugin_installed() ) {
+			if ( WC_Woo_Update_Manager_Plugin::needs_manual_install() ) {
+				/* translators: 1: Woo Update Manager plugin download URL */
+				$message = __( ' <a href="%1$s">Download the WooCommerce.com Update Manager</a> and upload it to update.', 'woocommerce' );
+				$url     = WC_Woo_Update_Manager_Plugin::WOO_UPDATE_MANAGER_DOWNLOAD_URL;
+			} else {
+				/* translators: 1: Woo Update Manager plugin install URL */
+				$message = __( ' <a href="%1$s">Install WooCommerce.com Update Manager</a> to update.', 'woocommerce' );
+				$url     = WC_Woo_Update_Manager_Plugin::generate_install_url();
+			}
+
 			printf(
 				wp_kses(
-					/* translators: 1: Woo Update Manager plugin install URL */
-					__( ' <a href="%1$s">Install WooCommerce.com Update Manager</a> to update.', 'woocommerce' ),
+					$message,
 					array(
 						'a' => array(
 							'href' => array(),
 						),
 					)
 				),
-				esc_url( WC_Woo_Update_Manager_Plugin::generate_install_url() ),
+				esc_url( $url ),
 			);
 			return;
 		}
@@ -988,12 +1439,23 @@ class WC_Helper_Updater {
 		foreach ( $response['data'] as $plugin_name => $language_packs ) {
 			foreach ( $language_packs as $language_pack ) {
 				// Maybe we have this language pack already installed so lets check revision date.
-				if ( array_key_exists( $plugin_name, $installed_translations ) && array_key_exists( $language_pack['wp_locale'], $installed_translations[ $plugin_name ] ) ) {
-					$installed_translation_revision_time = new DateTime( $installed_translations[ $plugin_name ][ $language_pack['wp_locale'] ]['PO-Revision-Date'] );
-					$new_translation_revision_time       = new DateTime( $language_pack['last_modified'] );
-					// Skip if translation language pack is not newer than what is installed already.
-					if ( $new_translation_revision_time <= $installed_translation_revision_time ) {
+				if ( isset( $installed_translations[ $plugin_name ][ $language_pack['wp_locale'] ] ) ) {
+					$remote_revision = $language_pack['last_modified'] ?? '';
+					if ( ! is_string( $remote_revision ) || '' === trim( $remote_revision ) ) {
 						continue;
+					}
+					$new_translation_revision_time = date_create( $remote_revision );
+					if ( false === $new_translation_revision_time ) {
+						continue;
+					}
+
+					// Intended: an empty or invalid installed date lets a valid pack replace it.
+					$installed_revision = $installed_translations[ $plugin_name ][ $language_pack['wp_locale'] ]['PO-Revision-Date'] ?? '';
+					if ( is_string( $installed_revision ) && '' !== trim( $installed_revision ) ) {
+						$installed_translation_revision_time = date_create( $installed_revision );
+						if ( false !== $installed_translation_revision_time && $new_translation_revision_time <= $installed_translation_revision_time ) {
+							continue;
+						}
 					}
 				}
 				$translations[] = array(
@@ -1014,8 +1476,8 @@ class WC_Helper_Updater {
 	/**
 	 * Validates cached update data and checks if it matches the expected hash.
 	 *
-	 * Ensures the cached data is properly structured and corresponds to the current
-	 * payload to prevent fatal errors and avoid stale cache returns.
+	 * Ensures the cached data is properly structured, corresponds to the current
+	 * payload, and was not expired by a refresh, to avoid fatal errors and stale cache returns.
 	 *
 	 * @since 10.3.6
 	 *
@@ -1024,7 +1486,7 @@ class WC_Helper_Updater {
 	 * @return bool True if the data is valid and hash matches, false otherwise.
 	 */
 	private static function should_use_cached_update_data( $data, $hash ) {
-		if ( ! is_array( $data ) ) {
+		if ( ! is_array( $data ) || ! empty( $data['expired'] ) || ! self::is_fresh_update_data( $data ) ) {
 			return false;
 		}
 
@@ -1040,18 +1502,64 @@ class WC_Helper_Updater {
 	}
 
 	/**
+	 * Whether cached update data is recent enough to use without a new check. The cache is kept
+	 * for a week so a failed check has something to fall back on, but it's only fresh for 11 hours.
+	 *
+	 * The package URLs in the response are presigned links that WooCommerce.com sets to expire
+	 * 12 hours after the check, so the cache has to stop being fresh before they do. Otherwise
+	 * a twice-daily update run, which starts about 12 hours after the last check, could be handed
+	 * links that have just expired.
+	 *
+	 * @param array $data The cached update data.
+	 * @return bool
+	 */
+	private static function is_fresh_update_data( array $data ): bool {
+		return isset( $data['updated'] ) && is_numeric( $data['updated'] ) && (int) $data['updated'] > time() - 11 * HOUR_IN_SECONDS;
+	}
+
+	/**
 	 * Extract the products from a cached update-check payload.
 	 *
-	 * Used on the paths that serve the previous cache rather than a fresh
-	 * response — while rate limited, and on the rate-limited response itself.
+	 * Used while backing off and when the update check fails. The server-side `autoupdate`
+	 * decisions are kept only when the cache is fresh and was made for the current payload.
 	 *
-	 * @param mixed $data The data retrieved from the transient, of any shape.
+	 * @param mixed  $data The data retrieved from the transient, of any shape.
+	 * @param string $hash The hash of the current payload.
 	 * @return array The cached products, or an empty array when there are none.
 	 */
-	private static function get_cached_products( $data ) {
-		return ( is_array( $data ) && isset( $data['products'] ) && is_array( $data['products'] ) )
-			? $data['products']
-			: array();
+	private static function get_cached_products( $data, string $hash ) {
+		if ( ! is_array( $data ) || ! isset( $data['products'] ) || ! is_array( $data['products'] ) ) {
+			return array();
+		}
+
+		$products = $data['products'];
+		if ( isset( $data['hash'] ) && is_string( $data['hash'] ) && hash_equals( $hash, $data['hash'] ) && self::is_fresh_update_data( $data ) ) {
+			return $products;
+		}
+
+		foreach ( $products as $product_id => $product ) {
+			if ( is_array( $product ) ) {
+				unset( $products[ $product_id ]['autoupdate'] );
+			}
+		}
+
+		return $products;
+	}
+
+	/**
+	 * Whether a failed update check may succeed if retried. Only a rejected connection is not:
+	 * a 401 or 403, or a WP_Error for missing local credentials.
+	 *
+	 * @param array|WP_Error $request       The update-check response.
+	 * @param int            $response_code The HTTP status code, 0 when there is none.
+	 * @return bool
+	 */
+	private static function is_temporary_failure( $request, int $response_code ): bool {
+		if ( is_wp_error( $request ) ) {
+			return 'authentication' !== $request->get_error_code();
+		}
+
+		return ! in_array( $response_code, array( 401, 403 ), true );
 	}
 
 	/**
@@ -1072,7 +1580,9 @@ class WC_Helper_Updater {
 		}
 		ksort( $payload );
 
-		$hash = md5( wp_json_encode( $payload ) );
+		// The WooCommerce version is part of the key, so the first check after a WooCommerce update asks the server again:
+		// before 11.5, WooCommerce.com left out the updates that needed a newer WooCommerce than the store ran.
+		$hash = md5( wp_json_encode( array( $payload, WC()->version ) ) );
 
 		$cache_key = '_woocommerce_helper_updates';
 		$data      = get_transient( $cache_key );
@@ -1081,14 +1591,14 @@ class WC_Helper_Updater {
 			return $data['products'];
 		}
 
-		// If a previous update-check was rate limited (HTTP 429), honor the
-		// server's reset window and skip the remote call until it passes. This
-		// backoff is independent of the payload hash above, so a changed payload
-		// (or a flushed cache) can't slip past it — but clicking the Marketplace
-		// "Refresh" button bypasses and clears it. Return the last cached
-		// products, if any, rather than an empty set.
+		/*
+		 * After a failed or rate-limited update-check, skip the remote call until the
+		 * backoff window passes. This check ignores the payload hash, so a changed
+		 * payload or flushed cache can't slip past it, but the Marketplace "Refresh"
+		 * button clears it. Return the last cached products, if any.
+		 */
 		if ( WC_Helper_API_Backoff::is_rate_limited( WC_Helper_API_Backoff::REQUEST_TYPE_UPDATE_CHECK ) ) {
-			return self::get_cached_products( $data );
+			return self::get_cached_products( $data, $hash );
 		}
 
 		$cached_data = $data;
@@ -1126,24 +1636,26 @@ class WC_Helper_Updater {
 		}
 
 		$response_code = (int) wp_remote_retrieve_response_code( $request );
-		if ( 200 !== $response_code ) {
+		$products      = 200 === $response_code ? json_decode( wp_remote_retrieve_body( $request ), true ) : null;
+		if ( ! is_array( $products ) ) {
 			$data['errors'][] = 'http-error';
 
-			// Respect server-side rate limiting: on a 429, record the reset window so
-			// we hold off on further update-check calls until then, and return the
-			// previously cached products without touching the cache. Caching this
-			// empty result for 12 hours would outlive the reset window, and it would
-			// discard the very products the backoff branch above serves while we wait.
-			if ( 429 === $response_code && is_array( $request ) ) {
-				WC_Helper_API_Backoff::record_from_response( WC_Helper_API_Backoff::REQUEST_TYPE_UPDATE_CHECK, $request );
+			// On an outage (including a 200 that isn't JSON), leave the cache untouched and back off, so a failed check doesn't hide extension updates for 12 hours.
+			if ( self::is_temporary_failure( $request, $response_code ) ) {
+				if ( 429 === $response_code && is_array( $request ) ) {
+					WC_Helper_API_Backoff::record_from_response( WC_Helper_API_Backoff::REQUEST_TYPE_UPDATE_CHECK, $request );
+				} else {
+					WC_Helper_API_Backoff::record( WC_Helper_API_Backoff::REQUEST_TYPE_UPDATE_CHECK, 15 * MINUTE_IN_SECONDS );
+				}
 
-				return self::get_cached_products( $cached_data );
+				return self::get_cached_products( $cached_data, $hash );
 			}
 		} else {
-			$data['products'] = json_decode( wp_remote_retrieve_body( $request ), true );
+			$data['products'] = $products;
 		}
 
-		set_transient( $cache_key, $data, 12 * HOUR_IN_SECONDS );
+		set_transient( $cache_key, $data, WEEK_IN_SECONDS );
+		delete_transient( '_woocommerce_helper_updates_count' );
 		return $data['products'];
 	}
 
@@ -1159,17 +1671,13 @@ class WC_Helper_Updater {
 			return $count;
 		}
 
-		// Don't fetch any new data since this function in high-frequency.
+		// This runs on every admin page, so it counts from the cached update data, even when stale, and never runs an update check.
 		if ( ! get_transient( '_woocommerce_helper_subscriptions' ) ) {
 			return 0;
 		}
 
-		if ( ! get_transient( '_woocommerce_helper_updates' ) ) {
-			return 0;
-		}
-
 		$count       = 0;
-		$update_data = self::get_update_data();
+		$update_data = self::get_cached_products( get_transient( '_woocommerce_helper_updates' ), '' );
 
 		if ( empty( $update_data ) ) {
 			set_transient( $cache_key, $count, 12 * HOUR_IN_SECONDS );
@@ -1178,7 +1686,7 @@ class WC_Helper_Updater {
 
 		// Scan local plugins.
 		foreach ( WC_Helper::get_local_woo_plugins() as $plugin ) {
-			if ( empty( $update_data[ $plugin['_product_id'] ] ) ) {
+			if ( ! isset( $update_data[ $plugin['_product_id'] ]['version'] ) ) {
 				continue;
 			}
 
@@ -1193,7 +1701,7 @@ class WC_Helper_Updater {
 
 		// Scan local themes.
 		foreach ( WC_Helper::get_local_woo_themes() as $theme ) {
-			if ( empty( $update_data[ $theme['_product_id'] ] ) ) {
+			if ( ! isset( $update_data[ $theme['_product_id'] ]['version'] ) ) {
 				continue;
 			}
 
@@ -1285,6 +1793,21 @@ class WC_Helper_Updater {
 	 */
 	public static function flush_updates_cache() {
 		delete_transient( '_woocommerce_helper_updates' );
+		self::expire_updates_cache();
+	}
+
+	/**
+	 * Forces a fresh update check while keeping the cached products, so they are still served if that check fails.
+	 *
+	 * @since 11.3.0
+	 */
+	public static function expire_updates_cache(): void {
+		$data = get_transient( '_woocommerce_helper_updates' );
+		if ( is_array( $data ) && isset( $data['hash'] ) ) {
+			$data['expired'] = true;
+			set_transient( '_woocommerce_helper_updates', $data, WEEK_IN_SECONDS );
+		}
+
 		delete_transient( '_woocommerce_helper_updates_count' );
 		delete_site_transient( 'update_plugins' );
 		delete_site_transient( 'update_themes' );
@@ -1327,6 +1850,92 @@ class WC_Helper_Updater {
 				esc_url( admin_url( 'admin.php?page=wc-admin&tab=my-subscriptions&path=%2Fextensions' ) )
 			)
 		);
+	}
+
+	/**
+	 * Runs on upgrader_pre_download, stops an update to a WooCommerce.com extension version that needs a newer WordPress.
+	 *
+	 * Core checks the requirement only in bulk updates. The single-item upgrade behind the "update now"
+	 * link's URL skips it, and would install a version WordPress then refuses to activate.
+	 *
+	 * @since 11.4.0
+	 * @param bool|WP_Error $reply      Whether to bail without returning the package, or an error already set.
+	 * @param string        $package    The package file name or URL.
+	 * @param WP_Upgrader   $upgrader   The upgrader instance.
+	 * @param array         $hook_extra Extra arguments, naming the plugin or theme being updated.
+	 * @return bool|WP_Error An error when the update needs a newer WordPress, otherwise $reply unchanged.
+	 */
+	public static function block_update_needing_newer_wp( $reply, $package = '', $upgrader = null, $hook_extra = array() ) {
+		unset( $package, $upgrader ); // Avoid parameter not used PHPCS errors.
+
+		if ( false !== $reply ) {
+			return $reply;
+		}
+
+		$requires = self::get_unmet_wp_requirement( self::get_woo_update_offer_being_installed( $hook_extra ) );
+		if ( '' === $requires ) {
+			return $reply;
+		}
+
+		return new WP_Error( 'woocommerce_update_needs_newer_wp', self::get_wp_requirement_notice( $requires, false ) );
+	}
+
+	/**
+	 * Gets the stored update offer for the plugin or theme an upgrader is about to download.
+	 *
+	 * @since 11.5.0
+	 * @param mixed $hook_extra The upgrader's extra arguments, naming the plugin or theme being updated.
+	 * @return mixed The offer, an object for plugins and an array for themes, or null when there is none or it isn't for a WooCommerce.com extension.
+	 */
+	private static function get_woo_update_offer_being_installed( $hook_extra ) {
+		if ( ! is_array( $hook_extra ) ) {
+			return null;
+		}
+
+		foreach ( array( 'plugin', 'theme' ) as $type ) {
+			if ( ! isset( $hook_extra[ $type ] ) || ! is_string( $hook_extra[ $type ] ) ) {
+				continue;
+			}
+
+			$transient = get_site_transient( 'update_' . $type . 's' );
+			$offer     = is_object( $transient ) ? ( $transient->response[ $hook_extra[ $type ] ] ?? null ) : null;
+			if ( null === $offer || ! self::is_woo_update_offer( (object) array( $type => $hook_extra[ $type ] ) ) ) {
+				return null;
+			}
+
+			return $offer;
+		}
+
+		return null;
+	}
+
+	/**
+	 * Runs on upgrader_pre_download, stops an update to a WooCommerce.com extension version that needs a newer WooCommerce.
+	 *
+	 * WordPress never checks `WC requires at least`. The package is withheld for these updates, but a
+	 * bulk update, the Updates screen or My Subscriptions can still start one, and would fail with a
+	 * "Package not available." error that doesn't say why.
+	 *
+	 * @since 11.5.0
+	 * @param bool|WP_Error $reply      Whether to bail without returning the package, or an error already set.
+	 * @param string        $package    The package file name or URL.
+	 * @param WP_Upgrader   $upgrader   The upgrader instance.
+	 * @param array         $hook_extra Extra arguments, naming the plugin or theme being updated.
+	 * @return bool|WP_Error An error when the update needs a newer WooCommerce, otherwise $reply unchanged.
+	 */
+	public static function block_update_needing_newer_wc( $reply, $package = '', $upgrader = null, $hook_extra = array() ) {
+		unset( $package, $upgrader ); // Avoid parameter not used PHPCS errors.
+
+		if ( false !== $reply ) {
+			return $reply;
+		}
+
+		$requires = self::get_unmet_wc_requirement( self::get_woo_update_offer_being_installed( $hook_extra ) );
+		if ( '' === $requires ) {
+			return $reply;
+		}
+
+		return new WP_Error( 'incompatible_wc_required_version', self::get_wc_requirement_notice( $requires, false ) );
 	}
 }
 

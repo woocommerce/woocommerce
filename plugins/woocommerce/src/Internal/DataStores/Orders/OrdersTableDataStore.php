@@ -45,8 +45,8 @@ class OrdersTableDataStore extends \Abstract_WC_Order_Data_Store_CPT implements 
 	private static $backfilling_order_ids = array();
 
 	/**
-	 * Keep track of order IDs (as keys) that are being synced on read. This is used to prevent backfilling to posts of an order being updated
-	 * from posts.
+	 * Order IDs (as keys) whose data is coming from the posts table, so changes must not be backfilled there.
+	 * Covers orders being synced on read and orders updated by update_order_from_object().
 	 *
 	 * @var array
 	 */
@@ -120,6 +120,12 @@ class OrdersTableDataStore extends \Abstract_WC_Order_Data_Store_CPT implements 
 	 */
 	protected $ephemeral_meta_keys = array(
 		EditLock::META_KEY_NAME,
+		'_wp_trash_meta_status',
+		'_wp_trash_meta_time',
+		'_wp_trash_meta_comments_status',
+		'_debug_log_source',
+		'_debug_log_source_pending_deletion',
+		'_wc_push_notification_notifiable_at',
 	);
 
 	/**
@@ -819,9 +825,18 @@ class OrdersTableDataStore extends \Abstract_WC_Order_Data_Store_CPT implements 
 			$hpos_order->add_meta_data( $meta->key, $meta->value );
 		}
 
+		// The meta comes from the posts table, so don't write it back there. Don't clear a marker set by an outer call.
+		$was_syncing_on_read                              = isset( self::$sync_on_read_order_ids[ $order->get_id() ] );
+		self::$sync_on_read_order_ids[ $order->get_id() ] = true;
 		add_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', '__return_false' );
-		$hpos_order->save_meta_data();
-		remove_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', '__return_false' );
+		try {
+			$hpos_order->save_meta_data();
+		} finally {
+			remove_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', '__return_false' );
+			if ( ! $was_syncing_on_read ) {
+				unset( self::$sync_on_read_order_ids[ $order->get_id() ] );
+			}
+		}
 
 		$db_rows = $this->get_db_rows_for_order( $hpos_order, 'update', true );
 		foreach ( $db_rows as $db_update ) {
@@ -859,6 +874,53 @@ class OrdersTableDataStore extends \Abstract_WC_Order_Data_Store_CPT implements 
 			);
 		}
 		return $result;
+	}
+
+	/**
+	 * Throws before any order table is written when a value will not fit its column.
+	 *
+	 * Rows saved with $wpdb->insert() or $wpdb->update() (the ones with a `where` clause) are refused by wpdb when a
+	 * value is too long, which would otherwise happen after the order row was already written. The other rows use a
+	 * raw query, where MySQL truncates instead of failing, so they are not checked.
+	 *
+	 * @param array $db_updates Rows to persist, as returned by get_db_rows_for_order().
+	 * @return void
+	 * @throws \Exception When a value is longer than its column allows.
+	 */
+	private function validate_db_row_lengths( array $db_updates ): void {
+		global $wpdb;
+
+		foreach ( $db_updates as $update ) {
+			if ( ! isset( $update['where'] ) ) {
+				continue;
+			}
+
+			foreach ( $update['data'] as $column => $value ) {
+				if ( ! is_string( $value ) || in_array( $update['format'][ $column ] ?? '%s', array( '%d', '%f' ), true ) ) {
+					continue;
+				}
+
+				$column_length = $wpdb->get_col_length( $update['table'], $column );
+				if ( ! is_array( $column_length ) || empty( $column_length['length'] ) ) {
+					continue;
+				}
+
+				// Same measure wpdb uses: bytes for binary and text columns, characters for char and varchar.
+				$value_length = 'byte' === $column_length['type'] ? strlen( $value ) : mb_strlen( $value, 'UTF-8' );
+				if ( $value_length > $column_length['length'] ) {
+					throw new \Exception(
+						esc_html(
+							sprintf(
+								/* translators: 1: database table name, 2: column name. */
+								__( 'Could not persist order to database table "%1$s": the value for "%2$s" is too long.', 'woocommerce' ),
+								$update['table'],
+								$column
+							)
+						)
+					);
+				}
+			}
+		}
 	}
 
 	/**
@@ -940,6 +1002,74 @@ class OrdersTableDataStore extends \Abstract_WC_Order_Data_Store_CPT implements 
 		}
 		$order->set_recorded_coupon_usage_counts( $set );
 		$order->save();
+	}
+
+	/**
+	 * Clears the "coupon usage counted" flag, if it is still set and the stored order status still matches the order object.
+	 *
+	 * The check and the write are one database update, so the flag is cleared by at most one call.
+	 *
+	 * @since 11.3.1
+	 *
+	 * @internal For use by wc_update_coupon_usage_counts() only.
+	 *
+	 * @param \WC_Order $order Order object.
+	 * @return bool True if this call cleared the flag.
+	 */
+	public function clear_recorded_coupon_usage_counts( $order ): bool {
+		global $wpdb;
+
+		$order_id = $order->get_id();
+		$status   = $order->get_status( 'edit' );
+		if ( ! $order_id || ! $status ) {
+			return false;
+		}
+
+		$operational_data_table = self::get_operational_data_table_name();
+		$orders_table           = self::get_orders_table_name();
+
+		// Whether a status is stored with the "wc-" prefix depends on the post statuses registered when the order was saved.
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- trusted table names.
+		$cleared = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$operational_data_table} SET coupon_usages_are_counted = 0
+				WHERE order_id = %d AND coupon_usages_are_counted = 1
+				AND EXISTS ( SELECT 1 FROM {$orders_table} WHERE id = %d AND status IN ( %s, %s ) )",
+				$order_id,
+				$order_id,
+				$status,
+				'wc-' . $status
+			)
+		);
+		// phpcs:enable
+
+		if ( (int) $cleared < 1 ) {
+			return false;
+		}
+
+		$this->set_recorded_coupon_usage_counts( $order, false );
+		return true;
+	}
+
+	/**
+	 * Reads the "coupon usage counted" flag straight from the database, skipping the order cache.
+	 *
+	 * @since 11.3.1
+	 *
+	 * @internal For use by WC_Abstract_Order::remove_coupon() only.
+	 *
+	 * @param \WC_Order $order Order object.
+	 * @return bool
+	 */
+	public function get_stored_recorded_coupon_usage_counts( $order ): bool {
+		global $wpdb;
+
+		$operational_data_table = self::get_operational_data_table_name();
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- trusted table name.
+		$value = $wpdb->get_var( $wpdb->prepare( "SELECT coupon_usages_are_counted FROM {$operational_data_table} WHERE order_id = %d", $order->get_id() ) );
+
+		return (bool) $value;
 	}
 
 	/**
@@ -1227,6 +1357,7 @@ WHERE
 		$order_ids = wc_get_orders(
 			array(
 				's'      => $term,
+				'limit'  => -1,
 				'return' => 'ids',
 			)
 		);
@@ -2266,6 +2397,8 @@ FROM $order_meta_table
 		// Figure out what needs to be updated in the database.
 		$db_updates = $this->get_db_rows_for_order( $order, $context, $only_changes );
 
+		$this->validate_db_row_lengths( $db_updates );
+
 		// Persist changes.
 		foreach ( $db_updates as $update ) {
 			// Make sure 'data' and 'format' entries match before passing to $wpdb.
@@ -2342,6 +2475,7 @@ FROM $order_meta_table
 	 * @param \WC_Abstract_Order $order   The order.
 	 * @param string             $context The context: either 'create' or 'backfill'.
 	 * @return int The new post ID.
+	 * @throws \Exception If, in the 'create' context, a backup post with an unused ID can't be created.
 	 */
 	protected function maybe_create_backup_post( &$order, string $context ): int {
 		$data_sync = wc_get_container()->get( DataSynchronizer::class );
@@ -2362,7 +2496,42 @@ FROM $order_meta_table
 			$data['import_id'] = $order->get_id();
 		}
 
-		return wp_insert_post( $data );
+		$post_id = wp_insert_post( $data );
+
+		// A new order's post ID can already belong to another order, if the posts table auto-increment falls behind the orders table.
+		if ( 'create' !== $context || ! $this->order_exists( $post_id ) ) {
+			return $post_id;
+		}
+
+		global $wpdb;
+		$taken_id = $post_id;
+
+		// Not wp_delete_post(), as that would also delete the existing order's notes and items.
+		$deleted = $wpdb->delete( $wpdb->posts, array( 'ID' => $taken_id ), array( '%d' ) );
+		clean_post_cache( $taken_id );
+
+		if ( false === $deleted ) {
+			throw new \Exception( esc_html__( 'Could not create order in posts table.', 'woocommerce' ) );
+		}
+
+		$orders_table = self::get_orders_table_name();
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names are hardcoded.
+		$highest_id = (int) $wpdb->get_var( "SELECT GREATEST( COALESCE( ( SELECT MAX(id) FROM {$orders_table} ), 0 ), COALESCE( ( SELECT MAX(ID) FROM {$wpdb->posts} ), 0 ) )" );
+
+		// Inserting with an explicit ID also moves the auto-increment forward.
+		$data['import_id'] = $highest_id + 1;
+		$post_id           = wp_insert_post( $data );
+
+		if ( ! $post_id || $this->order_exists( $post_id ) ) {
+			throw new \Exception( esc_html__( 'Could not create order in posts table.', 'woocommerce' ) );
+		}
+
+		wc_get_logger()->warning(
+			sprintf( 'Order ID %1$d is already in use, so the new order was given ID %2$d. Check the auto-increment value of the %3$s table.', $taken_id, $post_id, $wpdb->posts ),
+			array( 'source' => 'hpos' )
+		);
+
+		return $post_id;
 	}
 
 	/**
@@ -2425,8 +2594,7 @@ FROM $order_meta_table
 			$taxonomy_obj = get_taxonomy( $taxonomy );
 
 			if ( ! $taxonomy_obj ) {
-				/* translators: %s: Taxonomy name. */
-				_doing_it_wrong( __FUNCTION__, esc_html( sprintf( __( 'Invalid taxonomy: %s.', 'woocommerce' ), $taxonomy ) ), '7.9.0' );
+				_doing_it_wrong( __FUNCTION__, esc_html( sprintf( 'Invalid taxonomy: %s.', $taxonomy ) ), '7.9.0' );
 				continue;
 			}
 
@@ -2621,53 +2789,57 @@ FROM $order_meta_table
 		$do_filters = ! $args['suppress_filters'];
 
 		if ( $args['force_delete'] ) {
-
-			if ( $do_filters ) {
-				/**
-				 * Fires immediately before an order is deleted from the database.
-				 *
-				 * @since 7.1.0
-				 *
-				 * @param int      $order_id ID of the order about to be deleted.
-				 * @param WC_Order $order    Instance of the order that is about to be deleted.
-				 */
-				do_action( 'woocommerce_before_delete_order', $order_id, $order );
-			}
-
-			$this->upshift_or_delete_child_orders( $order );
-			$this->delete_order_data_from_custom_order_tables( $order_id );
-			$this->delete_items( $order );
-
-			$order->set_id( 0 );
-
-			/** We can delete the post data if:
-			 * 1. The HPOS table is authoritative and synchronization is enabled.
-			 * 2. The post record is of type `shop_order_placehold`, since this is created by the HPOS in the first place.
-			 *
-			 * In other words, we do not delete the post record when HPOS table is authoritative and synchronization is disabled but post record is a full record and not just a placeholder, because it implies that the order was created before HPOS was enabled.
-			 */
-			$orders_table_is_authoritative = $order->get_data_store()->get_current_class_name() === self::class;
-
-			if ( $orders_table_is_authoritative ) {
-				$data_synchronizer = wc_get_container()->get( DataSynchronizer::class );
-				if ( $data_synchronizer->data_sync_is_enabled() ) {
-					// Delete the associated post, which in turn deletes order items, etc. through {@see WC_Post_Data}.
-					// Once we stop creating posts for orders, we should do the cleanup here instead.
-					wp_delete_post( $order_id );
-				} else {
-					$this->handle_order_deletion_with_sync_disabled( $order_id );
+			self::$orders_being_deleted[ $order_id ] = true;
+			try {
+				if ( $do_filters ) {
+					/**
+					 * Fires immediately before an order is deleted from the database.
+					 *
+					 * @since 7.1.0
+					 *
+					 * @param int      $order_id ID of the order about to be deleted.
+					 * @param WC_Order $order    Instance of the order that is about to be deleted.
+					 */
+					do_action( 'woocommerce_before_delete_order', $order_id, $order );
 				}
-			}
 
-			if ( $do_filters ) {
-				/**
-				 * Fires immediately after an order is deleted.
+				$this->upshift_or_delete_child_orders( $order );
+				$this->delete_order_data_from_custom_order_tables( $order_id );
+				$this->delete_items( $order );
+
+				$order->set_id( 0 );
+
+				/** We can delete the post data if:
+				 * 1. The HPOS table is authoritative and synchronization is enabled.
+				 * 2. The post record is of type `shop_order_placehold`, since this is created by the HPOS in the first place.
 				 *
-				 * @since 2.7.0
-				 *
-				 * @param int $order_id ID of the order that has been deleted.
+				 * In other words, we do not delete the post record when HPOS table is authoritative and synchronization is disabled but post record is a full record and not just a placeholder, because it implies that the order was created before HPOS was enabled.
 				 */
-				do_action( 'woocommerce_delete_order', $order_id ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+				$orders_table_is_authoritative = $order->get_data_store()->get_current_class_name() === self::class;
+
+				if ( $orders_table_is_authoritative ) {
+					$data_synchronizer = wc_get_container()->get( DataSynchronizer::class );
+					if ( $data_synchronizer->data_sync_is_enabled() ) {
+						// Delete the associated post, which in turn deletes order items, etc. through {@see WC_Post_Data}.
+						// Once we stop creating posts for orders, we should do the cleanup here instead.
+						wp_delete_post( $order_id );
+					} else {
+						$this->handle_order_deletion_with_sync_disabled( $order_id );
+					}
+				}
+
+				if ( $do_filters ) {
+					/**
+					 * Fires immediately after an order is deleted.
+					 *
+					 * @since 2.7.0
+					 *
+					 * @param int $order_id ID of the order that has been deleted.
+					 */
+					do_action( 'woocommerce_delete_order', $order_id ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+				}
+			} finally {
+				unset( self::$orders_being_deleted[ $order_id ] );
 			}
 		} else {
 			if ( $do_filters ) {
@@ -3601,8 +3773,6 @@ CREATE TABLE $meta_table (
 	 * @return bool
 	 */
 	public function delete_meta( &$object, $meta ) { // phpcs:ignore Universal.NamingConventions.NoReservedKeywordParameterNames.objectFound
-		global $wpdb;
-
 		if ( $this->should_backfill_post_record() && isset( $meta->id ) ) {
 			// Let's get the actual meta key before its deleted for backfilling. We cannot delete just by ID because meta IDs are different in HPOS and posts tables.
 			$db_meta = $this->data_store_meta->get_metadata_by_id( $meta->id );
@@ -3615,20 +3785,11 @@ CREATE TABLE $meta_table (
 		$delete_meta     = $this->data_store_meta->delete_meta( $object, $meta );
 		$changes_applied = $this->after_meta_change( $object, $meta );
 
-		if ( ! $changes_applied && $object instanceof WC_Abstract_Order && $this->should_backfill_post_record() && isset( $meta->key ) ) {
+		if ( ! $changes_applied && $object instanceof WC_Abstract_Order && ! isset( self::$sync_on_read_order_ids[ $object->get_id() ] ) && $this->should_backfill_post_record() && isset( $meta->key ) ) {
 			self::$backfilling_order_ids[] = $object->get_id();
 			if ( is_object( $meta->value ) && '__PHP_Incomplete_Class' === get_class( $meta->value ) ) {
 				$meta_value = maybe_serialize( $meta->value );
-				$wpdb->delete(
-					_get_meta_table( 'post' ),
-					array(
-						'post_id'    => $object->get_id(),
-						'meta_key'   => $meta->key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-						'meta_value' => $meta_value, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-					),
-					array( '%d', '%s', '%s' )
-				);
-				wp_cache_delete( $object->get_id(), 'post_meta' );
+				$this->delete_incomplete_class_post_meta( $object->get_id(), $meta->key, $meta_value );
 				/** @var \WC_Logger_Interface $logger */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
 				$logger = wc_get_container()->get( LegacyProxy::class )->call_function( 'wc_get_logger' );
 				$logger->warning( sprintf( 'encountered an order meta value of type __PHP_Incomplete_Class during `delete_meta` in order with ID %d: "%s"', $object->get_id(), var_export( $meta_value, true ) ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export
@@ -3650,15 +3811,17 @@ CREATE TABLE $meta_table (
 	 * @return int|bool  meta ID or false on failure
 	 */
 	public function add_meta( &$object, $meta ) { // phpcs:ignore Universal.NamingConventions.NoReservedKeywordParameterNames.objectFound
-		$add_meta        = $this->data_store_meta->add_meta( $object, $meta );
-		$meta->id        = $add_meta;
-		$changes_applied = $this->after_meta_change( $object, $meta );
+		$add_meta = $this->data_store_meta->add_meta( $object, $meta );
+		$meta->id = $add_meta;
 
-		if ( ! $changes_applied && $object instanceof WC_Abstract_Order && $this->should_backfill_post_record() ) {
+		// Write the post meta before after_meta_change(): a full order save there would add any later meta first.
+		if ( $object instanceof WC_Abstract_Order && ! isset( self::$sync_on_read_order_ids[ $object->get_id() ] ) && $this->should_backfill_post_record() ) {
 			self::$backfilling_order_ids[] = $object->get_id();
 			add_post_meta( $object->get_id(), $meta->key, $meta->value );
 			self::$backfilling_order_ids = array_diff( self::$backfilling_order_ids, array( $object->get_id() ) );
 		}
+
+		$this->after_meta_change( $object, $meta );
 
 		return $add_meta;
 	}
@@ -3675,7 +3838,7 @@ CREATE TABLE $meta_table (
 		$update_meta     = $this->data_store_meta->update_meta( $object, $meta );
 		$changes_applied = $this->after_meta_change( $object, $meta );
 
-		if ( ! $changes_applied && $object instanceof WC_Abstract_Order && $this->should_backfill_post_record() ) {
+		if ( ! $changes_applied && $object instanceof WC_Abstract_Order && ! isset( self::$sync_on_read_order_ids[ $object->get_id() ] ) && $this->should_backfill_post_record() ) {
 			self::$backfilling_order_ids[] = $object->get_id();
 			update_post_meta( $object->get_id(), $meta->key, $meta->value );
 			self::$backfilling_order_ids = array_diff( self::$backfilling_order_ids, array( $object->get_id() ) );

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+UCP: keep the cart session in continue_url when the cart or checkout id expires mid-request.

@@ -6,6 +6,8 @@
  * External dependencies
  */
 import React from '@wordpress/element';
+import { dispatch } from '@wordpress/data';
+import { QUERY_STATE_STORE_KEY } from '@woocommerce/block-data';
 import {
 	act,
 	cleanup,
@@ -45,13 +47,6 @@ afterEach( () => {
 	window.history.replaceState( {}, '', initialUrl );
 } );
 
-const acceptErrorWithDuplicatedKeys = () => {
-	// React throws an error about the duplicated `key` in the render tree.
-	// This is due to `FormTokenField` is forcefully used with incorrect children type,
-	// hence the error is acknowledged and consciously accepted.
-	expect( console ).toHaveErrored();
-};
-
 const stubCollectionData = (): WCStoreV1ProductsCollectionProps => ( {
 	price_range: null,
 	attribute_counts: null,
@@ -79,6 +74,7 @@ const selectors = {
 
 const setup = ( params: SetupParams ) => {
 	cleanup();
+	dispatch( QUERY_STATE_STORE_KEY ).setValueForQueryContext( 'page', {} );
 	const url = `http://woo.local/${
 		params.filterRating ? '?rating_filter=' + params.filterRating : ''
 	}`;
@@ -115,7 +111,7 @@ const setup = ( params: SetupParams ) => {
 			chipsContainer
 				? within( chipsContainer ).queryByLabelText(
 						`Rated ${ value } out of 5`
-				  )
+					)
 				: false
 		);
 
@@ -234,63 +230,62 @@ describe( 'Filter by Rating block', () => {
 		} );
 
 		test( 'replaces chosen option when another one is clicked', async () => {
-			await waitFor( async () => {
-				const ratingParam = '2';
-				const {
-					getDropdown,
-					getRating2Chips,
-					getRating4Chips,
-					getRating4Suggestion,
-				} = setupSingleChoiceDropdown( ratingParam );
+			const ratingParam = '2';
+			const {
+				getDropdown,
+				getRating2Chips,
+				getRating4Chips,
+				getRating4Suggestion,
+			} = setupSingleChoiceDropdown( ratingParam );
 
-				expect( getRating2Chips() ).toBeInTheDocument();
-				expect( getRating4Chips() ).toBeNull();
+			expect( getRating2Chips() ).toBeInTheDocument();
+			expect( getRating4Chips() ).toBeNull();
 
-				const dropdown = getDropdown();
+			const dropdown = getDropdown();
 
-				if ( dropdown ) {
+			if ( dropdown ) {
+				await act( async () => {
 					await userEvent.click( dropdown );
-					acceptErrorWithDuplicatedKeys();
-				}
+				} );
+			}
 
-				const rating4Suggestion = getRating4Suggestion();
+			const rating4Suggestion = getRating4Suggestion();
 
-				if ( rating4Suggestion ) {
+			if ( rating4Suggestion ) {
+				await act( async () => {
 					await userEvent.click( rating4Suggestion );
-				}
+				} );
+			}
 
-				expect( getRating2Chips() ).toBeNull();
-				expect( getRating4Chips() ).toBeInTheDocument();
-			} );
+			expect( getRating4Chips() ).toBeInTheDocument();
+			expect( getRating2Chips() ).toBeNull();
 		} );
 
 		test( 'removes the option when the X button is clicked', async () => {
-			await waitFor( async () => {
-				const ratingParam = '4';
-				const {
-					getRating2Chips,
-					getRating4Chips,
-					getRating5Chips,
-					getRemoveButtonFromChips,
-				} = setupMultipleChoiceDropdown( ratingParam );
+			const ratingParam = '4';
+			const {
+				getRating2Chips,
+				getRating4Chips,
+				getRating5Chips,
+				getRemoveButtonFromChips,
+			} = setupMultipleChoiceDropdown( ratingParam );
 
-				expect( getRating2Chips() ).toBeNull();
-				expect( getRating4Chips() ).toBeInTheDocument();
-				expect( getRating5Chips() ).toBeNull();
+			expect( getRating2Chips() ).toBeNull();
+			expect( getRating4Chips() ).toBeInTheDocument();
+			expect( getRating5Chips() ).toBeNull();
 
-				const removeRating4Button = getRemoveButtonFromChips(
-					getRating4Chips()
-				);
+			const removeRating4Button =
+				getRemoveButtonFromChips( getRating4Chips() );
 
-				if ( removeRating4Button ) {
+			if ( removeRating4Button ) {
+				await act( async () => {
 					await userEvent.click( removeRating4Button );
-					acceptErrorWithDuplicatedKeys();
-				}
+				} );
+			}
 
-				expect( getRating2Chips() ).toBeNull();
-				expect( getRating4Chips() ).toBeNull();
-				expect( getRating5Chips() ).toBeNull();
-			} );
+			expect( getRating5Chips() ).toBeNull();
+			expect( getRating4Chips() ).toBeNull();
+			expect( getRating2Chips() ).toBeNull();
 		} );
 	} );
 
@@ -314,76 +309,78 @@ describe( 'Filter by Rating block', () => {
 		} );
 
 		test( 'adds chosen option to another one that is clicked', async () => {
-			await waitFor( async () => {
-				const ratingParam = '2';
-				const {
-					getDropdown,
-					getRating2Chips,
-					getRating4Chips,
-					getRating5Chips,
-					getRating4Suggestion,
-					getRating5Suggestion,
-				} = setupMultipleChoiceDropdown( ratingParam );
+			const ratingParam = '2';
+			const {
+				getDropdown,
+				getRating2Chips,
+				getRating4Chips,
+				getRating5Chips,
+				getRating4Suggestion,
+				getRating5Suggestion,
+			} = setupMultipleChoiceDropdown( ratingParam );
 
-				expect( getRating2Chips() ).toBeInTheDocument();
-				expect( getRating4Chips() ).toBeNull();
-				expect( getRating5Chips() ).toBeNull();
+			expect( getRating2Chips() ).toBeInTheDocument();
+			expect( getRating4Chips() ).toBeNull();
+			expect( getRating5Chips() ).toBeNull();
 
-				const dropdown = getDropdown();
+			const dropdown = getDropdown();
 
-				if ( dropdown ) {
+			if ( dropdown ) {
+				await act( async () => {
 					await userEvent.click( dropdown );
-					acceptErrorWithDuplicatedKeys();
-				}
+				} );
+			}
 
-				const rating4Suggestion = getRating4Suggestion();
+			const rating4Suggestion = getRating4Suggestion();
 
-				if ( rating4Suggestion ) {
+			if ( rating4Suggestion ) {
+				await act( async () => {
 					await userEvent.click( rating4Suggestion );
-				}
+				} );
+			}
 
-				expect( getRating2Chips() ).toBeInTheDocument();
-				expect( getRating4Chips() ).toBeInTheDocument();
-				expect( getRating5Chips() ).toBeNull();
+			expect( getRating2Chips() ).toBeInTheDocument();
+			expect( getRating4Chips() ).toBeInTheDocument();
+			expect( getRating5Chips() ).toBeNull();
 
-				const rating5Suggestion = getRating5Suggestion();
+			const rating5Suggestion = getRating5Suggestion();
 
-				if ( rating5Suggestion ) {
+			if ( rating5Suggestion ) {
+				await act( async () => {
 					await userEvent.click( rating5Suggestion );
-				}
+				} );
+			}
 
-				expect( getRating2Chips() ).toBeInTheDocument();
-				expect( getRating4Chips() ).toBeInTheDocument();
-				expect( getRating5Chips() ).toBeInTheDocument();
-			} );
+			expect( getRating5Chips() ).toBeInTheDocument();
+			expect( getRating4Chips() ).toBeInTheDocument();
+			expect( getRating2Chips() ).toBeInTheDocument();
 		} );
 
 		test( 'removes the option when the X button is clicked', async () => {
-			await waitFor( async () => {
-				const ratingParam = '2,4,5';
-				const {
-					getRating2Chips,
-					getRating4Chips,
-					getRating5Chips,
-					getRemoveButtonFromChips,
-				} = setupMultipleChoiceDropdown( ratingParam );
+			const ratingParam = '2,4,5';
+			const {
+				getRating2Chips,
+				getRating4Chips,
+				getRating5Chips,
+				getRemoveButtonFromChips,
+			} = setupMultipleChoiceDropdown( ratingParam );
 
-				expect( getRating2Chips() ).toBeInTheDocument();
-				expect( getRating4Chips() ).toBeInTheDocument();
-				expect( getRating5Chips() ).toBeInTheDocument();
+			expect( getRating2Chips() ).toBeInTheDocument();
+			expect( getRating4Chips() ).toBeInTheDocument();
+			expect( getRating5Chips() ).toBeInTheDocument();
 
-				const removeRating4Button = getRemoveButtonFromChips(
-					getRating4Chips()
-				);
+			const removeRating4Button =
+				getRemoveButtonFromChips( getRating4Chips() );
 
-				if ( removeRating4Button ) {
+			if ( removeRating4Button ) {
+				await act( async () => {
 					await userEvent.click( removeRating4Button );
-				}
+				} );
+			}
 
-				expect( getRating2Chips() ).toBeInTheDocument();
-				expect( getRating4Chips() ).toBeNull();
-				expect( getRating5Chips() ).toBeInTheDocument();
-			} );
+			expect( getRating5Chips() ).toBeInTheDocument();
+			expect( getRating4Chips() ).toBeNull();
+			expect( getRating2Chips() ).toBeInTheDocument();
 		} );
 	} );
 
@@ -410,55 +407,53 @@ describe( 'Filter by Rating block', () => {
 		} );
 
 		test( 'replaces chosen option when another one is clicked', async () => {
-			await waitFor( async () => {
-				const ratingParam = '2';
-				const {
-					getRating2Checkbox,
-					getRating4Checkbox,
-					getRating5Checkbox,
-				} = setupSingleChoiceList( ratingParam );
+			const ratingParam = '2';
+			const {
+				getRating2Checkbox,
+				getRating4Checkbox,
+				getRating5Checkbox,
+			} = setupSingleChoiceList( ratingParam );
 
-				expect( getRating2Checkbox()?.checked ).toBeTruthy();
-				expect( getRating4Checkbox()?.checked ).toBeFalsy();
-				expect( getRating5Checkbox()?.checked ).toBeFalsy();
+			expect( getRating2Checkbox()?.checked ).toBeTruthy();
+			expect( getRating4Checkbox()?.checked ).toBeFalsy();
+			expect( getRating5Checkbox()?.checked ).toBeFalsy();
 
-				const rating4checkbox = getRating4Checkbox();
+			const rating4checkbox = getRating4Checkbox();
 
-				if ( rating4checkbox ) {
-					await act( async () => {
-						await userEvent.click( rating4checkbox );
-					} );
-				}
+			if ( rating4checkbox ) {
+				await act( async () => {
+					await userEvent.click( rating4checkbox );
+				} );
+			}
 
-				expect( getRating2Checkbox()?.checked ).toBeFalsy();
-				expect( getRating4Checkbox()?.checked ).toBeTruthy();
-				expect( getRating5Checkbox()?.checked ).toBeFalsy();
-			} );
+			expect( getRating5Checkbox()?.checked ).toBeFalsy();
+			expect( getRating4Checkbox()?.checked ).toBeTruthy();
+			expect( getRating2Checkbox()?.checked ).toBeFalsy();
 		} );
 
 		test( 'removes the option when it is clicked again', async () => {
-			await waitFor( async () => {
-				const ratingParam = '4';
-				const {
-					getRating2Checkbox,
-					getRating4Checkbox,
-					getRating5Checkbox,
-				} = setupMultipleChoiceList( ratingParam );
+			const ratingParam = '4';
+			const {
+				getRating2Checkbox,
+				getRating4Checkbox,
+				getRating5Checkbox,
+			} = setupMultipleChoiceList( ratingParam );
 
-				expect( getRating2Checkbox()?.checked ).toBeFalsy();
-				expect( getRating4Checkbox()?.checked ).toBeTruthy();
-				expect( getRating5Checkbox()?.checked ).toBeFalsy();
+			expect( getRating2Checkbox()?.checked ).toBeFalsy();
+			expect( getRating4Checkbox()?.checked ).toBeTruthy();
+			expect( getRating5Checkbox()?.checked ).toBeFalsy();
 
-				const rating4checkbox = getRating4Checkbox();
+			const rating4checkbox = getRating4Checkbox();
 
-				if ( rating4checkbox ) {
+			if ( rating4checkbox ) {
+				await act( async () => {
 					await userEvent.click( rating4checkbox );
-				}
+				} );
+			}
 
-				expect( getRating2Checkbox()?.checked ).toBeFalsy();
-				expect( getRating4Checkbox()?.checked ).toBeFalsy();
-				expect( getRating5Checkbox()?.checked ).toBeFalsy();
-			} );
+			expect( getRating5Checkbox()?.checked ).toBeFalsy();
+			expect( getRating4Checkbox()?.checked ).toBeFalsy();
+			expect( getRating2Checkbox()?.checked ).toBeFalsy();
 		} );
 	} );
 
@@ -485,53 +480,53 @@ describe( 'Filter by Rating block', () => {
 		} );
 
 		test( 'adds chosen option to another one that is clicked', async () => {
-			await waitFor( async () => {
-				const ratingParam = '2,4';
-				const {
-					getRating2Checkbox,
-					getRating4Checkbox,
-					getRating5Checkbox,
-				} = setupMultipleChoiceList( ratingParam );
+			const ratingParam = '2,4';
+			const {
+				getRating2Checkbox,
+				getRating4Checkbox,
+				getRating5Checkbox,
+			} = setupMultipleChoiceList( ratingParam );
 
-				expect( getRating2Checkbox()?.checked ).toBeTruthy();
-				expect( getRating4Checkbox()?.checked ).toBeTruthy();
-				expect( getRating5Checkbox()?.checked ).toBeFalsy();
+			expect( getRating2Checkbox()?.checked ).toBeTruthy();
+			expect( getRating4Checkbox()?.checked ).toBeTruthy();
+			expect( getRating5Checkbox()?.checked ).toBeFalsy();
 
-				const rating5checkbox = getRating5Checkbox();
+			const rating5checkbox = getRating5Checkbox();
 
-				if ( rating5checkbox ) {
+			if ( rating5checkbox ) {
+				await act( async () => {
 					await userEvent.click( rating5checkbox );
-				}
+				} );
+			}
 
-				expect( getRating2Checkbox()?.checked ).toBeTruthy();
-				expect( getRating4Checkbox()?.checked ).toBeTruthy();
-				expect( getRating5Checkbox()?.checked ).toBeTruthy();
-			} );
+			expect( getRating5Checkbox()?.checked ).toBeTruthy();
+			expect( getRating4Checkbox()?.checked ).toBeTruthy();
+			expect( getRating2Checkbox()?.checked ).toBeTruthy();
 		} );
 
 		test( 'removes the option when it is clicked again', async () => {
-			await waitFor( async () => {
-				const ratingParam = '2,4';
-				const {
-					getRating2Checkbox,
-					getRating4Checkbox,
-					getRating5Checkbox,
-				} = setupMultipleChoiceList( ratingParam );
+			const ratingParam = '2,4';
+			const {
+				getRating2Checkbox,
+				getRating4Checkbox,
+				getRating5Checkbox,
+			} = setupMultipleChoiceList( ratingParam );
 
-				expect( getRating2Checkbox()?.checked ).toBeTruthy();
-				expect( getRating4Checkbox()?.checked ).toBeTruthy();
-				expect( getRating5Checkbox()?.checked ).toBeFalsy();
+			expect( getRating2Checkbox()?.checked ).toBeTruthy();
+			expect( getRating4Checkbox()?.checked ).toBeTruthy();
+			expect( getRating5Checkbox()?.checked ).toBeFalsy();
 
-				const rating2checkbox = getRating2Checkbox();
+			const rating2checkbox = getRating2Checkbox();
 
-				if ( rating2checkbox ) {
+			if ( rating2checkbox ) {
+				await act( async () => {
 					await userEvent.click( rating2checkbox );
-				}
+				} );
+			}
 
-				expect( getRating2Checkbox()?.checked ).toBeFalsy();
-				expect( getRating4Checkbox()?.checked ).toBeTruthy();
-				expect( getRating5Checkbox()?.checked ).toBeFalsy();
-			} );
+			expect( getRating5Checkbox()?.checked ).toBeFalsy();
+			expect( getRating4Checkbox()?.checked ).toBeTruthy();
+			expect( getRating2Checkbox()?.checked ).toBeFalsy();
 		} );
 	} );
 } );

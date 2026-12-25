@@ -49,7 +49,7 @@ const supportedVariations = [
 ];
 
 function unregisterBlockVariations() {
-	// Remove unsupported social links and disable layout support
+	// Remove unsupported social links
 	updateBlockSettings( 'core/social-link', ( current ) => ( {
 		...current,
 		variations:
@@ -58,10 +58,6 @@ function unregisterBlockVariations() {
 				( variation: { name: string } ) =>
 					supportedVariations.includes( variation.name )
 			),
-		supports: {
-			...current.supports,
-			layout: false,
-		},
 	} ) );
 }
 
@@ -116,7 +112,7 @@ const disableIconColor =
 		}
 		// we are doing this because we don't want to show the icon color picker in the social links block (we can't change png image color)
 		// and there isn't a great way to remove the icon color from the core block attributes
-		// eslint-disable-next-line @wordpress/i18n-text-domain -- using core label.
+
 		const labelText = __( 'Icon color' );
 		const customCss = `
 		.block-editor-tools-panel-color-gradient-settings__item:has([title="${ labelText }"]) {

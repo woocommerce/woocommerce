@@ -12,7 +12,7 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates\Emails\Plain
- * @version 10.2.0
+ * @version 11.4.0
  */
 
 // Exit if accessed directly.
@@ -35,6 +35,22 @@ echo "\n\n----------------------------------------\n\n";
  * @since 10.2.0
  */
 do_action( 'woocommerce_email_stock_notification_product', $product, $notification, true, $email );
+
+$footer_lines = array();
+// The sign-up is still active, so guests, and anyone who can't reach their account, can cancel it in one click.
+if ( $is_guest || ! $account_link ) {
+	// translators: %s: Unsubscribe URL.
+	$footer_lines[] = sprintf( esc_html__( 'To stop receiving these messages, unsubscribe: %s', 'woocommerce' ), esc_url( $unsubscribe_link ) );
+}
+if ( $account_link ) {
+	if ( $is_guest ) {
+		$footer_lines[] = esc_html__( 'Create an account or log in with this email address to manage your notifications.', 'woocommerce' );
+	}
+	// translators: %s: Account management URL.
+	$footer_lines[] = sprintf( esc_html__( 'Manage notifications: %s', 'woocommerce' ), esc_url( $account_link ) );
+}
+echo implode( "\n", $footer_lines ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Each line is escaped above.
+echo "\n\n----------------------------------------\n\n";
 
 /**
  * Show user-defined additional content - this is set in each email's settings.

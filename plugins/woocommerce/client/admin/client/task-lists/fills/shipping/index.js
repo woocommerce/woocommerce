@@ -52,6 +52,7 @@ export class Shipping extends Component {
 			isPending: false,
 			step: 'store_location',
 			shippingZones: [],
+			installedPartner: null,
 		};
 
 		// Cache active plugins to prevent removal mid-step.
@@ -233,6 +234,11 @@ export class Shipping extends Component {
 		}
 	}
 
+	onPartnerInstalled( slug ) {
+		this.setState( { installedPartner: slug } );
+		this.completeStep();
+	}
+
 	completeStep() {
 		const { createNotice, onComplete } = this.props;
 		const { step } = this.state;
@@ -383,12 +389,12 @@ export class Shipping extends Component {
 									/>
 								),
 							},
-					  } )
+						} )
 					: __(
 							'With WooCommerce Shipping you can save time ' +
 								'by printing your USPS and DHL Express shipping labels at home',
 							'woocommerce'
-					  ),
+						),
 				content: (
 					<>
 						{ ! isJetpackConnected &&
@@ -460,6 +466,14 @@ export class Shipping extends Component {
 				),
 				content: (
 					<Connect
+						// The value WooCommerce Shipping sends, so WordPress.com shows its branded connection screen.
+						// Other partners also reach this step, and get the generic screen.
+						from={
+							this.state.installedPartner ===
+							'woocommerce-shipping'
+								? 'woocommerce-shipping'
+								: undefined
+						}
 						redirectUrl={ this.jetpackAuthRedirectUrl }
 						completeStep={ this.completeStep }
 						onConnect={ () => {
@@ -483,7 +497,7 @@ export class Shipping extends Component {
 					this.state.step !== 'rates'
 						? () => {
 								this.setState( { step: 'rates' } );
-						  }
+							}
 						: undefined,
 				content: (
 					<ShippingRates
@@ -512,11 +526,11 @@ export class Shipping extends Component {
 						? getSinglePluginDescription(
 								pluginsToPromote[ 0 ].name,
 								pluginsToPromote[ 0 ].learn_more_link
-						  )
+							)
 						: __(
 								'Save time and money by printing your shipping labels right from your computer with one of these shipping solutions.',
 								'woocommerce'
-						  ),
+							),
 
 				content: (
 					<>
@@ -560,7 +574,9 @@ export class Shipping extends Component {
 															true
 														);
 														invalidateResolutionForStoreSelector();
-														this.completeStep();
+														this.onPartnerInstalled(
+															shippingMethod.slug
+														);
 													} }
 													onError={ (
 														errors,
@@ -655,7 +671,9 @@ export class Shipping extends Component {
 											true
 										);
 										invalidateResolutionForStoreSelector();
-										this.completeStep();
+										this.onPartnerInstalled(
+											pluginsToPromote[ 0 ]?.slug
+										);
 									} }
 									onError={ ( errors, response ) => {
 										createNoticesFromResponse( response );
@@ -704,7 +722,7 @@ export class Shipping extends Component {
 					this.state.step !== 'store_location'
 						? () => {
 								this.setState( { step: 'store_location' } );
-						  }
+							}
 						: undefined,
 				buttonText: __( 'Save store location', 'woocommerce' ),
 			},

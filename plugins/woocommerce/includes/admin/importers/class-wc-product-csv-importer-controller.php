@@ -5,6 +5,8 @@
  * @package WooCommerce\Admin\Importers
  */
 
+use Automattic\WooCommerce\Internal\Admin\ImportExport\Product\ImportPlaceholders;
+use Automattic\WooCommerce\Internal\Admin\ImportExport\Product\ProductImportLock;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
 use Automattic\WooCommerce\Internal\Utilities\FilesystemUtil;
 use Automattic\WooCommerce\Internal\Utilities\URL;
@@ -25,21 +27,6 @@ if ( ! class_exists( 'WP_Importer' ) ) {
  * @version     3.1.0
  */
 class WC_Product_CSV_Importer_Controller {
-
-	/**
-	 * Number of temporary products deleted per query when cleaning up after an import.
-	 */
-	private const CLEANUP_BATCH_SIZE = 100;
-
-	/**
-	 * Status the importer gives the temporary products it creates for unresolved references.
-	 */
-	private const CLEANUP_PLACEHOLDER_STATUS = 'importing';
-
-	/**
-	 * Status a temporary product is moved to once cleanup has claimed it for deletion.
-	 */
-	private const CLEANUP_CLAIMED_STATUS = 'importing-cleanup';
 
 	/**
 	 * Prefix of the AJAX position that runs, and resumes, the cleanup phase.
@@ -110,6 +97,15 @@ class WC_Product_CSV_Importer_Controller {
 	 * @return WC_Product_CSV_Importer
 	 */
 	public static function get_importer( $file, $args = array() ) {
+		/**
+		 * Filters the class used to import product CSV rows.
+		 *
+		 * A replacement class must fire `woocommerce_product_import_before_import` before each row, or a long import loses the product import lock.
+		 *
+		 * @since 3.1.0
+		 *
+		 * @param string $importer_class Importer class name.
+		 */
 		$importer_class = apply_filters( 'woocommerce_product_csv_importer_class', 'WC_Product_CSV_Importer' );
 		$args           = apply_filters( 'woocommerce_product_csv_importer_args', $args, $importer_class );
 		return new $importer_class( $file, $args );
@@ -337,65 +333,19 @@ class WC_Product_CSV_Importer_Controller {
 	}
 
 	/**
-	 * Remove temporary products and mapping data left by the importer.
-	 *
-	 * @param int $cursor Highest placeholder ID earlier cleanup requests have examined.
-	 * @return int|null ID to resume from, or null once no placeholders are left.
-	 */
-	private static function cleanup_after_import( int $cursor = 0 ): ?int {
-		global $wpdb;
-
-		if ( 0 === $cursor ) {
-			self::delete_original_id_markers();
-		}
-
-		/** This filter is documented in includes/import/abstract-wc-product-importer.php */
-		$time_limit = (int) apply_filters( 'woocommerce_product_importer_default_time_limit', 20 ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment
-		$deadline   = time() + $time_limit;
-
-		// Page by ID so a placeholder that cannot be deleted is passed over instead of being read again.
-		while ( true ) {
-			// The claimed status is also selected so a request that died mid-batch does not strand its placeholders.
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$post_ids = $wpdb->get_col(
-				$wpdb->prepare(
-					"SELECT ID FROM {$wpdb->posts} WHERE post_type IN ( 'product', 'product_variation' ) AND post_status IN ( %s, %s ) AND ID > %d ORDER BY ID ASC LIMIT %d",
-					self::CLEANUP_PLACEHOLDER_STATUS,
-					self::CLEANUP_CLAIMED_STATUS,
-					$cursor,
-					self::CLEANUP_BATCH_SIZE
-				)
-			);
-
-			if ( ! $post_ids ) {
-				return null;
-			}
-
-			$post_ids = array_map( 'absint', $post_ids );
-			$cursor   = (int) end( $post_ids );
-
-			// Ascending IDs delete a placeholder parent before its variations, so WooCommerce removes them through the normal lifecycle.
-			foreach ( $post_ids as $post_id ) {
-				self::delete_claimed_placeholder( $post_id );
-
-				// One delete lifecycle can take seconds, so check the budget per placeholder rather than per batch.
-				if ( time() >= $deadline ) {
-					return $post_id;
-				}
-			}
-		}
-	}
-
-	/**
 	 * Run one bounded pass of the post-import cleanup and tell the client where to resume.
 	 *
 	 * The cursor only ever skips placeholders forward, and the queries it feeds match nothing
 	 * but the importer's own temporary products, so it needs no server-side state of its own.
 	 *
-	 * @param int $cursor Highest placeholder ID earlier cleanup requests have examined.
+	 * @param ProductImportLock $import_lock The run's resumed lock.
+	 * @param int               $cursor      Highest placeholder ID earlier cleanup requests have examined.
+	 * @return array The response for the import screen.
 	 */
-	private static function dispatch_ajax_cleanup( int $cursor ): void {
-		$next_cursor = self::cleanup_after_import( $cursor );
+	private static function dispatch_ajax_cleanup( ProductImportLock $import_lock, int $cursor ): array {
+		$cleanup = wc_get_container()->get( ImportPlaceholders::class );
+
+		$next_cursor = $cleanup->cleanup_after_import( $cursor );
 
 		$response = array(
 			'position'            => null === $next_cursor ? 'done' : self::CLEANUP_POSITION_PREFIX . $next_cursor,
@@ -409,137 +359,95 @@ class WC_Product_CSV_Importer_Controller {
 
 		if ( null === $next_cursor ) {
 			$response['url'] = add_query_arg( array( '_wpnonce' => wp_create_nonce( 'woocommerce-csv-importer' ) ), admin_url( 'edit.php?post_type=product&page=product_importer&step=done' ) );
+			$import_lock->release();
 		}
 
-		wp_send_json_success( $response );
+		return $response;
 	}
 
 	/**
-	 * Release temporary products a cleanup request claimed but did not live to delete.
+	 * Resume the import lock the first batch of this run took, so a run that lost it stops.
 	 *
-	 * A fatal inside the delete lifecycle leaves the claimed status behind, and the importer only
-	 * recognises a placeholder by the status it was created with, so the CSV row owning that SKU
-	 * would be skipped as an existing product. Healing at the start of a run keeps that contained.
+	 * @throws \Exception When another import has taken the lock over.
+	 * @return ProductImportLock
 	 */
-	private static function release_stranded_cleanup_claims(): void {
-		global $wpdb;
+	private static function resume_import_lock(): ProductImportLock {
+		$import_lock = wc_get_container()->get( ProductImportLock::class );
+		$token       = isset( $_POST['lock'] ) ? wc_clean( wp_unslash( $_POST['lock'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- dispatch_ajax() checks the nonce.
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$post_ids = $wpdb->get_col(
-			$wpdb->prepare(
-				"SELECT ID FROM {$wpdb->posts} WHERE post_type IN ( 'product', 'product_variation' ) AND post_status = %s",
-				self::CLEANUP_CLAIMED_STATUS
-			)
-		);
-
-		if ( ! $post_ids ) {
-			return;
+		if ( ! is_string( $token ) || ! $import_lock->resume( $token ) ) {
+			throw self::get_lock_lost_exception();
 		}
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->query(
-			$wpdb->prepare(
-				"UPDATE {$wpdb->posts} SET post_status = %s WHERE post_type IN ( 'product', 'product_variation' ) AND post_status = %s",
-				self::CLEANUP_PLACEHOLDER_STATUS,
-				self::CLEANUP_CLAIMED_STATUS
-			)
-		);
-
-		wp_cache_delete_multiple( array_map( 'absint', $post_ids ), 'posts' );
+		return $import_lock;
 	}
 
 	/**
-	 * Remove temporary mappings between CSV IDs and imported products.
+	 * Get the error a run reports once another import has taken its lock over.
 	 *
-	 * The last import batch clears them so a run abandoned during cleanup leaves none behind.
-	 * Markers from a run abandoned earlier are kept so a retry of the same file skips rows already imported.
-	 * Concurrent imports are unsupported: markers and placeholder cleanup are shared site-wide.
+	 * @return \Exception
 	 */
-	private static function delete_original_id_markers(): void {
-		global $wpdb;
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- The importer requires one uncached cleanup of its temporary mapping markers.
-		$wpdb->delete( $wpdb->postmeta, array( 'meta_key' => '_original_id' ) );
-	}
-
-	/**
-	 * Claim one importer placeholder and delete it only if the claim succeeded.
-	 *
-	 * Reading the status from the object cache cannot decide this: a process that completes a
-	 * placeholder does not invalidate this process's cache, so a published product would still
-	 * look like a placeholder and be force deleted. The guarded UPDATE makes the status check
-	 * atomic instead, the way ActionScheduler_DBStore::claim_actions() claims actions, and runs
-	 * per post so a placeholder completed while the batch is being deleted is still protected.
-	 *
-	 * @param int $post_id Candidate post ID.
-	 */
-	private static function delete_claimed_placeholder( int $post_id ): void {
-		global $wpdb;
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$wpdb->query(
-			$wpdb->prepare(
-				"UPDATE {$wpdb->posts} SET post_status = %s WHERE ID = %d AND post_type IN ( 'product', 'product_variation' ) AND post_status IN ( %s, %s )",
-				self::CLEANUP_CLAIMED_STATUS,
-				$post_id,
-				self::CLEANUP_PLACEHOLDER_STATUS,
-				self::CLEANUP_CLAIMED_STATUS
-			)
-		);
-
-		// The claim wrote the row behind the object cache's back, so read it back from the database.
-		wp_cache_delete( $post_id, 'posts' );
-
-		$post = get_post( $post_id );
-
-		if ( ! $post || self::CLEANUP_CLAIMED_STATUS !== $post->post_status ) {
-			return;
-		}
-
-		try {
-			wp_delete_post( $post_id, true );
-		} finally {
-			// Release the claim if the post outlived the delete lifecycle, so it stays a placeholder for the next run.
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			$released = $wpdb->query(
-				$wpdb->prepare(
-					"UPDATE {$wpdb->posts} SET post_status = %s WHERE ID = %d AND post_status = %s",
-					self::CLEANUP_PLACEHOLDER_STATUS,
-					$post_id,
-					self::CLEANUP_CLAIMED_STATUS
-				)
-			);
-
-			if ( $released ) {
-				wp_cache_delete( $post_id, 'posts' );
-			}
-		}
+	private static function get_lock_lost_exception(): \Exception {
+		return new \Exception( esc_html__( 'This import was stopped because another product import took over. Please start the import again.', 'woocommerce' ) );
 	}
 
 	/**
 	 * Processes AJAX requests related to a product CSV import.
 	 *
 	 * @since 9.3.0
+	 *
+	 * @throws \Exception Caught internally and reported via `wp_send_json_error()`, so it never escapes this method.
+	 * @throws \Throwable PHP errors are rethrown after the request releases the run's lock.
 	 */
 	public static function dispatch_ajax() {
 		check_ajax_referer( 'wc-product-import', 'security' );
+
+		$run_lock = null;
 
 		try {
 			$position = wc_clean( wp_unslash( $_POST['position'] ?? '' ) );
 
 			// Cleanup runs in requests of its own so it cannot time out behind the last import batch.
 			if ( is_string( $position ) && preg_match( '/^' . preg_quote( self::CLEANUP_POSITION_PREFIX, '/' ) . '(\\d+)$/', $position, $matches ) ) {
-				self::dispatch_ajax_cleanup( (int) $matches[1] );
+				$run_lock = self::resume_import_lock();
+				$response = self::dispatch_ajax_cleanup( $run_lock, (int) $matches[1] );
+				$run_lock = null;
 
-				return;
+				wp_send_json_success( $response );
 			}
 
 			$file = wc_clean( wp_unslash( $_POST['file'] ?? '' ) ); // PHPCS: input var ok.
 			self::validate_file_path( $file );
 
+			$start_pos   = absint( $position );
+			$import_lock = 0 === $start_pos ? wc_get_container()->get( ProductImportLock::class ) : self::resume_import_lock();
+
+			// Cleanup is site-wide, so the whole import, including this first batch, needs the lock held.
+			if ( 0 === $start_pos && ! $import_lock->acquire( ProductImportLock::HOLDER_ADMIN ) ) {
+				// Round up, so a retry at the stated time never finds the lock still held.
+				$minutes = max( 1, (int) ceil( ( $import_lock->get_seconds_until_takeover( ProductImportLock::HOLDER_ADMIN ) ?? 0 ) / MINUTE_IN_SECONDS ) );
+
+				throw new \Exception(
+					esc_html(
+						sprintf(
+							/* translators: %d: Minutes until a stopped import's lock can be taken over. */
+							_n(
+								'Another product import is running. Wait for it to finish, or if it has stopped, try again in %d minute.',
+								'Another product import is running. Wait for it to finish, or if it has stopped, try again in %d minutes.',
+								$minutes,
+								'woocommerce'
+							),
+							$minutes
+						)
+					)
+				);
+			}
+
+			$run_lock = $import_lock;
+
 			$params = array(
 				'delimiter'          => ! empty( $_POST['delimiter'] ) ? wc_clean( wp_unslash( $_POST['delimiter'] ) ) : ',', // PHPCS: input var ok.
-				'start_pos'          => absint( $position ),
+				'start_pos'          => $start_pos,
 				'mapping'            => isset( $_POST['mapping'] ) ? (array) wc_clean( wp_unslash( $_POST['mapping'] ) ) : array(), // PHPCS: input var ok.
 				'update_existing'    => isset( $_POST['update_existing'] ) ? (bool) $_POST['update_existing'] : false, // PHPCS: input var ok.
 				'character_encoding' => isset( $_POST['character_encoding'] ) ? wc_clean( wp_unslash( $_POST['character_encoding'] ) ) : '',
@@ -555,7 +463,7 @@ class WC_Product_CSV_Importer_Controller {
 				'parse'              => true,
 			);
 
-			// Log failures.
+			// Load the import log from earlier batches.
 			if ( 0 !== $params['start_pos'] ) {
 				$error_log = array_filter( (array) get_user_option( 'product_import_error_log' ) );
 			} else {
@@ -563,18 +471,31 @@ class WC_Product_CSV_Importer_Controller {
 			}
 
 			if ( 0 === $params['start_pos'] ) {
-				self::release_stranded_cleanup_claims();
+				wc_get_container()->get( ImportPlaceholders::class )->release_stranded_cleanup_claims();
 			}
 
 			include_once WC_ABSPATH . 'includes/import/class-wc-product-csv-importer.php';
 
-			$importer         = self::get_importer( $file, $params );
-			$results          = $importer->import();
+			$importer     = self::get_importer( $file, $params );
+			$refresh_lock = static function () use ( $import_lock ): void {
+				if ( ! $import_lock->refresh_if_due() ) {
+					throw self::get_lock_lost_exception();
+				}
+			};
+
+			add_action( 'woocommerce_product_import_before_import', $refresh_lock );
+
+			try {
+				$results = $importer->import();
+			} finally {
+				remove_action( 'woocommerce_product_import_before_import', $refresh_lock );
+			}
+
 			$percent_complete = $importer->get_percent_complete();
-			$error_log        = array_merge( $error_log, $results['failed'], $results['skipped'] );
+			$error_log        = array_merge( $error_log, $results['failed'], $results['skipped'], $results['warnings'] ?? array() );
 
 			if ( 100 === $percent_complete ) {
-				self::delete_original_id_markers();
+				wc_get_container()->get( ImportPlaceholders::class )->delete_original_id_markers();
 			}
 
 			update_user_option( get_current_user_id(), 'product_import_error_log', $error_log );
@@ -582,8 +503,12 @@ class WC_Product_CSV_Importer_Controller {
 			// The last row hands over to the cleanup phase rather than running it in this request.
 			$next_position = 100 === $percent_complete ? self::CLEANUP_POSITION_PREFIX . '0' : $importer->get_file_position();
 
+			// The batch succeeded, so the run keeps its lock for the next request.
+			$run_lock = null;
+
 			wp_send_json_success(
 				array(
+					'lock'                => $import_lock->get_token(),
 					'position'            => $next_position,
 					'percentage'          => $percent_complete,
 					'imported'            => is_countable( $results['imported'] ) ? count( $results['imported'] ) : 0,
@@ -593,8 +518,18 @@ class WC_Product_CSV_Importer_Controller {
 					'skipped'             => is_countable( $results['skipped'] ) ? count( $results['skipped'] ) : 0,
 				)
 			);
-		} catch ( \Exception $e ) {
-			wp_send_json_error( array( 'message' => $e->getMessage() ) );
+		} catch ( \Throwable $e ) {
+			// The import screen stops on an error, so nothing else would release the run's lock.
+			if ( null !== $run_lock ) {
+				$run_lock->release();
+			}
+
+			if ( ! $e instanceof \Exception ) {
+				throw $e;
+			}
+
+			// Exception messages are HTML-escaped, and the import screen renders this one as plain text.
+			wp_send_json_error( array( 'message' => wp_specialchars_decode( $e->getMessage(), ENT_QUOTES ) ) );
 		}
 	}
 
@@ -637,10 +572,13 @@ class WC_Product_CSV_Importer_Controller {
 	public function handle_upload() {
 		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce already verified in WC_Product_CSV_Importer_Controller::upload_form_handler()
 		$file_url = isset( $_POST['file_url'] ) ? wc_clean( wp_unslash( $_POST['file_url'] ) ) : '';
+		if ( ! is_string( $file_url ) ) {
+			$file_url = '';
+		}
 
 		try {
 			if ( ! empty( $file_url ) ) {
-				$path = ABSPATH . $file_url;
+				$path = FilesystemUtil::resolve_upload_file_path( $file_url );
 				self::validate_file_path( $path );
 			} else {
 				$csv_import_util = wc_get_container()->get( Automattic\WooCommerce\Internal\Admin\ImportExport\CSVUploadHelper::class );
@@ -778,6 +716,8 @@ class WC_Product_CSV_Importer_Controller {
 			__( 'ID', 'woocommerce' )                      => 'id',
 			__( 'Type', 'woocommerce' )                    => 'type',
 			__( 'SKU', 'woocommerce' )                     => 'sku',
+			__( 'GTIN, UPC, EAN, or ISBN', 'woocommerce' ) => 'global_unique_id',
+			__( 'MPN', 'woocommerce' )                     => 'mpn',
 			__( 'Name', 'woocommerce' )                    => 'name',
 			__( 'Published', 'woocommerce' )               => 'published',
 			__( 'Is featured?', 'woocommerce' )            => 'featured',
@@ -818,6 +758,9 @@ class WC_Product_CSV_Importer_Controller {
 			__( 'External URL', 'woocommerce' )            => 'product_url',
 			__( 'Button text', 'woocommerce' )             => 'button_text',
 			__( 'Position', 'woocommerce' )                => 'menu_order',
+			__( 'Commodity code (HS code)', 'woocommerce' ) => 'customs_commodity_code',
+			__( 'Country of origin', 'woocommerce' )       => 'customs_country_of_origin',
+			__( 'Customs description', 'woocommerce' )     => 'customs_description',
 		);
 
 		if ( wc_get_container()->get( CostOfGoodsSoldController::class )->feature_is_enabled() ) {
@@ -957,6 +900,7 @@ class WC_Product_CSV_Importer_Controller {
 			'type'               => __( 'Type', 'woocommerce' ),
 			'sku'                => __( 'SKU', 'woocommerce' ),
 			'global_unique_id'   => __( 'GTIN, UPC, EAN, or ISBN', 'woocommerce' ),
+			'mpn'                => __( 'MPN', 'woocommerce' ),
 			'name'               => __( 'Name', 'woocommerce' ),
 			'published'          => __( 'Published', 'woocommerce' ),
 			'featured'           => __( 'Is featured?', 'woocommerce' ),
@@ -1033,6 +977,10 @@ class WC_Product_CSV_Importer_Controller {
 			'meta:' . $meta      => __( 'Import as meta data', 'woocommerce' ),
 			'menu_order'         => __( 'Position', 'woocommerce' ),
 		);
+
+		$options['customs_commodity_code']    = __( 'Commodity code (HS code)', 'woocommerce' );
+		$options['customs_country_of_origin'] = __( 'Country of origin', 'woocommerce' );
+		$options['customs_description']       = __( 'Customs description', 'woocommerce' );
 
 		if ( wc_get_container()->get( CostOfGoodsSoldController::class )->feature_is_enabled() ) {
 			$options['cogs_value'] = __( 'Cost of goods', 'woocommerce' );

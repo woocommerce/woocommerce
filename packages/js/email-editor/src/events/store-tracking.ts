@@ -4,11 +4,16 @@
 import { use, select } from '@wordpress/data';
 import { store as preferencesStore } from '@wordpress/preferences';
 import { store as editorStore } from '@wordpress/editor';
+import { store as blockEditorStore } from '@wordpress/block-editor';
+import {
+	isUnmodifiedDefaultBlock,
+	type BlockInstance,
+} from '@wordpress/blocks';
 import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import { recordEvent, isEventTrackingEnabled } from '.';
+import { recordEvent, isEventTrackingEnabled } from './event-pipeline';
 
 /**
  * Handler functions for tracking individual events recorder by the listening to store actions.
@@ -35,21 +40,30 @@ const trackSetPreference = ( scope, name, value ) => {
 	}
 };
 
-const trackBlockAndPatternInsertion = ( ...args ) => {
-	const inserterPanelOpened = select( editorStore ).isInserterOpened();
-	const insQuickInsertOpened = !! document.getElementsByClassName(
-		'block-editor-inserter__quick-inserter'
-	).length;
-
-	// We are a bit guessing here that user uses inserter panel when it is opened
-	let source = 'other_inserter';
-	if ( inserterPanelOpened ) {
-		source = 'inserter_sidebar';
-	} else if ( insQuickInsertOpened ) {
-		source = 'quick_inserter';
+// We are a bit guessing here that user uses the inserter that is opened.
+const getOpenedInserter = () => {
+	if ( select( editorStore ).isInserterOpened() ) {
+		return 'inserter_sidebar';
 	}
+	if (
+		document.getElementsByClassName(
+			'block-editor-inserter__quick-inserter'
+		).length
+	) {
+		return 'quick_inserter';
+	}
+	return null;
+};
+
+// Inserter search and the pattern explorer pass the bare pattern name instead of `{ patternName }` before Gutenberg #86745.
+const getPatternName = (
+	meta: string | { patternName?: string } | null | undefined
+) => ( typeof meta === 'string' ? meta : meta?.patternName );
+
+const trackBlockAndPatternInsertion = ( ...args ) => {
+	const source = getOpenedInserter() ?? 'other_inserter';
 	const blockData = args[ 0 ];
-	const meta = args[ 5 ];
+	const patternName = getPatternName( args[ 5 ] );
 
 	// Single block insertion
 	if (
@@ -62,9 +76,74 @@ const trackBlockAndPatternInsertion = ( ...args ) => {
 	}
 
 	// Patter inserted
-	if ( Array.isArray( blockData ) && meta && meta.patternName ) {
+	if ( Array.isArray( blockData ) && patternName ) {
 		recordEvent( `${ source }_library_pattern_selected`, {
-			patternName: meta.patternName,
+			patternName,
+		} );
+	}
+};
+
+// The types miss the `role` argument. With 'content', an empty paragraph that only has styles set still counts, as in Gutenberg's inserter.
+const isUnmodifiedDefaultBlockWithRole = isUnmodifiedDefaultBlock as (
+	block: Pick< BlockInstance, 'name' | 'attributes' >,
+	role?: string
+) => boolean;
+
+/**
+ * Gutenberg replaces the selected block, instead of inserting after it, when the inserter
+ * adds to an empty paragraph and when a block is picked from the "/" list.
+ * Other replaces (transforms, pastes) are not inserts and return null.
+ */
+const getReplacingInserter = (
+	clientIds: string | string[],
+	initialPosition?: number | null
+) => {
+	const ids = Array.isArray( clientIds ) ? clientIds : [ clientIds ];
+	const { getBlock, getSelectedBlockClientId } = select( blockEditorStore );
+	if ( ids.length !== 1 || ids[ 0 ] !== getSelectedBlockClientId() ) {
+		return null;
+	}
+	if (
+		document.getElementsByClassName( 'block-editor-autocompleters__block' )
+			.length
+	) {
+		return 'slash_inserter';
+	}
+	// Pastes into an empty paragraph replace it with caret position -1; the inserter never passes -1.
+	if ( initialPosition === -1 ) {
+		return null;
+	}
+	const inserter = getOpenedInserter();
+	const block = getBlock( ids[ 0 ] );
+	return inserter &&
+		block &&
+		isUnmodifiedDefaultBlockWithRole( block, 'content' )
+		? inserter
+		: null;
+};
+
+const trackBlockAndPatternReplacement = (
+	clientIds: string | string[],
+	blocks: BlockInstance | BlockInstance[],
+	_indexToSelect?: number | null,
+	initialPosition?: number | null,
+	meta?: string | { patternName?: string }
+) => {
+	const source = getReplacingInserter( clientIds, initialPosition );
+	if ( ! source ) {
+		return;
+	}
+	const patternName = getPatternName( meta );
+	if ( patternName ) {
+		recordEvent( `${ source }_library_pattern_selected`, {
+			patternName,
+		} );
+		return;
+	}
+	const replacement = Array.isArray( blocks ) ? blocks : [ blocks ];
+	if ( replacement.length === 1 ) {
+		recordEvent( `${ source }_library_block_selected`, {
+			blockName: replacement[ 0 ].name,
 		} );
 	}
 };
@@ -75,7 +154,6 @@ const trackSetRenderingMode = ( renderingMode: string ) => {
 		return;
 	}
 	const isPreviewDropdownOpened = !! document.querySelector(
-		// eslint-disable-next-line @wordpress/i18n-text-domain
 		`[aria-label="${ __( 'View options' ) }"]`
 	);
 	// We want to track the event only from the dropdown.
@@ -99,6 +177,7 @@ const TRACKED_STORE_EVENTS = {
 	'core/block-editor': {
 		insertBlock: trackBlockAndPatternInsertion,
 		insertBlocks: trackBlockAndPatternInsertion,
+		replaceBlocks: trackBlockAndPatternReplacement,
 	},
 	'core/preferences': {
 		set: trackSetPreference,

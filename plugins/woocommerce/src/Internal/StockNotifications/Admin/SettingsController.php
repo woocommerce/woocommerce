@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\Internal\StockNotifications\Admin;
 
 use Automattic\WooCommerce\Internal\StockNotifications\Config;
 use Automattic\WooCommerce\Internal\StockNotifications\Frontend\MyAccountEndpoint;
+use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
 
 /**
  * Settings controller for Customer Stock Notifications.
@@ -17,14 +18,10 @@ class SettingsController {
 	 */
 	public function __construct() {
 
-		// Add a 'Customer stock notifications' section to Products settings.
-		add_filter( 'woocommerce_get_sections_products', array( $this, 'add_customer_stock_notifications_section' ), 100, 1 );
-
-		// Add the Customer Stock Notifications settings.
-		add_filter( 'woocommerce_get_settings_products', array( $this, 'add_customer_stock_notifications_settings' ), 100, 2 );
-
 		// Add the My Account endpoint setting to the Advanced tab.
 		add_filter( 'woocommerce_get_settings_advanced', array( $this, 'add_my_account_endpoint_setting' ), 100, 2 );
+
+		add_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_customer_stock_notifications_unverified_deletions_days_threshold', array( $this, 'sanitize_unverified_deletion_days_threshold' ) );
 
 		// The product edit hooks stay admin-only: process_product_object() reads $_POST and
 		// checks an admin nonce, so it must not run for cron or CLI code that fires the hook.
@@ -97,50 +94,19 @@ class SettingsController {
 	}
 
 	/**
-	 * Add a 'Customer stock notifications' section to Products settings.
+	 * Get the stock notifications section shown under Settings > Products > Inventory.
 	 *
-	 * @param array $sections Products settings sections.
-	 * @return array New Products settings sections.
-	 */
-	public function add_customer_stock_notifications_section( $sections ) {
-		if ( ! is_array( $sections ) ) {
-			return $sections;
-		}
-
-		$section_title = __( 'Customer stock notifications', 'woocommerce' );
-
-		// Add 'Customer stock notifications' section to the Products tab, after Inventory.
-		$inventory_index = array_search( 'inventory', array_keys( $sections ), true );
-		if ( false !== $inventory_index ) {
-			$sections = array_slice( $sections, 0, $inventory_index + 1, true ) +
-				array( 'customer_stock_notifications' => $section_title ) +
-				array_slice( $sections, $inventory_index + 1, null, true );
-		} else {
-			$sections['customer_stock_notifications'] = $section_title;
-		}
-
-		return $sections;
-	}
-
-	/**
-	 * Add the Customer Stock Notifications settings.
+	 * Static because the Inventory section lists them whether or not the feature is enabled,
+	 * while this controller only loads with the feature.
 	 *
-	 * @param array  $settings Original settings.
-	 * @param string $section_id Settings section identifier.
-	 * @return array New settings.
+	 * @return array
 	 */
-	public function add_customer_stock_notifications_settings( $settings, $section_id ) {
-
-		if ( ! is_array( $settings ) ) {
-			return $settings;
-		}
-
-		if ( 'customer_stock_notifications' !== $section_id ) {
-			return $settings;
-		}
-
+	public static function get_inventory_settings(): array {
 		/**
 		 * Filter the Customer Stock Notifications settings.
+		 *
+		 * Since 11.5.0 the section is listed under Products > Inventory, whether or not the feature
+		 * is enabled, and starts with the enable checkbox.
 		 *
 		 * @since 10.2.0
 		 *
@@ -149,45 +115,62 @@ class SettingsController {
 		$stock_notification_settings = apply_filters(
 			'woocommerce_customer_stock_notifications_settings',
 			array(
-
 				array(
-					'title' => __( 'Customer stock notifications', 'woocommerce' ),
+					'title' => __( 'Back in stock notifications', 'woocommerce' ),
 					'type'  => 'title',
 					'desc'  => '',
 					'id'    => 'product_customer_stock_notifications_options',
 				),
 
 				array(
-					'title'   => __( 'Allow sign-ups', 'woocommerce' ),
-					'desc'    => __( 'Let customers sign up to be notified when products in your store are restocked.', 'woocommerce' ),
-					'id'      => 'woocommerce_customer_stock_notifications_allow_signups',
-					'default' => 'no',
-					'type'    => 'checkbox',
+					'title'             => __( 'Enable notifications', 'woocommerce' ),
+					'desc'              => __( 'Enable back in stock notifications', 'woocommerce' ),
+					'id'                => StockNotifications::ENABLE_OPTION_NAME,
+					'default'           => 'no',
+					'type'              => 'checkbox',
+					// Left unsaved on install so the new-install defaults and the 11.5.0 update can tell an unset option from a chosen one.
+					'skip_initial_save' => true,
 				),
 
 				array(
-					'title'   => __( 'Require double opt-in to sign up', 'woocommerce' ),
-					'desc'    => __( 'To complete the sign-up process, customers must follow a verification link sent to their e-mail after submitting the sign-up form.', 'woocommerce' ),
-					'id'      => 'woocommerce_customer_stock_notifications_require_double_opt_in',
-					'default' => 'no',
-					'type'    => 'checkbox',
+					'title'             => __( 'Allow sign-ups', 'woocommerce' ),
+					'desc'              => __( 'Let customers sign up to be notified when products in your store are restocked.', 'woocommerce' ),
+					'id'                => 'woocommerce_customer_stock_notifications_allow_signups',
+					'default'           => 'no',
+					'type'              => 'checkbox',
+					'skip_initial_save' => true,
 				),
 
 				array(
-					'title'   => __( 'Delete unverified notification sign-ups after (in days)', 'woocommerce' ),
-					'desc'    => __( 'Controls how long the plugin will store unverified notification sign-ups in the database. Enter zero, or leave this field empty if you would like to store expired sign-up requests indefinitey.', 'woocommerce' ),
-					'id'      => 'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold',
-					'default' => Config::get_unverified_deletion_days_threshold(),
-					'type'    => 'number',
+					'title'             => __( 'Require double opt-in to sign up', 'woocommerce' ),
+					'desc'              => __( 'To complete the sign-up process, customers must follow a verification link sent to their email after submitting the sign-up form.', 'woocommerce' ),
+					'id'                => 'woocommerce_customer_stock_notifications_require_double_opt_in',
+					'default'           => 'yes',
+					'type'              => 'checkbox',
+					'skip_initial_save' => true,
 				),
 
 				array(
-					'title'    => __( 'Guest sign-up', 'woocommerce' ),
+					'title'             => __( 'Delete unverified sign-ups (days)', 'woocommerce' ),
+					'desc'              => __( 'Delete sign-ups that are not verified within x days. Leave blank or enter 0 to keep them.', 'woocommerce' ),
+					'id'                => 'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold',
+					'default'           => Config::get_unverified_deletion_days_threshold(),
+					'value'             => Config::get_unverified_deletion_days_threshold(),
+					'type'              => 'number',
+					'custom_attributes' => array(
+						'min'  => 0,
+						'step' => 1,
+					),
+					'css'               => 'width: 80px;',
+				),
+
+				array(
+					'title'    => __( 'Require login', 'woocommerce' ),
 					'desc'     => __( 'Customers must be logged in to sign up for stock notifications.', 'woocommerce' ),
 					'id'       => 'woocommerce_customer_stock_notifications_require_account',
 					'default'  => 'no',
 					'type'     => 'checkbox',
-					'desc_tip' => __( 'When enabled, guests will be redirected to a login page to complete the sign-up process.', 'woocommerce' ),
+					'desc_tip' => __( 'When enabled, guests see a login prompt instead of the sign-up form.', 'woocommerce' ),
 				),
 
 				array(
@@ -197,9 +180,68 @@ class SettingsController {
 			)
 		);
 
-		$settings = array_merge( $settings, $stock_notification_settings );
+		if ( ! is_array( $stock_notification_settings ) ) {
+			return array();
+		}
 
+		// Tag the sub-settings so the Inventory section script shows them only while the feature is enabled.
+		return array_map(
+			function ( $setting ) {
+				if ( is_array( $setting ) && StockNotifications::ENABLE_OPTION_NAME !== ( $setting['id'] ?? '' ) ) {
+					$setting['class'] = trim( ( $setting['class'] ?? '' ) . ' stock_notifications_field' );
+				}
+				return $setting;
+			},
+			$stock_notification_settings
+		);
+	}
+
+	/**
+	 * Add a 'Customer stock notifications' section to Products settings.
+	 *
+	 * @deprecated 11.5.0 The settings moved to Products > Inventory, so there is no section to add.
+	 *
+	 * @param array $sections Products settings sections.
+	 * @return array Products settings sections, unchanged.
+	 */
+	public function add_customer_stock_notifications_section( $sections ) {
+		wc_deprecated_function( __METHOD__, '11.5.0' );
+		return $sections;
+	}
+
+	/**
+	 * Add the Customer Stock Notifications settings.
+	 *
+	 * @deprecated 11.5.0 Use SettingsController::get_inventory_settings() instead.
+	 *
+	 * @param array  $settings Original settings.
+	 * @param string $section_id Settings section identifier.
+	 * @return array Original settings, unchanged.
+	 */
+	public function add_customer_stock_notifications_settings( $settings, $section_id ) {
+		wc_deprecated_function( __METHOD__, '11.5.0', __CLASS__ . '::get_inventory_settings()' );
+		unset( $section_id ); // Kept for the original signature.
 		return $settings;
+	}
+
+	/**
+	 * Store negative values of the unverified sign-up deletion threshold as 0, which turns the cleanup off.
+	 *
+	 * An empty value is kept as is, since it also means off.
+	 *
+	 * @internal
+	 *
+	 * @since 11.3.0
+	 *
+	 * @param mixed $value The value about to be saved.
+	 * @return mixed
+	 */
+	public function sanitize_unverified_deletion_days_threshold( $value ) {
+		if ( null === $value || '' === $value ) {
+			return $value;
+		}
+
+		return max( 0, (int) $value );
 	}
 
 	/**
@@ -208,18 +250,18 @@ class SettingsController {
 	 * @return void
 	 */
 	public function output_admin_notices() {
-		// Only show notices on the Customer Stock Notifications settings page.
+		// Only show notices on the Inventory settings page, where the stock notifications settings live.
 		$screen = get_current_screen();
-		if ( ! $screen || 'woocommerce_page_wc-settings' !== $screen->id || ! isset( $_GET['section'] ) || 'customer_stock_notifications' !== $_GET['section'] ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( ! $screen || 'woocommerce_page_wc-settings' !== $screen->id || ! isset( $_GET['section'] ) || 'inventory' !== $_GET['section'] ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			return;
 		}
 
 		if ( 'yes' === get_option( 'woocommerce_hide_out_of_stock_items' ) && Config::allows_signups() ) {
 			wp_admin_notice(
 				sprintf(
-					/* translators: %s settings page link */
-					__( 'WooCommerce is currently <a href="%s">configured</a> to hide out-of-stock products from your catalog. Customers will not be able sign up for back-in-stock notifications while this option is enabled.', 'woocommerce' ),
-					esc_url( admin_url( 'admin.php?page=wc-settings&tab=products&section=inventory' ) )
+					/* translators: %s: "Out of stock visibility" setting name. */
+					__( 'Customers can\'t sign up for back in stock notifications while "%s" hides out of stock products from your catalog.', 'woocommerce' ),
+					__( 'Out of stock visibility', 'woocommerce' )
 				),
 				array(
 					'id'          => 'message',
@@ -276,6 +318,11 @@ class SettingsController {
 	 */
 	public static function process_product_object( $product ) {
 
+		// Without the nonce field the checkbox was not rendered, so there is nothing to save.
+		if ( ! isset( $_POST['customer_stock_notifications_edit_product_security'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Only checks presence; the nonce is verified before saving.
+			return;
+		}
+
 		if ( ! Config::allows_signups() ) {
 			return;
 		}
@@ -289,8 +336,8 @@ class SettingsController {
 		}
 
 		$posted_is_enabled = isset( $_POST[ Config::get_product_signups_meta_key() ] );
-		$current_value     = $product->get_meta( Config::get_product_signups_meta_key() );
-		if ( ( $posted_is_enabled && 'no' === $current_value ) || ( ! $posted_is_enabled && 'yes' === $current_value ) ) {
+		$current_enabled   = 'no' !== $product->get_meta( Config::get_product_signups_meta_key() );
+		if ( $posted_is_enabled !== $current_enabled ) {
 			check_admin_referer( 'woocommerce-customer-stock-notifications-edit-product', 'customer_stock_notifications_edit_product_security' );
 
 			$product->update_meta_data( Config::get_product_signups_meta_key(), $posted_is_enabled ? 'yes' : 'no' );

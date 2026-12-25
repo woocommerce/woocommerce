@@ -206,7 +206,7 @@ class UI {
 				? $this->register->add_approved_directory( $url, $enabled )
 				: $this->register->update_approved_directory( $url_id, $url, $enabled );
 
-			if ( is_integer( $upserted ) ) {
+			if ( is_int( $upserted ) ) {
 				$redirect_url = add_query_arg( 'url', $upserted, $redirect_url );
 			}
 
@@ -456,7 +456,7 @@ class UI {
 	 */
 	private function security_check() {
 		if ( ! Users::is_site_administrator() || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_REQUEST['check'] ?? '' ) ), 'modify_approved_directories' ) ) {
-			wp_die( esc_html__( 'You do not have permission to modify the list of approved directories for product downloads.', 'woocommerce' ) );
+			wp_die( esc_html__( 'You do not have permission to modify the list of approved directories for product downloads.', 'woocommerce' ), 403 );
 		}
 	}
 }

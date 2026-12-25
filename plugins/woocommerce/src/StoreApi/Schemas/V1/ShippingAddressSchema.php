@@ -33,16 +33,17 @@ class ShippingAddressSchema extends AbstractAddressSchema {
 	 * @return array
 	 */
 	public function get_item_response( $address ) {
-		$validation_util = new ValidationUtils();
 		if ( ( $address instanceof \WC_Customer || $address instanceof \WC_Order ) ) {
 			$shipping_country = $address->get_shipping_country();
 			$shipping_state   = $address->get_shipping_state();
-
-			if ( ! $validation_util->validate_state( $shipping_state, $shipping_country ) ) {
-				$shipping_state = '';
+			if ( '' !== $shipping_state ) {
+				// Performance note: a shortcut to avoid loading states during validation (the guest customer's location by default falls back to the store location).
+				$base_location         = wc_get_base_location();
+				$matches_base_location = $shipping_country === $base_location['country'] && $shipping_state === $base_location['state'];
+				if ( ! $matches_base_location && ! ( new ValidationUtils() )->validate_state( $shipping_state, $shipping_country ) ) {
+					$shipping_state = '';
+				}
 			}
-
-			$additional_address_fields = $this->additional_fields_controller->get_all_fields_from_object( $address, 'shipping' );
 
 			$address_object = array_merge(
 				[
@@ -57,7 +58,7 @@ class ShippingAddressSchema extends AbstractAddressSchema {
 					'country'    => $shipping_country,
 					'phone'      => $address->get_shipping_phone(),
 				],
-				$additional_address_fields
+				$this->additional_fields_controller->get_all_fields_from_object( $address, 'shipping' )
 			);
 
 			// Add any missing keys from additional_fields_controller to the address response.
@@ -71,8 +72,10 @@ class ShippingAddressSchema extends AbstractAddressSchema {
 			foreach ( $address_object as $key => $value ) {
 				if ( isset( $this->get_properties()[ $key ]['type'] ) && 'boolean' === $this->get_properties()[ $key ]['type'] ) {
 					$address_object[ $key ] = (bool) $value;
-				} else {
+				} elseif ( $this->additional_fields_controller->is_field( $key ) ) {
 					$address_object[ $key ] = $this->prepare_html_response( $value );
+				} else {
+					$address_object[ $key ] = sanitize_text_field( $value );
 				}
 			}
 			return $address_object;

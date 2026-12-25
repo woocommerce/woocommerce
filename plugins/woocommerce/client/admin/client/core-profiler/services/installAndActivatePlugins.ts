@@ -137,8 +137,17 @@ export const pluginInstallerMachine = createMachine(
 				},
 				states: {
 					installer: {
-						initial: 'installing',
+						initial: 'checkQueue',
 						states: {
+							checkQueue: {
+								always: [
+									{
+										target: 'installing',
+										guard: 'hasPluginsToInstall',
+									},
+									{ target: '#installation-finished' },
+								],
+							},
 							installing: {
 								invoke: {
 									systemId: 'installPlugin',
@@ -246,7 +255,7 @@ export const pluginInstallerMachine = createMachine(
 								(
 									event as DoneActorEvent< InstallAndActivateSuccessResponse >
 								 ).output.data.install_time[
-									plugin.replace( ':alt', '' )
+									getPluginSlug( plugin )
 								] || 0,
 						},
 					];

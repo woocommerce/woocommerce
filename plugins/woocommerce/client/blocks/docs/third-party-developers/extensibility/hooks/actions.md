@@ -44,7 +44,6 @@
 - [woocommerce_store_api_cart_errors](#woocommerce_store_api_cart_errors)
 - [woocommerce_store_api_cart_select_shipping_rate](#woocommerce_store_api_cart_select_shipping_rate)
 - [woocommerce_store_api_cart_update_customer_from_request](#woocommerce_store_api_cart_update_customer_from_request)
-- [woocommerce_store_api_cart_update_order_from_request](#woocommerce_store_api_cart_update_order_from_request)
 - [woocommerce_store_api_checkout_order_created](#woocommerce_store_api_checkout_order_created)
 - [woocommerce_store_api_checkout_order_processed](#woocommerce_store_api_checkout_order_processed)
 - [woocommerce_store_api_checkout_update_customer_from_request](#woocommerce_store_api_checkout_update_customer_from_request)
@@ -808,29 +807,6 @@ do_action( 'woocommerce_store_api_cart_update_customer_from_request', \WC_Custom
 
 ---
 
-## woocommerce_store_api_cart_update_order_from_request
-
-
-Fires when the order is synced with cart data from a cart route.
-
-```php
-do_action( 'woocommerce_store_api_cart_update_order_from_request', \WC_Order $draft_order, \WC_Customer $customer, \WP_REST_Request $request )
-```
-
-### Parameters
-
-| Argument | Type | Description |
-| -------- | ---- | ----------- |
-| $draft_order | \WC_Order | Order object. |
-| $customer | \WC_Customer | Customer object. |
-| $request | \WP_REST_Request | Full details about the request. |
-
-### Source
-
-- [StoreApi/Routes/V1/AbstractCartRoute.php](../../../../../../src/StoreApi/Routes/V1/AbstractCartRoute.php)
-
----
-
 ## woocommerce_store_api_checkout_order_created
 
 
@@ -852,7 +828,7 @@ Use this hook for first-touch logic that should only run when the draft order is
 
 ### Source
 
-- [StoreApi/Routes/V1/Checkout.php](../../../../../../src/StoreApi/Routes/V1/Checkout.php)
+- [StoreApi/Utilities/ProcessCheckoutTrait.php](../../../../../../src/StoreApi/Utilities/ProcessCheckoutTrait.php)
 
 ---
 
@@ -901,8 +877,8 @@ add_action( 'woocommerce_store_api_checkout_order_processed', 'my_function_callb
 
 ### Source
 
+- [StoreApi/Utilities/ProcessCheckoutTrait.php](../../../../../../src/StoreApi/Utilities/ProcessCheckoutTrait.php)
 - [StoreApi/Routes/V1/CheckoutOrder.php](../../../../../../src/StoreApi/Routes/V1/CheckoutOrder.php)
-- [StoreApi/Routes/V1/Checkout.php](../../../../../../src/StoreApi/Routes/V1/Checkout.php)
 
 ---
 
@@ -924,8 +900,8 @@ do_action( 'woocommerce_store_api_checkout_update_customer_from_request', \WC_Cu
 
 ### Source
 
+- [StoreApi/Utilities/ProcessCheckoutTrait.php](../../../../../../src/StoreApi/Utilities/ProcessCheckoutTrait.php)
 - [StoreApi/Routes/V1/CheckoutOrder.php](../../../../../../src/StoreApi/Routes/V1/CheckoutOrder.php)
-- [StoreApi/Routes/V1/Checkout.php](../../../../../../src/StoreApi/Routes/V1/Checkout.php)
 
 ---
 
@@ -1012,7 +988,7 @@ This is similar to existing core hook woocommerce_checkout_update_order_meta. We
 
 ### Source
 
-- [StoreApi/Routes/V1/Checkout.php](../../../../../../src/StoreApi/Routes/V1/Checkout.php)
+- [StoreApi/Utilities/ProcessCheckoutTrait.php](../../../../../../src/StoreApi/Utilities/ProcessCheckoutTrait.php)
 
 ---
 

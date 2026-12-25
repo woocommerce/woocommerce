@@ -107,7 +107,7 @@ Screenshots of Redux Dev tool showing the data store before and after the setExt
 
 ### 4. Processing the Checkout POST Request
 
-To process the added field data, we'll need extend the Store API to tell it to expect additional data. See more details in the [Exposing your data in the Store API](https://github.com/woocommerce/woocommerce-blocks/blob/trunk/docs/third-party-developers/extensibility/rest-api/extend-store-api-add-data.md)
+To process the added field data, we'll need to extend the Store API to tell it to expect additional data. See more details in [Exposing your data in the Store API](./extend-store-api-add-data.md).
 
 #### Code Example
 

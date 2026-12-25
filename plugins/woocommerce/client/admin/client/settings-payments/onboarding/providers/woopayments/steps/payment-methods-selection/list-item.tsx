@@ -5,7 +5,8 @@ import { decodeEntities } from '@wordpress/html-entities';
 import { type RecommendedPaymentMethod } from '@woocommerce/data';
 import { ToggleControl } from '@wordpress/components';
 import { useRef } from '@wordpress/element';
-import { Notice } from '@wordpress/ui';
+import { __, _x, sprintf } from '@wordpress/i18n';
+import { Notice, Tooltip, VisuallyHidden } from '@wordpress/ui';
 
 /**
  * Internal dependencies
@@ -76,14 +77,61 @@ export const PaymentMethodListItem = ( {
 	// Prioritize the prop if provided, otherwise use the internal ref state.
 	const baseVisibility =
 		initialVisibilityStatus !== undefined
-			? initialVisibilityStatus ?? false
-			: shouldRenderInMainListRef.current ?? false;
+			? ( initialVisibilityStatus ?? false )
+			: ( shouldRenderInMainListRef.current ?? false );
 
 	const shouldRender = isExpanded || baseVisibility;
+	const isRequired = method.required ?? false;
+	const isAppleGoogle = method.id === 'apple_google';
 
 	if ( ! shouldRender ) {
 		return null;
 	}
+
+	const title = decodeEntities( method.title );
+
+	// Both the wrapper's name and the tooltip text. Screen readers reach the
+	// wrapper by Tab, away from the title, so it names the method.
+	const requiredLabel = isRequired
+		? sprintf(
+				/* translators: %s: Payment method name, e.g. "Credit/debit card". */
+				__( '%s is required and can’t be turned off.', 'woocommerce' ),
+				title
+			)
+		: '';
+
+	// The combined Apple Pay and Google Pay row toggles both methods at once.
+	const toggleLabel =
+		isAppleGoogle && method.extraTitle
+			? sprintf(
+					/* translators: 1: first payment method title, e.g. Apple Pay. 2: second payment method title, e.g. Google Pay. */
+					_x(
+						'%1$s and %2$s',
+						'two payment method names, used as a switch label for screen readers',
+						'woocommerce'
+					),
+					title,
+					decodeEntities( method.extraTitle )
+				)
+			: title;
+
+	const toggle = (
+		<ToggleControl
+			checked={ paymentMethodsState[ method.id ] ?? false }
+			onChange={ ( isChecked: boolean ) => {
+				setPaymentMethodsState( {
+					...paymentMethodsState,
+					[ method.id ]: isChecked,
+				} );
+			} }
+			disabled={ isRequired || isLoading }
+			label={
+				<VisuallyHidden render={ <span /> }>
+					{ toggleLabel }
+				</VisuallyHidden>
+			}
+		/>
+	);
 
 	return (
 		<div
@@ -93,7 +141,7 @@ export const PaymentMethodListItem = ( {
 		>
 			<div className="woocommerce-list__item-inner">
 				{ /* Default layout for regular payment methods */ }
-				{ method.id !== 'apple_google' && (
+				{ ! isAppleGoogle && (
 					<>
 						<div className="woocommerce-list__item-before">
 							<img
@@ -115,7 +163,7 @@ export const PaymentMethodListItem = ( {
 							</span>
 							<span
 								className="woocommerce-list__item-content"
-								// eslint-disable-next-line react/no-danger -- This string is sanitized by the PaymentGateway class.
+
 								dangerouslySetInnerHTML={ sanitizeHTML(
 									decodeEntities( method.description )
 								) }
@@ -124,7 +172,7 @@ export const PaymentMethodListItem = ( {
 					</>
 				) }
 				{ /* Special layout for "apple_google" payment methods */ }
-				{ method.id === 'apple_google' && (
+				{ isAppleGoogle && (
 					<div className="woocommerce-list__item-multi">
 						<div className="woocommerce-list__item-multi-row multi-row-space">
 							<div className="woocommerce-list__item-before">
@@ -147,7 +195,7 @@ export const PaymentMethodListItem = ( {
 								</span>
 								<span
 									className="woocommerce-list__item-content"
-									// eslint-disable-next-line react/no-danger -- This string is sanitized by the PaymentGateway class.
+
 									dangerouslySetInnerHTML={ sanitizeHTML(
 										decodeEntities( method.description )
 									) }
@@ -167,7 +215,7 @@ export const PaymentMethodListItem = ( {
 								</span>
 								<span
 									className="woocommerce-list__item-content"
-									// eslint-disable-next-line react/no-danger -- This string is sanitized by the PaymentGateway class.
+
 									dangerouslySetInnerHTML={ sanitizeHTML(
 										decodeEntities(
 											method.extraDescription ?? ''
@@ -180,21 +228,26 @@ export const PaymentMethodListItem = ( {
 				) }
 				<div className="woocommerce-list__item-after">
 					<div className="woocommerce-list__item-after__actions wc-settings-prevent-change-event">
-						<ToggleControl
-							checked={
-								paymentMethodsState[ method.id ] ?? false
-							}
-							onChange={ ( isChecked: boolean ) => {
-								setPaymentMethodsState( {
-									...paymentMethodsState,
-									[ method.id ]: isChecked,
-								} );
-							} }
-							disabled={
-								( method.required ?? false ) || isLoading
-							}
-							label=""
-						/>
+						{ isRequired ? (
+							<Tooltip.Root>
+								{ /* The disabled toggle can't take hover or focus, so the wrapper does. */ }
+								<Tooltip.Trigger
+									render={
+										<span
+											className="woocommerce-list__item-required-toggle"
+											role="group"
+										/>
+									}
+									tabIndex={ 0 }
+									aria-label={ requiredLabel }
+								>
+									{ toggle }
+								</Tooltip.Trigger>
+								<Tooltip.Popup>{ requiredLabel }</Tooltip.Popup>
+							</Tooltip.Root>
+						) : (
+							toggle
+						) }
 					</div>
 				</div>
 			</div>

@@ -9,7 +9,6 @@ use _WP_Dependency;
 use Automattic\WooCommerce\Admin\Features\Features;
 use Automattic\WooCommerce\Admin\PageController;
 use Automattic\WooCommerce\Internal\Admin\Loader;
-use Automattic\WooCommerce\Internal\Admin\Settings\SettingsUIRequestContext;
 
 /**
  * WCAdminAssets Class.
@@ -48,6 +47,7 @@ class WCAdminAssets {
 	public function __construct() {
 		Features::get_instance();
 		add_action( 'admin_enqueue_scripts', array( $this, 'register_scripts' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'register_deprecated_scripts_and_styles' ) );
 
 		add_action( 'admin_enqueue_scripts', array( $this, 'inject_wc_settings_dependencies' ), 14 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ), 15 );
@@ -61,6 +61,16 @@ class WCAdminAssets {
 	 */
 	public static function get_path( $ext ) {
 		return ( $ext === 'css' ) ? WC_ADMIN_DIST_CSS_FOLDER : WC_ADMIN_DIST_JS_FOLDER;
+	}
+
+	/**
+	 * Registers deprecated scripts and styles.
+	 *
+	 * @return void
+	 */
+	public static function register_deprecated_scripts_and_styles() {
+		// phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion
+		wp_register_style( 'wc-admin-layout', false );
 	}
 
 	/**
@@ -253,10 +263,8 @@ class WCAdminAssets {
 		wp_enqueue_style( 'wc-onboarding' );
 
 		if ( PageController::is_settings_page() ) {
-			$settings_ui_dependencies = $this->get_settings_ui_script_dependencies();
-			$this->register_script( 'wp-admin-scripts', 'settings-embed', true, $settings_ui_dependencies );
-			$this->register_style( 'settings-embed', 'style', array( 'wp-components' ) );
-			$this->enqueue_settings_ui_style( $settings_ui_dependencies );
+			$this->register_script( 'wp-admin-scripts', 'settings-embed', true );
+			$this->register_style( 'settings-embed', 'style', array( 'wp-components', $this->get_design_tokens_handle() ) );
 		}
 
 		// Preload our assets.
@@ -318,7 +326,6 @@ class WCAdminAssets {
 			'wc-store-data',
 			'wc-currency',
 			'wc-navigation',
-			'wc-settings-ui',
 			'wc-remote-logging',
 			'wc-sanitize',
 		);
@@ -336,7 +343,6 @@ class WCAdminAssets {
 			'wc-customer-effort-score',
 			'wc-experimental',
 			'wc-navigation',
-			'wc-settings-ui',
 			WC_ADMIN_APP,
 		);
 
@@ -378,11 +384,12 @@ class WCAdminAssets {
 			}
 		}
 
+		// The Settings UI was removed in 11.5.0. Extensions still list its handles as dependencies, so they stay registered without a file.
+		wp_register_script( 'wc-settings-ui', false, array(), WC_VERSION, true );
+		wp_register_style( 'wc-settings-ui', false, array(), WC_VERSION );
+
 		// Register the CSS styles.
 		$styles = array(
-			array(
-				'handle' => 'wc-admin-layout',
-			),
 			array(
 				'handle' => 'wc-components',
 			),
@@ -394,14 +401,13 @@ class WCAdminAssets {
 			),
 			array(
 				'handle'       => WC_ADMIN_APP,
-				'dependencies' => array( 'wc-components', 'wc-admin-layout', 'wc-customer-effort-score', 'wp-components', 'wc-experimental' ),
+				'dependencies' => array( 'wc-components', 'wc-customer-effort-score', 'wp-components', 'wc-experimental' ),
 			),
 			array(
 				'handle' => 'wc-onboarding',
 			),
 			array(
-				'handle'       => 'wc-settings-ui',
-				'dependencies' => array( 'wp-components' ),
+				'handle' => 'wc-design-tokens',
 			),
 		);
 
@@ -431,43 +437,17 @@ class WCAdminAssets {
 	}
 
 	/**
-	 * Get extension script handles that must load before the settings embed app mounts.
+	 * Get the handle of the WordPress Design System tokens stylesheet.
 	 *
-	 * @return array
-	 */
-	private function get_settings_ui_script_dependencies(): array {
-		try {
-			if ( ! class_exists( SettingsUIRequestContext::class ) ) {
-				return array();
-			}
-
-			$context = SettingsUIRequestContext::get_current();
-			if ( ! $context || $context->has_script_handles_failed() ) {
-				return array();
-			}
-
-			$dependencies = array_merge(
-				array( 'wc-settings-ui' ),
-				$context->get_script_handles()
-			);
-
-			return array_values( array_unique( $dependencies ) );
-		} catch ( \Throwable $e ) {
-			return array();
-		}
-	}
-
-	/**
-	 * Enqueue the Settings UI package style when its runtime dependency resolves.
+	 * Uses the `wp-theme` style registered by WordPress 7.1+ or the Gutenberg plugin when available,
+	 * and falls back to the copy of the tokens bundled with WooCommerce otherwise. The caller lists
+	 * the handle as a style dependency, so WordPress enqueues it.
 	 *
-	 * @param array $dependencies Resolved Settings UI script dependencies.
+	 * @return string The style handle.
 	 */
-	private function enqueue_settings_ui_style( array $dependencies ): void {
-		if ( ! in_array( 'wc-settings-ui', $dependencies, true ) || ! wp_style_is( 'wc-settings-ui', 'registered' ) ) {
-			return;
-		}
-
-		wp_enqueue_style( 'wc-settings-ui' );
+	private function get_design_tokens_handle(): string {
+		// The bundled fallback (and the `design-tokens` wp-admin-script) can be removed once WP 7.1 is the minimum supported version.
+		return wp_style_is( 'wp-theme', 'registered' ) ? 'wp-theme' : 'wc-design-tokens';
 	}
 
 	/**
