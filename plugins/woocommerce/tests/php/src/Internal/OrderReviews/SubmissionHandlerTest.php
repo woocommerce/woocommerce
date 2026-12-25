@@ -235,6 +235,95 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Text the customer already used for the product in another order is refused with the reason.
+	 */
+	public function test_text_repeated_from_another_order_is_refused(): void {
+		$first  = $this->make_order( 1 );
+		$second = wc_create_order();
+		$second->set_billing_first_name( $first['order']->get_billing_first_name() );
+		$second->set_billing_last_name( $first['order']->get_billing_last_name() );
+		$second->set_billing_email( $first['order']->get_billing_email() );
+		$item_id = $second->add_product( wc_get_product( $first['product_ids'][0] ), 1 );
+		$second->set_status( 'completed' );
+		$second->save();
+
+		$row = array(
+			'product_id'    => $first['product_ids'][0],
+			'order_item_id' => $first['item_ids'][0],
+			'rating'        => 5,
+			'text'          => 'Works well.',
+		);
+		$this->submit_rows( $first['order'], array( $row ) );
+		$row['order_item_id'] = $item_id;
+		$repeated             = $this->submit_rows( $second, array( $row ) );
+		$row['text']          = 'Still works well.';
+		$changed              = $this->submit_rows( $second, array( $row ) );
+
+		$this->assertSame( 'insert_failed', $repeated[0]['error'] ?? null );
+		$this->assertStringContainsString( 'already said that', $repeated[0]['message'] ?? '' );
+		$this->assertSame( 'ok', $changed[0]['status'] );
+		$this->assertSame( 2, $this->count_reviews( $first['product_ids'][0] ) );
+	}
+
+	/**
+	 * @testdox Text the customer already used on the product page is refused.
+	 */
+	public function test_text_repeated_from_the_product_page_is_refused(): void {
+		$built = $this->make_order( 1 );
+		$order = $built['order'];
+		self::factory()->comment->create(
+			array(
+				'comment_post_ID'      => $built['product_ids'][0],
+				'comment_type'         => 'review',
+				'comment_author'       => trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() ),
+				'comment_author_email' => $order->get_billing_email(),
+				'comment_content'      => 'Works well.',
+			)
+		);
+
+		$results = $this->submit_rows(
+			$order,
+			array(
+				array(
+					'product_id'    => $built['product_ids'][0],
+					'order_item_id' => $built['item_ids'][0],
+					'rating'        => 5,
+					'text'          => 'Works well.',
+				),
+			)
+		);
+
+		$this->assertSame( 'insert_failed', $results[0]['error'] ?? null );
+		$this->assertSame( 1, $this->count_reviews( $built['product_ids'][0] ) );
+	}
+
+	/**
+	 * @testdox A retry can repeat the text of an attempt that was rejected automatically.
+	 */
+	public function test_retry_can_repeat_the_text_of_a_rejected_attempt(): void {
+		$built = $this->make_order( 1 );
+		$rows  = array(
+			array(
+				'product_id'    => $built['product_ids'][0],
+				'order_item_id' => $built['item_ids'][0],
+				'rating'        => 5,
+				'text'          => 'Works well.',
+			),
+		);
+		$spam  = function () {
+			return 'spam';
+		};
+		add_filter( 'pre_comment_approved', $spam );
+		$this->submit_rows( $built['order'], $rows );
+		remove_filter( 'pre_comment_approved', $spam );
+
+		$retry = $this->submit_rows( $built['order'], $rows );
+
+		$this->assertSame( 'ok', $retry[0]['status'] );
+		$this->assertSame( 1, $this->count_reviews( $built['product_ids'][0] ) );
+	}
+
+	/**
 	 * @testdox A review that WordPress or a plugin refuses returns the reason as plain text.
 	 * @testWith ["<strong>Error:</strong> it looks as though you&#8217;ve already said that!", "Error: it looks as though you\u2019ve already said that!"]
 	 *           ["Don&apos;t use &lt;b&gt;.", "Don't use <b>."]
