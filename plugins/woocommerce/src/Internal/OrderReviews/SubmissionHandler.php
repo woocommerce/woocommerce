@@ -244,6 +244,8 @@ class SubmissionHandler {
 		$rating_required = $ratings_enabled && wc_review_ratings_required();
 
 		$was_deferring = wp_defer_comment_counting();
+		$captchas      = new CaptchaResponses();
+		$captchas->start();
 
 		foreach ( $rows_in as $row_index => $row ) {
 			$row_index = (int) $row_index;
@@ -442,6 +444,7 @@ class SubmissionHandler {
 			$request_slot_comments[ $slot_key ] = $result;
 			$results[ $row_index ]              = $result;
 		}//end foreach
+		$captchas->stop();
 
 		// Counts the products' comments, which insert_review() put off.
 		$counted = self::contain_failure(

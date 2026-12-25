@@ -22,6 +22,8 @@ When the feature is enabled, these pieces register their hooks:
 - **Scheduler** — on order completion, schedules the delayed email via Action Scheduler, and cancels it if the order later leaves the eligible set (cancelled, refunded, processing, on-hold, pending, failed, trashed, deleted). It also skips scheduling when nothing on the order is reviewable (see "Skip when nothing is reviewable" below).
 - **Endpoint** — routes `/review-order/{id}/?key={order_key}` to the WC-managed Review Order page and renders it through the `[woocommerce_review_order]` shortcode. Access requires a matching order key, an eligible status and a billing email on the order; for an order that has a customer id, a logged-in visitor must be that customer (guests, and anyone holding the key for a customer-less guest order, still pass).
 - **SubmissionHandler** — the `wc-ajax` endpoint that stores submitted reviews, one per `(product, variation)` slot. Each one is saved through `wp_handle_comment_submission()`, as on the product page, so the store's Discussion settings and plugins that check comments apply. While a review is being saved, `$_POST` also holds the fields the product form would send (`comment_post_ID`, `comment` and `rating`, plus `author` and `email` for guests). The purchase and flood checks are skipped. It refuses a row the customer has already reviewed on this order. As on the product page, a submitted review cannot be edited. A review the store marked as spam or moved to the trash no longer counts, so the customer can write a new one, which is stored separately.
+- **CommentFormHooks** — runs the product review form's hooks, such as `comment_form_after_fields` and `comment_form_submit_button`, once around the submit button. Plugins that add a field there, such as a CAPTCHA, show it once for the whole form.
+- **CaptchaResponses** — CAPTCHA services accept a code only once, but plugins check it for every review. While the reviews of one submission are saved, the service's approval is reused for the same request. This covers plugins that contact the service through WordPress's HTTP functions.
 - **ItemEligibility** — decides which line items are reviewable, excludes fully-refunded items, and keeps each variation's row independent.
 
 `StarRating` and `Meta` are stateless view helpers the templates call directly.
@@ -76,6 +78,9 @@ Returns the tokenized review-order URL for a given `WC_Order`. Use this rather t
 - `woocommerce_review_order_eligible_items` (`WC_Order_Item[]`, `WC_Order`)  
   The order items considered reviewable. The default callback excludes fully-refunded items. Beyond choosing which rows the page renders, it feeds the actionable-items check at both schedule time and send time, so emptying it for an order suppresses scheduling and sending too.
 
+- `woocommerce_review_order_captcha_approved` (`bool`, `array $response`, `string $url`)  
+  Whether an HTTP response received while reviews are saved approves a single-use CAPTCHA code, so it can be reused for the other reviews sent together. Defaults to `true` when an address ending in `/siteverify` answers with `success`. Return `true` for the approval of a service that answers differently.
+
 - `woocommerce_review_order_rating_labels` (`array<int,string>`)  
   Customize the 1-5 star labels surfaced beside the control. Defaults to `Very poor / Not that bad / Average / Good / Perfect`.
 
@@ -107,7 +112,7 @@ Refreshing the page or re-clicking the email link re-renders the form for any re
 
 The page renders through `wc_get_template()`, so themes can override any of:
 
-- `templates/order/customer-review-order.php` — the page wrapper. Branches between the form view and the empty-state thank-you view, and pre-computes the per-row decisions consumed by the row template. Guests also get a `reviewer_name` field for the name shown on their reviews; without it, as in an override copied before 11.5.0, the billing name is used.
+- `templates/order/customer-review-order.php` — the page wrapper. Branches between the form view and the empty-state thank-you view, and pre-computes the per-row decisions consumed by the row template. Guests also get a `reviewer_name` field for the name shown on their reviews; without it, as in an override copied before 11.5.0, the billing name is used. The submit button is printed through `CommentFormHooks::render_submit()`; an override without that call shows no CAPTCHA fields.
 - `templates/order/customer-review-order-row.php` — one form row per item that has no review for this order yet.
 - `templates/order/customer-review-order-reviewed-row.php` — read-only row for an item already reviewed on this order. Receives `rating` and `text`.
 - `templates/order/customer-review-order-empty.php` — thank-you view rendered when no actionable rows remain (every item already reviewed for this order, or every item skipped because its product does not take reviews).

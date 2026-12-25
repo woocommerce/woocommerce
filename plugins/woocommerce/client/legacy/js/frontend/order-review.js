@@ -310,13 +310,19 @@
 		function syncSubmit() {
 			var dirty = rows.some( isRowDirty );
 			var ready = ! form.wcReviewOrderSubmitting && dirty;
-			submit.setAttribute( 'aria-disabled', ready ? 'false' : 'true' );
 			// Keyed on `dirty`, not `ready`: an in-flight submit closes the
 			// gate too, and the hint would then name the wrong reason. With no
 			// open row there is nothing to add either.
 			var explain = ! dirty && rows.some( isRowOpen );
 			hint.hidden = ! explain;
-			toggleToken( submit, 'aria-describedby', idOf( hint ), explain );
+			// Some CAPTCHA plugins show a copy of the button instead.
+			var buttons = form.querySelectorAll(
+				'.woocommerce-review-order__submit'
+			);
+			Array.prototype.forEach.call( buttons, function ( button ) {
+				button.setAttribute( 'aria-disabled', ready ? 'false' : 'true' );
+				toggleToken( button, 'aria-describedby', idOf( hint ), explain );
+			} );
 		}
 
 		// `aria-disabled` does not stop the browser submitting, and the AJAX
@@ -636,6 +642,44 @@
 	}
 
 	/**
+	 * Ask for new CAPTCHA codes, since each one works only once.
+	 *
+	 * @param {HTMLFormElement} form
+	 */
+	function resetCaptchas( form ) {
+		// CAPTCHA 4WP marks the form as checked and would not check it again.
+		form.removeAttribute( 'data-captcha-valid' );
+
+		// Each service names its field and builds its ID from the widget's ID.
+		var services = {
+			'cf-turnstile-response': [ 'turnstile', /^(.+)_response$/ ],
+			'g-recaptcha-response': [
+				'grecaptcha',
+				/^g-recaptcha-response(?:-(.+))?$/,
+			],
+			'h-captcha-response': [ 'hcaptcha', /^h-captcha-response-(.+)$/ ],
+		};
+
+		Object.keys( services ).forEach( function ( name ) {
+			var service = window[ services[ name ][ 0 ] ];
+			var fields = form.querySelectorAll( '[name="' + name + '"]' );
+			Array.prototype.forEach.call( fields, function ( field ) {
+				var match = services[ name ][ 1 ].exec( field.id );
+				field.value = '';
+				if ( ! match || ! service || ! service.reset ) {
+					return;
+				}
+				try {
+					// The first reCAPTCHA on a page has no number in its ID.
+					service.reset( match[ 1 ] || 0 );
+				} catch ( e ) {
+					// The widget is not ready or was removed.
+				}
+			} );
+		} );
+	}
+
+	/**
 	 * Make everything in a row inert except its status, which could not announce the result then.
 	 *
 	 * @param {HTMLElement} container
@@ -703,12 +747,10 @@
 			return;
 		}
 
-		form.addEventListener( 'submit', function ( event ) {
-			event.preventDefault();
+		// Looked up now, before a plugin can put a copy in front of it.
+		var submit = form.querySelector( '.woocommerce-review-order__submit' );
 
-			var submit = form.querySelector(
-				'.woocommerce-review-order__submit'
-			);
+		function send() {
 			if ( form.wcReviewOrderSubmitting || ( submit && isGated( submit ) ) ) {
 				return;
 			}
@@ -734,9 +776,10 @@
 				return;
 			}
 
+			var finished = false;
 			form.wcReviewOrderSubmitting = true;
 			if ( submit ) {
-				submit.setAttribute( 'aria-disabled', 'true' );
+				form.syncReviewOrderSubmitGate();
 			}
 
 			var body = new window.FormData( form );
@@ -814,6 +857,7 @@
 					}
 
 					if ( anySaved && ! anyFailed ) {
+						finished = true;
 						var wrapper = form.closest(
 							'.woocommerce-review-order'
 						);
@@ -878,13 +922,36 @@
 				} )
 				.then( function () {
 					form.wcReviewOrderSubmitting = false;
+					if ( ! finished ) {
+						resetCaptchas( form );
+					}
 					if ( typeof form.syncReviewOrderSubmitGate === 'function' ) {
 						form.syncReviewOrderSubmitGate();
 					} else if ( submit ) {
 						submit.setAttribute( 'aria-disabled', 'false' );
 					}
 				} );
+		}
+
+		// On window, so plugins that stop the submit to fetch a CAPTCHA code first
+		// have already run. They then call form.submit(), which fires no event.
+		window.addEventListener( 'submit', function ( event ) {
+			if ( event.target === form && ! event.defaultPrevented ) {
+				event.preventDefault();
+				send();
+			}
 		} );
+		// On the product form `submit` is the button, so some plugins click it.
+		send.click = function () {
+			if ( submit ) {
+				submit.click();
+			}
+		};
+		try {
+			form.submit = send;
+		} catch ( e ) {
+			// A plugin's own control is named "submit", so that one is used.
+		}
 	}
 
 	/**
