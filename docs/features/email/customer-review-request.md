@@ -32,7 +32,7 @@ When the feature is enabled, WooCommerce creates and maintains a dedicated Revie
 
 ## Skip when nothing is reviewable
 
-If an order would land on the empty "nothing to review" page anyway, no email is scheduled or sent. At schedule time the Scheduler skips the order and logs the reason `no reviewable items`; at send time the email re-checks and is silently dropped if every item has since been reviewed or stopped taking reviews (for example, the admin turns off reviews or unpublishes the product during the delay window).
+If an order would land on the empty "nothing to review" page anyway, no email is scheduled or sent. At schedule time the Scheduler skips the order and logs the reason `no reviewable items`; at send time the email re-checks and is silently dropped if every item has since been reviewed or stopped taking reviews (for example, the admin turns off reviews or unpublishes the product during the delay window). The email is also dropped at send time when the order has no billing email, even if a filter supplies a recipient, because the page refuses such an order.
 
 A customer can still reach the empty-state page directly — by finishing or losing their reviewable items after the email went out, or by opening a bookmarked or admin-shared link — so `customer-review-order-empty.php` keeps rendering that fallback.
 
