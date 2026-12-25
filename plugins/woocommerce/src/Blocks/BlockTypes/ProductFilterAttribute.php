@@ -121,6 +121,11 @@ final class ProductFilterAttribute extends AbstractBlock {
 		}
 
 		foreach ( $attribute_terms as $term_object ) {
+			// The query matches every slug in every attribute, so keep only the slugs asked for in this attribute.
+			if ( ! in_array( $term_object->slug, $active_attributes[ $term_object->taxonomy ], true ) ) {
+				continue;
+			}
+
 			$attribute_name = str_replace( 'pa_', '', $term_object->taxonomy );
 			$term_name      = wp_specialchars_decode( $term_object->name, ENT_QUOTES );
 			$items[]        = array(

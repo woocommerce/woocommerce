@@ -67,8 +67,9 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 		}
 
 		foreach ( $terms as $term ) {
+			// The query matches every slug in every taxonomy, so keep only the slugs asked for in this taxonomy.
 			$taxonomy_object = get_taxonomy( $term->taxonomy );
-			if ( $taxonomy_object ) {
+			if ( $taxonomy_object && in_array( $term->slug, $active_taxonomies[ $term->taxonomy ], true ) ) {
 				$term_name = wp_specialchars_decode( $term->name, ENT_QUOTES );
 				$items[]   = array(
 					'type'        => 'taxonomy/' . $term->taxonomy,
