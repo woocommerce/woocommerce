@@ -1979,6 +1979,21 @@ class WC_Tests_Order_Functions extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox wc_order_search() returns every match regardless of the posts_per_page option.
+	 */
+	public function test_wc_order_search_is_not_capped_by_posts_per_page() {
+		$order_ids = array(
+			$this->create_order()->get_id(),
+			$this->create_order()->get_id(),
+			$this->create_order()->get_id(),
+		);
+
+		update_option( 'posts_per_page', 2 );
+
+		$this->assertEqualsCanonicalizing( $order_ids, wc_order_search( 'Jeroen' ) );
+	}
+
+	/**
 	 * Posts-storage extensions can replace the full ID list and choose the fields to search.
 	 */
 	public function test_posts_order_search_filters() {
