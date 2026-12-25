@@ -829,6 +829,21 @@ class Endpoint {
 	}
 
 	/**
+	 * Whether the visitor reviews the order as a guest. That includes a signed-in
+	 * customer who opens the link of an order placed without an account.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Order $order The order being reviewed.
+	 * @return bool
+	 */
+	public static function reviews_as_guest( WC_Order $order ): bool {
+		$customer_id = (int) $order->get_customer_id();
+
+		return ! $customer_id || get_current_user_id() !== $customer_id;
+	}
+
+	/**
 	 * Whether the visitor has to sign in before the form is shown, because the
 	 * order belongs to a registered customer. `order_received` and the Store API
 	 * ask the same of those orders.
@@ -985,6 +1000,7 @@ class Endpoint {
 					'pending_moderation' => __( 'Thanks, your review is pending approval.', 'woocommerce' ),
 					'error'              => __( 'Something went wrong, please try again.', 'woocommerce' ),
 					'rating_required'    => __( 'Please rate this product before submitting your review.', 'woocommerce' ),
+					'name_required'      => __( 'Please enter your name.', 'woocommerce' ),
 					'submit_hint'        => __( 'Add a rating or review to submit.', 'woocommerce' ),
 				),
 			)
