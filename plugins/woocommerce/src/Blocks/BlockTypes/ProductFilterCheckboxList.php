@@ -52,17 +52,14 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 			$classes = $tags->get_attribute( 'class' );
 		}
 
-		// Lists saved before the core text color support kept their label color in these attributes.
-		// Show it as the text color until the block is saved again and migrated in the editor.
-		$label_color_style = '';
-		if ( empty( $attributes['textColor'] ) && empty( $attributes['style']['color']['text'] ) ) {
-			if ( ! empty( $attributes['labelElement'] ) && is_string( $attributes['labelElement'] ) ) {
-				$classes .= ' has-text-color has-' . _wp_to_kebab_case( $attributes['labelElement'] ) . '-color';
-			} elseif ( ! empty( $attributes['customLabelElement'] ) && is_string( $attributes['customLabelElement'] ) ) {
-				$classes          .= ' has-text-color';
-				$label_color_style = safecss_filter_attr( 'color:' . $attributes['customLabelElement'] );
-			}
-		}
+		// Lists saved before the core text color support keep their label color here until the editor migrates them.
+		$label_color  = ! empty( $attributes['labelElement'] ) && is_string( $attributes['labelElement'] )
+			? 'var:preset|color|' . $attributes['labelElement']
+			: ( $attributes['customLabelElement'] ?? '' );
+		$label_styles = $label_color && is_string( $label_color )
+			? wp_style_engine_get_styles( array( 'color' => array( 'text' => $label_color ) ) )
+			: array();
+		$classes     .= ' ' . ( $label_styles['classnames'] ?? '' );
 
 		$wrapper_attributes = array(
 			'data-wp-interactive' => 'woocommerce/product-filter-checkbox-list',
@@ -77,8 +74,8 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 			'class'               => esc_attr( $classes ),
 		);
 
-		if ( $label_color_style ) {
-			$wrapper_attributes['style'] = $label_color_style;
+		if ( ! empty( $label_styles['css'] ) ) {
+			$wrapper_attributes['style'] = $label_styles['css'];
 		}
 
 		$input_type = 'checkbox';

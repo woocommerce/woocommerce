@@ -60,120 +60,114 @@ const CheckboxListEdit = ( props: EditProps ): JSX.Element => {
 	const isLongList = items.length > threshold;
 
 	return (
-		<>
-			<div { ...blockProps }>
-				<Disabled>
-					<div className="wc-block-product-filter-checkbox-list__items">
-						{ isLoading && loadingState }
-						{ ! isLoading && isSingle && (
-							<div className="wc-block-product-filter-checkbox-list__item">
+		<div { ...blockProps }>
+			<Disabled>
+				<div className="wc-block-product-filter-checkbox-list__items">
+					{ isLoading && loadingState }
+					{ ! isLoading && isSingle && (
+						<div className="wc-block-product-filter-checkbox-list__item">
+							<label
+								htmlFor={ allInputId }
+								className="wc-block-product-filter-checkbox-list__label"
+								aria-label={ __( 'All', 'woocommerce' ) }
+							>
+								<span className="wc-block-product-filter-checkbox-list__input-wrapper">
+									<input
+										id={ allInputId }
+										name={ inputId }
+										type="radio"
+										className="wc-block-product-filter-checkbox-list__input"
+										defaultChecked={
+											! items.some(
+												( item ) => item.selected
+											)
+										}
+									/>
+								</span>
+								<span className="wc-block-product-filter-checkbox-list__text-wrapper">
+									<span className="wc-block-product-filter-checkbox-list__text">
+										{ __( 'All', 'woocommerce' ) }
+									</span>
+								</span>
+							</label>
+						</div>
+					) }
+					{ ! isLoading &&
+						( isLongList
+							? items.slice( 0, threshold )
+							: items
+						).map( ( item, index ) => (
+							<div
+								key={ index }
+								className={ clsx(
+									'wc-block-product-filter-checkbox-list__item',
+									{
+										[ `has-depth-${ item?.depth }` ]:
+											item?.depth,
+									}
+								) }
+							>
 								<label
-									htmlFor={ allInputId }
-									className="wc-block-product-filter-checkbox-list__label"
-									aria-label={ __( 'All', 'woocommerce' ) }
+									htmlFor={ `${ inputId }-${ index }` }
+									className=" wc-block-product-filter-checkbox-list__label"
 								>
 									<span className="wc-block-product-filter-checkbox-list__input-wrapper">
 										<input
-											id={ allInputId }
-											name={ inputId }
-											type="radio"
-											className="wc-block-product-filter-checkbox-list__input"
-											defaultChecked={
-												! items.some(
-													( item ) => item.selected
-												)
+											id={ `${ inputId }-${ index }` }
+											name={
+												isSingle
+													? inputId
+													: `${ inputId }-${ index }`
 											}
+											type={
+												isSingle ? 'radio' : 'checkbox'
+											}
+											className="wc-block-product-filter-checkbox-list__input"
+											defaultChecked={ !! item.selected }
 										/>
 									</span>
 									<span className="wc-block-product-filter-checkbox-list__text-wrapper">
+										{ item.visual !== undefined && (
+											<span
+												className={ clsx(
+													'wc-block-product-filter-checkbox-list__color-swatch',
+													{
+														'is-empty':
+															isVisualAttributeTermEmpty(
+																item.visual
+															),
+													}
+												) }
+												style={ getVisualAttributeTermStyle(
+													item.visual
+												) }
+												aria-hidden="true"
+											/>
+										) }
 										<span className="wc-block-product-filter-checkbox-list__text">
-											{ __( 'All', 'woocommerce' ) }
+											{ typeof item.label === 'string'
+												? decodeHtmlEntities(
+														item.label
+													)
+												: item.label }
 										</span>
+										{ item.count !== undefined && (
+											<span className="wc-block-product-filter-checkbox-list__count">
+												{ ` (${ item.count })` }
+											</span>
+										) }
 									</span>
 								</label>
 							</div>
-						) }
-						{ ! isLoading &&
-							( isLongList
-								? items.slice( 0, threshold )
-								: items
-							).map( ( item, index ) => (
-								<div
-									key={ index }
-									className={ clsx(
-										'wc-block-product-filter-checkbox-list__item',
-										{
-											[ `has-depth-${ item?.depth }` ]:
-												item?.depth,
-										}
-									) }
-								>
-									<label
-										htmlFor={ `${ inputId }-${ index }` }
-										className=" wc-block-product-filter-checkbox-list__label"
-									>
-										<span className="wc-block-product-filter-checkbox-list__input-wrapper">
-											<input
-												id={ `${ inputId }-${ index }` }
-												name={
-													isSingle
-														? inputId
-														: `${ inputId }-${ index }`
-												}
-												type={
-													isSingle
-														? 'radio'
-														: 'checkbox'
-												}
-												className="wc-block-product-filter-checkbox-list__input"
-												defaultChecked={
-													!! item.selected
-												}
-											/>
-										</span>
-										<span className="wc-block-product-filter-checkbox-list__text-wrapper">
-											{ item.visual !== undefined && (
-												<span
-													className={ clsx(
-														'wc-block-product-filter-checkbox-list__color-swatch',
-														{
-															'is-empty':
-																isVisualAttributeTermEmpty(
-																	item.visual
-																),
-														}
-													) }
-													style={ getVisualAttributeTermStyle(
-														item.visual
-													) }
-													aria-hidden="true"
-												/>
-											) }
-											<span className="wc-block-product-filter-checkbox-list__text">
-												{ typeof item.label === 'string'
-													? decodeHtmlEntities(
-															item.label
-														)
-													: item.label }
-											</span>
-											{ item.count !== undefined && (
-												<span className="wc-block-product-filter-checkbox-list__count">
-													{ ` (${ item.count })` }
-												</span>
-											) }
-										</span>
-									</label>
-								</div>
-							) ) }
-					</div>
-					{ ! isLoading && isLongList && (
-						<button className="wc-block-product-filter-checkbox-list__show-more">
-							{ __( 'Show more…', 'woocommerce' ) }
-						</button>
-					) }
-				</Disabled>
-			</div>
-		</>
+						) ) }
+				</div>
+				{ ! isLoading && isLongList && (
+					<button className="wc-block-product-filter-checkbox-list__show-more">
+						{ __( 'Show more…', 'woocommerce' ) }
+					</button>
+				) }
+			</Disabled>
+		</div>
 	);
 };
 
