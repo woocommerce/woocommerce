@@ -23,7 +23,7 @@
 	display: flex;
 }
 
-// Checkboxes and radios use the theme's style. These rules only set spacing, and :where() lets themes override them.
+// Checkboxes and radios use the theme's style. These rules only set spacing and the cursor, and :where() lets themes override them.
 :where(.wc-block-product-filter-checkbox-list__input) {
 	cursor: pointer;
 	margin: 0;
