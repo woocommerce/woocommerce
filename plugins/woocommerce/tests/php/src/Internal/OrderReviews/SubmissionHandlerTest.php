@@ -459,6 +459,86 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A single-use CAPTCHA code covers the reviews sent together: $_dataName.
+	 *
+	 * @dataProvider provide_captcha_checks
+	 *
+	 * @param string $url      Address the plugin sends the code to.
+	 * @param string $code     Code sent with the form.
+	 * @param array  $expected Status of each review.
+	 * @param int    $requests Requests that reached the service.
+	 */
+	public function test_captcha_code_covers_reviews_sent_together( string $url, string $code, array $expected, int $requests ): void {
+		$used = array();
+		// Stands in for the service, which accepts a good code once.
+		add_filter(
+			'pre_http_request',
+			function ( $response, $args, $requested_url ) use ( &$used ) {
+				if ( false !== $response ) {
+					return $response;
+				}
+				$code   = $args['body']['response'];
+				$result = array( 'success' => 'good' === $code && ! in_array( $code, $used, true ) );
+				$used[] = $code;
+				$answer = array(
+					'body'     => (string) wp_json_encode( $result ),
+					'response' => array( 'code' => 200 ),
+				);
+				/** This filter is documented in wp-includes/class-wp-http.php */
+				return apply_filters( 'http_response', $answer, $args, $requested_url );
+			},
+			20,
+			3
+		);
+		add_action(
+			'pre_comment_on_post',
+			function () use ( $url, $code ) {
+				$answer = wp_remote_post( $url, array( 'body' => array( 'response' => $code ) ) );
+				if ( ! json_decode( wp_remote_retrieve_body( $answer ), true )['success'] ) {
+					wp_die( 'Please solve the CAPTCHA.' );
+				}
+			}
+		);
+		$built = $this->make_order( 2 );
+
+		$results = $this->submit_rows( $built['order'], $this->two_rows( $built, 'Good.', 'Fine.' ) );
+
+		$this->assertSame( $expected, array_column( $results, 'status' ) );
+		$this->assertCount( $requests, $used );
+
+		// The next submission has to be checked again.
+		$other = $this->make_order( 1 );
+		$this->assertSame( 'error', $this->submit_text( $other, 'Good.' )['status'] );
+	}
+
+	/**
+	 * @return array<string, array{string, string, string[], int}>
+	 */
+	public function provide_captcha_checks(): array {
+		return array(
+			'approved code'       => array( 'https://captcha.test/api/siteverify', 'good', array( 'ok', 'ok' ), 1 ),
+			'refused code'        => array( 'https://captcha.test/api/siteverify', 'bad', array( 'error', 'error' ), 2 ),
+			'some other endpoint' => array( 'https://captcha.test/api/score', 'good', array( 'ok', 'error' ), 2 ),
+		);
+	}
+
+	/**
+	 * @testdox Plugins can say that another service approved a single-use code.
+	 */
+	public function test_other_captcha_services_can_be_added(): void {
+		add_filter(
+			'woocommerce_review_order_captcha_approved',
+			function ( $approved, $response, $url ) {
+				return $approved || ( 'https://captcha.test/api/score' === $url && '{"success":true}' === $response['body'] );
+			},
+			10,
+			3
+		);
+
+		$this->test_captcha_code_covers_reviews_sent_together( 'https://captcha.test/api/score', 'good', array( 'ok', 'ok' ), 1 );
+	}
+
+	/**
 	 * @testdox The order's own customer sends no name or email, as on the product form.
 	 */
 	public function test_owner_sends_no_name_or_email(): void {

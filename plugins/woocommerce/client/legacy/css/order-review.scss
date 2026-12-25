@@ -15,6 +15,11 @@
 		}
 	}
 
+	// The form has the comment-form class for plugins, and some themes lay that out as a row.
+	& &__form {
+		display: block;
+	}
+
 	// Block themes print the meta line as an address, which browsers show in italics and without a paragraph's margin.
 	address.woocommerce-review-order__meta {
 		margin-block: 1em;
@@ -241,7 +246,8 @@
 	}
 
 	// Reset margin so the theme's `input[type=radio]+label` rule can't leak in.
-	&__star {
+	// Nested for the weight to beat a theme's `.comment-form label`.
+	& &__star {
 		cursor: pointer;
 		display: inline-flex;
 		padding: 0 2px;

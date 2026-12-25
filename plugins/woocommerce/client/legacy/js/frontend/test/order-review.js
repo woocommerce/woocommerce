@@ -1113,6 +1113,150 @@ describe( 'Review Order frontend behavior', () => {
 		).toBe( true );
 	} );
 
+	describe( 'with CAPTCHA plugins', () => {
+		const flush = () => new Promise( ( resolve ) => setTimeout( resolve ) );
+		let form;
+
+		beforeEach( () => {
+			document.body.innerHTML = `
+				<div class="woocommerce-review-order">
+					<form class="woocommerce-review-order__form" data-ajax-url="/?wc-ajax=save">
+						<ul>
+							<li class="woocommerce-review-order__item" data-row-index="0">
+								<textarea class="woocommerce-review-order__item-review-textarea" name="reviews[0][text]"></textarea>
+							</li>
+						</ul>
+						<input type="hidden" name="cf-turnstile-response" id="cf-chl-widget-ab1_response" value="spent" />
+						<textarea name="g-recaptcha-response" id="g-recaptcha-response">spent</textarea>
+						<textarea name="g-recaptcha-response" id="g-recaptcha-response-2">spent</textarea>
+						<input type="hidden" name="g-recaptcha-response" value="spent" />
+						<textarea name="h-captcha-response" id="h-captcha-response-0xyz">spent</textarea>
+						<button type="submit" class="woocommerce-review-order__submit">Submit</button>
+					</form>
+				</div>
+			`;
+			window.FormData = TestFormData;
+			window.wcOrderReview = { review_rating_required: 'no' };
+			window.turnstile = { reset: jest.fn() };
+			window.grecaptcha = {
+				reset: jest.fn( () => {
+					throw new Error( 'Not ready.' );
+				} ),
+			};
+			window.hcaptcha = { reset: jest.fn() };
+			form = document.querySelector( 'form' );
+			initializeReviewOrder();
+			const textarea = form.querySelector( 'textarea' );
+			textarea.value = 'Good.';
+			textarea.dispatchEvent( new Event( 'input', { bubbles: true } ) );
+		} );
+
+		afterEach( () => {
+			delete window.turnstile;
+			delete window.grecaptcha;
+			delete window.hcaptcha;
+		} );
+
+		function respond( status ) {
+			window.fetch = jest.fn().mockResolvedValue( {
+				json: () =>
+					Promise.resolve( {
+						success: true,
+						data: { results: { 0: { status } } },
+					} ),
+			} );
+		}
+
+		test( 'waits for a plugin that stops the submit and then sends the form itself', () => {
+			respond( 'ok' );
+			const stop = ( event ) => event.preventDefault();
+			document.addEventListener( 'submit', stop );
+
+			form.requestSubmit();
+			document.removeEventListener( 'submit', stop );
+			expect( window.fetch ).not.toHaveBeenCalled();
+
+			form.submit();
+			expect( window.fetch ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		test( 'sends when a plugin clicks form.submit, as on the product form', () => {
+			respond( 'ok' );
+			form.submit.click();
+			expect( window.fetch ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		test( 'still sends when a plugin adds a control named submit', () => {
+			respond( 'ok' );
+			const wrapper = form.parentNode;
+			const copy = form.cloneNode( true );
+			copy.querySelector( 'button' ).name = 'submit';
+			wrapper.replaceChildren( copy );
+			// jsdom lets the assignment through, unlike browsers.
+			Object.defineProperty( copy, 'submit', {
+				get: () => copy.querySelector( 'button' ),
+			} );
+			initializeReviewOrder();
+			const textarea = copy.querySelector( 'textarea' );
+			textarea.value = 'Good.';
+			textarea.dispatchEvent( new Event( 'input', { bubbles: true } ) );
+
+			copy.submit.click();
+			expect( window.fetch ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		test( 'keeps a copy of the button in step, and sends through the original', () => {
+			respond( 'ok' );
+			const original = form.querySelector( 'button' );
+			original.setAttribute( 'aria-disabled', 'true' );
+			const copy = original.cloneNode( true );
+			form.insertBefore( copy, original );
+			form.querySelector( 'textarea' ).dispatchEvent(
+				new Event( 'input', { bubbles: true } )
+			);
+			expect( copy.getAttribute( 'aria-disabled' ) ).toBe( 'false' );
+
+			// A copy made while the button was off does not block the original.
+			copy.setAttribute( 'aria-disabled', 'true' );
+			const active = copy.cloneNode( true );
+			active.setAttribute( 'aria-disabled', 'false' );
+			form.insertBefore( active, copy );
+			original.click();
+			expect( window.fetch ).toHaveBeenCalledTimes( 1 );
+			expect( active.getAttribute( 'aria-disabled' ) ).toBe( 'true' );
+		} );
+
+		test( 'asks for new codes when a review still has to be sent again', async () => {
+			respond( 'error' );
+			form.setAttribute( 'data-captcha-valid', 'yes' );
+			form.requestSubmit();
+			await flush();
+
+			expect( form.hasAttribute( 'data-captcha-valid' ) ).toBe( false );
+			expect( window.turnstile.reset.mock.calls ).toEqual( [
+				[ 'cf-chl-widget-ab1' ],
+			] );
+			expect( window.grecaptcha.reset.mock.calls ).toEqual( [
+				[ 0 ],
+				[ '2' ],
+			] );
+			expect( window.hcaptcha.reset.mock.calls ).toEqual( [
+				[ '0xyz' ],
+			] );
+			form.querySelectorAll( '[name$="-response"]' ).forEach(
+				( field ) => expect( field.value ).toBe( '' )
+			);
+		} );
+
+		test( 'leaves the codes alone once everything is saved', async () => {
+			respond( 'ok' );
+			form.requestSubmit();
+			await flush();
+
+			expect( window.turnstile.reset ).not.toHaveBeenCalled();
+		} );
+	} );
+
 	test.each( [
 		[ 'ltr', '4' ],
 		[ 'rtl', '2' ],
