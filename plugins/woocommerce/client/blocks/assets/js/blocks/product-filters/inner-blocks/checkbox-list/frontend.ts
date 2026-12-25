@@ -35,15 +35,19 @@ type CheckboxListStore = {
 		ratingStyle: string;
 		colorSwatchStyle: string;
 		isColorSwatchEmpty: boolean;
+		hasNoSelection: boolean;
 	};
 	actions: {
 		toggle: () => void;
+		clearSelection: () => void;
 		showAll: () => void;
 	};
 };
 
 function getParentStore( storeNamespace?: string ) {
-	if ( ! storeNamespace ) return undefined;
+	if ( ! storeNamespace ) {
+		return undefined;
+	}
 	return store<
 		SelectableItemsParentStore< { visual?: VisualAttributeTerm } >
 	>( storeNamespace );
@@ -71,7 +75,9 @@ const { state }: CheckboxListStore = store< CheckboxListStore >(
 					getContext< CheckboxListContext >();
 				const parentItems =
 					getParentStore( storeNamespace )?.state?.selectableItems;
-				if ( ! Array.isArray( parentItems ) ) return [];
+				if ( ! Array.isArray( parentItems ) ) {
+					return [];
+				}
 				const normalizedDisplayLimit =
 					normalizeDisplayLimit( displayLimit );
 				return parentItems.map( ( item, index ) => ( {
@@ -86,7 +92,9 @@ const { state }: CheckboxListStore = store< CheckboxListStore >(
 			},
 			get ratingStyle(): string {
 				const item = getCurrentItem();
-				if ( ! item ) return '';
+				if ( ! item ) {
+					return '';
+				}
 				return `width: ${ Number( item.value ) * 20 }%`;
 			},
 			get colorSwatchStyle(): string {
@@ -97,13 +105,29 @@ const { state }: CheckboxListStore = store< CheckboxListStore >(
 				const item = getCurrentItem();
 				return isVisualAttributeTermEmpty( item?.visual );
 			},
+			get hasNoSelection(): boolean {
+				return ! state.items.some( ( item ) => item.selected );
+			},
 		},
 		actions: {
 			toggle() {
 				const item = getCurrentItem();
-				if ( ! item ) return;
+				if ( ! item ) {
+					return;
+				}
 				const { storeNamespace } = getContext< CheckboxListContext >();
 				getParentStore( storeNamespace )?.actions?.toggle?.( item );
+			},
+			// The "All" option: unselect the selected option through the parent store.
+			clearSelection() {
+				const { storeNamespace } = getContext< CheckboxListContext >();
+				state.items
+					.filter( ( item ) => item.selected )
+					.forEach( ( item ) =>
+						getParentStore( storeNamespace )?.actions?.toggle?.(
+							item
+						)
+					);
 			},
 			showAll() {
 				const context = getContext< CheckboxListContext >();

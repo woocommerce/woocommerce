@@ -98,7 +98,7 @@ jQuery( function ( $ ) {
 		return {
 			language: {
 				errorLoading: function () {
-					// Workaround for https://github.com/select2/select2/issues/4355 instead of i18n_ajax_error.
+					// SelectWoo also reports aborted requests as load errors, so show the searching text.
 					return wc_enhanced_select_params.i18n_searching;
 				},
 				inputTooLong: function ( args ) {
@@ -326,16 +326,16 @@ jQuery( function ( $ ) {
 				$( ':input.wc-page-search' )
 					.filter( ':not(.enhanced)' )
 					.each( function () {
+						var minimumInputLength = $( this ).data(
+							'minimum_input_length'
+						);
 						var select2_args = {
 							allowClear: $( this ).data( 'allow_clear' )
 								? true
 								: false,
 							placeholder: $( this ).data( 'placeholder' ),
-							minimumInputLength: $( this ).data(
-								'minimum_input_length'
-							)
-								? $( this ).data( 'minimum_input_length' )
-								: '3',
+							minimumInputLength:
+								minimumInputLength != null ? minimumInputLength : 3,
 							escapeMarkup: function ( m ) {
 								return m;
 							},
@@ -408,6 +408,7 @@ jQuery( function ( $ ) {
 										security:
 											wc_enhanced_select_params.search_customers_nonce,
 										exclude: $( this ).data( 'exclude' ),
+										context: $( this ).data( 'context' ),
 									};
 								},
 								processResults: function ( data ) {

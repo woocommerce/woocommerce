@@ -12,6 +12,7 @@ use Automattic\WooCommerce\Internal\Email\EmailFont;
 use Automattic\WooCommerce\Internal\Email\EmailStyleSync;
 use Automattic\WooCommerce\Internal\EmailEditor\EmailTemplates\WooEmailTemplate;
 use Automattic\WooCommerce\Internal\EmailEditor\WCTransactionalEmails\WCTransactionalEmailPostsManager;
+use Automattic\WooCommerce\Internal\EmailEditor\WCTransactionalEmails\WCTransactionalEmails;
 use Automattic\WooCommerce\Internal\EmailEditor\WCTransactionalEmails\WCEmailTemplateDivergenceDetector;
 use Automattic\WooCommerce\Internal\EmailEditor\WCTransactionalEmails\WCEmailTemplateSyncRegistry;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
@@ -128,6 +129,10 @@ class WC_Settings_Emails extends WC_Settings_Page {
 					'title'             => __( '"From" name', 'woocommerce' ),
 					'desc'              => '',
 					'id'                => 'woocommerce_email_from_name',
+					'abilities'         => array(
+						'read'  => true,
+						'write' => true,
+					),
 					'type'              => 'text',
 					'css'               => 'min-width:400px;',
 					'default'           => esc_attr( get_bloginfo( 'name', 'display' ) ),
@@ -156,23 +161,31 @@ class WC_Settings_Emails extends WC_Settings_Page {
 			$settings,
 			array(
 				array(
-					'title'    => __( 'Add "Reply-to" email', 'woocommerce' ),
-					'desc'     => __( 'Add a different email address to receive replies.', 'woocommerce' ),
-					'id'       => 'woocommerce_email_reply_to_enabled',
-					'type'     => 'checkbox',
-					'default'  => 'no',
-					'autoload' => false,
+					'title'     => __( 'Add "Reply-to" email', 'woocommerce' ),
+					'desc'      => __( 'Add a different email address to receive replies.', 'woocommerce' ),
+					'id'        => 'woocommerce_email_reply_to_enabled',
+					'abilities' => array(
+						'read'  => true,
+						'write' => true,
+					),
+					'type'      => 'checkbox',
+					'default'   => 'no',
+					'autoload'  => false,
 				),
 
 				array(
-					'title'    => __( '"Reply-to" name', 'woocommerce' ),
-					'desc'     => '',
-					'id'       => 'woocommerce_email_reply_to_name',
-					'type'     => 'text',
-					'css'      => 'min-width:400px;',
-					'default'  => '',
-					'autoload' => false,
-					'desc_tip' => true,
+					'title'     => __( '"Reply-to" name', 'woocommerce' ),
+					'desc'      => '',
+					'id'        => 'woocommerce_email_reply_to_name',
+					'abilities' => array(
+						'read'  => true,
+						'write' => true,
+					),
+					'type'      => 'text',
+					'css'       => 'min-width:400px;',
+					'default'   => '',
+					'autoload'  => false,
+					'desc_tip'  => true,
 				),
 
 				array(
@@ -220,6 +233,10 @@ class WC_Settings_Emails extends WC_Settings_Page {
 						'title'       => __( 'Logo', 'woocommerce' ),
 						'desc'        => __( 'Add your logo to each of your WooCommerce emails. If no logo is uploaded, your site title will be used instead.', 'woocommerce' ),
 						'id'          => 'woocommerce_email_header_image',
+						'abilities'   => array(
+							'read'  => true,
+							'write' => true,
+						),
 						'type'        => 'email_image_url',
 						'css'         => 'min-width:400px;',
 						'placeholder' => __( 'N/A', 'woocommerce' ),
@@ -231,6 +248,10 @@ class WC_Settings_Emails extends WC_Settings_Page {
 					array(
 						'title'     => __( 'Logo width (px)', 'woocommerce' ),
 						'id'        => 'woocommerce_email_header_image_width',
+						'abilities' => array(
+							'read'  => true,
+							'write' => true,
+						),
 						'desc_tip'  => '',
 						'default'   => '120',
 						'type'      => 'number',
@@ -240,6 +261,10 @@ class WC_Settings_Emails extends WC_Settings_Page {
 					array(
 						'title'     => __( 'Header alignment', 'woocommerce' ),
 						'id'        => 'woocommerce_email_header_alignment',
+						'abilities' => array(
+							'read'  => true,
+							'write' => true,
+						),
 						'desc_tip'  => '',
 						'default'   => 'left',
 						'type'      => 'select',
@@ -255,6 +280,10 @@ class WC_Settings_Emails extends WC_Settings_Page {
 					array(
 						'title'     => __( 'Font family', 'woocommerce' ),
 						'id'        => 'woocommerce_email_font_family',
+						'abilities' => array(
+							'read'  => true,
+							'write' => true,
+						),
 						'default'   => 'Helvetica',
 						'type'      => 'email_font_family',
 						'row_class' => $email_improvements_enabled ? '' : 'disabled',
@@ -265,6 +294,10 @@ class WC_Settings_Emails extends WC_Settings_Page {
 						/* translators: %s: Available placeholders for use */
 						'desc'        => __( 'This text will appear in the footer of all of your WooCommerce emails.', 'woocommerce' ) . ' ' . sprintf( __( 'Available placeholders: %s', 'woocommerce' ), '{site_title} {site_url} {store_address} {store_email}' ),
 						'id'          => 'woocommerce_email_footer_text',
+						'abilities'   => array(
+							'read'  => true,
+							'write' => true,
+						),
 						'css'         => 'width:400px; height: 75px;',
 						'placeholder' => __( 'N/A', 'woocommerce' ),
 						'type'        => 'textarea',
@@ -285,72 +318,96 @@ class WC_Settings_Emails extends WC_Settings_Page {
 					),
 
 					array(
-						'title'    => __( 'Accent', 'woocommerce' ),
+						'title'     => __( 'Accent', 'woocommerce' ),
 						/* translators: %s: default color */
-						'desc'     => sprintf( __( 'Customize the color of your buttons and links. Default %s.', 'woocommerce' ), '<code>' . $default_colors['base'] . '</code>' ),
-						'id'       => 'woocommerce_email_base_color',
-						'type'     => 'color',
-						'css'      => 'width:6em;',
-						'default'  => $default_colors['base'],
-						'autoload' => false,
-						'desc_tip' => true,
+						'desc'      => sprintf( __( 'Customize the color of your buttons and links. Default %s.', 'woocommerce' ), '<code>' . $default_colors['base'] . '</code>' ),
+						'id'        => 'woocommerce_email_base_color',
+						'abilities' => array(
+							'read'  => true,
+							'write' => true,
+						),
+						'type'      => 'color',
+						'css'       => 'width:6em;',
+						'default'   => $default_colors['base'],
+						'autoload'  => false,
+						'desc_tip'  => true,
 					),
 
 					array(
-						'title'    => __( 'Email background', 'woocommerce' ),
+						'title'     => __( 'Email background', 'woocommerce' ),
 						/* translators: %s: default color */
-						'desc'     => sprintf( __( 'Select a color for the background of your emails. Default %s.', 'woocommerce' ), '<code>' . $default_colors['bg'] . '</code>' ),
-						'id'       => 'woocommerce_email_background_color',
-						'type'     => 'color',
-						'css'      => 'width:6em;',
-						'default'  => $default_colors['bg'],
-						'autoload' => false,
-						'desc_tip' => true,
+						'desc'      => sprintf( __( 'Select a color for the background of your emails. Default %s.', 'woocommerce' ), '<code>' . $default_colors['bg'] . '</code>' ),
+						'id'        => 'woocommerce_email_background_color',
+						'abilities' => array(
+							'read'  => true,
+							'write' => true,
+						),
+						'type'      => 'color',
+						'css'       => 'width:6em;',
+						'default'   => $default_colors['bg'],
+						'autoload'  => false,
+						'desc_tip'  => true,
 					),
 
 					array(
-						'title'    => __( 'Content background', 'woocommerce' ),
+						'title'     => __( 'Content background', 'woocommerce' ),
 						/* translators: %s: default color */
-						'desc'     => sprintf( __( 'Choose a background color for the content area of your emails. Default %s.', 'woocommerce' ), '<code>' . $default_colors['body_bg'] . '</code>' ),
-						'id'       => 'woocommerce_email_body_background_color',
-						'type'     => 'color',
-						'css'      => 'width:6em;',
-						'default'  => $default_colors['body_bg'],
-						'autoload' => false,
-						'desc_tip' => true,
+						'desc'      => sprintf( __( 'Choose a background color for the content area of your emails. Default %s.', 'woocommerce' ), '<code>' . $default_colors['body_bg'] . '</code>' ),
+						'id'        => 'woocommerce_email_body_background_color',
+						'abilities' => array(
+							'read'  => true,
+							'write' => true,
+						),
+						'type'      => 'color',
+						'css'       => 'width:6em;',
+						'default'   => $default_colors['body_bg'],
+						'autoload'  => false,
+						'desc_tip'  => true,
 					),
 
 					array(
-						'title'    => __( 'Heading & text', 'woocommerce' ),
+						'title'     => __( 'Heading & text', 'woocommerce' ),
 						/* translators: %s: default color */
-						'desc'     => sprintf( __( 'Set the color of your headings and text. Default %s.', 'woocommerce' ), '<code>' . $default_colors['body_text'] . '</code>' ),
-						'id'       => 'woocommerce_email_text_color',
-						'type'     => 'color',
-						'css'      => 'width:6em;',
-						'default'  => $default_colors['body_text'],
-						'autoload' => false,
-						'desc_tip' => true,
+						'desc'      => sprintf( __( 'Set the color of your headings and text. Default %s.', 'woocommerce' ), '<code>' . $default_colors['body_text'] . '</code>' ),
+						'id'        => 'woocommerce_email_text_color',
+						'abilities' => array(
+							'read'  => true,
+							'write' => true,
+						),
+						'type'      => 'color',
+						'css'       => 'width:6em;',
+						'default'   => $default_colors['body_text'],
+						'autoload'  => false,
+						'desc_tip'  => true,
 					),
 
 					array(
-						'title'    => __( 'Secondary text', 'woocommerce' ),
+						'title'     => __( 'Secondary text', 'woocommerce' ),
 						/* translators: %s: footer default color */
-						'desc'     => sprintf( __( 'Choose a color for your secondary text, such as your footer content. Default %s.', 'woocommerce' ), '<code>' . $default_colors['footer_text'] . '</code>' ),
-						'id'       => 'woocommerce_email_footer_text_color',
-						'type'     => 'color',
-						'css'      => 'width:6em;',
-						'default'  => $default_colors['footer_text'],
-						'autoload' => false,
-						'desc_tip' => true,
+						'desc'      => sprintf( __( 'Choose a color for your secondary text, such as your footer content. Default %s.', 'woocommerce' ), '<code>' . $default_colors['footer_text'] . '</code>' ),
+						'id'        => 'woocommerce_email_footer_text_color',
+						'abilities' => array(
+							'read'  => true,
+							'write' => true,
+						),
+						'type'      => 'color',
+						'css'       => 'width:6em;',
+						'default'   => $default_colors['footer_text'],
+						'autoload'  => false,
+						'desc_tip'  => true,
 					),
 
 					array(
-						'title'    => __( 'Auto-sync with theme', 'woocommerce' ),
-						'desc'     => __( 'Automatically update email styles when theme styles change', 'woocommerce' ),
-						'id'       => 'woocommerce_email_auto_sync_with_theme',
-						'type'     => 'hidden',
-						'default'  => 'no',
-						'autoload' => false,
+						'title'     => __( 'Auto-sync with theme', 'woocommerce' ),
+						'desc'      => __( 'Automatically update email styles when theme styles change', 'woocommerce' ),
+						'id'        => 'woocommerce_email_auto_sync_with_theme',
+						'abilities' => array(
+							'read'  => true,
+							'write' => true,
+						),
+						'type'      => 'hidden',
+						'default'   => 'no',
+						'autoload'  => false,
 					),
 
 					array(
@@ -595,10 +652,11 @@ class WC_Settings_Emails extends WC_Settings_Page {
 			'https://wordpress.org/plugins/wp-mail-logging/',
 			'https://woocommerce.com/document/email-faq'
 		);
-		$email_post_manager   = WCTransactionalEmailPostsManager::get_instance();
-		$emails               = WC()->mailer()->get_emails();
-		$email_types          = array();
-		$post_id_for_template = null;
+		$email_post_manager     = WCTransactionalEmailPostsManager::get_instance();
+		$emails                 = WC()->mailer()->get_emails();
+		$email_types            = array();
+		$post_id_for_template   = null;
+		$block_editor_email_ids = WCTransactionalEmails::get_transactional_emails();
 		foreach ( $emails as $email_key => $email ) {
 			$post_id     = $email_post_manager->get_email_template_post_id( $email->id );
 			$sync_config = WCEmailTemplateSyncRegistry::get_email_sync_config( $email->id );
@@ -619,20 +677,27 @@ class WC_Settings_Emails extends WC_Settings_Page {
 			$template_version = $post_id ? (string) get_post_meta( $post_id, WCEmailTemplateDivergenceDetector::VERSION_META_KEY, true ) : '';
 			$was_backfilled   = $post_id ? (bool) get_post_meta( $post_id, WCEmailTemplateDivergenceDetector::BACKFILLED_META_KEY, true ) : false;
 
+			$block_editor_supported    = in_array( $email->id, $block_editor_email_ids, true );
+			$file_template_preview_url = $block_editor_supported
+				? wp_nonce_url( admin_url( '?preview_woo_block_email=true&email_id=' . $email->id ), 'preview-woo-block-email' )
+				: null;
+
 			$email_types[] = array(
-				'title'            => $email->get_title(),
-				'description'      => $email->get_description(),
-				'id'               => $email->id,
-				'email_key'        => strtolower( $email_key ),
-				'email_class_name' => get_class( $email ),
-				'post_id'          => $post_id,
-				'enabled'          => $email->is_enabled(),
-				'manual'           => $email->is_manual(),
-				'current_version'  => '' !== $current_version ? $current_version : null,
-				'template_status'  => '' !== $template_status ? $template_status : null,
-				'template_version' => '' !== $template_version ? $template_version : null,
-				'was_backfilled'   => $was_backfilled,
-				'recipients'       => array(
+				'title'                     => $email->get_title(),
+				'description'               => $email->get_description(),
+				'id'                        => $email->id,
+				'email_key'                 => strtolower( $email_key ),
+				'email_class_name'          => get_class( $email ),
+				'post_id'                   => $post_id,
+				'block_editor_supported'    => $block_editor_supported,
+				'file_template_preview_url' => $file_template_preview_url,
+				'enabled'                   => $email->is_enabled(),
+				'manual'                    => $email->is_manual(),
+				'current_version'           => '' !== $current_version ? $current_version : null,
+				'template_status'           => '' !== $template_status ? $template_status : null,
+				'template_version'          => '' !== $template_version ? $template_version : null,
+				'was_backfilled'            => $was_backfilled,
+				'recipients'                => array(
 					'to'  => $email->is_customer_email() ? __( 'Customers', 'woocommerce' ) : $email->get_recipient(),
 					'cc'  => $email->get_cc_recipient(),
 					'bcc' => $email->get_bcc_recipient(),
@@ -644,10 +709,13 @@ class WC_Settings_Emails extends WC_Settings_Page {
 				$post_id_for_template = $post_id;
 			}
 		}
-		// Create URL for email editor template mode.
+		// The email editor's template mode opens through an email post's
+		// editor session, so the URL requires a post ID. When no post exists,
+		// the URL stays null and the client creates a post on demand, building
+		// the URL itself from the template ID passed below.
+		$email_template_id = get_stylesheet() . '//' . WooEmailTemplate::TEMPLATE_SLUG;
 		$edit_template_url = null;
 		if ( $post_id_for_template ) {
-			$email_template_id = get_stylesheet() . '//' . WooEmailTemplate::TEMPLATE_SLUG;
 			$edit_template_url = admin_url( 'post.php?post=' . $post_id_for_template . '&action=edit&template=' . $email_template_id );
 		}
 
@@ -656,16 +724,10 @@ class WC_Settings_Emails extends WC_Settings_Page {
 			id="wc_settings_email_listing_slotfill" class="wc-settings-prevent-change-event woocommerce-email-listing-listview"
 			data-email-types="<?php echo esc_attr( wp_json_encode( $email_types ) ); ?>"
 			data-edit-template-url="<?php echo esc_attr( $edit_template_url ); ?>"
+			data-email-template-id="<?php echo esc_attr( $email_template_id ); ?>"
 		>
-			<div style="
-			display: flex;
-			align-items: center;
-			justify-content: center;
-			padding: 12px;
-			height: 40px;
-			width: 100%;
-			">
-				<h3> <?php esc_html_e( 'Loading&hellip;', 'woocommerce' ); ?>  </h3>
+			<div class="woocommerce-email-listing-placeholder" role="status">
+				<p><?php esc_html_e( 'Loading&hellip;', 'woocommerce' ); ?></p>
 			</div>
 		</div>
 		<div>
@@ -752,7 +814,7 @@ class WC_Settings_Emails extends WC_Settings_Page {
 		?>
 		<tr class="<?php echo esc_attr( $value['row_class'] ); ?>">
 			<th scope="row" class="titledesc">
-				<label for="<?php echo esc_attr( $value['id'] ); ?>"><?php echo esc_html( $value['title'] ); ?> <?php echo wc_help_tip( $value['desc'] ); // WPCS: XSS ok. ?></label>
+				<label for="<?php echo esc_attr( $value['id'] ); ?>"><?php echo esc_html( $value['title'] ); ?> <?php echo wc_help_tip( $value['desc'] ); ?></label>
 			</th>
 			<td class="forminp forminp-<?php echo esc_attr( sanitize_title( $value['type'] ) ); ?>">
 				<input

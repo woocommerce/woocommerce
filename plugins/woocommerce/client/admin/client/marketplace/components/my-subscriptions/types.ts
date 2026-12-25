@@ -27,6 +27,10 @@ export type Subscription = {
 	active: boolean;
 	local: SubscriptionLocal;
 	has_updates: boolean;
+	/** Whether this site's PHP meets the available update's `requires_php`. */
+	update_requires_php_met: boolean;
+	/** The WooCommerce version the available update needs, when this store runs an older one. Empty otherwise. */
+	update_requires_wc?: string;
 	version: string;
 	subscription_installed: boolean;
 	subscription_available: boolean;
@@ -36,6 +40,8 @@ export type Subscription = {
 	is_shared: boolean;
 	owner_email: string;
 	has_changelog: boolean;
+	/** Sent by WooCommerce.com when a store admin can review this product from here. */
+	can_review?: boolean;
 };
 
 export interface SubscriptionLocal {
@@ -46,6 +52,12 @@ export interface SubscriptionLocal {
 	type: string;
 	slug: string;
 	path: string;
+	/** Whether WordPress will auto-update this plugin, mirroring the Plugins screen. */
+	auto_update: boolean;
+	/** Whether auto-updates can be changed from here: not forced, not disabled site-wide, and the user may update plugins. */
+	auto_update_manageable: boolean;
+	/** Whether the installed copy carries a Woo header, so WooCommerce.com delivers its updates rather than WordPress.org. */
+	updates_from_wccom: boolean;
 }
 
 export interface SubscriptionShare {

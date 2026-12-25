@@ -80,6 +80,11 @@ input[type="checkbox"].wc-block-product-filter-checkbox-list__input:disabled {
 	cursor: not-allowed;
 }
 
+// Radio buttons keep the theme's style, so they skip the custom checkbox background.
+.wc-block-product-filter-checkbox-list__input-wrapper:has(input[type="radio"])::before {
+	content: none;
+}
+
 svg.wc-block-product-filter-checkbox-list__mark {
 	box-sizing: border-box;
 	display: none;

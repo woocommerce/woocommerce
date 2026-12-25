@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Delete the variations of an extension's variable product type, such as a variable subscription, when it changes to a type that is not variable.

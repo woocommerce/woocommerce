@@ -12,6 +12,28 @@
 		"interactivity": true,
 		"html": false
 	},
-	"usesContext": [ "query", "filterParams" ],
-	"viewScriptModule": "woocommerce/product-filter-price"
+	"attributes": {
+		"displayStyle": {
+			"type": "string"
+		},
+		"priceRanges": {
+			"type": "array",
+			"items": {
+				"type": "number"
+			}
+		},
+		"showCounts": {
+			"type": "boolean"
+		}
+	},
+	"usesContext": [
+		"query",
+		"queryId",
+		"collection",
+		"productCollectionLocation",
+		"filterParams",
+		"productFiltersKey"
+	],
+	"viewScriptModule": "woocommerce/product-filter-price",
+	"editorStyle": "file:../woocommerce/product-filter-price-editor.css"
 }

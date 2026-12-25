@@ -30,10 +30,12 @@ env:
 jobs:
   validate-release:
     runs-on: ${{ github.repository == 'woocommerce/woocommerce' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.extract-version.outputs.version }}
       branch: ${{ steps.extract-version.outputs.branch }}
       target-branches: ${{ steps.get-branches.outputs.branches }}
+      current-stable: ${{ steps.current-stable.outputs.current-stable }}
     steps:
       - name: Check confirmation
         run: |
@@ -194,6 +196,7 @@ jobs:
 
   update-wporg-stable-tag:
     runs-on: ${{ github.repository == 'woocommerce/woocommerce' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
+    timeout-minutes: 5
     needs: validate-release
     steps:
       - name: Install SVN
@@ -233,6 +236,7 @@ jobs:
 
   update-gh-stable-tag:
     runs-on: ${{ github.repository == 'woocommerce/woocommerce' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
+    timeout-minutes: 10
     needs: [validate-release, update-wporg-stable-tag]
     strategy:
       fail-fast: false
@@ -245,7 +249,7 @@ jobs:
           fetch-depth: 0
           sparse-checkout: |
             plugins/woocommerce/readme.txt
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.WC_BOT_PR_CREATE_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Configure Git
         run: |
@@ -305,8 +309,133 @@ jobs:
             echo "✅ PR targeting \`$BRANCH_NAME\` [created](${pr_url})." >> $GITHUB_STEP_SUMMARY
           fi
 
+  # QIT's `latest` test packages follow the WordPress.org stable line. A patch on the same line already moved `x.y`
+  # from its own tag, and a release published after this workflow moves `latest` from its own run. So only a new
+  # stable line whose tag already exists needs a run, started from that line's newest final tag.
+  # The stable tag is already updated when this job runs, and this workflow can't run again for the same version, so
+  # no failure here fails the release run.
+  start-qit-test-packages:
+    name: 'Start QIT test packages for a new stable line'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    needs: [validate-release, update-wporg-stable-tag]
+    permissions:
+      actions: write
+      contents: read
+    outputs:
+      newest-tag: ${{ steps.newest.outputs.tag }}
+      # `continue-on-error` and the warnings that exit 0 leave this job's result a success, so notify-qit reads this instead.
+      started-or-not-needed: ${{ steps.newest.outputs.started-or-not-needed || steps.start.outputs.started-or-not-needed }}
+    steps:
+      - name: Find the newest release of the stable line
+        id: newest
+        env:
+          VERSION: ${{ needs.validate-release.outputs.version }}
+          PREVIOUS_STABLE: ${{ needs.validate-release.outputs.current-stable }}
+        run: |
+          line=$(cut -d. -f1-2 <<< "$VERSION")
+          if [ "$(cut -d. -f1-2 <<< "$PREVIOUS_STABLE")" = "$line" ]; then
+            echo "::notice::The stable line stays $line, so QIT's \`latest\` test packages need no new run."
+            echo "started-or-not-needed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Read in full first, so a failed read stops the step instead of leaving a shorter list.
+          refs=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/$line.*")
+          tags=$(awk '{ sub( "refs/tags/", "", $2 ); print $2 }' <<< "$refs")
+          # release-build-zip-file.yml creates the release as a draft with no tag; the tag appears once it is published.
+          # A tag pushed by hand before that also dispatches, which is safe: WordPress.org already serves this version.
+          if ! grep -qxF "$VERSION" <<< "$tags"; then
+            echo "::notice::Tag $VERSION does not exist yet. Publishing its release starts the QIT test packages run that moves \`latest\`."
+            echo "started-or-not-needed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          newest=$(grep -E "^${line//./\\.}\.[0-9]+$" <<< "$tags" | sort -V | tail -n 1)
+          echo "tag=$newest" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the tag's QIT scripts
+        if: ${{ steps.newest.outputs.tag != '' }}
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ steps.newest.outputs.tag }}
+          persist-credentials: false
+          sparse-checkout: plugins/woocommerce/tests/e2e/envs/qit/ci
+
+      - name: Setup Node
+        if: ${{ steps.newest.outputs.tag != '' }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: ''
+
+      - name: Start the QIT test packages run from the tag
+        id: start
+        if: ${{ steps.newest.outputs.tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.validate-release.outputs.version }}
+          TAG: ${{ steps.newest.outputs.tag }}
+        run: |
+          script=plugins/woocommerce/tests/e2e/envs/qit/ci/labels.mjs
+          if [ ! -f "$script" ]; then
+            echo "::notice::$TAG predates the QIT test packages, so QIT's \`latest\` stays where it is."
+            echo "started-or-not-needed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! labels=$(node "$script" "refs/tags/$TAG" "$(git rev-parse HEAD)" "$VERSION" 2>&1); then
+            echo "::warning::$TAG publishes no QIT test packages, so QIT's \`latest\` stays where it is: $labels"
+            exit 0
+          fi
+          if ! dispatched=$(gh workflow run qit-test-packages.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" 2>&1); then
+            echo "::warning::Could not start QIT test packages from $TAG, so QIT's \`latest\` stays where it is. Start it with \`gh workflow run qit-test-packages.yml --repo $GITHUB_REPOSITORY --ref $TAG\`: $dispatched"
+            exit 0
+          fi
+          echo "started-or-not-needed=true" >> "$GITHUB_OUTPUT"
+          echo "$dispatched"
+          echo "✅ Started [QIT test packages](https://github.com/$GITHUB_REPOSITORY/actions/workflows/qit-test-packages.yml) from $TAG, the newest release of the stable line $VERSION is on." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Warn that QIT's latest test packages may need a manual run
+        if: ${{ ! success() }}
+        env:
+          VERSION: ${{ needs.validate-release.outputs.version }}
+          TAG: ${{ steps.newest.outputs.tag }}
+        run: |
+          message="The stable tag is updated to $VERSION, but this job failed before it could start QIT test packages, so QIT's \`latest\` may still be on the previous stable line. Check it, and if needed run \`gh workflow run qit-test-packages.yml --repo $GITHUB_REPOSITORY --ref ${TAG:-<newest-tag>}\`, with the newest release tag of the $(cut -d. -f1-2 <<< "$VERSION") line."
+          echo "::warning::$message"
+          echo "⚠️ $message" >> "$GITHUB_STEP_SUMMARY"
+
+  notify-qit:
+    name: 'Alert Slack that QIT test packages did not start'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    needs: [validate-release, update-wporg-stable-tag, start-qit-test-packages]
+    if: ${{ always() && github.repository == 'woocommerce/woocommerce' && needs.update-wporg-stable-tag.result == 'success' && needs.start-qit-test-packages.outputs.started-or-not-needed != 'true' }}
+    permissions:
+      contents: read
+    steps:
+      # `continue-on-error` covers a failed step but not a timed-out job, so each step stops first.
+      - name: Checkout
+        timeout-minutes: 2
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/monorepo-utils
+
+      # `pnpm utils slack` without pnpm, so a broken Node or pnpm setup can't stop the alert.
+      - name: Notify Slack
+        timeout-minutes: 2
+        env:
+          SLACK_TOKEN: ${{ secrets.E2E_SLACK_TOKEN }}
+          SLACK_CHANNELS: ${{ secrets.QIT_SLACK_CHANNEL }}
+          MESSAGE: |
+            :warning: *The stable tag moved to ${{ needs.validate-release.outputs.version }}, but QIT test packages did not start*, so QIT's `latest` may still be on the previous stable line.
+            <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|Find the reason in the release run>. Once it is fixed, if `latest` is still behind, run `gh workflow run qit-test-packages.yml --repo ${{ github.repository }} --ref ${{ needs.start-qit-test-packages.outputs.newest-tag || '&lt;newest-tag&gt;' }}`, with the newest release tag of that version's line.
+        run: node tools/monorepo-utils/bin/run slack "$MESSAGE"
+
   notify-release:
     runs-on: ${{ github.repository == 'woocommerce/woocommerce' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
+    timeout-minutes: 5
     needs: [validate-release, update-wporg-stable-tag, update-gh-stable-tag]
     if: ${{ github.event.inputs.allow-revert != 'true' }}
     steps:

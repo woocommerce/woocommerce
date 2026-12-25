@@ -4,6 +4,8 @@
 @use "sass:meta";
 @use "sass:string";
 
+@import "motion";
+
 $fontSizes: (
 	"smaller": 0.75,
 	"small": 0.875,
@@ -55,12 +57,6 @@ $fontSizes: (
 @mixin spinner-animation() {
 	@keyframes spinner__animation {
 		0% {
-			animation-timing-function: cubic-bezier(
-				0.5856,
-				0.0703,
-				0.4143,
-				0.9297
-			);
 			transform: rotate(0deg);
 		}
 		100% {
@@ -119,11 +115,10 @@ $fontSizes: (
 		);
 		transform: translateX(-100%);
 		@include loading-animation();
-		animation: loading__animation 1.5s ease-in-out infinite;
-	}
 
-	@media screen and (prefers-reduced-motion: reduce) {
-		animation: none;
+		@include motion-safe {
+			animation: loading__animation 1.5s ease-in-out infinite;
+		}
 	}
 }
 
@@ -308,25 +303,25 @@ $fontSizes: (
 // we're measuring the width of the container, not the viewport
 // because in the editor, the block can be viewed as on mobile, desktop and tablet in the same viewport
 // .wp-block-woocommerce-checkout and .wp-block-woocommerce-cart are the containers
-// Large: > 700px
+// Large: > 920px
 // Medium: > 520px
 // Small: > 400px
 // Mobile: <= 400px
 
 @mixin cart-checkout-large-container {
-	@container (min-width: 700px) {
+	@container (min-width: 920px) {
 		@content;
 	}
 }
 
 @mixin cart-checkout-below-large-container {
-	@container (max-width: 699px) {
+	@container (max-width: 919px) {
 		@content;
 	}
 }
 
 @mixin cart-checkout-medium-container {
-	@container (min-width: 520px) and (max-width: 699px) {
+	@container (min-width: 520px) and (max-width: 919px) {
 		@content;
 	}
 }
@@ -360,18 +355,14 @@ $fontSizes: (
 		position: absolute;
 		inset: 0;
 		transform: translateX(-100%);
-		/* stylelint-disable declaration-colon-newline-after, function-parentheses-space-inside, function-comma-space-after */
 		background: linear-gradient(
 			90deg,
 			transparent 0%,
 			color-mix(in srgb, currentColor 5%, transparent) 50%,
 			transparent 100%
 		);
-		/* stylelint-enable */
-		animation: wc-skeleton-shimmer 1.25s infinite;
-
-		@media (prefers-reduced-motion: reduce) {
-			animation: none;
+		@include motion-safe {
+			animation: wc-skeleton-shimmer 1.25s infinite;
 		}
 	}
 
@@ -383,18 +374,10 @@ $fontSizes: (
 }
 
 @mixin skeleton-animation-fade() {
-	transition: background-color 0.2s ease;
+	transition: motion-state(background-color);
 
 	&::after {
-		transition: background-color 0.2s ease;
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		transition: background-color 0.2s ease;
-
-		&::after {
-			transition: background-color 0.2s ease;
-		}
+		transition: motion-state(background-color);
 	}
 }
 

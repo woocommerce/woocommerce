@@ -13,6 +13,8 @@ use Automattic\WooCommerce\EmailEditor\Engine\Renderer\Css_Inliner;
 use Automattic\WooCommerce\EmailEditor\Engine\Theme_Controller;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Fallback;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Post_Content;
+use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Html_Processing_Helper;
+use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Styles_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Table_Wrapper_Helper;
 use WP_Block_Template;
 use WP_Block_Type_Registry;
@@ -155,6 +157,19 @@ class Content_Renderer {
 	}
 
 	/**
+	 * Typography support callbacks that turn font sizes into fluid clamp() values: core's, and the
+	 * Gutenberg plugin's, which replaces core's when the plugin is active.
+	 */
+	private const TYPOGRAPHY_SUPPORT_CALLBACKS = array( 'wp_render_typography_support', 'gutenberg_render_typography_support' );
+
+	/**
+	 * Priorities of the typography support callbacks removed for email rendering, by callback name.
+	 *
+	 * @var array<string, int>
+	 */
+	private array $removed_typography_support = array();
+
+	/**
 	 * Initialize the content renderer
 	 *
 	 * @return void
@@ -162,6 +177,16 @@ class Content_Renderer {
 	private function initialize() {
 		add_filter( 'render_block', array( $this, 'render_block' ), 10, 2 );
 		add_filter( 'block_parser_class', array( $this, 'block_parser' ) );
+
+		// Typography support turns font sizes into fluid clamp() values, which many email clients
+		// can’t read. Keep the static sizes while the email renders.
+		foreach ( self::TYPOGRAPHY_SUPPORT_CALLBACKS as $callback ) {
+			$priority = has_filter( 'render_block', $callback );
+			if ( false !== $priority ) {
+				remove_filter( 'render_block', $callback, $priority );
+				$this->removed_typography_support[ $callback ] = $priority;
+			}
+		}
 		add_filter( 'woocommerce_email_blocks_renderer_parsed_blocks', array( $this, 'preprocess_parsed_blocks' ) );
 
 		// Swap core/post-content render callback for email rendering.
@@ -238,17 +263,54 @@ class Content_Renderer {
 
 		$this->set_template_globals( $post, $template );
 		$this->initialize();
+		$allows_color_functions = Styles_Helper::start_allowing_color_functions();
 		try {
-			do_action( 'woocommerce_email_editor_render_start' );
-			$rendered_html = get_the_block_template_html();
+			$rendered_html = $this->render_template_html();
+			$styles        = $this->collect_styles( $post );
 		} finally {
-			$this->reset();
+			if ( $allows_color_functions ) {
+				Styles_Helper::stop_allowing_color_functions();
+			}
 		}
 
 		return array(
 			'html'   => $rendered_html,
-			'styles' => $this->collect_styles( $post, $template ),
+			'styles' => $styles,
 		);
+	}
+
+	/**
+	 * Renders the block template, firing the render start and end actions around it.
+	 */
+	private function render_template_html(): string {
+		try {
+			$this->theme_controller->begin_render_cache();
+			/**
+			 * Fires when rendering an email's content is about to start.
+			 *
+			 * @since 2.9.2
+			 */
+			do_action( 'woocommerce_email_editor_render_start' );
+			// Listeners can change theme filters for the render, after a theme was already cached.
+			$this->theme_controller->clear_render_cache();
+			$rendered_html = get_the_block_template_html();
+		} finally {
+			$this->reset();
+			$this->theme_controller->end_render_cache();
+			/**
+			 * Fires when rendering an email's content has finished, whether it succeeded or threw.
+			 *
+			 * Counterpart of woocommerce_email_editor_render_start, for integrations that change global state
+			 * for the render, such as hooked filters, and have to put it back afterwards. The renderer has
+			 * already been reset when it fires, so a callback must not throw and must not expect render state.
+			 *
+			 * @since 2.18.0
+			 */
+			do_action( 'woocommerce_email_editor_render_end' );
+			$this->theme_controller->clear_render_cache();
+		}
+
+		return $rendered_html;
 	}
 
 	/**
@@ -435,6 +497,10 @@ class Content_Renderer {
 	 * @return string The content wrapped with horizontal padding, or unchanged if no padding.
 	 */
 	private function add_root_horizontal_padding( string $content, array $email_attrs ): string {
+		if ( ! Html_Processing_Helper::has_visible_content( $content ) ) {
+			return $content;
+		}
+
 		$padding_left  = $this->sum_padding_values(
 			$email_attrs['root-padding-left'] ?? null,
 			$email_attrs['container-padding-left'] ?? null
@@ -499,6 +565,9 @@ class Content_Renderer {
 	/**
 	 * Set template globals
 	 *
+	 * Supports synthetic posts (`ID === 0`, no DB record): the globals are
+	 * populated from the post object itself without running a query.
+	 *
 	 * @param WP_Post           $email_post Post object.
 	 * @param WP_Block_Template $template Block template.
 	 * @return void
@@ -515,8 +584,18 @@ class Content_Renderer {
 
 		$_wp_current_template_id      = $template->id;
 		$_wp_current_template_content = $template->content;
-		$wp_query                     = new \WP_Query( array( 'p' => $email_post->ID ) ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- We need to set the query for correct rendering the blocks.
-		$post                         = $email_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- We need to set the post for correct rendering the blocks.
+		if ( $email_post->ID > 0 ) {
+			$wp_query = new \WP_Query( array( 'p' => $email_post->ID ) ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- We need to set the query for correct rendering the blocks.
+		} else {
+			// Synthetic post (e.g. file-template rendering): querying `p => 0` would
+			// run a real "latest posts" query, so populate an empty query manually.
+			$wp_query              = new \WP_Query(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- We need to set the query for correct rendering the blocks.
+			$wp_query->post        = $email_post;
+			$wp_query->posts       = array( $email_post );
+			$wp_query->post_count  = 1;
+			$wp_query->found_posts = 1;
+		}
+		$post = $email_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- We need to set the post for correct rendering the blocks.
 	}
 
 	/**
@@ -526,6 +605,12 @@ class Content_Renderer {
 	private function reset(): void {
 		remove_filter( 'render_block', array( $this, 'render_block' ) );
 		remove_filter( 'block_parser_class', array( $this, 'block_parser' ) );
+		foreach ( $this->removed_typography_support as $callback => $priority ) {
+			if ( is_callable( $callback ) ) {
+				add_filter( 'render_block', $callback, $priority, 2 );
+			}
+		}
+		$this->removed_typography_support = array();
 		remove_filter( 'woocommerce_email_blocks_renderer_parsed_blocks', array( $this, 'preprocess_parsed_blocks' ) );
 
 		$this->post_content_width = null;
@@ -604,11 +689,10 @@ class Content_Renderer {
 	/**
 	 * Collects CSS for the rendered content without inlining it.
 	 *
-	 * @param WP_Post                $post Post object.
-	 * @param WP_Block_Template|null $template Block template.
+	 * @param WP_Post $post Post object.
 	 * @return string The collected CSS string (without <style> wrapper).
 	 */
-	private function collect_styles( WP_Post $post, $template = null ): string {
+	private function collect_styles( WP_Post $post ): string {
 		$styles  = (string) file_get_contents( __DIR__ . '/' . self::CONTENT_STYLES_FILE );
 		$styles .= (string) file_get_contents( __DIR__ . '/../../content-shared.css' );
 
@@ -631,8 +715,16 @@ class Content_Renderer {
 			$layout['wideSize'] ?? $layout['contentSize']
 		);
 
+		// Paragraph blocks are each wrapped in their own table, so this only reaches paragraphs
+		// in one chunk of HTML (Classic, Custom HTML, shortcodes), which content.css resets to margin 0.
+		// get_styles() has already resolved spacing presets, so only a single length is accepted here.
+		$block_gap = Html_Processing_Helper::sanitize_dimension_value( $this->theme_controller->get_styles()['spacing']['blockGap'] ?? null );
+		if ( '' !== $block_gap ) {
+			$styles .= sprintf( 'p + p { margin-top: %s; }', $block_gap );
+		}
+
 		// Get styles from theme.
-		$styles              .= $this->theme_controller->get_stylesheet_for_rendering( $post, $template );
+		$styles              .= $this->theme_controller->get_stylesheet_for_rendering();
 		$block_support_styles = $this->theme_controller->get_stylesheet_from_context( 'block-supports', array() );
 		// Get styles from block-supports stylesheet. This includes rules such as layout (contentWidth) that some blocks use.
 		// @see https://github.com/WordPress/WordPress/blob/3c5da9c74344aaf5bf8097f2e2c6a1a781600e03/wp-includes/script-loader.php#L3134
@@ -647,7 +739,7 @@ class Content_Renderer {
 		 * Layout CSS assumes the top level block will have a single DIV wrapper with children. Since our blocks use tables,
 		 * we need to adjust this to look for children in the TD element. This may requires more advanced replacement but
 		 * this works in the current version of Gutenberg.
-		 * Example rule we're targetting: .wp-container-core-group-is-layout-1.wp-container-core-group-is-layout-1 > *
+		 * Example rule we're targeting: .wp-container-core-group-is-layout-1.wp-container-core-group-is-layout-1 > *
 		 */
 		$block_support_styles = preg_replace(
 			'/group-is-layout-(\d+) >/',
@@ -656,7 +748,9 @@ class Content_Renderer {
 		);
 
 		$styles .= $block_support_styles;
+		$styles  = wp_strip_all_tags( (string) apply_filters( 'woocommerce_email_content_renderer_styles', $styles, $post ) );
 
-		return wp_strip_all_tags( (string) apply_filters( 'woocommerce_email_content_renderer_styles', $styles, $post ) );
+		// Normalize after the filter, so styles that integrations add here are inlined too.
+		return Css_Selector_Normalizer::normalize( $styles );
 	}
 }

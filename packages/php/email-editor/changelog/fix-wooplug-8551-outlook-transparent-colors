@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show partly transparent colors in Outlook for Windows, where buttons could disappear, and stop dropping theme colors written as rgb() or hsl().

@@ -1,9 +1,9 @@
 /**
  * External dependencies
  */
-import { Button, __unstableMotion as motion } from '@wordpress/components';
-import { __ } from '@wordpress/i18n';
-import { Icon, arrowLeft, wordpress } from '@wordpress/icons';
+import { Button } from '@wordpress/components';
+import { __, isRTL } from '@wordpress/i18n';
+import { chevronLeft, chevronRight } from '@wordpress/icons';
 import { applyFilters } from '@wordpress/hooks';
 import { useSelect } from '@wordpress/data';
 
@@ -14,34 +14,7 @@ import { BackButton } from '../../private-apis';
 import { recordEvent } from '../../events';
 import { storeName } from '../../store';
 
-const toggleHomeIconVariants = {
-	edit: {
-		opacity: 0,
-		scale: 0.2,
-	},
-	hover: {
-		opacity: 1,
-		scale: 1,
-		clipPath: 'inset( 22% round 2px )',
-	},
-};
-
-const siteIconVariants = {
-	edit: {
-		clipPath: 'inset(0% round 0px)',
-	},
-	hover: {
-		clipPath: 'inset( 22% round 2px )',
-	},
-	tap: {
-		clipPath: 'inset(0% round 0px)',
-	},
-};
-
-/**
- * Back button content component with animation effects.
- */
-const DefaultBackButtonContent = () => {
+function useCloseAction() {
 	const { urls } = useSelect(
 		( select ) => ( {
 			urls: select( storeName ).getUrls(),
@@ -49,53 +22,48 @@ const DefaultBackButtonContent = () => {
 		[]
 	);
 
-	function backAction() {
-		if ( urls.listings ) {
-			window.location.href = urls.back;
-		}
-	}
+	return () => {
+		recordEvent( 'header_close_button_clicked' );
+		const defaultAction = () => {
+			if ( ! urls.back ) {
+				return;
+			}
+			try {
+				// Resolve against the full current URL so relative paths
+				// keep the same meaning as a direct location assignment.
+				const backUrl = new URL( urls.back, window.location.href );
+				// Only navigate to web URLs so schemes like javascript:
+				// cannot reach window.location.
+				if ( [ 'http:', 'https:' ].includes( backUrl.protocol ) ) {
+					window.location.href = backUrl.href;
+				}
+			} catch {
+				// Do not navigate to an invalid URL.
+			}
+		};
+		const action = applyFilters(
+			'woocommerce_email_editor_close_action_callback',
+			defaultAction
+		);
+		( typeof action === 'function' ? action : defaultAction )();
+	};
+}
+
+/**
+ * Back button rendered as a plain chevron matching core.
+ */
+const DefaultBackButtonContent = () => {
+	const onClose = useCloseAction();
 
 	return (
-		<motion.div
-			className="woocommerce-email-editor__view-mode-toggle"
-			transition={ {
-				duration: 0.2,
-			} }
-			animate="edit"
-			initial="edit"
-			whileHover="hover"
-			whileTap="tap"
-		>
-			<Button
-				label={ __( 'Close editor', __i18n_text_domain__ ) }
-				showTooltip
-				tooltipPosition="middle right"
-				onClick={ () => {
-					recordEvent( 'header_close_button_clicked' );
-					const action = applyFilters(
-						'woocommerce_email_editor_close_action_callback',
-						backAction
-					) as () => void;
-					action();
-				} }
-			>
-				<motion.div variants={ siteIconVariants }>
-					<div className="woocommerce-email-editor__view-mode-toggle-icon">
-						<Icon
-							className="woocommerce-email-editor-icon__icon"
-							icon={ wordpress }
-							size={ 48 }
-						/>
-					</div>
-				</motion.div>
-			</Button>
-			<motion.div
-				className="woocommerce-email-editor-icon"
-				variants={ toggleHomeIconVariants }
-			>
-				<Icon icon={ arrowLeft } />
-			</motion.div>
-		</motion.div>
+		<Button
+			size="compact"
+			icon={ isRTL() ? chevronRight : chevronLeft }
+			label={ __( 'Close editor', __i18n_text_domain__ ) }
+			showTooltip
+			tooltipPosition="middle right"
+			onClick={ onClose }
+		/>
 	);
 };
 

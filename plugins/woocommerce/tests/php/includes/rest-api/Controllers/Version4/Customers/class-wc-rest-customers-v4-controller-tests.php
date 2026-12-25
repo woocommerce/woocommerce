@@ -1,10 +1,12 @@
 <?php
 declare( strict_types=1 );
 
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\Customers\Controller as CustomersController;
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\Customers\CustomerSchema;
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\Customers\CollectionQuery;
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\Customers\UpdateUtils;
+use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\RestApi\UnitTests\HPOSToggleTrait;
 
 /**
@@ -14,13 +16,6 @@ use Automattic\WooCommerce\RestApi\UnitTests\HPOSToggleTrait;
  */
 class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 	use HPOSToggleTrait;
-
-	/**
-	 * Created customers for cleanup.
-	 *
-	 * @var array
-	 */
-	private $created_customers = array();
 
 	/**
 	 * Endpoint instance.
@@ -57,15 +52,6 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * Runs after each test.
-	 */
-	public function tearDown(): void {
-		parent::tearDown();
-		$this->cleanup_test_customers();
-		$this->disable_rest_api_v4_feature();
-	}
-
-	/**
 	 * Enable the REST API v4 feature.
 	 */
 	public static function enable_rest_api_v4_feature() {
@@ -79,24 +65,11 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * Disable the REST API v4 feature.
-	 */
-	public static function disable_rest_api_v4_feature() {
-		add_filter(
-			'woocommerce_admin_features',
-			function ( $features ) {
-				$features = array_diff( $features, array( 'rest-api-v4' ) );
-				return $features;
-			}
-		);
-	}
-
-	/**
 	 * Setup our test server, endpoints, and user info.
 	 */
 	public function setUp(): void {
-		$this->enable_rest_api_v4_feature();
 		parent::setUp();
+		$this->enable_rest_api_v4_feature();
 
 		// Create schema instances with dependency injection.
 		$this->customer_schema = new CustomerSchema();
@@ -109,18 +82,6 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->endpoint->init( $this->customer_schema, $collection_query, $update_utils );
 
 		wp_set_current_user( self::$administrator_id );
-	}
-
-	/**
-	 * Clean up customers created during tests.
-	 */
-	private function cleanup_test_customers(): void {
-		foreach ( $this->created_customers as $customer_id ) {
-			if ( $customer_id && get_userdata( $customer_id ) ) {
-				wp_delete_user( $customer_id );
-			}
-		}
-		$this->created_customers = array();
 	}
 
 	/**
@@ -166,11 +127,7 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertEquals( 201, $response->get_status() );
 		$data = $response->get_data();
 
-		$customer = new WC_Customer( $data['id'] );
-
-		$this->created_customers[] = $customer->get_id();
-
-		return $customer;
+		return new WC_Customer( $data['id'] );
 	}
 
 	/**
@@ -187,6 +144,61 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 				'user_registered' => gmdate( 'Y-m-d H:i:s', time() - $seconds_ago ),
 			)
 		);
+	}
+
+	/**
+	 * Create a paid order totalling $50 for a customer, so the customer's order aggregates have
+	 * non-zero values. The status has to be a paid one for total_spent to count it.
+	 *
+	 * @param int $customer_id Customer ID.
+	 * @return WC_Order
+	 */
+	private function create_paid_order_for_customer( int $customer_id ): WC_Order {
+		$order = WC_Helper_Order::create_order( $customer_id );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+
+		return $order;
+	}
+
+	/**
+	 * Drop the cached order count and money spent user meta so the next read has to recompute them
+	 * from the orders table.
+	 *
+	 * @param int $customer_id Customer ID.
+	 */
+	private function clear_customer_aggregate_caches( int $customer_id ): void {
+		Users::delete_site_user_meta( $customer_id, 'wc_order_count' );
+		Users::delete_site_user_meta( $customer_id, 'wc_money_spent' );
+	}
+
+	/**
+	 * Count the per-customer COUNT/SUM order aggregate queries — the ones backing orders_count and
+	 * total_spent — executed while the given callback runs. Matches both the HPOS and the posts
+	 * table variants of those queries.
+	 *
+	 * @param callable $callback Code to run while counting.
+	 * @return int Number of aggregate queries executed.
+	 */
+	private function count_customer_aggregate_queries( callable $callback ): int {
+		$count = 0;
+		$spy   = function ( $query ) use ( &$count ) {
+			$is_aggregate = 1 === preg_match( '/^\s*SELECT\s+(COUNT|SUM)\s*\(/i', $query );
+			$is_customer  = false !== strpos( $query, 'customer_id' ) || false !== strpos( $query, '_customer_user' );
+			if ( $is_aggregate && $is_customer ) {
+				++$count;
+			}
+			return $query;
+		};
+
+		add_filter( 'query', $spy );
+		try {
+			$callback();
+		} finally {
+			remove_filter( 'query', $spy );
+		}
+
+		return $count;
 	}
 
 	/**
@@ -460,6 +472,102 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * Test a default request (no _fields) includes the aggregate fields with their real values.
+	 */
+	public function test_default_request_includes_aggregate_fields(): void {
+		$customer = $this->create_test_customer();
+		$this->create_paid_order_for_customer( $customer->get_id() );
+		$this->clear_customer_aggregate_caches( $customer->get_id() );
+
+		$last_active = time() - HOUR_IN_SECONDS;
+		update_user_meta( $customer->get_id(), 'wc_last_active', (string) $last_active );
+
+		$request  = new WP_REST_Request( 'GET', '/wc/v4/customers/' . $customer->get_id() );
+		$response = $this->server->dispatch( $request );
+
+		$this->assertEquals( 200, $response->get_status() );
+		$response_data = $response->get_data();
+
+		$this->assertSame( 1, $response_data['orders_count'] );
+		$this->assertSame( '50.00', $response_data['total_spent'] );
+		$this->assertNotEmpty( $response_data['avatar_url'] );
+		$this->assertSame( gmdate( 'Y-m-d\TH:i:s', $last_active ), $response_data['last_active_gmt'] );
+		$this->assertNotNull( $response_data['last_active'] );
+	}
+
+	/**
+	 * Test a sparse _fields request that excludes the aggregate fields omits them from the
+	 * response and skips computing them.
+	 */
+	public function test_fields_parameter_excluding_aggregates_omits_and_skips_them(): void {
+		$customer = $this->create_test_customer();
+
+		$avatar_lookups       = 0;
+		$count_avatar_lookups = function ( $args ) use ( &$avatar_lookups ) {
+			++$avatar_lookups;
+			return $args;
+		};
+		add_filter( 'pre_get_avatar_data', $count_avatar_lookups );
+
+		$request = new WP_REST_Request( 'GET', '/wc/v4/customers/' . $customer->get_id() );
+		$request->set_param( '_fields', 'id,email' );
+		$response = $this->server->dispatch( $request );
+
+		remove_filter( 'pre_get_avatar_data', $count_avatar_lookups );
+
+		$this->assertEquals( 200, $response->get_status() );
+		$response_data = $response->get_data();
+
+		$this->assertArrayHasKey( 'id', $response_data );
+		$this->assertArrayHasKey( 'email', $response_data );
+		foreach ( array( 'orders_count', 'total_spent', 'avatar_url' ) as $field ) {
+			$this->assertArrayNotHasKey( $field, $response_data, "Response must not contain unrequested field: {$field}" );
+		}
+		$this->assertSame( 0, $avatar_lookups, 'avatar_url must not be computed when it is not requested via _fields' );
+	}
+
+	/**
+	 * Test a sparse _fields request that excludes orders_count and total_spent does not run the
+	 * per-customer COUNT/SUM queries backing them, while a request that asks for them still does.
+	 */
+	public function test_fields_parameter_excluding_aggregates_skips_aggregate_queries(): void {
+		$customer = $this->create_test_customer();
+		$this->create_paid_order_for_customer( $customer->get_id() );
+
+		// A cold aggregate cache is the case this optimization targets: with the cache warm the
+		// COUNT/SUM never runs anyway and the test could not tell the gate apart from a no-op.
+		$this->clear_customer_aggregate_caches( $customer->get_id() );
+
+		$sparse_request = new WP_REST_Request( 'GET', '/wc/v4/customers/' . $customer->get_id() );
+		$sparse_request->set_param( '_fields', 'id,email' );
+		$sparse_queries = $this->count_customer_aggregate_queries(
+			function () use ( $sparse_request ) {
+				$this->assertEquals( 200, $this->server->dispatch( $sparse_request )->get_status() );
+			}
+		);
+
+		$this->assertSame( 0, $sparse_queries, 'orders_count/total_spent must not run their COUNT/SUM queries when not requested via _fields' );
+
+		// The sparse request left the cache cold, so the same request asking for the fields must
+		// now run them. This guards the assertion above against silently matching nothing.
+		$full_request = new WP_REST_Request( 'GET', '/wc/v4/customers/' . $customer->get_id() );
+		$full_request->set_param( '_fields', 'id,orders_count,total_spent' );
+		$response     = null;
+		$full_queries = $this->count_customer_aggregate_queries(
+			function () use ( $full_request, &$response ) {
+				$response = $this->server->dispatch( $full_request );
+			}
+		);
+
+		$this->assertEquals( 200, $response->get_status() );
+		$this->assertSame( 2, $full_queries, 'orders_count and total_spent must each run their aggregate query when requested via _fields' );
+
+		$response_data = $response->get_data();
+		$this->assertSame( 1, $response_data['orders_count'] );
+		$this->assertSame( '50.00', $response_data['total_spent'] );
+	}
+
+	/**
 	 * Test search functionality.
 	 */
 	public function test_search(): void {
@@ -681,9 +789,6 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 
 		// Should return default per_page (10), not 0.
 		$this->assertEquals( 10, count( $response_data ), 'number=-5 should fall back to default (10)' );
-
-		// Clean up filter.
-		remove_all_filters( 'woocommerce_customer_query_args' );
 	}
 
 	/**
@@ -976,8 +1081,6 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$response_data = $response->get_data();
 		$this->assertNotEmpty( $response_data['username'] );
 		$this->assertEquals( 'nousernameorpassword@example.com', $response_data['email'] );
-
-		$this->created_customers[] = $response_data['id'];
 	}
 
 	/**

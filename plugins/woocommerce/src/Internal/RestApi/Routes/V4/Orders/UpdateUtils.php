@@ -16,6 +16,7 @@ use Automattic\WooCommerce\Internal\RestApi\Routes\V4\Orders\Schema\OrderSchema;
 use Automattic\WooCommerce\Enums\OrderItemType;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
 use Automattic\WooCommerce\Utilities\MetaDataUtil;
 use Automattic\WooCommerce\Utilities\StringUtil;
@@ -41,6 +42,13 @@ class UpdateUtils {
 	 * @var OrderSchema
 	 */
 	private $order_schema;
+
+	/**
+	 * The order whose line item is being prepared, so a product line takes its prices-include-tax setting.
+	 *
+	 * @var WC_Order|null
+	 */
+	private $order_for_item = null;
 
 	/**
 	 * Initialize the update utils.
@@ -215,7 +223,13 @@ class UpdateUtils {
 		}
 
 		// Prepare item data.
-		$item = $this->$method( $line_item_data, $action, $item );
+		$this->order_for_item = $order;
+
+		try {
+			$item = $this->$method( $line_item_data, $action, $item );
+		} finally {
+			$this->order_for_item = null;
+		}
 
 		/**
 		 * Allow extensions be notified before the item is saved.
@@ -359,6 +373,7 @@ class UpdateUtils {
 	protected function prepare_line_item_data( $request_data, $action = 'create', $item = null ) {
 		$item    = is_null( $item ) ? new WC_Order_Item_Product( ! empty( $request_data['id'] ) ? $request_data['id'] : '' ) : $item;
 		$product = wc_get_product( $this->get_product_id_from_line_item( $request_data, $action ) );
+		$priced  = false;
 
 		if ( $product && $product !== $item->get_product() ) {
 			$item->set_product( $product );
@@ -368,11 +383,19 @@ class UpdateUtils {
 				$total    = wc_get_price_excluding_tax( $product, array( 'qty' => $quantity ) );
 				$item->set_total( $total );
 				$item->set_subtotal( $total );
+				$priced = true;
 			}
 		}
 
+		OrderLineMetaValidator::assert_no_serialized_meta_value( (array) ( $request_data['meta_data'] ?? array() ) );
+
 		$this->maybe_set_item_props( $item, array( 'name', 'quantity', 'total', 'subtotal', 'tax_class' ), $request_data );
 		$this->maybe_set_item_meta_data( $item, $request_data );
+
+		// A line priced from its product is split from that price when the order's taxes are calculated.
+		if ( $priced && $item instanceof WC_Order_Item_Product ) {
+			wc_get_container()->get( EnteredLinePrice::class )->record_priced_line( $item, $product, $this->order_for_item, $request_data );
+		}
 
 		if ( ! $item->has_cogs() || ! $this->cogs_is_enabled() ) {
 			return $item;
@@ -402,6 +425,8 @@ class UpdateUtils {
 			throw new WC_REST_Exception( 'woocommerce_rest_invalid_shipping_item', esc_html__( 'Shipping method ID is required.', 'woocommerce' ), 400 );
 		}
 
+		OrderLineMetaValidator::assert_no_serialized_meta_value( (array) ( $request_data['meta_data'] ?? array() ) );
+
 		$this->maybe_set_item_props( $item, array( 'method_id', 'method_title', 'total', 'instance_id' ), $request_data );
 		$this->maybe_set_item_meta_data( $item, $request_data );
 
@@ -423,6 +448,8 @@ class UpdateUtils {
 		if ( 'create' === $action && empty( $request_data['name'] ) ) {
 			throw new WC_REST_Exception( 'woocommerce_rest_invalid_fee_item', esc_html__( 'Fee name is required.', 'woocommerce' ), 400 );
 		}
+
+		OrderLineMetaValidator::assert_no_serialized_meta_value( (array) ( $request_data['meta_data'] ?? array() ) );
 
 		$this->maybe_set_item_props( $item, array( 'name', 'tax_class', 'tax_status', 'total' ), $request_data );
 		$this->maybe_set_item_meta_data( $item, $request_data );
@@ -490,7 +517,8 @@ class UpdateUtils {
 	protected function maybe_set_item_meta_data( $item, $request_data ) {
 		if ( ! empty( $request_data['meta_data'] ) && is_array( $request_data['meta_data'] ) ) {
 			foreach ( $request_data['meta_data'] as $meta ) {
-				if ( isset( $meta['key'] ) ) {
+				// The split snapshot is internal, so a request cannot set it.
+				if ( isset( $meta['key'] ) && EnteredLinePrice::META_KEY !== $meta['key'] ) {
 					$value = isset( $meta['value'] ) ? $meta['value'] : null;
 					$item->update_meta_data( $meta['key'], $value, isset( $meta['id'] ) ? $meta['id'] : '' );
 				}

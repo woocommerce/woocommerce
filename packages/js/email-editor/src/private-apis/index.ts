@@ -18,9 +18,16 @@ const { unlock } = __dangerousOptInToUnstableAPIsOnlyForCoreModules(
 );
 
 /**
- * We use the ColorPanel component from the block editor to render the color panel in the style settings sidebar.
+ * We use the ColorPanel and BackgroundPanel components from the block editor to render
+ * the color and background panels in the style settings sidebar.
+ * The ColorPanel doesn't render the text and background color controls: text color
+ * lives in the typography panel and background color in the background panel.
  */
-const { ColorPanel: StylesColorPanel } = unlock( blockEditorPrivateApis );
+const {
+	ColorPanel: StylesColorPanel,
+	BackgroundPanel: StylesBackgroundPanel,
+	useHasBackgroundPanel: useHasStylesBackgroundPanel,
+} = unlock( blockEditorPrivateApis );
 
 /**
  * The Editor is the main component for the email editor.
@@ -39,6 +46,8 @@ const { registerEntityAction, unregisterEntityAction } = unlock(
 
 export {
 	StylesColorPanel,
+	StylesBackgroundPanel,
+	useHasStylesBackgroundPanel,
 	Editor,
 	FullscreenMode,
 	ViewMoreMenuGroup,

@@ -56,10 +56,13 @@ class SchemaController {
 				Schemas\V1\ProductBrandSchema::IDENTIFIER  => Schemas\V1\ProductBrandSchema::class,
 				Schemas\V1\ProductCollectionDataSchema::IDENTIFIER => Schemas\V1\ProductCollectionDataSchema::class,
 				Schemas\V1\ProductReviewSchema::IDENTIFIER => Schemas\V1\ProductReviewSchema::class,
-				Schemas\V1\PatternsSchema::IDENTIFIER      => Schemas\V1\PatternsSchema::class,
 				Schemas\V1\ShopperListSchema::IDENTIFIER   => Schemas\V1\ShopperListSchema::class,
 				Schemas\V1\ShopperListItemSchema::IDENTIFIER => Schemas\V1\ShopperListItemSchema::class,
-				Schemas\V1\Agentic\CheckoutSessionSchema::IDENTIFIER => Schemas\V1\Agentic\CheckoutSessionSchema::class,
+				Schemas\V1\Ucp\UcpCatalogSchema::IDENTIFIER => Schemas\V1\Ucp\UcpCatalogSchema::class,
+				Schemas\V1\Ucp\UcpProductSchema::IDENTIFIER => Schemas\V1\Ucp\UcpProductSchema::class,
+				Schemas\V1\Ucp\UcpCartSchema::IDENTIFIER   => Schemas\V1\Ucp\UcpCartSchema::class,
+				Schemas\V1\Ucp\UcpCartItemSchema::IDENTIFIER => Schemas\V1\Ucp\UcpCartItemSchema::class,
+				Schemas\V1\Ucp\UcpCheckoutSchema::IDENTIFIER => Schemas\V1\Ucp\UcpCheckoutSchema::class,
 			],
 		];
 	}

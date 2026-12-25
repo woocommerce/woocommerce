@@ -19,6 +19,7 @@ import { Icon, layout } from '@wordpress/icons';
  */
 import { storeName } from '../../store';
 import { recordEvent } from '../../events';
+import { EditTemplateModal } from '../sidebar/edit-template-modal';
 
 const SLOT_ID = 'woocommerce-email-editor-template-area-affordance-slot';
 const STYLE_ID = 'woocommerce-email-editor-template-area-affordance-style';
@@ -52,7 +53,7 @@ const CANVAS_STYLES = `
 .woocommerce-email-editor-template-area-affordance__frame {
 	appearance: none;
 	background: transparent;
-	border: 1.5px solid transparent;
+	border: var(--wp-admin-border-width-focus, 2px) solid transparent;
 	box-sizing: border-box;
 	cursor: pointer;
 	font: inherit;
@@ -65,12 +66,12 @@ const CANVAS_STYLES = `
 .woocommerce-email-editor-template-area-affordance__frame:hover,
 .woocommerce-email-editor-template-area-affordance__frame:focus-visible,
 .woocommerce-email-editor-template-area-affordance__frame.is-active {
-	border-color: var(--wp-components-color-accent, #3858e9);
+	border-color: var(--wp-block-synced-color, #7a00df);
 	outline: none;
 }
 .woocommerce-email-editor-template-area-affordance__label {
 	align-items: center;
-	border-right: 1px solid #ddd;
+	border-inline-end: 1px solid #ddd;
 	display: inline-flex;
 	font-weight: 500;
 	gap: 8px;
@@ -84,16 +85,16 @@ const CANVAS_STYLES = `
 .woocommerce-email-editor-template-area-affordance__button.components-button {
 	border-radius: 0;
 	box-shadow: none;
-	color: var(--wp-components-color-accent, #3858e9);
+	color: #1e1e1e;
 	height: 48px;
 	padding: 0 18px;
 	white-space: nowrap;
 }
 .woocommerce-email-editor-template-area-affordance__button.components-button:hover:not(:disabled) {
-	color: var(--wp-components-color-accent, #3858e9);
+	color: var(--wp-components-color-accent, var(--wp-admin-theme-color, #3858e9));
 }
 .woocommerce-email-editor-template-area-affordance__button.components-button:focus-visible {
-	box-shadow: inset 0 0 0 1.5px var(--wp-components-color-accent, #3858e9);
+	box-shadow: inset 0 0 0 var(--wp-admin-border-width-focus, 2px) var(--wp-components-color-accent, var(--wp-admin-theme-color, #3858e9));
 }
 `;
 
@@ -164,9 +165,13 @@ function getTemplateTarget( canvasDocument: Document ): Element | null {
 	// arbitrary nearby blocks produced visually misleading highlights — see
 	// https://github.com/woocommerce/woocommerce/pull/64703#discussion (manual
 	// QA on the default Woo email template).
-	const templateBlock = canvasDocument.querySelector(
-		'[data-type="core/site-logo"], [data-type="core/site-title"], .wp-block-site-logo, .wp-block-site-title'
-	);
+	// A site logo or title inside a template group gets the template area
+	// toolbar instead (see the template-areas component).
+	const templateBlock = Array.from(
+		canvasDocument.querySelectorAll(
+			'[data-type="core/site-logo"], [data-type="core/site-title"], .wp-block-site-logo, .wp-block-site-title'
+		)
+	).find( ( block ) => ! block.closest( '.is-email-template-area' ) );
 
 	if ( ! templateBlock ) {
 		return null;
@@ -193,6 +198,7 @@ function createSlot( canvasDocument: Document ): HTMLDivElement {
 
 export function TemplateCanvasAffordance() {
 	const [ isActive, setIsActive ] = useState( false );
+	const [ isModalOpen, setIsModalOpen ] = useState( false );
 	const [ portalSlot, setPortalSlot ] = useState< HTMLDivElement | null >(
 		null
 	);
@@ -215,8 +221,7 @@ export function TemplateCanvasAffordance() {
 			onNavigateToEntityRecord:
 				// @ts-expect-error onNavigateToEntityRecord is provided through email editor settings.
 				editorSettings?.onNavigateToEntityRecord as
-					| NavigateToEntityRecord
-					| undefined,
+					NavigateToEntityRecord | undefined,
 			template: select( storeName ).getCurrentTemplate(),
 		};
 	}, [] );
@@ -255,13 +260,13 @@ export function TemplateCanvasAffordance() {
 
 		setPosition( {
 			frame: {
-				height: rect.height + 2,
-				left: rect.left + scrollX - 1,
-				top: rect.top + scrollY - 1,
-				width: rect.width + 2,
+				height: rect.height + 4,
+				left: rect.left + scrollX - 2,
+				top: rect.top + scrollY - 2,
+				width: rect.width + 4,
 			},
 			toolbar: {
-				left: rect.left + scrollX - 1,
+				left: rect.left + scrollX - 2,
 				top: toolbarTop,
 			},
 		} );
@@ -375,18 +380,11 @@ export function TemplateCanvasAffordance() {
 	const activate = useCallback( () => setIsActive( true ), [] );
 
 	const handleEditTemplate = useCallback( () => {
-		if ( ! template?.id || ! onNavigateToEntityRecord ) {
-			return;
-		}
-
 		recordEvent( 'template_canvas_affordance_edit_template_clicked', {
-			templateId: template.id,
+			templateId: template?.id,
 		} );
-		onNavigateToEntityRecord( {
-			postId: template.id,
-			postType: 'wp_template',
-		} );
-	}, [ onNavigateToEntityRecord, template?.id ] );
+		setIsModalOpen( true );
+	}, [ template?.id ] );
 
 	// Gutenberg’s block list installs capture-phase pointerdown/mousedown
 	// handlers on the canvas to start block selection and drag gestures. If it
@@ -441,41 +439,48 @@ export function TemplateCanvasAffordance() {
 
 	const toolbarId = `${ SLOT_ID }-toolbar`;
 
-	return createPortal(
+	return (
 		<>
-			<button
-				ref={ frameRef }
-				type="button"
-				className={
-					isActive
-						? 'woocommerce-email-editor-template-area-affordance__frame is-active'
-						: 'woocommerce-email-editor-template-area-affordance__frame'
-				}
-				aria-label={ __( 'Template area', 'woocommerce' ) }
-				aria-expanded={ isActive }
-				aria-controls={ isActive ? toolbarId : undefined }
-				style={ position.frame }
-			/>
-			{ isActive && (
-				<div
-					id={ toolbarId }
-					className="woocommerce-email-editor-template-area-affordance"
-					style={ position.toolbar }
-				>
-					<span className="woocommerce-email-editor-template-area-affordance__label">
-						<Icon icon={ layout } size={ 24 } />
-						<span>{ __( 'Template', 'woocommerce' ) }</span>
-					</span>
-					<Button
-						ref={ buttonRef }
-						className="woocommerce-email-editor-template-area-affordance__button"
-						variant="tertiary"
-					>
-						{ __( 'Edit template', 'woocommerce' ) }
-					</Button>
-				</div>
+			{ createPortal(
+				<>
+					<button
+						ref={ frameRef }
+						type="button"
+						className={
+							isActive
+								? 'woocommerce-email-editor-template-area-affordance__frame is-active'
+								: 'woocommerce-email-editor-template-area-affordance__frame'
+						}
+						aria-label={ __( 'Template area', 'woocommerce' ) }
+						aria-expanded={ isActive }
+						aria-controls={ isActive ? toolbarId : undefined }
+						style={ position.frame }
+					/>
+					{ isActive && (
+						<div
+							id={ toolbarId }
+							className="woocommerce-email-editor-template-area-affordance"
+							style={ position.toolbar }
+						>
+							<span className="woocommerce-email-editor-template-area-affordance__label">
+								<Icon icon={ layout } size={ 24 } />
+								<span>{ template?.title }</span>
+							</span>
+							<Button
+								ref={ buttonRef }
+								className="woocommerce-email-editor-template-area-affordance__button"
+								variant="tertiary"
+							>
+								{ __( 'Edit template', 'woocommerce' ) }
+							</Button>
+						</div>
+					) }
+				</>,
+				portalSlot
 			) }
-		</>,
-		portalSlot
+			{ isModalOpen && (
+				<EditTemplateModal close={ () => setIsModalOpen( false ) } />
+			) }
+		</>
 	);
 }

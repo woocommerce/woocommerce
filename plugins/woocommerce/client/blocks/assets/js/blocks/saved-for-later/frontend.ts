@@ -9,16 +9,22 @@ import {
 	type AsyncAction,
 } from '@wordpress/interactivity';
 import '@woocommerce/stores/woocommerce/shopper-lists';
-import '@woocommerce/stores/woocommerce/cart';
+import '@woocommerce/stores/woocommerce';
 import type {
 	RawShopperListItem,
 	Store as ShopperListsStore,
 } from '@woocommerce/stores/woocommerce/shopper-lists';
 import type {
-	AddCartItemOutcome,
+	CartItemOutcome,
 	Store as WooCommerce,
-} from '@woocommerce/stores/woocommerce/cart';
-import { sanitizeHTML } from '@woocommerce/sanitize';
+} from '@woocommerce/stores/woocommerce';
+/**
+ * Internal dependencies
+ */
+import {
+	swapPreformattedHtml,
+	LIST_ITEM_HTML_CONFIG,
+} from '../../base/utils/preformatted-html';
 
 const universalLock =
 	'I acknowledge that using a private store means my plugin will inevitably break on the next store release.';
@@ -63,44 +69,6 @@ type BlockStore = {
 		trackShownItems: () => void;
 	};
 };
-
-// Allow-list for sanitizing the schema's preformatted strings on innerHTML
-// swap. Covers what `wc_price` (sale/discount markup, currency symbol) and
-// `wp_get_attachment_image` / `wc_placeholder_img` emit (responsive image
-// + dimensions + lazy loading).
-const ALLOWED_TAGS = [
-	'a',
-	'b',
-	'em',
-	'i',
-	'strong',
-	'p',
-	'br',
-	'span',
-	'bdi',
-	'del',
-	'ins',
-	'img',
-	'picture',
-	'source',
-];
-const ALLOWED_ATTR = [
-	'class',
-	'target',
-	'href',
-	'rel',
-	'name',
-	'download',
-	'aria-hidden',
-	'src',
-	'srcset',
-	'sizes',
-	'alt',
-	'width',
-	'height',
-	'loading',
-	'decoding',
-];
 
 const { state: shopperListsState, actions: shopperListsActions } =
 	store< ShopperListsStore >(
@@ -254,8 +222,7 @@ store< BlockStore >(
 				// `attribute_pa_color`) plus a display label under
 				// `attribute` (e.g. "Color"); the cart matches by the
 				// slug-form, so override `attribute` with `raw_attribute`.
-				// Same swap mini-cart's `changeQuantity` does. Empty for
-				// simple products.
+				// Empty for simple products.
 				const variation = listItem.variation.map(
 					( { raw_attribute: rawAttribute, value, attribute } ) => ( {
 						attribute: rawAttribute || attribute,
@@ -266,17 +233,16 @@ store< BlockStore >(
 
 				pendingKeys[ listItem.key ] = true;
 				try {
-					// `addCartItem` resolves an `AddCartItemOutcome` captured
+					// `addCartItem` resolves an `CartItemOutcome` captured
 					// at the moment its own request settles (accepted or
 					// rejected), so `outcome.success` tells us directly
 					// whether to drop the source entry — no need to read or
 					// sum the cart ourselves.
 					const outcome = ( yield cartActions.addCartItem( {
 						id: listItem.id,
-						quantityToAdd: listItem.quantity,
-						type: isVariation ? 'variation' : 'simple',
+						quantity: listItem.quantity,
 						...( isVariation && { variation } ),
-					} ) ) as AddCartItemOutcome;
+					} ) ) as CartItemOutcome;
 
 					if ( ! outcome.success ) {
 						return;
@@ -312,7 +278,7 @@ store< BlockStore >(
 
 			// Single shared innerHTML-swap callback for any slot whose
 			// content is one of the schema's preformatted HTML fields.
-			// Mirrors the atomic product-elements `updateValue` callback:
+			// Mirrors the product elements `updateValue` callback:
 			// the watched element carries `data-wp-context='{"htmlField":"price_html"}'`
 			// (or `"image_html"`), and this callback reads that field
 			// off the row's `listItem` and pastes its sanitized HTML into
@@ -321,18 +287,15 @@ store< BlockStore >(
 			// and a clean swap when it has (e.g. after Remove shifts the
 			// next item into this slot).
 			updateInnerHtml: () => {
-				const { ref } = getElement();
 				const { listItem, htmlField } = getContext< BlockContext >();
-				if ( ! ref || ! listItem || ! htmlField ) {
+				if ( ! listItem || ! htmlField ) {
 					return;
 				}
-				const html = listItem[ htmlField ];
-				if ( typeof html === 'string' ) {
-					ref.innerHTML = sanitizeHTML( html, {
-						tags: ALLOWED_TAGS,
-						attr: ALLOWED_ATTR,
-					} );
-				}
+				swapPreformattedHtml(
+					getElement().ref,
+					listItem[ htmlField ],
+					LIST_ITEM_HTML_CONFIG
+				);
 			},
 		},
 	},

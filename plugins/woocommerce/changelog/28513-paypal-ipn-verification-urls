@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Verify PayPal Standard payment notifications on PayPal's ipnpb.paypal.com host. Stores that restrict outgoing requests must allow ipnpb.paypal.com and ipnpb.sandbox.paypal.com.

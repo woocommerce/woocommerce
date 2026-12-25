@@ -55,13 +55,8 @@ class Group extends Abstract_Block_Renderer {
 
 		$table_styles = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'border', 'background', 'background-color', 'color', 'text-align' ) );
 		$table_styles = Styles_Helper::extend_block_styles(
-			$table_styles,
-			array_filter(
-				array(
-					'border-collapse' => 'separate',
-					'background-size' => $table_styles['background-size'] ?? 'cover',
-				)
-			)
+			Styles_Helper::add_background_image_defaults( $table_styles ),
+			array( 'border-collapse' => 'separate' )
 		);
 
 		// Padding properties need to be added to the table cell.

@@ -20,7 +20,7 @@ class PaymentsRestController extends RestApiControllerBase {
 	/**
 	 * The root namespace for the JSON REST API endpoints.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected string $route_namespace = 'wc-admin';
 

@@ -1,8 +1,13 @@
 <?php
 namespace Automattic\WooCommerce\Blocks\Utils;
 
+use Automattic\WooCommerce\Utilities\ArrayUtil;
+
 /**
  * StyleAttributesUtils class used for getting class and style from attributes.
+ *
+ * Prefer Core Block Supports. For a block that prints its styles on an inner element, use get_manual_serialization_styles().
+ * Avoid new uses of the other methods; migrate existing ones when touched, preserving rendered styles.
  */
 class StyleAttributesUtils {
 
@@ -12,6 +17,13 @@ class StyleAttributesUtils {
 		'style' => '',
 		'value' => '',
 	];
+
+	/**
+	 * Cached global styles.
+	 *
+	 * @var array<string,array>
+	 */
+	private static array $cached_global_styles = array();
 
 	/**
 	 * If color value is in preset format, convert it to a CSS var. Else return same value
@@ -80,6 +92,108 @@ class StyleAttributesUtils {
 	}
 
 	/**
+	 * Get the classes and inline styles a block prints on its inner element.
+	 *
+	 * Returns only the supports the block skips serialization for in block.json. Core prints the rest on the wrapper.
+	 *
+	 * @since 11.5.0
+	 * @param array          $attributes Block attributes.
+	 * @param \WP_Block_Type $block_type Block type.
+	 * @return array{classes: string, styles: string}
+	 */
+	public static function get_manual_serialization_styles( $attributes, \WP_Block_Type $block_type ): array {
+		$style = self::keep_skipped_styles( self::get_style_with_presets( $attributes ), $block_type );
+
+		// As in core, color and font presets become classes, while border, spacing and shadow presets stay CSS variables.
+		$with_classes = wp_style_engine_get_styles(
+			array_intersect_key( $style, array_flip( array( 'color', 'typography' ) ) ),
+			array( 'convert_vars_to_classnames' => true )
+		);
+		$with_vars    = wp_style_engine_get_styles( array_intersect_key( $style, array_flip( array( 'border', 'spacing', 'shadow' ) ) ) );
+
+		$classes = array( $with_classes['classnames'] ?? '', $with_vars['classnames'] ?? '' );
+		// Core's typography support prints the text align class itself, not through the style engine.
+		if ( is_string( $style['typography']['textAlign'] ?? null ) && '' !== $style['typography']['textAlign'] ) {
+			$classes[] = 'has-text-align-' . $style['typography']['textAlign'];
+		}
+		if ( ! empty( $attributes['fontSize'] ) && isset( $style['typography']['fontSize'] ) ) {
+			// Keep the legacy class for themes that target it.
+			$classes[] = 'has-font-size';
+		}
+
+		return array(
+			'classes' => implode( ' ', array_filter( $classes ) ),
+			'styles'  => ( $with_classes['css'] ?? '' ) . ( $with_vars['css'] ?? '' ),
+		);
+	}
+
+	/**
+	 * Get the block's style attribute, with preset attributes such as textColor moved into it.
+	 *
+	 * @param array $attributes Block attributes.
+	 * @return array Style attribute, for example `color.text` set to `var:preset|color|contrast`.
+	 */
+	private static function get_style_with_presets( $attributes ): array {
+		$style   = is_array( $attributes['style'] ?? null ) ? $attributes['style'] : array();
+		$presets = array(
+			'textColor'       => array( 'color', 'text', 'color' ),
+			'backgroundColor' => array( 'color', 'background', 'color' ),
+			'gradient'        => array( 'color', 'gradient', 'gradient' ),
+			'fontSize'        => array( 'typography', 'fontSize', 'font-size' ),
+			'fontFamily'      => array( 'typography', 'fontFamily', 'font-family' ),
+			'borderColor'     => array( 'border', 'color', 'color' ),
+		);
+		foreach ( $presets as $attribute => list( $group, $property, $preset ) ) {
+			if ( ! empty( $attributes[ $attribute ] ) && is_string( $attributes[ $attribute ] ) ) {
+				if ( ! is_array( $style[ $group ] ?? null ) ) {
+					$style[ $group ] = array();
+				}
+				$style[ $group ][ $property ] = 'var:preset|' . $preset . '|' . $attributes[ $attribute ];
+			}
+		}
+		return $style;
+	}
+
+	/**
+	 * Remove the styles core prints on the block wrapper, keeping only the ones the block skips serialization for.
+	 *
+	 * @param array          $style      Style attribute with presets, from get_style_with_presets().
+	 * @param \WP_Block_Type $block_type Block type, read for its skip serialization settings.
+	 * @return array
+	 */
+	private static function keep_skipped_styles( array $style, \WP_Block_Type $block_type ): array {
+		$is_skipped = static function ( string $group, ?string $feature ) use ( $block_type ): bool {
+			// Core reads border supports under both names.
+			return (bool) wp_should_skip_block_supports_serialization( $block_type, $group, $feature )
+				|| ( 'border' === $group && wp_should_skip_block_supports_serialization( $block_type, '__experimentalBorder', $feature ) );
+		};
+
+		foreach ( $style as $group => $properties ) {
+			// Shadow is a single value, not a list of properties.
+			if ( ! is_array( $properties ) ) {
+				if ( ! $is_skipped( $group, null ) ) {
+					unset( $style[ $group ] );
+				}
+				continue;
+			}
+			foreach ( $properties as $property => $value ) {
+				if ( 'border' === $group && is_array( $value ) && in_array( $property, array( 'top', 'right', 'bottom', 'left' ), true ) ) {
+					// A border side, such as top, holds its own color, style and width.
+					$style[ $group ][ $property ] = array_filter(
+						$value,
+						fn( $side_property ) => $is_skipped( $group, (string) $side_property ),
+						ARRAY_FILTER_USE_KEY
+					);
+				} elseif ( ! $is_skipped( $group, 'gradient' === $property ? 'gradients' : (string) $property ) ) {
+					// block.json calls the gradient support "gradients".
+					unset( $style[ $group ][ $property ] );
+				}
+			}
+		}
+		return $style;
+	}
+
+	/**
 	 * Get class and style for align from attributes.
 	 *
 	 * @param array $attributes Block attributes.
@@ -88,37 +202,9 @@ class StyleAttributesUtils {
 	public static function get_align_class_and_style( $attributes ) {
 		$align_attribute = $attributes['align'] ?? null;
 
-		if ( 'wide' === $align_attribute ) {
+		if ( in_array( $align_attribute, array( 'wide', 'full', 'left', 'right', 'center' ), true ) ) {
 			return array(
-				'class' => 'alignwide',
-				'style' => null,
-			);
-		}
-
-		if ( 'full' === $align_attribute ) {
-			return array(
-				'class' => 'alignfull',
-				'style' => null,
-			);
-		}
-
-		if ( 'left' === $align_attribute ) {
-			return array(
-				'class' => 'alignleft',
-				'style' => null,
-			);
-		}
-
-		if ( 'right' === $align_attribute ) {
-			return array(
-				'class' => 'alignright',
-				'style' => null,
-			);
-		}
-
-		if ( 'center' === $align_attribute ) {
-			return array(
-				'class' => 'aligncenter',
+				'class' => 'align' . $align_attribute,
 				'style' => null,
 			);
 		}
@@ -169,7 +255,7 @@ class StyleAttributesUtils {
 	 * Join classes and styles while removing duplicates and null values.
 	 *
 	 * @param array $rules Array of classes or styles.
-	 * @return array
+	 * @return string
 	 */
 	protected static function join_styles( $rules ) {
 		return implode( ' ', array_unique( array_filter( $rules ) ) );
@@ -274,13 +360,13 @@ class StyleAttributesUtils {
 	public static function get_border_width_class_and_style( $attributes ) {
 		$custom_border = $attributes['style']['border'] ?? '';
 
-		if ( '' === $custom_border ) {
+		if ( ! is_array( $custom_border ) ) {
 			return self::EMPTY_STYLE;
 		}
 
 		$style = '';
 
-		if ( array_key_exists( 'width', ( $custom_border ) ) && ! empty( $custom_border['width'] ) ) {
+		if ( ! empty( $custom_border['width'] ) ) {
 			// Linked sides.
 			$style = 'border-width:' . $custom_border['width'] . ';';
 		} else {
@@ -307,13 +393,13 @@ class StyleAttributesUtils {
 	public static function get_border_style_class_and_style( $attributes ) {
 		$custom_border = $attributes['style']['border'] ?? '';
 
-		if ( '' === $custom_border ) {
+		if ( ! is_array( $custom_border ) ) {
 			return self::EMPTY_STYLE;
 		}
 
 		$style = '';
 
-		if ( array_key_exists( 'style', ( $custom_border ) ) && ! empty( $custom_border['style'] ) ) {
+		if ( ! empty( $custom_border['style'] ) ) {
 			$style = 'border-style:' . $custom_border['style'] . ';';
 		} else {
 			foreach ( $custom_border as $side => $value ) {
@@ -374,16 +460,14 @@ class StyleAttributesUtils {
 
 		$custom_font_size = $attributes['style']['typography']['fontSize'] ?? '';
 
-		if ( ! $font_size && '' === $custom_font_size ) {
-			return self::EMPTY_STYLE;
-		}
-
 		if ( $font_size ) {
 			return array(
 				'class' => sprintf( 'has-font-size has-%s-font-size', $font_size ),
 				'style' => null,
 			);
-		} elseif ( '' !== $custom_font_size ) {
+		}
+
+		if ( '' !== $custom_font_size ) {
 			return array(
 				'class' => null,
 				'style' => sprintf( 'font-size: %s;', $custom_font_size ),
@@ -663,17 +747,15 @@ class StyleAttributesUtils {
 
 		$custom_text_color = $attributes['style']['color']['text'] ?? '';
 
-		if ( ! $text_color && ! $custom_text_color ) {
-			return self::EMPTY_STYLE;
-		}
-
 		if ( $text_color ) {
 			return array(
 				'class' => sprintf( 'has-text-color has-%s-color', $text_color ),
 				'style' => null,
 				'value' => self::get_preset_value( $text_color ),
 			);
-		} elseif ( $custom_text_color ) {
+		}
+
+		if ( $custom_text_color ) {
 			return array(
 				'class' => null,
 				'style' => sprintf( 'color: %s;', $custom_text_color ),
@@ -754,43 +836,40 @@ class StyleAttributesUtils {
 	 * @return array
 	 */
 	public static function get_classes_and_styles_by_attributes( $attributes, $properties = array(), $exclude = array() ) {
-		$classes_and_styles = array(
-			'align'            => self::get_align_class_and_style( $attributes ),
-			'background_color' => self::get_background_color_class_and_style( $attributes ),
-			'border_color'     => self::get_border_color_class_and_style( $attributes ),
-			'border_radius'    => self::get_border_radius_class_and_style( $attributes ),
-			'border_width'     => self::get_border_width_class_and_style( $attributes ),
-			'border_style'     => self::get_border_style_class_and_style( $attributes ),
-			'font_family'      => self::get_font_family_class_and_style( $attributes ),
-			'font_size'        => self::get_font_size_class_and_style( $attributes ),
-			'font_style'       => self::get_font_style_class_and_style( $attributes ),
-			'font_weight'      => self::get_font_weight_class_and_style( $attributes ),
-			'letter_spacing'   => self::get_letter_spacing_class_and_style( $attributes ),
-			'line_height'      => self::get_line_height_class_and_style( $attributes ),
-			'margin'           => self::get_margin_class_and_style( $attributes ),
-			'padding'          => self::get_padding_class_and_style( $attributes ),
-			'shadow'           => self::get_shadow_class_and_style( $attributes ),
-			'text_align'       => self::get_text_align_class_and_style( $attributes ),
-			'text_color'       => self::get_text_color_class_and_style( $attributes ),
-			'text_decoration'  => self::get_text_decoration_class_and_style( $attributes ),
-			'text_transform'   => self::get_text_transform_class_and_style( $attributes ),
-			'extra_classes'    => self::get_classes_from_attributes( $attributes ),
+		$class_style_map = array(
+			'align'            => 'get_align_class_and_style',
+			'background_color' => 'get_background_color_class_and_style',
+			'border_color'     => 'get_border_color_class_and_style',
+			'border_radius'    => 'get_border_radius_class_and_style',
+			'border_width'     => 'get_border_width_class_and_style',
+			'border_style'     => 'get_border_style_class_and_style',
+			'font_family'      => 'get_font_family_class_and_style',
+			'font_size'        => 'get_font_size_class_and_style',
+			'font_style'       => 'get_font_style_class_and_style',
+			'font_weight'      => 'get_font_weight_class_and_style',
+			'letter_spacing'   => 'get_letter_spacing_class_and_style',
+			'line_height'      => 'get_line_height_class_and_style',
+			'margin'           => 'get_margin_class_and_style',
+			'padding'          => 'get_padding_class_and_style',
+			'shadow'           => 'get_shadow_class_and_style',
+			'text_align'       => 'get_text_align_class_and_style',
+			'text_color'       => 'get_text_color_class_and_style',
+			'text_decoration'  => 'get_text_decoration_class_and_style',
+			'text_transform'   => 'get_text_transform_class_and_style',
+			'extra_classes'    => 'get_classes_from_attributes',
 		);
 
 		if ( ! empty( $properties ) ) {
-			foreach ( $classes_and_styles as $key => $value ) {
-				if ( ! in_array( $key, $properties, true ) ) {
-					unset( $classes_and_styles[ $key ] );
-				}
-			}
+			$class_style_map = array_intersect_key( $class_style_map, array_flip( $properties ) );
 		}
 
 		if ( ! empty( $exclude ) ) {
-			foreach ( $classes_and_styles as $key => $value ) {
-				if ( in_array( $key, $exclude, true ) ) {
-					unset( $classes_and_styles[ $key ] );
-				}
-			}
+			$class_style_map = array_diff_key( $class_style_map, array_flip( $exclude ) );
+		}
+
+		$classes_and_styles = array();
+		foreach ( $class_style_map as $key => $method ) {
+			$classes_and_styles[ $key ] = call_user_func( array( self::class, $method ), $attributes );
 		}
 
 		$classes_and_styles = array_filter( $classes_and_styles );
@@ -820,5 +899,38 @@ class StyleAttributesUtils {
 			'classes' => implode( ' ', $classes ),
 			'styles'  => implode( ' ', $styles ),
 		);
+	}
+
+	/**
+	 * Request-level caching wrapper for wp_get_global_styles, which is pretty expensive in runtime.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @param string[] $path Path to the desired global styles value.
+	 * @return mixed The resolved global styles value.
+	 */
+	public static function get_global_styles( array $path = array() ) {
+		if ( ! has_action( 'switch_theme', array( self::class, 'reset_global_styles_cache' ) ) ) {
+			add_action( 'switch_theme', array( self::class, 'reset_global_styles_cache' ) );
+			add_action( 'start_previewing_theme', array( self::class, 'reset_global_styles_cache' ) );
+		}
+
+		$cache_key                                = get_stylesheet() . '-' . get_current_blog_id();
+		self::$cached_global_styles[ $cache_key ] = self::$cached_global_styles[ $cache_key ] ?? wp_get_global_styles();
+		$resolved_style                           = self::$cached_global_styles[ $cache_key ];
+
+		return ArrayUtil::get_nested_value( $resolved_style, implode( '::', $path ), $resolved_style );
+	}
+
+	/**
+	 * Resets the global styles cache.
+	 *
+	 * @since 11.4.0
+	 * @internal
+	 *
+	 * @return void
+	 */
+	public static function reset_global_styles_cache(): void {
+		self::$cached_global_styles = array();
 	}
 }

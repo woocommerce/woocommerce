@@ -41,12 +41,9 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 		require_once $bootstrap->plugin_dir . '/includes/import/class-wc-product-csv-importer.php';
 		require_once $bootstrap->plugin_dir . '/includes/admin/importers/class-wc-product-csv-importer-controller.php';
 
-		// Initialize brands classes to register import/export hooks.
+		// Register the brand taxonomy. WC_Brands_Import_Export registers the brand import hooks at bootstrap.
 		require_once $bootstrap->plugin_dir . '/includes/class-wc-brands.php';
-		require_once $bootstrap->plugin_dir . '/includes/admin/class-wc-admin-brands.php';
-
 		WC_Brands::init_taxonomy();
-		new WC_Brands_Admin();
 
 		// Callback used by WP_HTTP_TestCase to decide whether to perform HTTP requests or to provide a mocked response.
 		$this->http_responder = array( $this, 'mock_http_responses' );
@@ -57,7 +54,6 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 	 * Remove physical files for attachments created by the current test.
 	 */
 	public function tearDown(): void {
-		remove_action( 'add_attachment', array( $this, 'track_created_attachment' ) );
 		foreach ( array_unique( $this->created_attachment_ids ) as $attachment_id ) {
 			wp_delete_attachment( $attachment_id, true );
 		}
@@ -406,6 +402,7 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 			'attributes:value1'    => array( $importer, 'parse_comma_field' ),
 			'attributes:visible1'  => array( $importer, 'parse_bool_field' ),
 			'attributes:taxonomy1' => array( $importer, 'parse_bool_field' ),
+			'attributes:default1'  => array( $importer, 'parse_attribute_default_field' ),
 			'downloads:url1'       => array( $importer, 'parse_download_file_field' ),
 			'meta:_my_field'       => 'wp_kses_post',
 			// Columns that merely contain a special name must fall back to wc_clean.
@@ -416,7 +413,6 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 			'a downloads:url1'     => 'wc_clean',
 			// Special columns handled elsewhere still get the default callback.
 			'attributes:name1'     => 'wc_clean',
-			'attributes:default1'  => 'wc_clean',
 			'downloads:name1'      => 'wc_clean',
 		);
 
@@ -663,7 +659,7 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 				'short_description'  => 'Lorem ipsum dolor sit amet, at exerci civibus appetere sit, iuvaret hendrerit mea no. Eam integre feugait liberavisse an.',
 				'description'        => 'Lorem ipsum dolor sit amet, at exerci civibus appetere sit, iuvaret hendrerit mea no. Eam integre feugait liberavisse an.',
 				'date_on_sale_from'  => '2023-07-08 05:10:15',
-				'date_on_sale_to'    => '2023/07/13',
+				'date_on_sale_to'    => '2023-07-13 23:59:59',
 				'tax_status'         => ProductTaxStatus::TAXABLE,
 				'tax_class'          => 'standard',
 				'stock_status'       => ProductStockStatus::IN_STOCK,
@@ -963,11 +959,40 @@ class WC_Tests_Product_CSV_Importer extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Test that an escaped comma stays in the brand name while a plain comma still separates brands.
+	 *
+	 * @since 11.5.0
+	 */
+	public function test_get_parsed_data_brands_with_escaped_comma() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$csv_file = get_temp_dir() . 'wc-brands-escaped-comma.csv';
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Writes a test fixture.
+		file_put_contents( $csv_file, "Brands\n\"Acme\\, Inc, Other\"\n" );
+
+		$importer    = new WC_Product_CSV_Importer(
+			$csv_file,
+			array(
+				'mapping' => array( 'Brands' => 'brand_ids' ),
+				'parse'   => true,
+			)
+		);
+		$parsed_data = $importer->get_parsed_data();
+		wp_delete_file( $csv_file );
+
+		$brand_names = array_map(
+			fn( $brand_id ) => get_term( $brand_id, 'product_brand' )->name,
+			$parsed_data[0]['brand_ids']
+		);
+		$this->assertSame( array( 'Acme, Inc', 'Other' ), $brand_names );
+	}
+
+	/**
 	 * Provides a mocked response for all images that are imported together with the products.
 	 * This way it is not necessary to perform a regular request to an external server which would
 	 * significantly slow down the tests.
 	 *
-	 * This function is called by WP_HTTP_TestCase::http_request_listner().
+	 * This function is called by WP_HTTP_TestCase::http_request_listener().
 	 *
 	 * @param array  $request Request arguments.
 	 * @param string $url URL of the request.

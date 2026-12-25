@@ -2,12 +2,13 @@
 
 namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
-use Automattic\WooCommerce\Blocks\Utils\StyleAttributesUtils;
+use Automattic\WooCommerce\Blocks\Utils\ProductDescriptionUtils;
 
 /**
  * ProductSummary class.
  */
 class ProductSummary extends AbstractBlock {
+	use EnableBlockJsonAssetsTrait;
 
 
 	/**
@@ -200,7 +201,12 @@ class ProductSummary extends AbstractBlock {
 		}
 
 		$show_description_if_empty = isset( $attributes['showDescriptionIfEmpty'] ) && $attributes['showDescriptionIfEmpty'];
-		$source                    = $this->get_source( $product, $show_description_if_empty );
+		$source                    = ProductDescriptionUtils::guarded_format(
+			$product,
+			function () use ( $product, $show_description_if_empty ) {
+				return $this->get_source( $product, $show_description_if_empty );
+			}
+		);
 
 		if ( ! $source ) {
 			return '';
@@ -212,14 +218,17 @@ class ProductSummary extends AbstractBlock {
 		$summary        = $summary_length ? $this->generate_summary( $source, $summary_length ) : wpautop( $source );
 		$final_summary  = $show_link && $link_text ? $summary . $this->create_anchor( $product, $link_text ) : $summary;
 
-		$styles_and_classes = StyleAttributesUtils::get_classes_and_styles_by_attributes( $attributes );
+		$classes = 'wc-block-components-product-summary';
+		// Keep the legacy class StyleAttributesUtils added for preset font sizes.
+		if ( ! empty( $attributes['fontSize'] ) ) {
+			$classes .= ' has-font-size';
+		}
 
 		return sprintf(
-			'<div class="wp-block-woocommerce-product-summary"><div class="wc-block-components-product-summary %1$s" style="%2$s">
-				%3$s
-			</div></div>',
-			esc_attr( $styles_and_classes['classes'] ),
-			esc_attr( $styles_and_classes['styles'] ?? '' ),
+			'<div %1$s>
+				%2$s
+			</div>',
+			get_block_wrapper_attributes( array( 'class' => $classes ) ),
 			$final_summary
 		);
 	}

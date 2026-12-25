@@ -5,7 +5,7 @@ namespace Automattic\WooCommerce\StoreApi;
 
 use Automattic\WooCommerce\Internal\ShopperLists\ShopperListsController;
 use Automattic\WooCommerce\StoreApi\Routes\V1\AbstractRoute;
-use Automattic\WooCommerce\Utilities\FeaturesUtil;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
  * RoutesController class.
@@ -28,7 +28,7 @@ class RoutesController {
 	/**
 	 * Namespace for the API.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	private static $api_namespace = 'wc/store';
 
@@ -72,10 +72,6 @@ class RoutesController {
 				Routes\V1\ProductsById::IDENTIFIER       => Routes\V1\ProductsById::class,
 				Routes\V1\ProductsBySlug::IDENTIFIER     => Routes\V1\ProductsBySlug::class,
 			],
-			'private'       => [
-				// This route should be moved outside of the Store API namespace.
-				Routes\V1\Patterns::IDENTIFIER => Routes\V1\Patterns::class,
-			],
 			'shopper_lists' => [
 				// Gated by ShopperListsController — registered only when at least one shopper-list feature is enabled.
 				Routes\V1\ShopperLists::IDENTIFIER       => Routes\V1\ShopperLists::class,
@@ -83,11 +79,21 @@ class RoutesController {
 				Routes\V1\ShopperListItems::IDENTIFIER   => Routes\V1\ShopperListItems::class,
 				Routes\V1\ShopperListItemsByKey::IDENTIFIER => Routes\V1\ShopperListItemsByKey::class,
 			],
-			'agentic'       => [
-				// Agentic Commerce Protocol endpoints.
-				Routes\V1\Agentic\CheckoutSessions::IDENTIFIER         => Routes\V1\Agentic\CheckoutSessions::class,
-				Routes\V1\Agentic\CheckoutSessionsUpdate::IDENTIFIER   => Routes\V1\Agentic\CheckoutSessionsUpdate::class,
-				Routes\V1\Agentic\CheckoutSessionsComplete::IDENTIFIER => Routes\V1\Agentic\CheckoutSessionsComplete::class,
+			'ucp'           => [
+				// Universal Commerce Protocol endpoints, gated by Utils::is_enabled().
+				Routes\V1\Ucp\CatalogSearch::IDENTIFIER  => Routes\V1\Ucp\CatalogSearch::class,
+				Routes\V1\Ucp\CatalogLookup::IDENTIFIER  => Routes\V1\Ucp\CatalogLookup::class,
+				Routes\V1\Ucp\CatalogProduct::IDENTIFIER => Routes\V1\Ucp\CatalogProduct::class,
+				Routes\V1\Ucp\Carts::IDENTIFIER          => Routes\V1\Ucp\Carts::class,
+				Routes\V1\Ucp\CartsById::IDENTIFIER      => Routes\V1\Ucp\CartsById::class,
+				Routes\V1\Ucp\CartsCancel::IDENTIFIER    => Routes\V1\Ucp\CartsCancel::class,
+			],
+			'ucp_checkout'  => [
+				// Gated further by Utils::is_checkout_enabled().
+				Routes\V1\Ucp\CheckoutSessions::IDENTIFIER => Routes\V1\Ucp\CheckoutSessions::class,
+				Routes\V1\Ucp\CheckoutSessionsById::IDENTIFIER => Routes\V1\Ucp\CheckoutSessionsById::class,
+				Routes\V1\Ucp\CheckoutSessionsComplete::IDENTIFIER => Routes\V1\Ucp\CheckoutSessionsComplete::class,
+				Routes\V1\Ucp\CheckoutSessionsCancel::IDENTIFIER => Routes\V1\Ucp\CheckoutSessionsCancel::class,
 			],
 		];
 	}
@@ -98,14 +104,17 @@ class RoutesController {
 	public function register_all_routes() {
 		$this->register_routes( 'v1', self::$api_namespace );
 		$this->register_routes( 'v1', self::$api_namespace . '/v1' );
-		$this->register_routes( 'private', 'wc/private' );
 
 		if ( wc_get_container()->get( ShopperListsController::class )->is_enabled() ) {
 			$this->register_routes( 'shopper_lists', self::$api_namespace . '/v1' );
 		}
 
-		if ( FeaturesUtil::feature_is_enabled( 'agentic_checkout' ) ) {
-			$this->register_routes( 'agentic', 'wc/agentic/v1' );
+		if ( Utils::is_enabled() ) {
+			$this->register_routes( 'ucp', 'wc/ucp/v1' );
+
+			if ( Utils::is_checkout_enabled() ) {
+				$this->register_routes( 'ucp_checkout', 'wc/ucp/v1' );
+			}
 		}
 	}
 
@@ -164,8 +173,8 @@ class RoutesController {
 	/**
 	 * Register defined list of routes with WordPress.
 	 *
-	 * @param string $version API Version being registered..
-	 * @param string $namespace Overrides the default route namespace.
+	 * @param string           $version API Version being registered..
+	 * @param non-falsy-string $namespace Overrides the default route namespace.
 	 */
 	protected function register_routes( $version = 'v1', $namespace = 'wc/store/v1' ) {
 		if ( ! isset( $this->routes[ $version ] ) ) {
@@ -176,9 +185,14 @@ class RoutesController {
 			$route_instance = $this->get( $route, $version );
 			$route_instance->set_namespace( $namespace );
 
+			$path = $route_instance->get_path();
+			if ( ! $path ) {
+				continue;
+			}
+
 			register_rest_route(
-				$route_instance->get_namespace(),
-				$route_instance->get_path(),
+				$namespace,
+				$path,
 				$route_instance->get_args()
 			);
 		}

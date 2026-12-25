@@ -12,8 +12,6 @@ use Automattic\WooCommerce\Blocks\BlockTypesController;
 use Automattic\WooCommerce\Blocks\CoreBreadcrumbsCompatibility;
 use Automattic\WooCommerce\Blocks\DependencyDetection;
 use Automattic\WooCommerce\Blocks\Patterns\PatternRegistry;
-use Automattic\WooCommerce\Blocks\Patterns\PTKClient;
-use Automattic\WooCommerce\Blocks\Patterns\PTKPatternsStore;
 use Automattic\WooCommerce\Blocks\Domain\Services\Notices;
 use Automattic\WooCommerce\Blocks\Domain\Services\DraftOrders;
 use Automattic\WooCommerce\Blocks\Domain\Services\GoogleAnalytics;
@@ -22,7 +20,6 @@ use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFieldsAdmin;
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFieldsFrontend;
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutLink;
-use Automattic\WooCommerce\Blocks\InboxNotifications;
 use Automattic\WooCommerce\Blocks\Installer;
 use Automattic\WooCommerce\Blocks\Payments\Api as PaymentsApi;
 use Automattic\WooCommerce\Blocks\Payments\Integrations\BankTransfer;
@@ -93,17 +90,6 @@ class Bootstrap {
 		$this->register_dependencies();
 		$this->register_payment_methods();
 
-		add_action(
-			'admin_init',
-			function () {
-				// Delete this notification because the blocks are included in WC Core now. This will handle any sites
-				// with lingering notices.
-				InboxNotifications::delete_surface_cart_checkout_blocks_notification();
-			},
-			10,
-			0
-		);
-
 		// We need to initialize BlockTemplatesController and BlockTemplatesRegistry at the end of `after_setup_theme`
 		// so themes had the opportunity to declare support for template parts.
 		add_action(
@@ -145,9 +131,14 @@ class Bootstrap {
 			$this->container->get( is_admin() ? CheckoutFieldsAdmin::class : CheckoutFieldsFrontend::class )->init();
 		}
 
+		// Register block types on demand (priority 8, before do_blocks at 9) so blocks in a description are not empty.
+		add_filter( 'woocommerce_short_description', array( $this, 'maybe_register_blocks_from_content' ), 8 );
+		add_action( 'woocommerce_email_editor_render_start', array( $this, 'handle_woocommerce_email_editor_render_start' ) );
+
 		// Load assets unless this is a request specifically for the store API.
 		if ( ! $is_store_api_request ) {
-			// Skip block/pattern registration on non-rendering requests. See BlockRegistrationContext.
+			// Skip eager block/pattern/asset registration on non-rendering requests; the block types needed for
+			// a description or an email are still registered on demand (see the hooks above). See BlockRegistrationContext.
 			if ( ( new BlockRegistrationContext() )->should_register() ) {
 				$this->container->get( BlockPatterns::class );
 				$this->container->get( BlockTypesController::class );
@@ -155,14 +146,49 @@ class Bootstrap {
 			$this->container->get( ClassicTemplatesCompatibility::class );
 			$this->container->get( Notices::class )->init();
 
-			if ( is_admin() || $is_rest ) {
-				$this->container->get( PTKPatternsStore::class );
-			}
-
 			if ( is_admin() ) {
 				$this->container->get( TemplateOptions::class )->init();
 			}
 		}
+	}
+
+	/**
+	 * Register WooCommerce block types on demand when a description containing one is rendered.
+	 *
+	 * Eager block registration is skipped on non-rendering requests (Store API, REST, AJAX, webhooks), but
+	 * product and variation descriptions still run through do_blocks there, so a WooCommerce block in a
+	 * description would render empty. Hooked to woocommerce_short_description just before do_blocks.
+	 *
+	 * The detection also fires on a synced pattern reference (core/block, `wp:block`): the referenced pattern's
+	 * content is not available here without fetching it, so registration happens defensively in case it
+	 * contains a WooCommerce block; registering covers nested blocks at any depth.
+	 *
+	 * @since 11.1.0
+	 *
+	 * @param string $content The description content passed through the filter.
+	 * @return string The unchanged content.
+	 */
+	public function maybe_register_blocks_from_content( $content ) {
+		if ( is_string( $content ) && preg_match( '/<!--\s+wp:(woocommerce\/|block\s)/', $content ) ) {
+			$block_types_controller = $this->container->get( BlockTypesController::class );
+			if ( ! $block_types_controller->register_blocks_has_run() ) {
+				$block_types_controller->register_blocks();
+			}
+		}
+
+		return $content;
+	}
+
+	/**
+	 * Register WooCommerce block types on demand before an email is rendered by the email editor package.
+	 *
+	 * Emails are often sent from requests where eager block registration is skipped (cron, AJAX, Store API),
+	 * and unregistered WooCommerce blocks, such as Product Collection, would render empty in the email.
+	 *
+	 * @internal
+	 */
+	public function handle_woocommerce_email_editor_render_start(): void {
+		$this->container->get( BlockTypesController::class )->register_blocks_for_email();
 	}
 
 	/**
@@ -375,25 +401,9 @@ class Bootstrap {
 			}
 		);
 		$this->container->register(
-			PTKClient::class,
-			function () {
-				return new PTKClient();
-			}
-		);
-		$this->container->register(
-			PTKPatternsStore::class,
-			function () {
-				return new PTKPatternsStore( $this->container->get( PTKClient::class ) );
-			}
-		);
-		$this->container->register(
 			BlockPatterns::class,
 			function () {
-				return new BlockPatterns(
-					$this->package,
-					new PatternRegistry(),
-					$this->container->get( PTKPatternsStore::class )
-				);
+				return new BlockPatterns( $this->package, new PatternRegistry() );
 			}
 		);
 		$this->container->register(

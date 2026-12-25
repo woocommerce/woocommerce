@@ -1,7 +1,6 @@
 /**
  * External dependencies
  */
-import { __ } from '@wordpress/i18n';
 import { Component } from '@wordpress/element';
 import { compose } from '@wordpress/compose';
 import { withSelect } from '@wordpress/data';
@@ -15,13 +14,13 @@ import {
 } from '@woocommerce/components';
 import { calculateDelta, formatValue } from '@woocommerce/number';
 import { getSummaryNumbers, settingsStore } from '@woocommerce/data';
-import { getDateParamsFromQuery } from '@woocommerce/date';
 import { recordEvent } from '@woocommerce/tracks';
 import { CurrencyContext } from '@woocommerce/currency';
 
 /**
  * Internal dependencies
  */
+import { getComparisonLabel, hasEmptySearchResults } from '../utils';
 
 /**
  * Component to render summary numbers in reports.
@@ -71,7 +70,7 @@ export class ReportSummary extends Component {
 			return <SummaryListPlaceholder numberOfItems={ charts.length } />;
 		}
 
-		const { compare } = getDateParamsFromQuery( query, defaultDateRange );
+		const prevLabel = getComparisonLabel( query, defaultDateRange );
 
 		const renderSummaryNumbers = ( { onToggle } ) =>
 			charts.map( ( chart ) => {
@@ -102,11 +101,7 @@ export class ReportSummary extends Component {
 						href={ href }
 						label={ label }
 						reverseTrend={ isReverseTrend }
-						prevLabel={
-							compare === 'previous_period'
-								? __( 'Previous period:', 'woocommerce' )
-								: __( 'Previous year:', 'woocommerce' )
-						}
+						prevLabel={ prevLabel }
 						prevValue={ prevValue }
 						selected={ isSelected }
 						value={ value }
@@ -208,22 +203,18 @@ export default compose(
 			advancedFilters,
 		} = props;
 		const limitBy = limitProperties || [ endpoint ];
+		const { woocommerce_default_date_range: defaultDateRange } = select(
+			settingsStore
+		).getSetting( 'wc_admin', 'wcAdminSettings' );
 
-		const hasLimitByParam = limitBy.some(
-			( item ) => query[ item ] && query[ item ].length
-		);
-
-		if ( query.search && ! hasLimitByParam ) {
+		if ( hasEmptySearchResults( query, limitBy ) ) {
 			return {
 				emptySearchResults: true,
+				defaultDateRange,
 			};
 		}
 
 		const fields = charts && charts.map( ( chart ) => chart.key );
-
-		const { woocommerce_default_date_range: defaultDateRange } = select(
-			settingsStore
-		).getSetting( 'wc_admin', 'wcAdminSettings' );
 
 		const summaryData = getSummaryNumbers( {
 			endpoint,

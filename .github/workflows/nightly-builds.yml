@@ -21,6 +21,7 @@ jobs:
     name: 'Nightly builds'
 
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -84,3 +85,19 @@ jobs:
               body,
               target_commitish: sourceRef,
             });
+
+      # QIT test packages builds `nightly` from this record: the tag may have moved again by the time it runs.
+      # A failure here must not fail the nightly; the QIT run then fails for lack of the record.
+      - name: 'Record the commit that was built'
+        id: record
+        continue-on-error: true
+        run: git rev-parse HEAD > "$RUNNER_TEMP/nightly-commit.txt"
+
+      - name: 'Upload the commit record'
+        if: ${{ steps.record.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: nightly-commit-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/nightly-commit.txt
+          if-no-files-found: error
