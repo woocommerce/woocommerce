@@ -231,7 +231,32 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$response = $this->dispatch_once();
 
 		$this->assertFalse( $response['success'] );
-		$this->assertSame( 'Security check failed.', $response['message'] );
+		$this->assertSame( 'This page has expired. Copy any text you want to keep, then reload the page and try again.', $response['message'] );
+	}
+
+	/**
+	 * @testdox A review that WordPress or a plugin refuses returns the reason as plain text.
+	 * @testWith ["<strong>Error:</strong> it looks as though you&#8217;ve already said that!", "Error: it looks as though you\u2019ve already said that!"]
+	 *           ["Don&apos;t use &lt;b&gt;.", "Don't use <b>."]
+	 *           ["<script>alert(1)</script>", null]
+	 *           ["", null]
+	 *
+	 * @param string      $reason   Message of the refusal.
+	 * @param string|null $expected Message in the response, or null when there is none.
+	 */
+	public function test_refused_review_returns_the_reason( string $reason, ?string $expected ): void {
+		$built = $this->make_order( 1 );
+		add_filter(
+			'pre_comment_approved',
+			function () use ( $reason ) {
+				return new \WP_Error( 'refused', $reason );
+			}
+		);
+
+		$row = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5, 'Nice.' );
+
+		$this->assertSame( 'insert_failed', $row['error'] ?? null );
+		$this->assertSame( $expected, $row['message'] ?? null );
 	}
 
 	/**
@@ -1157,6 +1182,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$row      = reset( $results );
 		$this->assertSame( 'error', $row['status'] );
 		$this->assertSame( 'reviews_not_open', $row['error'] );
+		$this->assertSame( 'This product can no longer be reviewed for this order.', $row['message'] );
 
 		$total = (int) get_comments(
 			array(
@@ -1337,6 +1363,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$second = $this->submit_review( $built['order'], $product, $item, 5, 'Clean text.' );
 
 		$this->assertSame( 'update_failed', $second['error'] ?? null );
+		$this->assertSame( 'This product can no longer be reviewed for this order.', $second['message'] ?? null );
 		$this->assertSame( 1, $this->count_reviews( $product ) );
 	}
 
@@ -1563,6 +1590,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$row      = reset( $results );
 		$this->assertSame( 'error', $row['status'] );
 		$this->assertSame( 'invalid_row', $row['error'] );
+		$this->assertSame( 'This product can no longer be reviewed for this order.', $row['message'] );
 
 		remove_all_filters( 'woocommerce_review_order_eligible_items' );
 

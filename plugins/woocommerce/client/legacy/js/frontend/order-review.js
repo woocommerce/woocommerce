@@ -8,6 +8,14 @@
 
 	var ERROR_CLASS = 'woocommerce-review-order__item-rating-error';
 	var STATUS_CLASS = 'woocommerce-review-order__item-status';
+	var FORM_ERROR_CLASS = 'woocommerce-review-order__form-error';
+	// Errors that sending the review again cannot fix.
+	var FINAL_ERRORS = [
+		'already_reviewed',
+		'invalid_row',
+		'reviews_not_open',
+		'update_failed',
+	];
 	var HINT_CLASS = 'woocommerce-review-order__submit-hint';
 	var uid = 0;
 
@@ -224,7 +232,7 @@
 	}
 
 	/**
-	 * Lock a row whose review is stored. Disabled fields are left out of the
+	 * Lock a row that is saved or can no longer be reviewed. Disabled fields are left out of the
 	 * next request, so retrying another row does not send this one again.
 	 *
 	 * @param {HTMLElement} row `.woocommerce-review-order__item`
@@ -506,6 +514,35 @@
 	}
 
 	/**
+	 * Show a problem with the whole submission above the form.
+	 *
+	 * @param {HTMLFormElement} form
+	 * @param {string}          [text] Message, or the generic one when empty.
+	 */
+	function renderFormError( form, text ) {
+		var i18n =
+			( window.wcOrderReview && window.wcOrderReview.i18n ) || {};
+		var error = document.createElement( 'div' );
+		error.className = 'woocommerce-error ' + FORM_ERROR_CLASS;
+		error.setAttribute( 'role', 'alert' );
+		error.setAttribute( 'tabindex', '-1' );
+		error.textContent =
+			text || i18n.error || 'Something went wrong, please try again.';
+		form.parentNode.insertBefore( error, form );
+		error.focus();
+	}
+
+	/**
+	 * @param {HTMLFormElement} form
+	 */
+	function clearFormError( form ) {
+		var error = form.parentNode.querySelector( '.' + FORM_ERROR_CLASS );
+		if ( error ) {
+			error.parentNode.removeChild( error );
+		}
+	}
+
+	/**
 	 * Intercept form submit and POST it to admin-ajax.
 	 *
 	 * @param {HTMLFormElement} form
@@ -528,6 +565,7 @@
 				return;
 			}
 
+			clearFormError( form );
 			if ( ! validate() ) {
 				var firstInvalid = form.querySelector(
 					'.woocommerce-star-rating__input[aria-invalid="true"]'
@@ -559,19 +597,9 @@
 				} )
 				.then( function ( payload ) {
 					if ( ! payload || ! payload.success || ! payload.data ) {
-						Array.prototype.forEach.call(
-							form.querySelectorAll(
-								'.woocommerce-review-order__item'
-							),
-							function ( row ) {
-								if (
-									row.querySelector(
-										'.woocommerce-star-rating__input:checked:not(:disabled)'
-									)
-								) {
-									renderRowStatus( row, 'error' );
-								}
-							}
+						renderFormError(
+							form,
+							payload && payload.data && payload.data.message
 						);
 						return;
 					}
@@ -590,7 +618,7 @@
 							renderRowStatus( row, entry.status, entry.message );
 							if (
 								entry.status !== 'error' ||
-								entry.error === 'already_reviewed'
+								FINAL_ERRORS.indexOf( entry.error ) !== -1
 							) {
 								lockRow( row );
 							}
@@ -646,20 +674,7 @@
 					}
 				} )
 				.catch( function () {
-					Array.prototype.forEach.call(
-						form.querySelectorAll(
-							'.woocommerce-review-order__item'
-						),
-						function ( row ) {
-							if (
-								row.querySelector(
-									'.woocommerce-star-rating__input:checked:not(:disabled)'
-								)
-							) {
-								renderRowStatus( row, 'error' );
-							}
-						}
-					);
+					renderFormError( form );
 				} )
 				.then( function () {
 					form.wcReviewOrderSubmitting = false;

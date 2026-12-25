@@ -549,6 +549,70 @@ describe( 'Review Order frontend behavior', () => {
 
 		// A failed request has to leave the customer able to try again.
 		expect( submit.getAttribute( 'aria-disabled' ) ).toBe( 'false' );
+		expect(
+			document.querySelector( '.woocommerce-review-order__form-error' )
+				.textContent
+		).toBe( 'Something went wrong, please try again.' );
+	} );
+
+	test.each( [
+		[
+			'the message of a refused request',
+			() => ( {
+				success: false,
+				data: { message: 'This page has expired.' },
+			} ),
+			'This page has expired.',
+		],
+		[
+			'the generic message for an unreadable response',
+			() => {
+				throw new SyntaxError( 'Unexpected token' );
+			},
+			'Something went wrong, please try again.',
+		],
+	] )( 'shows %s once above the form', async ( label, json, message ) => {
+		window.fetch = jest.fn( () =>
+			Promise.resolve( { json: async () => json() } )
+		);
+		global.fetch = window.fetch;
+		window.FormData = TestFormData;
+		document.body.innerHTML = `
+			<form class="woocommerce-review-order__form" data-ajax-url="https://example.test/">
+				${ [ 0, 1 ]
+					.map(
+						( index ) => `
+				<div class="woocommerce-review-order__item" data-row-index="${ index }">
+					<input class="woocommerce-star-rating__input" name="rating-${ index }" type="radio" value="5" />
+					<p class="woocommerce-review-order__item-status"></p>
+				</div>`
+					)
+					.join( '' ) }
+				<button class="woocommerce-review-order__submit" type="submit">Submit</button>
+			</form>
+		`;
+		initializeReviewOrder();
+		const submit = document.querySelector( 'button' );
+		const errors = () =>
+			document.querySelectorAll( '.woocommerce-review-order__form-error' );
+
+		document.querySelectorAll( 'input' ).forEach( ( star ) => star.click() );
+		submit.click();
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+
+		expect( errors() ).toHaveLength( 1 );
+		expect( errors()[ 0 ].textContent ).toBe( message );
+		expect( errors()[ 0 ].nextElementSibling ).toBe(
+			document.querySelector( 'form' )
+		);
+		expect( document.activeElement ).toBe( errors()[ 0 ] );
+		document
+			.querySelectorAll( '.woocommerce-review-order__item-status' )
+			.forEach( ( status ) => expect( status.textContent ).toBe( '' ) );
+
+		// The next attempt starts without the old message.
+		submit.click();
+		expect( errors() ).toHaveLength( 0 );
 	} );
 
 	test( 'locks saved and already reviewed rows, leaving the failed one open', async () => {
@@ -617,7 +681,12 @@ describe( 'Review Order frontend behavior', () => {
 		expect( submit.getAttribute( 'aria-disabled' ) ).toBe( 'true' );
 	} );
 
-	test( 'hides the hint once every row is locked', async () => {
+	test.each( [
+		'already_reviewed',
+		'invalid_row',
+		'reviews_not_open',
+		'update_failed',
+	] )( 'locks a row refused with %s and hides the hint', async ( code ) => {
 		window.fetch = jest.fn( () =>
 			Promise.resolve( {
 				json: () =>
@@ -627,7 +696,7 @@ describe( 'Review Order frontend behavior', () => {
 							results: {
 								0: {
 									status: 'error',
-									error: 'already_reviewed',
+									error: code,
 								},
 							},
 						},
@@ -654,6 +723,7 @@ describe( 'Review Order frontend behavior', () => {
 			document.querySelector( '.woocommerce-review-order__submit-hint' )
 				.hidden
 		).toBe( true );
+		expect( document.querySelector( 'input' ).disabled ).toBe( true );
 	} );
 
 	test( 'keeps the gate shut while a request is in flight', () => {
