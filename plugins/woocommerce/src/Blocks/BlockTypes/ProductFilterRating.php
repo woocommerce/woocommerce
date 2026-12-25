@@ -69,6 +69,8 @@ final class ProductFilterRating extends AbstractBlock {
 			$items[] = array(
 				'type'        => 'rating',
 				'value'       => (string) $rating,
+				/* translators: %d is referring to rating value. Example: Rated 4 out of 5. */
+				'label'       => sprintf( __( 'Rated %d out of 5', 'woocommerce' ), $rating ),
 				/* translators: %s is referring to rating value. Example: Rated 4 out of 5. */
 				'activeLabel' => sprintf( __( 'Rating: Rated %d out of 5', 'woocommerce' ), $rating ),
 			);

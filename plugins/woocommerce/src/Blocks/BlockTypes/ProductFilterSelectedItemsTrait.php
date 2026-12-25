@@ -26,18 +26,20 @@ trait ProductFilterSelectedItemsTrait {
 		$values = array_column( $items, 'value' );
 
 		foreach ( $this->prepare_selected_filters( array(), $filter_params ) as $active_filter ) {
-			if ( ( $active_filter['type'] ?? '' ) !== $type || in_array( $active_filter['value'], $values, true ) ) {
+			if ( $active_filter['type'] !== $type || in_array( $active_filter['value'], $values, true ) ) {
 				continue;
 			}
 
 			$items[] = array(
 				'id'       => $type . '-' . $active_filter['value'],
-				'label'    => $active_filter['label'] ?? $active_filter['activeLabel'],
+				'label'    => $active_filter['label'],
 				'value'    => $active_filter['value'],
 				'selected' => true,
 				'hidden'   => true,
 				'type'     => $type,
 			);
+
+			$values[] = $active_filter['value'];
 		}
 
 		return $items;

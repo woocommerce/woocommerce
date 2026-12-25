@@ -222,6 +222,7 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 			'groupLabel'     => $taxonomy_object->labels->singular_name,
 		);
 		$taxonomy_counts = $this->get_taxonomy_term_counts( $block, $taxonomy );
+		$filter_params   = $block->context['filterParams'] ?? array();
 
 		if ( ! empty( $taxonomy_counts ) ) {
 			$hide_empty     = $block_attributes['hideEmpty'] ?? true;
@@ -234,7 +235,6 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 			}
 
 			// Get selected terms from filter params.
-			$filter_params  = $block->context['filterParams'] ?? array();
 			$selected_terms = array();
 			$param_key      = $taxonomy_params[ $taxonomy ];
 
@@ -283,7 +283,7 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 		}//end if
 
 		$is_empty                = empty( $filter_context['items'] );
-		$filter_context['items'] = $this->add_missing_selected_items( $filter_context['items'], $block->context['filterParams'] ?? array(), 'taxonomy/' . $taxonomy );
+		$filter_context['items'] = $this->add_missing_selected_items( $filter_context['items'], $filter_params, 'taxonomy/' . $taxonomy );
 
 		$wrapper_attributes = array(
 			'data-wp-interactive' => 'woocommerce/product-filters',

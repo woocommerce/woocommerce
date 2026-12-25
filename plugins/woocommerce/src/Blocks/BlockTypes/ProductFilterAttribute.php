@@ -183,6 +183,7 @@ final class ProductFilterAttribute extends AbstractBlock {
 			$attribute_terms = array();
 		}
 
+		$filter_type      = 'attribute/' . str_replace( 'pa_', '', $product_attribute->slug );
 		$filter_param_key = 'filter_' . str_replace( 'pa_', '', $product_attribute->slug );
 		$filter_params    = $block->context['filterParams'] ?? array();
 		$selected_terms   = array();
@@ -208,19 +209,18 @@ final class ProductFilterAttribute extends AbstractBlock {
 			}
 
 			$attribute_options = array_map(
-				function ( $term ) use ( $block_attributes, $attribute_counts, $selected_terms, $product_attribute, $show_counts, $is_visual_attribute, $visual_values ) {
+				function ( $term ) use ( $block_attributes, $attribute_counts, $selected_terms, $filter_type, $show_counts, $is_visual_attribute, $visual_values ) {
 					$term          = (array) $term;
 					$term['count'] = $attribute_counts[ $term['term_id'] ] ?? 0;
 
 					$term_name = wp_specialchars_decode( $term['name'], ENT_QUOTES );
-					$type      = 'attribute/' . str_replace( 'pa_', '', $product_attribute->slug );
 					$item      = array(
-						'id'                 => $type . '-' . $term['slug'],
+						'id'                 => $filter_type . '-' . $term['slug'],
 						'label'              => $term_name,
 						'ariaLabel'          => $term_name,
 						'value'              => $term['slug'],
 						'selected'           => in_array( $term['slug'], $selected_terms, true ),
-						'type'               => $type,
+						'type'               => $filter_type,
 						'attributeQueryType' => $block_attributes['queryType'],
 					);
 
@@ -241,7 +241,7 @@ final class ProductFilterAttribute extends AbstractBlock {
 		}//end if
 
 		$is_empty                = empty( $filter_context['items'] );
-		$filter_context['items'] = $this->add_missing_selected_items( $filter_context['items'], $filter_params, 'attribute/' . str_replace( 'pa_', '', $product_attribute->slug ) );
+		$filter_context['items'] = $this->add_missing_selected_items( $filter_context['items'], $filter_params, $filter_type );
 
 		$wrapper_attributes = array(
 			'data-wp-interactive' => 'woocommerce/product-filters',
@@ -249,7 +249,7 @@ final class ProductFilterAttribute extends AbstractBlock {
 			'data-wp-context'     => wp_json_encode(
 				array(
 					'activeLabelTemplate' => "$product_attribute->name: {{label}}",
-					'filterType'          => 'attribute/' . str_replace( 'pa_', '', $product_attribute->slug ),
+					'filterType'          => $filter_type,
 					'items'               => $filter_context['items'],
 					'selectionMode'       => $filter_context['selectionMode'],
 				),

@@ -276,6 +276,7 @@ describe( 'product filters interactivity store', () => {
 					( item ) => item.label
 				)
 			).toEqual( [ 'Blue', 'Yellow' ] );
+			expect( mockRegisteredStore.state.selectedItems ).toHaveLength( 2 );
 			expect( consoleWarnSpy ).toHaveBeenCalledTimes( 1 );
 		} finally {
 			consoleWarnSpy.mockRestore();
