@@ -581,10 +581,15 @@ class OrderAttributionControllerTest extends WP_UnitTestCase {
 					$allowed_order = \WC_Helper_Order::create_order();
 					do_action( 'woocommerce_checkout_order_created', $allowed_order );
 					$this->assertSame( 'google', wc_get_order( $allowed_order->get_id() )->get_meta( '_wc_order_attribution_utm_source' ), 'Attribution should be saved when consent is allowed at save time.' );
-				} finally {
-					remove_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
-					$this->unset_post_attribution_data();
-				}
+		} finally {
+			remove_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+			$this->unset_post_attribution_data();
+			if ( null === $original_remote_addr ) {
+				unset( $_SERVER['REMOTE_ADDR'] );
+			} else {
+				$_SERVER['REMOTE_ADDR'] = $original_remote_addr;
+			}
+		}
 			}
 		
 			/**
@@ -625,6 +630,15 @@ class OrderAttributionControllerTest extends WP_UnitTestCase {
 					$allowed_order = \WC_Helper_Order::create_order();
 					do_action( 'woocommerce_store_api_checkout_update_order_from_request', $allowed_order, $request );
 					$this->assertSame( 'google', wc_get_order( $allowed_order->get_id() )->get_meta( '_wc_order_attribution_utm_source' ), 'Blocks attribution should be saved when consent is allowed at save time.' );
+		} finally {
+			remove_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+			$this->unset_post_attribution_data();
+			if ( null === $original_remote_addr ) {
+				unset( $_SERVER['REMOTE_ADDR'] );
+			} else {
+				$_SERVER['REMOTE_ADDR'] = $original_remote_addr;
+			}
+		}
 				} finally {
 					remove_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
 				}
@@ -647,6 +661,15 @@ class OrderAttributionControllerTest extends WP_UnitTestCase {
 					remove_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
 					$allowed_user_id = $this->factory->user->create();
 					$this->assertSame( 'google', get_user_meta( $allowed_user_id, '_wc_order_attribution_utm_source', true ), 'Customer attribution should be saved when consent is allowed at save time.' );
+		} finally {
+			remove_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+			$this->unset_post_attribution_data();
+			if ( null === $original_remote_addr ) {
+				unset( $_SERVER['REMOTE_ADDR'] );
+			} else {
+				$_SERVER['REMOTE_ADDR'] = $original_remote_addr;
+			}
+		}
 				} finally {
 					remove_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
 					$this->unset_post_attribution_data();
