@@ -17,7 +17,7 @@ defined( 'ABSPATH' ) || exit;
  * Reading email posts requires the same capability as reading them in the editor,
  * whatever the post status is.
  *
- * @since 11.5.0
+ * @since 11.4.2
  * @internal
  */
 class EmailPostsRestController extends WP_REST_Posts_Controller {

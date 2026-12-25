@@ -505,7 +505,7 @@ class ReportCSVExporter extends \WC_CSV_Batch_Exporter {
 	 *
 	 * Guard new cells when a spreadsheet splits the file on semicolons or line breaks.
 	 *
-	 * @since 11.5.0
+	 * @since 11.4.2
 	 * @param string $data CSV field to escape.
 	 * @return string
 	 */

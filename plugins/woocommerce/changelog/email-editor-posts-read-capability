@@ -1,4 +1,4 @@
 Significance: patch
-Type: fix
+Type: security
 
 Update read capabilities for saved email posts.

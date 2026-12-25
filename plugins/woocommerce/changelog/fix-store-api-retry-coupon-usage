@@ -1,4 +1,4 @@
 Significance: patch
-Type: fix
+Type: security
 
 Keep coupon usage counts correct when a coupon is removed from an unpaid order at checkout.
