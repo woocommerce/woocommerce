@@ -997,6 +997,74 @@ class WC_Structured_Data_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Create a variable product with one variation per price pair. The sales end on 2037-05-31 in the store timezone.
+	 *
+	 * @param array $prices Regular and sale price of each variation. An empty sale price means no sale.
+	 * @return array Offer from the product structured data.
+	 */
+	private function get_variable_product_offer( array $prices ): array {
+		update_option( 'timezone_string', 'America/New_York' );
+		$product = new WC_Product_Variable();
+		$product->save();
+		foreach ( $prices as list( $regular_price, $sale_price ) ) {
+			$variation = new WC_Product_Variation();
+			$variation->set_parent_id( $product->get_id() );
+			$variation->set_regular_price( $regular_price );
+			if ( '' !== $sale_price ) {
+				$variation->set_sale_price( $sale_price );
+				$variation->set_date_on_sale_to( strtotime( '2037-05-31 23:59:59 America/New_York' ) );
+			}
+			$variation->save();
+		}
+		WC_Product_Variable::sync( $product->get_id() );
+
+		$this->structured_data->generate_product_data( wc_get_product( $product->get_id() ) );
+		return $this->structured_data->get_data()[0]['offers'][0];
+	}
+
+	/**
+	 * @testdox Variations with the same sale price are described like a simple product on sale.
+	 */
+	public function test_variable_product_offer_with_same_sale_prices(): void {
+		$offer = $this->get_variable_product_offer( array( array( '80', '50' ), array( '80', '50' ) ) );
+
+		$this->assertSame( 'Offer', $offer['@type'] );
+		$this->assertSame( '50.00', $offer['price'] );
+		$this->assertSame( '2037-05-31', $offer['priceValidUntil'] );
+		$this->assertCount( 2, $offer['priceSpecification'] );
+		$this->assertSame( '50.00', $offer['priceSpecification'][0]['price'] );
+		$this->assertSame( '2037-05-31', $offer['priceSpecification'][0]['validThrough'] );
+		$this->assertArrayNotHasKey( 'priceType', $offer['priceSpecification'][0] );
+		$this->assertSame( '80.00', $offer['priceSpecification'][1]['price'] );
+		$this->assertSame( 'https://schema.org/ListPrice', $offer['priceSpecification'][1]['priceType'] );
+	}
+
+	/**
+	 * @testdox Variations with the same regular price and no sale have no list price.
+	 */
+	public function test_variable_product_offer_with_same_regular_prices(): void {
+		$offer = $this->get_variable_product_offer( array( array( '80', '' ), array( '80', '' ) ) );
+
+		$this->assertSame( '80.00', $offer['price'] );
+		$this->assertCount( 1, $offer['priceSpecification'] );
+	}
+
+	/**
+	 * @testdox The sale price of a price range comes from a variation on sale, not from a cheaper one at its regular price.
+	 */
+	public function test_variable_product_aggregate_offer_uses_price_of_variation_on_sale(): void {
+		$offer = $this->get_variable_product_offer( array( array( '30', '' ), array( '100', '80' ) ) );
+
+		$this->assertSame( 'AggregateOffer', $offer['@type'] );
+		$this->assertSame( '30.00', $offer['lowPrice'] );
+		$this->assertSame( '80.00', $offer['highPrice'] );
+		$this->assertSame( 'https://schema.org/SalePrice', $offer['priceSpecification'][0]['priceType'] );
+		$this->assertSame( '80.00', $offer['priceSpecification'][0]['price'] );
+		$this->assertSame( '2037-05-31', $offer['priceSpecification'][0]['validThrough'] );
+		$this->assertSame( '2037-05-31', $offer['priceValidUntil'] );
+	}
+
+	/**
 	 * @testdox Grouped product offer ignores child sale prices whose sale has not started.
 	 */
 	public function test_grouped_product_offer_ignores_scheduled_child_sale_price(): void {

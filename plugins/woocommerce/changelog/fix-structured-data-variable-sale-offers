@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Structured data: use the correct sale price, list price and sale end date for variable products.
