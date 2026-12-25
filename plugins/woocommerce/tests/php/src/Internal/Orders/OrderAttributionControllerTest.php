@@ -562,11 +562,12 @@ class OrderAttributionControllerTest extends WP_UnitTestCase {
 			}
 		
 			/**
-			 * Test that classic checkout rechecks consent before saving attribution.
+			 * @testdox Should recheck consent before saving attribution on classic checkout.
 			 *
 			 * @since x.x.x
 			 */
 			public function test_classic_checkout_rechecks_consent_before_saving_attribution(): void {
+		$original_remote_addr = $_SERVER['REMOTE_ADDR'] ?? null;
 				$this->attribution_class->on_init();
 				$this->set_post_attribution_data();
 		
@@ -587,7 +588,7 @@ class OrderAttributionControllerTest extends WP_UnitTestCase {
 			}
 		
 			/**
-			 * Test that Blocks checkout rechecks consent before saving attribution.
+			 * @testdox Should recheck consent before saving attribution on Blocks checkout.
 			 *
 			 * @since x.x.x
 			 */
@@ -630,7 +631,7 @@ class OrderAttributionControllerTest extends WP_UnitTestCase {
 			}
 		
 			/**
-			 * Test that customer registration rechecks consent before saving attribution.
+			 * @testdox Should recheck consent before saving attribution on customer registration.
 			 *
 			 * @since x.x.x
 			 */
