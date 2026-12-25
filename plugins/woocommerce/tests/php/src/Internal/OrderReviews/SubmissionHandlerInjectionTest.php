@@ -159,8 +159,9 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	 * @param string $payload Review text.
 	 */
 	public function test_text_payload_is_neutralised_on_insert( string $payload ): void {
-		$built   = $this->get_shared_order();
-		$comment = $this->submit_single_review( $built, $payload );
+		$built = $this->get_shared_order();
+		// Text in front, because a payload that is only markup is refused as empty.
+		$comment = $this->submit_single_review( $built, 'Nice ' . $payload );
 
 		$this->assert_review_is_safe( $comment, $built );
 

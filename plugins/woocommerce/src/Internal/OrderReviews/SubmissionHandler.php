@@ -285,6 +285,13 @@ class SubmissionHandler {
 				continue;
 			}
 
+			if ( '' === $text ) {
+				$result['error']       = 'text_required';
+				$result['message']     = __( 'Please write a review for this product.', 'woocommerce' );
+				$results[ $row_index ] = $result;
+				continue;
+			}
+
 			$comment_meta = array(
 				'rating'                            => $rating,
 				'verified'                          => 1,

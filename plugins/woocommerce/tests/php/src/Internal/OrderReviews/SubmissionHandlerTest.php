@@ -608,6 +608,80 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A review without text is refused, whether it is new or an edit that empties an existing one.
+	 * @testWith [""]
+	 *           ["   "]
+	 *           ["<img src=x>"]
+	 *
+	 * @param string $text Submitted text.
+	 */
+	public function test_review_text_is_required( string $text ): void {
+		$built   = $this->make_order( 1 );
+		$order   = $built['order'];
+		$product = $built['product_ids'][0];
+		$item    = $built['item_ids'][0];
+
+		$new = $this->submit_review( $order, $product, $item, 5, $text );
+		$this->assertSame( 'text_required', $new['error'] );
+		$this->assertSame( 'Please write a review for this product.', $new['message'] );
+		$this->assertCount( 0, get_comments( array( 'post_id' => $product ) ) );
+
+		$saved = $this->submit_review( $order, $product, $item, 5, 'Great.' );
+		$edit  = $this->submit_review( $order, $product, $item, 5, $text );
+		$this->assertSame( 'text_required', $edit['error'] );
+		$this->assertSame( 'Great.', get_comment( $saved['comment_id'] )->comment_content );
+	}
+
+	/**
+	 * @testdox A stars-only review saved before text was required can be submitted again.
+	 */
+	public function test_existing_stars_only_review_is_still_accepted(): void {
+		$built = $this->make_order( 1 );
+		$saved = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5, 'Great.' );
+		wp_update_comment(
+			array(
+				'comment_ID'      => $saved['comment_id'],
+				'comment_content' => '',
+			)
+		);
+
+		$again = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 3, '' );
+
+		$this->assertSame( 'ok', $again['status'] );
+		$this->assertSame( $saved['comment_id'], $again['comment_id'] );
+		$this->assertSame( '3', get_comment_meta( (int) $saved['comment_id'], 'rating', true ) );
+	}
+
+	/**
+	 * @testdox A row without text does not stop the other rows from being saved.
+	 */
+	public function test_row_without_text_does_not_stop_the_others(): void {
+		$built = $this->make_order( 2 );
+
+		$results = $this->submit_rows(
+			$built['order'],
+			array(
+				array(
+					'product_id'    => $built['product_ids'][0],
+					'order_item_id' => $built['item_ids'][0],
+					'rating'        => 5,
+					'text'          => '',
+				),
+				array(
+					'product_id'    => $built['product_ids'][1],
+					'order_item_id' => $built['item_ids'][1],
+					'rating'        => 4,
+					'text'          => 'Good.',
+				),
+			)
+		);
+
+		$this->assertSame( 'text_required', $results[0]['error'] ?? null );
+		$this->assertSame( 'ok', $results[1]['status'] );
+		$this->assertSame( 'Good.', get_comment( (int) $results[1]['comment_id'] )->comment_content );
+	}
+
+	/**
 	 * @testdox When comment_moderation is enabled, rows return pending_moderation.
 	 */
 	public function test_pending_moderation(): void {
@@ -723,11 +797,13 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 					'product_id'    => $built['product_ids'][0],
 					'order_item_id' => $built['item_ids'][0],
 					'rating'        => 5,
+					'text'          => 'Great.',
 				),
 				array(
 					'product_id'    => 999999,
 					'order_item_id' => 999999,
 					'rating'        => 5,
+					'text'          => 'Great.',
 				),
 			),
 		);
@@ -765,6 +841,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 					'product_id'    => $built['product_ids'][0],
 					'order_item_id' => $built['item_ids'][0],
 					'rating'        => 7,
+					'text'          => 'Great.',
 				),
 			),
 		);
@@ -792,6 +869,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 					'product_id'    => $built['product_ids'][0] + 99999,
 					'order_item_id' => $built['item_ids'][0],
 					'rating'        => 4,
+					'text'          => 'Great.',
 				),
 			),
 		);
@@ -819,11 +897,13 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 					'product_id'    => $built['product_ids'][0],
 					'order_item_id' => $built['item_ids'][0],
 					'rating'        => 5,
+					'text'          => 'Great.',
 				),
 				array(
 					'product_id'    => $built['product_ids'][1],
 					'order_item_id' => $built['item_ids'][1],
 					'rating'        => 4,
+					'text'          => 'Great.',
 				),
 			),
 		);
@@ -851,6 +931,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 					'product_id'    => $built['product_ids'][0],
 					'order_item_id' => $built['item_ids'][0],
 					'rating'        => 5,
+					'text'          => 'Great.',
 				),
 				// Second product intentionally omitted.
 			),
@@ -910,6 +991,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 					'product_id'    => $variable->get_id(),
 					'order_item_id' => $item_a->get_id(),
 					'rating'        => 5,
+					'text'          => 'Great.',
 				),
 			),
 		);
@@ -1012,6 +1094,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 					'product_id'    => $product_id,
 					'order_item_id' => $item_id,
 					'rating'        => 4,
+					'text'          => 'Great.',
 				),
 			),
 		);
@@ -1046,6 +1129,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 					'product_id'    => $built['product_ids'][0],
 					'order_item_id' => $built['item_ids'][0],
 					'rating'        => 5,
+					'text'          => 'Great.',
 				),
 			),
 		);
@@ -1215,6 +1299,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 					'product_id'    => $product_id,
 					'order_item_id' => $item_id,
 					'rating'        => 5,
+					'text'          => 'Great.',
 				),
 			),
 		);
@@ -1641,6 +1726,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 					'product_id'    => $product_id,
 					'order_item_id' => $item_id,
 					'rating'        => 5,
+					'text'          => 'Great.',
 				),
 			),
 		);
