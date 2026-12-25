@@ -38,5 +38,22 @@
 	} );
 	window.addEventListener( 'focus', recheckConsent );
 	document.addEventListener( 'submit', recheckConsent, true );
+
+	// Blocks checkout has no form submit; recheck in the capture phase
+	// of the Place order click, before the Store API request is built,
+	// so withdrawn consent clears the extension data in time.
+	document.addEventListener(
+		'click',
+		( event ) => {
+			if (
+				event.target.closest(
+					'.wc-block-components-checkout-place-order-button'
+				)
+			) {
+				recheckConsent();
+			}
+		},
+		true
+	);
 }() );
 
