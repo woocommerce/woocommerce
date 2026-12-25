@@ -180,11 +180,8 @@
 	&.has-chip-border-color :where(.wc-block-product-filter-chips__item:not([aria-checked="true"]) .wc-block-product-filter-chips__swatch) {
 		border-color: var(--wc-product-filter-chips-border);
 	}
-	&.has-selected-chip-background-color,
-	&.has-selected-chip-border-color {
-		:where(.wc-block-product-filter-chips__item[aria-checked="true"] .wc-block-product-filter-chips__swatch) {
-			border-color: transparent;
-		}
+	&.has-selected-chip-border-color :where(.wc-block-product-filter-chips__item[aria-checked="true"] .wc-block-product-filter-chips__swatch) {
+		border-color: transparent;
 	}
 
 	.wc-block-product-filter-chips__text,

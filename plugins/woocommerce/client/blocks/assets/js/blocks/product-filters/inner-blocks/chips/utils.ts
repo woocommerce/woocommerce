@@ -57,7 +57,7 @@ export function getColorClasses( attributes: BlockAttributes ) {
 		'has-chip-background-color':
 			backgroundColor || style?.color?.background,
 		'has-chip-border-color': borderColor || style?.border?.color,
-		'has-selected-chip-background-color':
+		'has-selected-chip-border-color':
 			style?.elements?.button?.color?.background,
 	};
 }
