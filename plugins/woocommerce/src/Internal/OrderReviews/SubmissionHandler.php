@@ -307,21 +307,41 @@ class SubmissionHandler {
 				$comment_meta[ ItemEligibility::VARIATION_SUMMARY_META_KEY ] = $variation_summary;
 			}
 
-			$comment_id = self::insert_review(
-				array(
-					'comment_post_ID'      => $review_post_id,
-					// Core strips markup from the name; fall back when nothing would be left.
-					'comment_author'       => '' !== sanitize_text_field( $author_name ) ? $author_name : __( 'Anonymous', 'woocommerce' ),
-					'comment_author_email' => $author_email,
-					'comment_author_url'   => '',
-					'comment_author_IP'    => $author_ip,
-					'comment_agent'        => $author_agent,
-					'comment_content'      => $text,
-					'comment_type'         => 'review',
-					'user_id'              => $comment_user_id,
-					'comment_meta'         => $comment_meta,
-				)
+			$comment_data = array(
+				'comment_post_ID'      => $review_post_id,
+				// Core strips markup from the name; fall back when nothing would be left.
+				'comment_author'       => '' !== sanitize_text_field( $author_name ) ? $author_name : __( 'Anonymous', 'woocommerce' ),
+				'comment_author_email' => $author_email,
+				'comment_author_url'   => '',
+				'comment_author_IP'    => $author_ip,
+				'comment_agent'        => $author_agent,
+				'comment_content'      => $text,
+				'comment_type'         => 'review',
+				'user_id'              => $comment_user_id,
+				'comment_meta'         => $comment_meta,
 			);
+
+			// Lets a plugin fail after the review and its meta are stored without making it look unsaved.
+			$stored_id   = 0;
+			$note_stored = function ( $id, $comment ) use ( &$stored_id, $order, $review_post_id ) {
+				if ( 0 === $stored_id && (int) $comment->comment_post_ID === $review_post_id && (int) get_comment_meta( (int) $id, ItemEligibility::ORDER_META_KEY, true ) === $order->get_id() ) {
+					$stored_id = (int) $id;
+				}
+			};
+			add_action( 'wp_insert_comment', $note_stored, PHP_INT_MIN, 2 );
+			$comment_id = self::contain_failure(
+				function () use ( $comment_data ) {
+					return self::insert_review( $comment_data );
+				},
+				$order,
+				$line_product_id
+			);
+			remove_action( 'wp_insert_comment', $note_stored, PHP_INT_MIN );
+
+			// A plugin may also delete the review it refuses.
+			if ( is_wp_error( $comment_id ) && $stored_id && get_comment( $stored_id ) instanceof \WP_Comment ) {
+				$comment_id = $stored_id;
+			}
 			if ( ! $comment_id || is_wp_error( $comment_id ) ) {
 				$result['error'] = 'insert_failed';
 				$message         = is_wp_error( $comment_id ) ? self::plain_text( $comment_id->get_error_message() ) : '';
@@ -332,27 +352,17 @@ class SubmissionHandler {
 				continue;
 			}
 
-			// Replace an earlier attempt the checks rejected, so retries cannot pile up. Looked up
-			// only now, so one a moderator approved in the meantime is kept.
-			$auto_rejected = self::find_auto_rejected_review( $order, $line_product_id, $line_variation_id );
-			if ( $auto_rejected instanceof \WP_Comment ) {
-				wp_delete_comment( (int) $auto_rejected->comment_ID, true );
-			}
-
-			// Tag a row the checks rejected (spam/trash) as an automatic rejection,
-			// so a later valid resubmission is treated as a fresh attempt rather
-			// than a moderator's final verdict by has_rejected_review().
+			$comment_id     = (int) $comment_id;
 			$comment_status = wp_get_comment_status( $comment_id );
-			if ( in_array( $comment_status, array( 'spam', 'trash' ), true ) ) {
-				update_comment_meta( (int) $comment_id, self::AUTO_REJECTED_META_KEY, 1 );
-			}
+			self::contain_failure(
+				function () use ( $order, $line_product_id, $line_variation_id, $comment_id, $comment_status ) {
+					self::finish_saved_review( $order, $line_product_id, $line_variation_id, $comment_id, (string) $comment_status );
+				},
+				$order,
+				$line_product_id
+			);
 
-			// Core recounts an approved comment before writing its meta, so recount once the rating is stored.
-			if ( 'approved' === $comment_status ) {
-				\WC_Comments::maybe_update_product_average_rating( $review_post_id );
-			}
-
-			$result['comment_id'] = (int) $comment_id;
+			$result['comment_id'] = $comment_id;
 			$result['status']     = 'approved' === $comment_status ? 'ok' : 'pending_moderation';
 
 			$request_slot_comments[ $slot_key ] = $result;
@@ -360,6 +370,78 @@ class SubmissionHandler {
 		}//end foreach
 
 		return $results;
+	}
+
+	/**
+	 * Clean up after a review is stored: earlier rejected attempts, the automatic rejection tag and the product rating.
+	 *
+	 * @param WC_Order $order        Order being reviewed.
+	 * @param int      $product_id   Parent product id.
+	 * @param int      $variation_id Variation id (0 for simple products).
+	 * @param int      $comment_id   The stored review.
+	 * @param string   $status       Its comment status.
+	 */
+	private static function finish_saved_review( WC_Order $order, int $product_id, int $variation_id, int $comment_id, string $status ): void {
+		// Looked up only now, so one a moderator approved in the meantime is kept, but before the
+		// tag below, which would make it match the new review.
+		$auto_rejected = self::find_auto_rejected_review( $order, $product_id, $variation_id );
+
+		// Tag a row the checks rejected (spam/trash) as an automatic rejection,
+		// so a later valid resubmission is treated as a fresh attempt rather
+		// than a moderator's final verdict by has_rejected_review().
+		if ( in_array( $status, array( 'spam', 'trash' ), true ) ) {
+			update_comment_meta( $comment_id, self::AUTO_REJECTED_META_KEY, 1 );
+		}
+
+		// Core recounts an approved comment before writing its meta, so recount once the rating is stored.
+		if ( 'approved' === $status ) {
+			\WC_Comments::maybe_update_product_average_rating( $product_id );
+		}
+
+		// Replace an earlier attempt the checks rejected, so retries cannot pile up.
+		if ( $auto_rejected instanceof \WP_Comment ) {
+			wp_delete_comment( (int) $auto_rejected->comment_ID, true );
+		}
+	}
+
+	/**
+	 * Run a step of saving one review, so a plugin that throws or calls `wp_die()` cannot end the whole request.
+	 *
+	 * @param callable $step       The step to run.
+	 * @param WC_Order $order      Order being reviewed, for the log.
+	 * @param int      $product_id Product being reviewed, for the log.
+	 * @return mixed What the step returned, or a `WP_Error` with the text given to `wp_die()`, if any.
+	 */
+	private static function contain_failure( callable $step, WC_Order $order, int $product_id ) {
+		$die_message = null;
+		$die_handler = function () use ( &$die_message ) {
+			return function ( $message ) use ( &$die_message ) {
+				$die_message = is_wp_error( $message ) ? $message->get_error_message() : $message;
+				throw new \RuntimeException( 'wp_die() was called while a review was being saved.' );
+			};
+		};
+
+		add_filter( 'wp_die_ajax_handler', $die_handler, PHP_INT_MAX );
+		// A plugin may print its own response before it stops, which would break ours.
+		$buffer_level = ob_get_level();
+		ob_start();
+		try {
+			return $step();
+		} catch ( \Throwable $e ) {
+			if ( null === $die_message ) {
+				wc_get_logger()->error(
+					sprintf( 'Error while saving a review of product %1$d from order %2$d: %3$s in %4$s:%5$d', $product_id, $order->get_id(), $e->getMessage(), $e->getFile(), $e->getLine() ),
+					array( 'source' => 'order-reviews' )
+				);
+			}
+			return new \WP_Error( 'review_blocked', is_string( $die_message ) ? $die_message : '' );
+		} finally {
+			$opened_buffers = ob_get_level() - $buffer_level;
+			for ( $i = 0; $i < $opened_buffers; $i++ ) {
+				ob_end_clean();
+			}
+			remove_filter( 'wp_die_ajax_handler', $die_handler, PHP_INT_MAX );
+		}
 	}
 
 	/**
