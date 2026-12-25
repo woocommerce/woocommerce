@@ -1,7 +1,7 @@
 /* global document, window */
 /**
- * Progressive enhancement for the Review Order page. Without this script the
- * native radios + form post still work; server validates per row.
+ * Validates and submits the Review Order form. The form is saved with AJAX, so
+ * the page needs this script; the server validates each row again.
  */
 ( function () {
 	'use strict';
@@ -544,6 +544,7 @@
 					var results = payload.data.results || {};
 					var anySaved = false;
 					var anyFailed = false;
+					var missingText = null;
 					Object.keys( results ).forEach( function ( key ) {
 						var entry = results[ key ];
 						var row = form.querySelector(
@@ -552,7 +553,12 @@
 								'"]'
 						);
 						if ( row && entry && entry.status ) {
-							renderRowStatus( row, entry.status );
+							renderRowStatus( row, entry.status, entry.message );
+							if ( ! missingText && entry.error === 'text_required' ) {
+								missingText = row.querySelector(
+									'.woocommerce-review-order__item-review-textarea'
+								);
+							}
 						}
 						if ( ! entry || ! entry.status ) {
 							anyFailed = true;
@@ -567,6 +573,10 @@
 							anyFailed = true;
 						}
 					} );
+
+					if ( missingText ) {
+						missingText.focus();
+					}
 
 					if ( anySaved && ! anyFailed ) {
 						var wrapper = form.closest(

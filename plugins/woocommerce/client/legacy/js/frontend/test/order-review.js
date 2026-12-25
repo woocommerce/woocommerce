@@ -551,6 +551,62 @@ describe( 'Review Order frontend behavior', () => {
 		expect( submit.getAttribute( 'aria-disabled' ) ).toBe( 'false' );
 	} );
 
+	test( 'shows the message the server sends for a row, or the default without one', async () => {
+		window.fetch = jest.fn( () =>
+			Promise.resolve( {
+				json: () =>
+					Promise.resolve( {
+						success: true,
+						data: {
+							results: {
+								0: {
+									status: 'error',
+									error: 'text_required',
+									message: 'Please write a review.',
+								},
+								1: { status: 'error', error: 'insert_failed' },
+							},
+						},
+					} ),
+			} )
+		);
+		global.fetch = window.fetch;
+		window.FormData = TestFormData;
+		const row = ( index ) => `
+			<div class="woocommerce-review-order__item" data-row-index="${ index }">
+				<div class="woocommerce-star-rating">
+					<input class="woocommerce-star-rating__input" name="rating-${ index }" type="radio" value="5" />
+				</div>
+				<textarea class="woocommerce-review-order__item-review-textarea"></textarea>
+				<p class="woocommerce-review-order__item-status"></p>
+			</div>`;
+		document.body.innerHTML = `
+			<form class="woocommerce-review-order__form" data-ajax-url="https://example.test/">
+				${ row( 0 ) }${ row( 1 ) }
+				<button class="woocommerce-review-order__submit" type="submit">Submit</button>
+			</form>
+		`;
+		initializeReviewOrder();
+
+		document.querySelector( 'input' ).click();
+		document.querySelector( 'button' ).click();
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+
+		expect(
+			[
+				...document.querySelectorAll(
+					'.woocommerce-review-order__item-status'
+				),
+			].map( ( status ) => status.textContent )
+		).toEqual( [
+			'Please write a review.',
+			'Something went wrong, please try again.',
+		] );
+		expect( document.activeElement ).toBe(
+			document.querySelector( 'textarea' )
+		);
+	} );
+
 	test( 'keeps the gate shut while a request is in flight', () => {
 		const ajaxUrl = 'https://example.test/wp-admin/admin-ajax.php';
 		window.fetch = jest.fn( () => new Promise( () => {} ) );

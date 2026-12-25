@@ -7,7 +7,7 @@ sidebar_label: Customer review request
 
 ## Overview
 
-The Customer Review Request feature emails customers a few days after their order is marked completed, asking them to review the products they bought. The email links to a dedicated tokenized landing page where the customer rates each eligible product item, optionally writes a review, and submits everything in a single form.
+The Customer Review Request feature emails customers a few days after their order is marked completed, asking them to review the products they bought. The email links to a dedicated tokenized landing page where the customer rates and reviews the products they choose, and submits everything in a single form.
 
 The feature lives in the `Automattic\WooCommerce\Internal\OrderReviews` namespace and registers its WordPress hooks only when the feature flag is on.
 
@@ -95,7 +95,7 @@ Returns the tokenized review-order URL for a given `WC_Order`. Use this rather t
   Fires after each row's image / rating / review columns, as a sibling of `.woocommerce-review-order__item-row` and immediately before `</li>`. Echo extra fields directly; they render below the row's columns so injected UI doesn't disturb the three-column layout.
 
 - `woocommerce_review_order_submitted` (`WC_Order $order`, `array $results`)  
-  Fires after the form has been processed, even when some rows ended in `error`. `$results` is the per-row outcome map keyed by row index, with `product_id`, `variation_id`, `status` (`ok | pending_moderation | error`), and (on success) `comment_id`.
+  Fires after the form has been processed, even when some rows ended in `error`. `$results` is the per-row outcome map keyed by row index, with `product_id`, `variation_id`, `status` (`ok | pending_moderation | error`), (on success) `comment_id`, and (on failure) `error`. A `text_required` error also carries a customer-facing `message`.
 
 ## Post-submit thank-you flow
 
@@ -151,7 +151,7 @@ pnpm --filter=@woocommerce/plugin-woocommerce test:e2e:default --grep "Customer 
 - The star-rating control is a group of five native `<input type="radio">` elements inside a wrapper that carries the ARIA `role="radiogroup"` and `aria-labelledby` pointing at the rating label. The visual stars are SVG; the inputs themselves are visually hidden but remain in the accessibility tree.
 - Keyboard navigation is supported via Arrow keys and Home/End. The horizontal keys follow the visual order in both LTR and RTL; the vertical keys are direction-independent.
 - The caption below the stars is visual only: it is neither a live region nor the group's `aria-describedby` target, because each radio's own label already carries the rating text.
-- A rating is only required once the row has review text, so the group carries no `aria-required` and the label carries no required marker. Nothing on the page is unconditionally mandatory; `SubmissionHandler` skips any row submitted without a rating.
+- A rating is only required once the row has review text, so the group carries no `aria-required` and the label carries no required marker. Nothing on the page is unconditionally mandatory; `SubmissionHandler` skips any row submitted without a rating and refuses one without text (`text_required`), while still saving the other rows. The script then focuses the first textarea that needs text.
 - The mandatory-rating error paragraph is rendered empty by the row template so it exists before the script writes to it. It is not a live region: on submit the script focuses the first star of the first invalid group and scrolls the message to the top of the viewport, then the focused star into view, since at 600px and below a short viewport cannot hold both. Each radio points at the message through `aria-invalid` and `aria-describedby`.
 - Per-row outcomes are written into the row's pre-rendered `role="status"` paragraph. The script re-creates either paragraph if an override drops it, but a live region added at the moment its text changes is not announced, so overrides should keep them.
 - The Submit button is gated with `aria-disabled` rather than `disabled`, so it stays focusable while the form is incomplete. Because a focusable button that does nothing needs an explanation, the script appends a hint next to it and points the button at it with `aria-describedby`, then hides the hint and drops the link once a row has been edited.
