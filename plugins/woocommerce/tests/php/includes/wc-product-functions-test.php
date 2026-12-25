@@ -48,6 +48,39 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox wc_get_formatted_variation() lists an attribute whose value only appears in the parent product name.
+	 */
+	public function test_wc_get_formatted_variation_keeps_attribute_that_matches_the_parent_name(): void {
+		// Three attributes keep the attribute list out of the variation title, so it is just "Vienna Black"
+		// and the "black" colour must not be treated as already shown.
+		list( $product, $variation ) = WC_Helper_Product::create_variation_product_with_global_attributes(
+			'Vienna Black',
+			array(
+				'pa_size'   => 'huge',
+				'pa_number' => '1',
+				'pa_colour' => 'black',
+			),
+			array(
+				'size'   => array( 'small', 'huge' ),
+				'number' => array( '0', '1' ),
+				'colour' => array( 'black', 'white' ),
+			)
+		);
+
+		try {
+			$this->assertSame( 'Vienna Black', $variation->get_name() );
+			$this->assertSame(
+				'size: huge, number: 1, colour: black',
+				wc_get_formatted_variation( $variation, true, true, true ),
+				'Every attribute is listed when the variation name shows none of them.'
+			);
+		} finally {
+			$variation->delete( true );
+			$product->delete( true );
+		}
+	}
+
+	/**
 	 * @testdox If 'wc_get_price_excluding_tax' gets an order as argument, it passes the order customer to 'WC_Tax::get_rates'.
 	 *
 	 * @testWith [true, 1, true]
@@ -230,6 +263,33 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 		if ( ! $wc_tax_enabled ) {
 			update_option( 'woocommerce_calc_taxes', 'no' );
 		}
+	}
+
+	/**
+	 * @testdox Should show a price that includes tax as the cart splits it with `round_tax`, and keep the exact price by default.
+	 */
+	public function test_price_helpers_split_like_the_cart_with_round_tax(): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+		update_option( 'woocommerce_tax_display_shop', 'excl' );
+		foreach ( array( 1, 2 ) as $priority ) {
+			WC_Tax::_insert_tax_rate(
+				array(
+					'tax_rate_country'  => '',
+					'tax_rate'          => '9.0000',
+					'tax_rate_name'     => "Tax $priority",
+					'tax_rate_priority' => (string) $priority,
+					'tax_rate_order'    => (string) $priority,
+				)
+			);
+		}
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '0.99' ) );
+
+		// Each 9% tax on £0.99 is £0.0755, rounded to £0.08, so the cart line is £0.83 + £0.16.
+		$this->assertEqualsWithDelta( 0.99 / 1.18, (float) wc_get_price_excluding_tax( $product ), 0.000001, 'Exact by default' );
+		$this->assertEqualsWithDelta( 0.83, (float) wc_get_price_excluding_tax( $product, array( 'round_tax' => true ) ), 0.000001, 'Split as the cart splits it' );
+		$this->assertEqualsWithDelta( 0.83, (float) wc_get_price_to_display( $product ), 0.000001, 'Shown as the cart line' );
 	}
 
 	/**
@@ -520,6 +580,29 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox get_starting_sales() returns a started sale only when the cron can apply its price: '$sale_price'.
+	 *
+	 * @testWith ["", false]
+	 *           ["0", false]
+	 *           ["0.00", true]
+	 *
+	 * @param string $sale_price Stored `_sale_price` value.
+	 * @param bool   $expected   Whether the product should be queued.
+	 */
+	public function test_get_starting_sales_only_returns_sale_prices_the_cron_applies( string $sale_price, bool $expected ): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_regular_price( 100 );
+		$product->save();
+		update_post_meta( $product->get_id(), '_price', 100 );
+		update_post_meta( $product->get_id(), '_sale_price', $sale_price );
+		update_post_meta( $product->get_id(), '_sale_price_dates_from', time() - 300 );
+
+		$queued = in_array( (string) $product->get_id(), WC_Data_Store::load( 'product' )->get_starting_sales(), true );
+
+		$this->assertSame( $expected, $queued, 'The cron skips falsy sale prices, so queuing them repeats every run. \'0.00\' is applied and must stay queued.' );
+	}
+
+	/**
 	 * @testdox A product left at an expired sale price is repaired once and then goes inert.
 	 */
 	public function test_wc_scheduled_sales_repairs_expired_price_once(): void {
@@ -719,8 +802,6 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 		add_filter( 'woocommerce_product_get_price', $callback, 50, 2 );
 
 		$this->assertEquals( 50, wc_get_product( $product_id )->get_price(), 'A deliberate third-party price is respected, not reverted to the sale price.' );
-
-		remove_filter( 'woocommerce_product_get_price', $callback, 50 );
 	}
 
 	/**
@@ -752,8 +833,105 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 			wc_get_product( $product_id )->get_price(),
 			'The third-party price wins over the scheduled-sale heal (which would otherwise return 20).'
 		);
+	}
 
-		remove_filter( 'woocommerce_product_get_price', $callback, 50 );
+	/**
+	 * Create a product (regular 50, sale 20) whose scheduled sale boundary has just passed.
+	 *
+	 * @param string          $boundary  Which sale boundary has passed: 'start' or 'end'.
+	 * @param bool            $event_ran Whether the boundary's Action Scheduler event has run.
+	 * @param WC_Product|null $product   Product to set up. Defaults to a new simple product.
+	 * @return int Product ID. Before the event runs, `_price` is stale: 20 after the end, 50 after the start.
+	 */
+	private function create_product_past_sale_boundary( string $boundary, bool $event_ran, ?WC_Product $product = null ): int {
+		$product = $product ?? WC_Helper_Product::create_simple_product();
+		$product->set_regular_price( 50 );
+		$product->set_sale_price( 20 );
+		if ( 'end' === $boundary ) {
+			$product->set_date_on_sale_from( gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ) );
+			$product->set_date_on_sale_to( gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ) );
+		} else {
+			$product->set_date_on_sale_from( gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ) );
+			$product->set_date_on_sale_to( gmdate( 'Y-m-d H:i:s', time() + 2 * HOUR_IN_SECONDS ) );
+		}
+		$product->save();
+
+		update_post_meta( $product->get_id(), 'end' === $boundary ? '_sale_price_dates_to' : '_sale_price_dates_from', time() - 5 );
+		clean_post_cache( $product->get_id() );
+
+		if ( $event_ran ) {
+			call_user_func( "wc_handle_product_{$boundary}_scheduled_sale", $product->get_id() );
+		}
+
+		return $product->get_id();
+	}
+
+	/**
+	 * @testdox A price set with set_price() is kept after the scheduled sale event runs, even when it equals the other price.
+	 * @testWith ["end", "20"]
+	 *           ["start", "50"]
+	 *
+	 * @param string $boundary      Which sale boundary has passed: 'start' or 'end'.
+	 * @param string $runtime_price Price an extension sets at runtime, equal to the price on the other side of the boundary.
+	 */
+	public function test_scheduled_sale_active_price_keeps_runtime_price_after_event( string $boundary, string $runtime_price ): void {
+		$product = wc_get_product( $this->create_product_past_sale_boundary( $boundary, true ) );
+		$product->set_price( $runtime_price );
+
+		$this->assertEquals( $runtime_price, $product->get_price(), 'A runtime price must not be replaced by the scheduled sale correction.' );
+	}
+
+	/**
+	 * @testdox A cart price set in woocommerce_before_calculate_totals is kept after a scheduled sale ends.
+	 */
+	public function test_scheduled_sale_active_price_keeps_cart_runtime_price_after_sale_ends(): void {
+		$product_id = $this->create_product_past_sale_boundary( 'end', true );
+		$callback   = function ( $cart ) {
+			foreach ( $cart->get_cart() as $item ) {
+				$item['data']->set_price( 20 );
+			}
+		};
+		add_action( 'woocommerce_before_calculate_totals', $callback );
+
+		WC()->cart->empty_cart();
+		WC()->cart->add_to_cart( $product_id );
+		WC()->cart->calculate_totals();
+		$total = WC()->cart->get_cart_contents_total();
+		WC()->cart->empty_cart();
+		remove_action( 'woocommerce_before_calculate_totals', $callback );
+
+		$this->assertEquals( 20, $total, 'The cart charges the price the extension set, not the regular price.' );
+	}
+
+	/**
+	 * @testdox Other woocommerce_product_get_price callbacks get the corrected price before the sale event runs.
+	 */
+	public function test_scheduled_sale_active_price_is_corrected_before_other_price_callbacks(): void {
+		$product_id = $this->create_product_past_sale_boundary( 'end', false );
+		// Currency-conversion style callback.
+		$callback = function ( $price ) {
+			return '' === (string) $price ? $price : (string) ( (float) $price * 2 );
+		};
+		add_filter( 'woocommerce_product_get_price', $callback, 10 );
+		$price = wc_get_product( $product_id )->get_price();
+		remove_filter( 'woocommerce_product_get_price', $callback, 10 );
+
+		$this->assertEquals( 100, $price, 'The regular price (50) should be converted, not the stale sale price (20).' );
+	}
+
+	/**
+	 * @testdox A woocommerce_product_get_price callback that returns the expired sale price is respected before the sale event runs.
+	 */
+	public function test_scheduled_sale_active_price_respects_callback_returning_expired_sale_price(): void {
+		$product_id = $this->create_product_past_sale_boundary( 'end', false );
+		$callback   = function () {
+			return '20';
+		};
+		add_filter( 'woocommerce_product_get_price', $callback, 10 );
+		$price = wc_get_product( $product_id )->get_price();
+		remove_filter( 'woocommerce_product_get_price', $callback, 10 );
+
+		$this->assertEquals( 20, $price, 'The callback price should win over the scheduled sale correction.' );
 	}
 
 	/**
@@ -796,6 +974,105 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 		clean_post_cache( $variation->get_id() );
 
 		$this->assertEquals( 50, wc_get_product( $variation->get_id() )->get_price(), 'A freshly read variation reflects the ended sale without the reconciliation filter.' );
+	}
+
+	/**
+	 * @testdox The scheduled sale events update a variation's stored price, its lookup row and the parent's stored price.
+	 * @testWith ["end", "50", 0]
+	 *           ["start", "20", 1]
+	 *
+	 * @param string $boundary        Which sale boundary has passed: 'start' or 'end'.
+	 * @param string $expected_price  Price expected to be stored once the event has run.
+	 * @param int    $expected_onsale Expected on-sale flag in the variation's lookup row.
+	 */
+	public function test_scheduled_sale_event_updates_stored_variation_price( string $boundary, string $expected_price, int $expected_onsale ): void {
+		global $wpdb;
+
+		$parent = new WC_Product_Variable();
+		$parent->set_name( 'Variation parent' );
+		$parent->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$variation_id = $this->create_product_past_sale_boundary( $boundary, false, $variation );
+		WC_Product_Variable::sync( $parent->get_id() );
+
+		$this->assertNotSame( $expected_price, get_post_meta( $variation_id, '_price', true ), 'The stored variation price should be out of date before the event runs.' );
+
+		call_user_func( "wc_handle_product_{$boundary}_scheduled_sale", $variation_id );
+
+		$lookup = $wpdb->get_row( $wpdb->prepare( "SELECT onsale, min_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $variation_id ) );
+
+		$this->assertSame( $expected_price, get_post_meta( $variation_id, '_price', true ), 'The event should update the stored variation price.' );
+		$this->assertSame( (float) $expected_price, (float) $lookup->min_price, 'The event should update the price in the lookup table.' );
+		$this->assertSame( $expected_onsale, (int) $lookup->onsale, 'The event should update the on-sale flag in the lookup table.' );
+		$this->assertSame( array( $expected_price ), get_post_meta( $parent->get_id(), '_price', false ), 'The event should update the stored parent price.' );
+	}
+
+	/**
+	 * @testdox The scheduled sale events update the parent's stored price for a class that extends the variation class with its own type.
+	 * @testWith ["end", "50"]
+	 *           ["start", "20"]
+	 *
+	 * @param string $boundary       Which sale boundary has passed: 'start' or 'end'.
+	 * @param string $expected_price Price expected to be stored once the event has run.
+	 */
+	public function test_scheduled_sale_event_updates_parent_price_of_extended_variation( string $boundary, string $expected_price ): void {
+		$parent = new WC_Product_Variable();
+		$parent->set_name( 'Variation parent' );
+		$parent->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$variation_id = $this->create_product_past_sale_boundary( $boundary, false, $variation );
+		WC_Product_Variable::sync( $parent->get_id() );
+
+		add_filter( 'woocommerce_data_stores', static fn( $stores ) => array_merge( $stores, array( 'product-custom_variation' => 'WC_Product_Variation_Data_Store_CPT' ) ) );
+		$custom_variation = new class() extends WC_Product_Variation {
+			/**
+			 * Get the product type.
+			 *
+			 * @return string
+			 */
+			public function get_type() {
+				return 'custom_variation';
+			}
+		};
+		$custom_class     = get_class( $custom_variation );
+		add_filter( 'woocommerce_product_class', static fn( $classname, $product_type, $post_type, $product_id ) => $variation_id === $product_id ? $custom_class : $classname, 10, 4 );
+
+		$this->assertSame( 'custom_variation', wc_get_product( $variation_id )->get_type(), 'The variation should load with the extended class.' );
+		$this->assertNotSame( array( $expected_price ), get_post_meta( $parent->get_id(), '_price', false ), 'The stored parent price should be out of date before the event runs.' );
+
+		call_user_func( "wc_handle_product_{$boundary}_scheduled_sale", $variation_id );
+
+		$this->assertSame( $expected_price, get_post_meta( $variation_id, '_price', true ), 'The event should update the stored variation price.' );
+		$this->assertSame( array( $expected_price ), get_post_meta( $parent->get_id(), '_price', false ), 'The event should update the stored parent price.' );
+	}
+
+	/**
+	 * @testdox The scheduled sale events do not save a variation whose stored price is already up to date.
+	 * @testWith ["end"]
+	 *           ["start"]
+	 *
+	 * @param string $boundary Which sale boundary has passed: 'start' or 'end'.
+	 */
+	public function test_scheduled_sale_event_skips_variation_with_current_stored_price( string $boundary ): void {
+		$parent = new WC_Product_Variable();
+		$parent->set_name( 'Variation parent' );
+		$parent->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$variation_id = $this->create_product_past_sale_boundary( $boundary, true, $variation );
+
+		$current_price = 'end' === $boundary ? '50' : '20';
+		$this->assertSame( $current_price, get_post_meta( $variation_id, '_price', true ), 'The first event should update the stored variation price.' );
+
+		$saves_after_first_event = did_action( 'woocommerce_update_product_variation' );
+		call_user_func( "wc_handle_product_{$boundary}_scheduled_sale", $variation_id );
+
+		$this->assertSame( $saves_after_first_event, did_action( 'woocommerce_update_product_variation' ), 'An up-to-date variation should not be saved again.' );
 	}
 
 	/**
@@ -949,6 +1226,141 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertSame( $expected_rating, $actual_rating, 'Average rating lookup data should only update when reviews are enabled.' );
+	}
+
+	/**
+	 * @testdox Stock lookup regeneration copies managed stock quantities and leaves unmanaged products alone.
+	 */
+	public function test_stock_lookup_regeneration_sets_quantities_from_managed_stock_meta(): void {
+		global $wpdb;
+
+		$stock_meta  = array(
+			'positive'                => array( '7.5' ),
+			'missing'                 => array(),
+			'unmanaged'               => array( '4' ),
+			'no_manage_meta'          => array( '5' ),
+			'duplicate_stock'         => array( '2', '9' ),
+			'duplicate_stock_reverse' => array( '9', '2' ),
+			'duplicate_manage'        => array( '-3' ),
+			'malformed'               => array( 'not-a-number' ),
+			'variation'               => array( '0.25' ),
+		);
+		$manage_meta = array(
+			'unmanaged'        => array( 'no' ),
+			'no_manage_meta'   => array(),
+			'duplicate_manage' => array( 'yes', 'no', 'yes' ),
+		);
+		$fixtures    = array();
+		foreach ( array_keys( $stock_meta ) as $case ) {
+			$fixtures[ $case ] = 'variation' === $case
+				? WC_Helper_Product::create_variation_product()->get_children()[0]
+				: WC_Helper_Product::create_simple_product()->get_id();
+		}
+
+		foreach ( $fixtures as $case => $product_id ) {
+			delete_post_meta( $product_id, '_manage_stock' );
+			delete_post_meta( $product_id, '_stock' );
+			foreach ( $manage_meta[ $case ] ?? array( 'yes' ) as $value ) {
+				add_post_meta( $product_id, '_manage_stock', $value );
+			}
+			foreach ( $stock_meta[ $case ] as $value ) {
+				add_post_meta( $product_id, '_stock', $value );
+			}
+			$this->assertNotFalse( $wpdb->update( $wpdb->wc_product_meta_lookup, array( 'stock_quantity' => 99 ), array( 'product_id' => $product_id ) ), "Failed to seed lookup row for {$case}." );
+		}
+
+		update_post_meta( $fixtures['unmanaged'], '_sold_individually', 'yes' );
+		update_post_meta( $fixtures['no_manage_meta'], '_sold_individually', 'yes' );
+
+		wc_update_product_lookup_tables_column( 'stock_quantity' );
+		$this->assertSame( '', $wpdb->last_error, 'Regeneration must complete without a database error.' );
+
+		$values = $this->read_stock_lookup_values( $fixtures );
+		$this->assertSame( 7.5, $values['positive'] );
+		$this->assertNull( $values['missing'], 'A managed product without stock meta gets NULL.' );
+		$this->assertSame( 99.0, $values['unmanaged'], 'A product with manage_stock set to no is left alone.' );
+		$this->assertSame( 99.0, $values['no_manage_meta'], 'A product without manage_stock meta is left alone.' );
+		$this->assertContains( $values['duplicate_stock'], array( 2.0, 9.0 ) );
+		$this->assertContains( $values['duplicate_stock_reverse'], array( 2.0, 9.0 ) );
+		$this->assertSame( -3.0, $values['duplicate_manage'] );
+		$this->assertNotSame( 99.0, $values['malformed'], 'A malformed stock value must not abort the statement.' );
+		$this->assertSame( 0.25, $values['variation'] );
+	}
+
+	/**
+	 * @testdox Min/max price lookup regeneration sets prices for priced products, 0 for free products, and NULL for unpriced products.
+	 */
+	public function test_min_max_price_lookup_regeneration(): void {
+		global $wpdb;
+
+		// 1. Priced product.
+		$priced_product = WC_Helper_Product::create_simple_product();
+		$priced_product->set_regular_price( 25 );
+		$priced_product->save();
+
+		// 2. Free product ($0).
+		$free_product = WC_Helper_Product::create_simple_product();
+		$free_product->set_regular_price( 0 );
+		$free_product->save();
+
+		// 3. Unpriced product (empty regular price).
+		$unpriced_product = WC_Helper_Product::create_simple_product();
+		delete_post_meta( $unpriced_product->get_id(), '_price' );
+		delete_post_meta( $unpriced_product->get_id(), '_regular_price' );
+
+		// Seed the unpriced product with stale 0.0000 in lookup table to verify repair.
+		$wpdb->update(
+			$wpdb->wc_product_meta_lookup,
+			array(
+				'min_price' => 0.0000,
+				'max_price' => 0.0000,
+			),
+			array( 'product_id' => $unpriced_product->get_id() )
+		);
+
+		wc_update_product_lookup_tables_column( 'min_max_price' );
+		$this->assertSame( '', $wpdb->last_error, 'Regeneration must complete without a database error.' );
+
+		$priced_row = $wpdb->get_row(
+			$wpdb->prepare( "SELECT min_price, max_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $priced_product->get_id() ),
+			ARRAY_A
+		);
+		$this->assertSame( 25.0, (float) $priced_row['min_price'] );
+		$this->assertSame( 25.0, (float) $priced_row['max_price'] );
+
+		$free_row = $wpdb->get_row(
+			$wpdb->prepare( "SELECT min_price, max_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $free_product->get_id() ),
+			ARRAY_A
+		);
+		$this->assertNotNull( $free_row['min_price'], 'Free product min_price should not be NULL after regeneration.' );
+		$this->assertNotNull( $free_row['max_price'], 'Free product max_price should not be NULL after regeneration.' );
+		$this->assertSame( 0.0, (float) $free_row['min_price'] );
+		$this->assertSame( 0.0, (float) $free_row['max_price'] );
+
+		$unpriced_row = $wpdb->get_row(
+			$wpdb->prepare( "SELECT min_price, max_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $unpriced_product->get_id() ),
+			ARRAY_A
+		);
+		$this->assertNull( $unpriced_row['min_price'], 'Unpriced product min_price should be NULL after regeneration.' );
+		$this->assertNull( $unpriced_row['max_price'], 'Unpriced product max_price should be NULL after regeneration.' );
+	}
+
+	/**
+	 * Read stock lookup values for a named product fixture.
+	 *
+	 * @param array<string, int> $fixtures Named product IDs.
+	 * @return array<string, float|null>
+	 */
+	private function read_stock_lookup_values( array $fixtures ): array {
+		global $wpdb;
+
+		$values = array();
+		foreach ( $fixtures as $case => $product_id ) {
+			$row = $wpdb->get_row( $wpdb->prepare( "SELECT stock_quantity FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $product_id ), ARRAY_A );
+			$this->assertIsArray( $row, "Missing lookup row for {$case}." );
+			$values[ $case ] = null === $row['stock_quantity'] ? null : (float) $row['stock_quantity'];
+		}
+		return $values;
 	}
 
 	/**
@@ -1439,6 +1851,76 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Assigned-customer orders apply matched rates for the editor tax location and pass the order customer to the filter.
+	 */
+	public function test_wc_get_price_excluding_tax_editor_location_filters_customer_rates(): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+
+		$customer = WC_Helper_Customer::create_customer();
+		$order    = wc_create_order();
+		$order->set_customer_id( $customer->get_id() );
+		$order->set_billing_country( 'DE' );
+		$order->save();
+
+		$product = new WC_Product_Simple();
+		$product->set_price( 100 );
+		$product->set_tax_status( 'taxable' );
+
+		$french_tax_rate_id = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => 'FR',
+				'tax_rate'          => '20.0000',
+				'tax_rate_name'     => 'French VAT',
+				'tax_rate_priority' => 1,
+				'tax_rate_compound' => 0,
+				'tax_rate_shipping' => 1,
+				'tax_rate_order'    => 1,
+				'tax_rate_class'    => '',
+			)
+		);
+
+		$filter_calls = array();
+		$filter       = function ( $rates, $tax_class, $filtered_customer ) use ( &$filter_calls ) {
+			$filter_calls[] = array( $rates, $tax_class, $filtered_customer );
+			foreach ( $rates as &$rate ) {
+				$rate['rate'] = 25.0;
+			}
+			return $rates;
+		};
+		add_filter( 'woocommerce_adjust_non_base_location_prices', '__return_false' );
+		add_filter( 'woocommerce_matched_rates', $filter, 10, 3 );
+
+		try {
+			$net_price = wc_get_price_excluding_tax(
+				$product,
+				array(
+					'order'        => $order,
+					'tax_location' => array(
+						'country'  => 'FR',
+						'state'    => '',
+						'postcode' => '75001',
+						'city'     => 'Paris',
+					),
+				)
+			);
+
+			$this->assertCount( 1, $filter_calls, 'The matched rates filter should run for an assigned-customer order.' );
+			$this->assertSame( '', $filter_calls[0][1], 'The filter should receive the product tax class.' );
+			$this->assertInstanceOf( WC_Customer::class, $filter_calls[0][2] );
+			$this->assertSame( $customer->get_id(), $filter_calls[0][2]->get_id(), 'The filter should receive the order customer.' );
+			$this->assertArrayHasKey( $french_tax_rate_id, $filter_calls[0][0], 'The editor location should determine the matched rate.' );
+			$this->assertEquals( 80, $net_price, 'The filtered 25% rate should determine the net price.' );
+		} finally {
+			remove_filter( 'woocommerce_matched_rates', $filter );
+			remove_filter( 'woocommerce_adjust_non_base_location_prices', '__return_false' );
+			WC_Tax::_delete_tax_rate( $french_tax_rate_id );
+			$order->delete( true );
+			wp_delete_user( $customer->get_id() );
+		}
+	}
+
+	/**
 	 * @testDox Test 'wc_get_related_products' with actual related products.
 	 */
 	public function test_wc_get_related_products_with_actual_related_products() {
@@ -1483,6 +1965,92 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 		WC_Helper_Product::delete_product( $related_product1->get_id() );
 		WC_Helper_Product::delete_product( $related_product2->get_id() );
 		WC_Helper_Product::delete_product( $related_product3->get_id() );
+	}
+
+	/**
+	 * @testdox Unchanged related queries do not reorder the cache or renew its expiry.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $external_cache Whether transients use the object cache.
+	 */
+	public function test_unchanged_related_queries_do_not_rewrite_cache( bool $external_cache ): void {
+		$product_id = $this->factory->post->create( array( 'post_type' => 'product' ) );
+		$key        = 'wc_related_' . $product_id;
+		$previous   = wp_using_ext_object_cache();
+		wp_using_ext_object_cache( $external_cache );
+		try {
+			wc_get_related_products( $product_id, 5 );
+			wc_get_related_products( $product_id, 10 );
+			$cached = get_transient( $key );
+			$writes = did_action( 'set_transient_' . $key );
+
+			wc_get_related_products( $product_id, 5 );
+			$this->assertSame( $cached, get_transient( $key ), 'Unchanged results must preserve query order.' );
+			wc_get_related_products( $product_id, 10 );
+			$this->assertSame( $writes, did_action( 'set_transient_' . $key ), 'Unchanged results must not renew the cache expiry.' );
+		} finally {
+			wp_using_ext_object_cache( $previous );
+		}
+	}
+
+	/**
+	 * @testdox Related caches trim old variants and keep two large alternating queries cacheable.
+	 * @testWith [false, 8192, 150]
+	 *           [true, 65536, 1000]
+	 *
+	 * @param bool $external_cache Whether transients use the object cache.
+	 * @param int  $budget         Cache size target.
+	 * @param int  $queries        Distinct queries to cache, enough to run past the budget (85 and 682 entries fit).
+	 */
+	public function test_related_product_cache_has_size_limit( bool $external_cache, int $budget, int $queries ): void {
+		$product_id = $this->factory->post->create( array( 'post_type' => 'product' ) );
+		$related_id = $this->factory->post->create( array( 'post_type' => 'product' ) );
+		$category   = $this->factory->term->create( array( 'taxonomy' => 'product_cat' ) );
+		wp_set_object_terms( $product_id, $category, 'product_cat' );
+		wp_set_object_terms( $related_id, $category, 'product_cat' );
+		$key      = 'wc_related_' . $product_id;
+		$previous = wp_using_ext_object_cache();
+		wp_using_ext_object_cache( $external_cache );
+		try {
+			$legacy = array();
+			for ( $context = 0; $context < 20000; ++$context ) {
+				$legacy[ "legacy=$context" ] = array( $context );
+			}
+			set_transient( $key, $legacy, DAY_IN_SECONDS );
+			wc_get_related_products( $product_id, 5 );
+			$cached = get_transient( $key );
+			$this->assertLessThanOrEqual( $budget, strlen( maybe_serialize( $cached ) ), 'An oversized pre-upgrade cache must be trimmed.' );
+			$this->assertArrayHasKey( 'legacy=19999', $cached, 'The newest pre-upgrade queries should remain cached.' );
+
+			$min_count   = PHP_INT_MAX;
+			$first_query = null;
+			for ( $context = 0; $context < $queries; ++$context ) {
+				wc_get_related_products( $product_id, 5, array( 100000 + $context ) );
+				$first_query = $first_query ?? array_key_last( get_transient( $key ) );
+				if ( $context >= $queries / 2 ) {
+					$min_count = min( $min_count, count( get_transient( $key ) ) );
+				}
+			}
+			$this->assertArrayNotHasKey( $first_query, get_transient( $key ), 'The loop must run past the budget so its own oldest query is evicted.' );
+			$this->assertLessThanOrEqual( $budget, strlen( maybe_serialize( get_transient( $key ) ) ) );
+			$this->assertGreaterThan( 2, $min_count, 'Only the oldest queries should be evicted.' );
+			foreach ( array( 100000, 200000 ) as $exclude_start ) {
+				wc_get_related_products( $product_id, 1, range( $exclude_start, $exclude_start + 10000 ) );
+			}
+			$cached = get_transient( $key );
+			$this->assertCount( 2, $cached );
+			$this->assertEquals( array( $related_id ), wc_get_related_products( $product_id, 1, range( 100000, 110000 ) ) );
+			$this->assertSame( $cached, get_transient( $key ), 'Repeating a large query must use its retained entry.' );
+			$old_query            = array_key_first( $cached );
+			$cached[ $old_query ] = array();
+			set_transient( $key, $cached, DAY_IN_SECONDS );
+			wc_get_related_products( $product_id, 1, range( 100000, 110000 ) );
+			wc_get_related_products( $product_id, 1 );
+			$this->assertArrayHasKey( $old_query, get_transient( $key ), 'A refreshed query must survive the next eviction.' );
+		} finally {
+			wp_using_ext_object_cache( $previous );
+		}
 	}
 
 	/**
@@ -1552,9 +2120,18 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Product category list warns about an unsupported ordering mode and still falls back to WordPress order.
+	 * @testdox Product category list warns in English about an unsupported ordering mode and still falls back to WordPress order.
 	 */
 	public function test_wc_get_product_category_list_warns_on_unsupported_orderby(): void {
+		$messages = array();
+		add_action(
+			'doing_it_wrong_run',
+			function ( $function_name, $message ) use ( &$messages ) {
+				$messages[ $function_name ] = $message;
+			},
+			10,
+			2
+		);
 		$suffix   = wp_unique_id();
 		$category = wp_insert_term( 'Unsupported orderby ' . $suffix, 'product_cat' );
 		$product  = WC_Helper_Product::create_simple_product();
@@ -1565,12 +2142,22 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 			$expected = get_the_term_list( $product->get_id(), 'product_cat', '', ', ', '' );
 
 			$this->setExpectedIncorrectUsage( 'wc_get_product_category_list' );
+			add_filter(
+				'gettext',
+				function ( $translation, $text, $domain ) {
+					return 'woocommerce' === $domain ? 'Übersetzt: ' . $text : $translation;
+				},
+				10,
+				3
+			);
 
 			$this->assertSame(
 				$expected,
 				wc_get_product_category_list( $product->get_id(), ', ', '', '', 'menu_order' ),
 				'An unsupported ordering mode should still return the WordPress term-list output.'
 			);
+			$this->assertArrayHasKey( 'wc_get_product_category_list', $messages, 'An unsupported ordering mode should raise a notice.' );
+			$this->assertStringStartsWith( 'Unsupported $orderby value "menu_order". Use "name", "breadcrumb", or an empty string for WordPress term-list order.', $messages['wc_get_product_category_list'], 'The notice should be the English message.' );
 		} finally {
 			WC_Helper_Product::delete_product( $product->get_id() );
 			wp_delete_term( $category['term_id'], 'product_cat' );
@@ -2747,7 +3334,121 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 			wp_delete_attachment( $attachment_id, true );
 			WC_Helper_Product::delete_product( $product->get_id() );
 			wp_delete_user( $subscriber_id );
-			delete_option( 'woocommerce_product_match_featured_image_by_sku' );
 		}
+	}
+
+	/**
+	 * @testdox Every product is processed when the backlog spans more than one batch.
+	 */
+	public function test_wc_scheduled_sales_processes_every_product_across_batches(): void {
+		$ids = WC_Helper_Product::create_missed_sale_end_product_ids( 51 );
+
+		$before_payloads = array();
+		$after_payloads  = array();
+		add_action(
+			'wc_before_products_ending_sales',
+			function ( $hook_ids ) use ( &$before_payloads ) {
+				$before_payloads[] = $hook_ids;
+			}
+		);
+		add_action(
+			'wc_after_products_ending_sales',
+			function ( $hook_ids ) use ( &$after_payloads ) {
+				$after_payloads[] = $hook_ids;
+			}
+		);
+
+		wc_scheduled_sales();
+
+		foreach ( $ids as $id ) {
+			$this->assertEquals(
+				100,
+				get_post_meta( $id, '_price', true ),
+				"Product {$id} was not processed, so a batch boundary dropped it."
+			);
+		}
+
+		$this->assertCount( 1, $before_payloads, 'The before hook must fire once, not once per batch.' );
+		$this->assertCount( 1, $after_payloads, 'The after hook must fire once, not once per batch.' );
+
+		$expected_ids = array_map( 'intval', $ids );
+		$before_ids   = array_map( 'intval', $before_payloads[0] );
+		$after_ids    = array_map( 'intval', $after_payloads[0] );
+
+		$this->assertEqualsCanonicalizing( $expected_ids, $before_ids, 'The before hook must receive the whole backlog.' );
+		$this->assertEqualsCanonicalizing( $expected_ids, $after_ids, 'The after hook must receive the whole backlog.' );
+		$this->assertSame( $before_payloads[0], $after_payloads[0], 'The hook payload must not change while batches are processed.' );
+	}
+
+	/**
+	 * @testdox Priming happens per batch, not once for the whole backlog.
+	 */
+	public function test_wc_scheduled_sales_primes_one_batch_at_a_time(): void {
+		WC_Helper_Product::create_missed_sale_end_product_ids( 51 );
+
+		$queued = array();
+		add_action(
+			'wc_before_products_ending_sales',
+			static function ( $product_ids ) use ( &$queued ) {
+				$queued = $product_ids;
+			}
+		);
+
+		$cache_state_during_first_save = null;
+		add_action(
+			'woocommerce_update_product',
+			static function () use ( &$queued, &$cache_state_during_first_save ) {
+				if ( null !== $cache_state_during_first_save || count( $queued ) < 51 ) {
+					return;
+				}
+
+				$cache_state_during_first_save = array(
+					'first_batch_peer'      => false !== wp_cache_get( (int) $queued[1], 'posts' ),
+					'first_batch_peer_meta' => false !== wp_cache_get( (int) $queued[1], 'post_meta' ),
+					'next_batch'            => false !== wp_cache_get( (int) end( $queued ), 'posts' ),
+				);
+			}
+		);
+
+		// Fixture creation warms the cache; emulate a fresh cron request.
+		wp_cache_flush();
+
+		wc_scheduled_sales();
+
+		$this->assertCount( 51, $queued, 'Fixture precondition: the backlog must exceed one batch.' );
+		$this->assertIsArray( $cache_state_during_first_save, 'The cache state should be captured during the first save.' );
+		$this->assertTrue(
+			$cache_state_during_first_save['first_batch_peer'],
+			'A product in the first batch should already be primed during the first save.'
+		);
+		$this->assertTrue(
+			$cache_state_during_first_save['first_batch_peer_meta'],
+			'A product meta in the first batch should already be primed during the first save.'
+		);
+		$this->assertFalse(
+			$cache_state_during_first_save['next_batch'],
+			'The next batch must not be primed while the first batch is processing.'
+		);
+	}
+
+	/**
+	 * @testdox wc_get_formatted_variation resolves taxonomy term slugs to human-readable names via the prefetch cache.
+	 */
+	public function test_wc_get_formatted_variation_resolves_taxonomy_term_names(): void {
+		$attribute = WC_Helper_Product::create_product_attribute_object( 'color', array( 'Dark Blue', 'Light Green' ) );
+
+		$product = new WC_Product_Variable();
+		$product->set_name( 'Test Product' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $product->get_id() );
+		$variation->set_attributes( array( 'pa_color' => 'dark-blue' ) );
+		$variation->save();
+
+		$this->assertSame( 'color: Dark Blue', wc_get_formatted_variation( wc_get_product( $variation->get_id() ), true ) );
+
+		$product->delete( true );
 	}
 }

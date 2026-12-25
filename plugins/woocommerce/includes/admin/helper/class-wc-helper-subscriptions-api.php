@@ -112,10 +112,46 @@ class WC_Helper_Subscriptions_API {
 
 		register_rest_route(
 			'wc/v3',
+			'/marketplace/subscriptions/auto-update',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( __CLASS__, 'set_auto_update' ),
+				'permission_callback' => array( __CLASS__, 'get_permission' ),
+				'args'                => array(
+					'product_key' => array(
+						'required' => true,
+						'type'     => 'string',
+					),
+					'enabled'     => array(
+						'required' => true,
+						'type'     => 'boolean',
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			'wc/v3',
 			'/marketplace/subscriptions/install-url',
 			array(
 				'methods'             => 'GET',
 				'callback'            => array( __CLASS__, 'install_url' ),
+				'permission_callback' => array( __CLASS__, 'get_install_permission' ),
+				'args'                => array(
+					'product_key' => array(
+						'required' => true,
+						'type'     => 'string',
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			'wc/v3',
+			'/marketplace/subscriptions/review-url',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( __CLASS__, 'review_url' ),
 				'permission_callback' => array( __CLASS__, 'get_permission' ),
 				'args'                => array(
 					'product_key' => array(
@@ -133,6 +169,16 @@ class WC_Helper_Subscriptions_API {
 	 */
 	public static function get_permission() {
 		return current_user_can( 'manage_woocommerce' );
+	}
+
+	/**
+	 * Install links are only for users who can install plugins.
+	 *
+	 * @since 11.3.1
+	 * @return bool
+	 */
+	public static function get_install_permission() {
+		return self::get_permission() && current_user_can( 'install_plugins' );
 	}
 
 	/**
@@ -271,6 +317,43 @@ class WC_Helper_Subscriptions_API {
 				400
 			);
 		}
+	}
+
+	/**
+	 * Turn auto-updates on or off for a subscription's installed plugin or theme.
+	 *
+	 * @param WP_REST_Request<array<string, mixed>> $request Request object.
+	 *
+	 * @return void
+	 */
+	public static function set_auto_update( $request ): void {
+		if ( ! current_user_can( 'update_plugins' ) && ! current_user_can( 'update_themes' ) ) {
+			wp_send_json_error(
+				array(
+					'message' => __( 'Sorry, you are not allowed to modify plugins or themes.', 'woocommerce' ),
+				),
+				403
+			);
+		}
+
+		try {
+			WC_Helper::set_subscription_auto_update( $request->get_param( 'product_key' ), (bool) $request->get_param( 'enabled' ) );
+		} catch ( Exception $e ) {
+			wp_send_json_error(
+				array(
+					'message' => $e->getMessage(),
+				),
+				400
+			);
+		}
+
+		wp_send_json_success(
+			array(
+				'message' => $request->get_param( 'enabled' )
+					? __( 'Auto-updates are now on for this product.', 'woocommerce' )
+					: __( 'Auto-updates are now off for this product.', 'woocommerce' ),
+			)
+		);
 	}
 
 	/**
@@ -443,6 +526,20 @@ class WC_Helper_Subscriptions_API {
 				'url' => $install_url,
 			),
 		);
+	}
+
+	/**
+	 * Get the WooCommerce.com link where the store admin can review a subscribed product.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WP_REST_Request<array<string, mixed>> $request Request object.
+	 * @return array{url: string}|WP_Error
+	 */
+	public static function review_url( $request ) {
+		$url = WC_Helper::get_subscription_review_url( (string) $request->get_param( 'product_key' ) );
+
+		return is_wp_error( $url ) ? $url : array( 'url' => $url );
 	}
 }
 

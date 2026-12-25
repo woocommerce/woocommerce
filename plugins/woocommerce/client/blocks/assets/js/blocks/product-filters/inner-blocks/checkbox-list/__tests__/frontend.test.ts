@@ -16,12 +16,14 @@ const mockParentStore = {
 				label: 'Blue',
 				value: 'blue',
 				selected: false,
+				count: 4,
 			},
 			{
 				id: 'attribute-red',
 				label: 'Red',
 				value: 'red',
 				selected: true,
+				count: 7,
 			},
 		],
 	},
@@ -72,6 +74,7 @@ describe( 'product filter checkbox list interactivity store', () => {
 				label: 'Blue',
 				value: 'blue',
 				selected: false,
+				count: 4,
 				index: 0,
 				hidden: false,
 			},
@@ -80,6 +83,7 @@ describe( 'product filter checkbox list interactivity store', () => {
 				label: 'Red',
 				value: 'red',
 				selected: true,
+				count: 7,
 				index: 1,
 				hidden: false,
 			},
@@ -121,6 +125,25 @@ describe( 'product filter checkbox list interactivity store', () => {
 		mockRegisteredStore.actions.toggle();
 
 		expect( mockParentToggle ).toHaveBeenCalledWith( item );
+	} );
+
+	it( 'unselects the selected option when the shopper selects All', () => {
+		if ( ! mockRegisteredStore ) {
+			throw new Error( 'Checkbox list store was not registered.' );
+		}
+
+		mockGetContext.mockReturnValue( {
+			storeNamespace: 'woocommerce/product-filters',
+		} );
+
+		expect( mockRegisteredStore.state.hasNoSelection ).toBe( false );
+
+		mockRegisteredStore.actions.clearSelection();
+
+		expect( mockParentToggle ).toHaveBeenCalledTimes( 1 );
+		expect( mockParentToggle ).toHaveBeenCalledWith(
+			expect.objectContaining( { value: 'red' } )
+		);
 	} );
 
 	it( 'returns empty items when parent store data is missing', () => {

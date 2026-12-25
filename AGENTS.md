@@ -68,6 +68,10 @@ plugins/woocommerce/
 - Classes in `plugins/woocommerce/src/` use DI container (`$container->get()`)
 - Dependencies injected via `init()` method
 
+**REST API v4:**
+
+- Don't use code from `plugins/woocommerce/src/Internal/RestApi/Routes/V4/` outside v4: it is experimental and is planned for removal. If you need logic from it, extract it and add it where it makes sense for your implementation. See `plugins/woocommerce/src/Internal/RestApi/README.md`.
+
 **Version Management:**
 
 - Current version in `plugins/woocommerce/includes/class-woocommerce.php` → `$version` property
@@ -130,17 +134,20 @@ pnpm --filter=@woocommerce/plugin-woocommerce changelog add
 
 This command prompts for the change type and description. Run it once per affected package before creating any PR.
 
+**Writing the entry.** Write for whoever reads the field: merchants read the body, reviewers read the comment. A reviewer asks for changes on a weak entry as they would on weak code.
+
+- **Body**: one merchant-facing sentence, about 120 characters or fewer. It ships verbatim to the public `changelog.txt`, so say what changed for merchants, not how. No issue or PR refs; the tooling appends the PR link. Example: `Restore the "Browse store" link on the empty cart page.`
+- **`Comment:`** (`Type: dev`, no body): about 100 characters or fewer naming the area and kind of change, not the implementation, and making clear why nothing ships to merchants. Only reviewers read it. Example: `Improve system status and payment gateway REST API tests; no production change.`
+
+Not this: `Type: dev` with the body `Add unit tests covering customer session fallbacks.` — a body always ships, so an internal-only change lands in the public changelog as a `Dev -` line. Only `Comment:` keeps it out of the release notes.
+
+Not this either: `Make WC_Shipping_Cache::refresh_package_rates() run after cart contents change.` — a method name is not an outcome. Say what it does: `Show updated shipping costs after the cart changes, instead of stale ones.` A body that opens on two filter names and runs past 500 characters fails the same way, from the other end.
+
+Use more characters when they identify the affected behavior, an important condition, or a required action. The `woocommerce-git-commit` skill has the file format.
+
 ### Pull Request Template
 
-When creating PRs, **always use the template** from `.github/PULL_REQUEST_TEMPLATE.md`. Key sections:
-
-- **Submission Review Guidelines**: Checkboxes confirming adherence to contributing guidelines
-- **Changes proposed in this Pull Request**: Description of changes and link to bug-introducing PR if applicable
-- **Screenshots or screen recordings**: UI changes screenshots (can be removed if not applicable)
-- **How to test the changes in this Pull Request**: Step-by-step testing instructions
-- **Testing that has already taken place**: What testing you've done
-- **Milestone**: Check the box to auto-assign milestone, or manually set to the first available milestone that is not in the past (unless otherwise specified)
-- **Changelog entry**: Note if changelog was created manually or check box to auto-create
+When creating PRs, **always use the template** from `.github/PULL_REQUEST_TEMPLATE.md`.
 
 For bug fixes, always reference the PR that introduced the bug using: `Bug introduced in PR #XXXXX.`
 
@@ -198,6 +205,10 @@ WordPress exposes more contracts than class and function signatures. The followi
 
 **Do not assume install layout.** WordPress could be configured to run in a subdirectory, with relocated `wp-content`, and behind reverse proxies. Never build paths or URLs by concatenation from the domain root; derive them (`plugins_url()`, `plugin_dir_path()`, `wp_upload_dir()`, and mind the `home_url()` vs `site_url()` distinction). A path that works on a root install and breaks elsewhere is a compatibility bug, not an edge case.
 
+### PRs that change Core and themes
+
+Flag any PR that changes both WooCommerce Core (`plugins/woocommerce/`) and themes (`themes/`) as a **potential compatibility change**. Updating themes alongside Core can hide a breaking change for stores that update Core without updating their theme.
+
 ### Before changing any public or externally exposed surface (agent checklist)
 
 1. Identify the contract you are touching: signature, hook, global/scope expectation, site topology, or install layout.
@@ -218,10 +229,12 @@ To rename subdivision codes, use `Automattic\WooCommerce\Database\Migrations\Mig
 
 ## Database Migrations
 
-Database migrations live in `WC_Install::$db_updates`; read that class for the current mechanics before adding one. Two invariants have broken real releases when violated:
+Database migrations live in `WC_Install::$db_updates`. Read that class for the current mechanics before adding one.
 
-- Migration keys are one-shot: sites that updated past a key never re-run it. A migration added after a prerelease of the same version has shipped needs a new suffixed key (see existing examples in `$db_updates`), and a key must never be ahead of the version it ships in.
-- Feature flag defaults are persisted, so changing `enabled_by_default` alone doesn't change behavior on existing sites; ship a migration or remove the flag.
+- Each key runs once per site. After a site's database version moves past a key, nothing added to that key later will run there. A key must also never be ahead of the version it ships in.
+- While the version is `X.Y.0-dev`, add new migrations to the plain `X.Y.0` key, even if it already has callbacks. Sequential keys (`X.Y.0-1`, `X.Y.0-2`) are only needed once beta 1 of `X.Y.0` has shipped, because testers on that beta already have their database at `X.Y.0` and would skip anything added to the plain key.
+- To test a migration locally, set the `woocommerce_db_version` and `woocommerce_version` options to the previous release, for example with `wp option update woocommerce_db_version 11.1.0` and the same for `woocommerce_version`. The next page load schedules every callback above that version through Action Scheduler. `wp wc update` runs them immediately instead.
+- Feature flag defaults are persisted, so changing `enabled_by_default` alone doesn't change behavior on existing sites. Ship a migration or remove the flag.
 
 ## Comments and Docblocks
 
@@ -244,23 +257,82 @@ WooCommerce names its enumerated string vocabularies — order statuses, product
 - **Respect the plugin lifecycle.** Some code paths (REST controllers, report queries) can run during install or upgrade, before the autoloader resolves classes under `src/`; referencing an enum class there is a fatal (`Class ... not found`). Code that can execute mid-install or mid-upgrade keeps its string literals.
 - **Near-duplicate vocabularies are distinct classes on purpose.** `OrderStatus` holds the unprefixed values (`completed`) most WooCommerce APIs expect; `OrderInternalStatus` holds the `wc-`-prefixed variants (`wc-completed`) WordPress stores. Reach for the class that matches what the consuming API expects.
 
+## Theme Development
+
+Each theme lives in its own private pnpm workspace package under `themes/<slug>/`, with independent versioning, changelogs, and releases. Shared tooling lives in `tools/theme-cli/` as `@woocommerce/theme-cli`. Register each theme explicitly in `pnpm-workspace.yaml`.
+
+Run setup from the repository root:
+
+```sh
+pnpm install --frozen-lockfile
+composer install --working-dir=tools/theme-cli
+```
+
+### Theme Commands
+
+Replace `<slug>` with the directory name of an existing theme, such as `purple`:
+
+```sh
+# Lint CSS, Markdown, and JavaScript, then run WordPress Theme Check.
+pnpm --filter=@woocommerce/theme-cli validate <slug>
+
+# Build a ZIP from the theme's working files.
+pnpm --filter=@woocommerce/theme-cli build <slug>
+
+# Start the theme's local environment using Playground by default.
+pnpm --filter=@woocommerce/theme-cli wp-env start <slug>
+
+# Start using Docker instead.
+pnpm --filter=@woocommerce/theme-cli wp-env start <slug> --runtime=docker
+
+# Stop the theme's local environment.
+pnpm --filter=@woocommerce/theme-cli wp-env stop <slug>
+
+# Lint and validate all themes.
+pnpm --filter=@woocommerce/theme-cli validate --all
+```
+
+`@woocommerce/theme-cli` provides the `wp-env` command, dependency, and shared configuration at `tools/theme-cli/.wp-env.json`.
+
+See [the theme CLI README](tools/theme-cli/README.md) and the selected theme's README for setup details. Validation lints CSS, Markdown, and JavaScript with wp-scripts, then runs the official WordPress Theme Check command in a separate Docker environment.
+
 ## Block Development
 
-### `block.json` Attribute Defaults
+### Motion
 
-Never include styling options such as `fontSize`, `borderColor`, `textColor`... as block attributes. They should only be listed under `supports`.
+Before adding or changing motion (transitions, animations, layout changes) in blocks or the components they share, read the [Motion guide](plugins/woocommerce/client/blocks/docs/contributors/motion.md). It has the rules, tokens, helpers, techniques, and how to test motion.
 
-Do not add `default` values to block attributes in `block.json`.
+### Block Styling
 
-- Default attribute values can be indistinguishable from missing attributes when parsed, especially when the default value is not serialized into saved block markup.
-- Defaults can create subtle conflicts with `theme.json`, block supports, editor controls, deprecations, and migrations.
-- During implementation or review, flag any newly inserted `default` in `block.json`.
+Prefer Core Block Supports. When a block prints its styles on an inner element, use `StyleAttributesUtils::get_manual_serialization_styles()`, which builds them with the core style engine. Avoid new uses of the other `StyleAttributesUtils` methods; migrate existing ones when touched, preserving rendered styles.
+
+In `block.json`, declare styling options such as `fontSize`, `borderColor`, and `textColor` only under `supports`.
+
+### `block.json` Styling Attribute Defaults
+
+Keep `default` values for styling attributes out of `block.json`.
+
+- WordPress can omit default-valued styling attributes from saved block markup, making an explicit style choice indistinguishable from an omitted value when the block is parsed.
+- Styling attribute defaults can conflict with `theme.json`, block supports, and editor controls. They can also affect block deprecations and migrations.
+- During implementation or review, flag new `default` values for styling attributes in `block.json`.
 
 ### `block.json` Field Types
 
 Consult the [Gutenberg Block Metadata reference](https://developer.wordpress.org/block-editor/reference-guides/block-api/block-metadata/) as the source of truth for `block.json` field types. Several fields (`style`, `editorStyle`, `script`, `viewScript`) accept `string | string[]`, so code that reads them must handle both shapes — don't assume a string.
 
+### Block Metadata Translations
+
+**Preserve server-translated metadata when registering blocks.** Pass the complete `block.json` metadata object as the first argument to `registerBlockType( metadata, settings )`, including through registration helpers.
+
+### Block Variation Translations
+
+When registering a block variation with `registerBlockVariation()` or a helper such as `registerElementVariation()`, translate its title, description, and keywords with `@wordpress/i18n` functions using literal strings and the `woocommerce` text domain, for example `__( 'Display the title of a product.', 'woocommerce' )`.
+
+Do not import these user-facing strings from `block.json`, pass JSON properties or variables to translation functions, or read another block's registered metadata to obtain them.
+
 ## Interactivity API Stores
+
+Before changing WooCommerce Interactivity API stores or blocks that use them, please read the [Woo iAPI stores README](plugins/woocommerce/client/blocks/assets/js/base/stores/README.md).```
 
 Most WooCommerce Interactivity API stores are **private by design**. Exception: the `woocommerce/product-filters` store is public for Product Filters inner-block extensibility.
 
@@ -298,6 +370,8 @@ This is part of the WooCommerce monorepo:
 - Multiple packages managed with pnpm workspaces
 - Root-level scripts coordinate across packages
 - Some dependencies shared across packages
+
+**Dependency changes and `pnpm-lock.yaml`.** Adding, updating or removing a dependency can make pnpm rewrite unrelated lockfile lines. Before committing a lockfile change, follow "Dependency Changes" in `.ai/skills/woocommerce-dev-cycle/code-quality.md`; it says when to trim the diff to your entries and when to commit pnpm's output as written.
 
 ## Historical Context
 

@@ -12,7 +12,8 @@ import {
 	disableEmailEditor,
 	resetWCTransactionalEmail,
 } from './helpers/enable-email-editor-feature';
-import { accessTheEmailEditor } from '../../utils/email';
+import { accessTheEmailEditor, waitForEditorSaved } from '../../utils/email';
+import { locks, tags } from '../../fixtures/fixtures';
 
 /**
  * Helper function to switch from email editor to template editing mode.
@@ -36,14 +37,14 @@ async function switchToTemplateEditingMode( page: Page ) {
 			.click();
 	}
 
-	// Click the "Woo Email Template" button to open dropdown
-	await page.getByRole( 'button', { name: 'Template actions' } ).click();
-
-	// Click "Edit template" in the dropdown
-	await page.getByRole( 'menuitem', { name: 'Edit template' } ).click();
-
-	// Click "Edit template" button in the modal
+	// Click the "Edit template" link in the sidebar
 	await page
+		.getByRole( 'button', { name: 'Edit template', exact: true } )
+		.click();
+
+	// Confirm in the modal
+	await page
+		.getByRole( 'dialog' )
 		.getByRole( 'button', { name: 'Edit template', exact: true } )
 		.click();
 
@@ -53,109 +54,123 @@ async function switchToTemplateEditingMode( page: Page ) {
 	).toBeVisible();
 }
 
-test.describe( 'WooCommerce Email Editor Reset Template', () => {
-	test.use( { storageState: ADMIN_STATE_PATH } );
+test.describe(
+	'WooCommerce Email Editor Reset Template',
+	{ tag: [ tags.GUTENBERG ], lock: locks.EMAIL_FEATURE_FLAGS },
+	() => {
+		test.use( { storageState: ADMIN_STATE_PATH } );
 
-	test.beforeAll( async ( { baseURL } ) => {
-		await enableEmailEditor( baseURL );
-	} );
+		test.beforeAll( async ( { baseURL } ) => {
+			await enableEmailEditor( baseURL );
+		} );
 
-	test.afterAll( async ( { baseURL } ) => {
-		await resetWCTransactionalEmail( baseURL, 'customer_note' );
-		await disableEmailEditor( baseURL );
-	} );
+		test.afterAll( async ( { baseURL } ) => {
+			await resetWCTransactionalEmail( baseURL, 'customer_note' );
+			await disableEmailEditor( baseURL );
+		} );
 
-	test( 'Can reset a customized email template to default', async ( {
-		page,
-	} ) => {
-		// Access the email editor
-		await accessTheEmailEditor( page, 'Customer note' );
+		test( 'Can reset a customized email template to default', async ( {
+			page,
+		} ) => {
+			// Access the email editor
+			await accessTheEmailEditor( page, 'Customer note' );
 
-		// Wait for the editor to load
-		await expect(
-			page.locator( '#woocommerce-email-editor' )
-		).toBeVisible();
+			// Wait for the editor to load
+			await expect(
+				page.locator( '#woocommerce-email-editor' )
+			).toBeVisible();
 
-		// Switch to template editing mode
-		await switchToTemplateEditingMode( page );
+			// Switch to template editing mode
+			await switchToTemplateEditingMode( page );
 
-		// Make a customization - edit an existing paragraph block
-		const uniqueText = `CUSTOM TEXT ${ Date.now() }`;
-		const editorFrame = page
-			.frameLocator( 'iframe[name="editor-canvas"]' )
-			.first();
+			// Make a customization - edit an existing paragraph block
+			const uniqueText = `CUSTOM TEXT ${ Date.now() }`;
+			const editorFrame = page
+				.frameLocator( 'iframe[name="editor-canvas"]' )
+				.first();
 
-		// Update the footer text and add a custom text
-		await page
-			.locator( 'iframe[name="editor-canvas"]' )
-			.contentFrame()
-			.getByText( 'All Rights Reserved' )
-			.fill( `All Rights Reserved. Custom text: ${ uniqueText }` );
+			// Update the footer text and add a custom text
+			await page
+				.locator( 'iframe[name="editor-canvas"]' )
+				.contentFrame()
+				.getByText( 'All Rights Reserved' )
+				.fill( `All Rights Reserved. Custom text: ${ uniqueText }` );
 
-		// Save the customization
-		await page.getByRole( 'button', { name: 'Save', exact: true } ).click();
+			// Save the customization
+			await page
+				.getByRole( 'button', { name: 'Save', exact: true } )
+				.click();
 
-		// Wait for the save to complete
-		// eslint-disable-next-line playwright/no-wait-for-timeout -- wait for content to be saved
-		await page.waitForTimeout( 1000 );
+			await waitForEditorSaved( page );
 
-		// Verify the customization is present
-		await expect( editorFrame.getByText( uniqueText ) ).toBeVisible();
+			// Verify the customization is present
+			await expect( editorFrame.getByText( uniqueText ) ).toBeVisible();
 
-		// Switch to Template tab to access the Actions button
-		await page.getByRole( 'tab', { name: 'Template' } ).click();
+			// Switch to Template tab to access the Actions button
+			await page.getByRole( 'tab', { name: 'Template' } ).click();
 
-		// Wait for Actions button to be enabled
-		await expect(
-			page.getByRole( 'button', { name: 'Actions' } )
-		).toBeEnabled();
+			// Wait for Actions button to be enabled
+			await expect(
+				page.getByRole( 'button', { name: 'Actions' } )
+			).toBeEnabled();
 
-		// Open the actions dropdown (three dots menu)
-		await page.getByRole( 'button', { name: 'Actions' } ).click();
+			// Open the actions dropdown (three dots menu)
+			await page.getByRole( 'button', { name: 'Actions' } ).click();
 
-		// Verify the Reset action is present
-		await expect(
-			page.getByRole( 'menuitem', { name: 'Reset' } )
-		).toBeVisible();
+			// Verify the Reset action is present
+			await expect(
+				page.getByRole( 'menuitem', { name: 'Reset' } )
+			).toBeVisible();
 
-		// Click the Reset action
-		await page.getByRole( 'menuitem', { name: 'Reset' } ).click();
+			// Click the Reset action
+			await page.getByRole( 'menuitem', { name: 'Reset' } ).click();
 
-		// Verify the reset confirmation modal appears
-		await expect(
-			page.getByText( /Are you sure you want to reset.*to default\?/ )
-		).toBeVisible();
+			// Verify the reset confirmation modal appears. Up to WP 7.1 the email
+			// editor shows its own reset action, from WP 7.2 core's.
+			await expect(
+				page.getByText(
+					/Are you sure you want to reset.*to default\?|Reset to default and clear all customizations\?/
+				)
+			).toBeVisible();
 
-		// Verify Cancel button exists
-		await expect(
-			page.getByRole( 'button', { name: 'Cancel' } )
-		).toBeVisible();
+			// Verify Cancel button exists
+			await expect(
+				page.getByRole( 'button', { name: 'Cancel' } )
+			).toBeVisible();
 
-		// Click the Reset button in the modal
-		await page
-			.getByRole( 'button', { name: 'Reset', exact: true } )
-			.click();
+			// Click the Reset button in the modal
+			await page
+				.getByRole( 'button', { name: 'Reset', exact: true } )
+				.click();
 
-		// Wait for the reset operation to complete
-		// eslint-disable-next-line playwright/no-wait-for-timeout -- wait for reset to complete
-		await page.waitForTimeout( 2000 );
+			// The editor marks the template as reset before the server deletes
+			// the custom copy, so wait for the server to serve the default one.
+			await expect
+				.poll( () =>
+					page.evaluate( async () => {
+						const id = window.wp.data
+							.select( 'core/editor' )
+							.getCurrentPostId();
+						const savedTemplate = await window.wp.apiFetch( {
+							path: `/wp/v2/templates/${ id }?context=edit`,
+						} );
+						return savedTemplate.source;
+					} )
+				)
+				.not.toBe( 'custom' );
 
-		// Verify the custom content is gone (template is reset)
-		const editorFrameAfterReset = page
-			.frameLocator( 'iframe[name="editor-canvas"]' )
-			.first();
-		await expect(
-			editorFrameAfterReset.getByText( uniqueText )
-		).toBeHidden();
+			// Verify the custom content is gone (template is reset)
+			await expect( editorFrame.getByText( uniqueText ) ).toBeHidden();
 
-		// Verify Save button is disabled (no changes to save)
-		await expect(
-			page.getByRole( 'button', { name: 'Save', exact: true } )
-		).toBeDisabled();
+			// Verify Save button is disabled (no changes to save)
+			await expect(
+				page.getByRole( 'button', { name: 'Save', exact: true } )
+			).toBeDisabled();
 
-		// Verify Actions button is disabled (template is no longer custom)
-		await expect(
-			page.getByRole( 'button', { name: 'Actions' } )
-		).toBeDisabled();
-	} );
-} );
+			// Verify Actions button is disabled (template is no longer custom)
+			await expect(
+				page.getByRole( 'button', { name: 'Actions' } )
+			).toBeDisabled();
+		} );
+	}
+);

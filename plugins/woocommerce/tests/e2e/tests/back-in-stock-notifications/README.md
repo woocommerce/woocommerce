@@ -5,8 +5,7 @@ Covers the scenarios from the original plugin test plan that have a target in co
 - `signing-up.spec.ts` — PDP form rendering + signup flow across the settings
   matrix: signups disabled, logged-in single opt-in (with the "Manage
   notifications" CTA and the nonce rejection), guest single and double opt-in,
-  account creation on signup (consent checkbox, welcome email), and the
-  requires-account prompt through to a logged-in signup. Also the server-side
+  and the requires-account prompt through to a logged-in signup. Also the server-side
   rejections for an invalid email and a tampered product id.
 - `receiving-confirmations.spec.ts` — verify email + verified email + unsubscribe
   flow (double opt-in), the frontend verify/unsubscribe notices, the logged-in
@@ -20,6 +19,9 @@ Covers the scenarios from the original plugin test plan that have a target in co
   emails, the back-in-stock email linking back to a fixed-value variation
   pre-selected, and the parent-level signup opt-out removing the form from the
   whole variable product page.
+- `feature-disabled.spec.ts` — with the setting off: no signup form on an
+  out-of-stock PDP, and the Inventory settings show the sub-options only once
+  the setting is checked.
 
 ## Variation notes
 
@@ -34,34 +36,33 @@ Covers the scenarios from the original plugin test plan that have a target in co
   `product_allows_signups()`, so the variation branch of that method — the one
   that walks up to the parent — is only reached on the signup POST, which the
   form's absence makes unreachable from the UI.
-- The plugin's "already signed up for this variation" scenario has no core
-  target: that message is only rendered when the
-  `woocommerce_customer_stock_notifications_personalization_enabled` filter is
-  enabled (it defaults to `false`) and it resolves against the parent product on
-  a variable PDP, not the selected variation.
+- Logged-in shoppers see the "already joined" notice instead of the form. For a
+  variable product, core lists the joined variations on the form
+  (`data-bis-signed-up-variations`), and `back-in-stock-form.js` (classic) or the
+  `woocommerce/back-in-stock-form` store (Add to Cart + Options block) shows the
+  notice when one is selected. `variations.spec.ts` covers the classic path.
 
 ## Configuration-branch notes
 
 - The signup nonce is only verified when the
   `woocommerce_customer_stock_notifications_personalization_enabled` filter is
-  on and the shopper is logged in (or an account is required), so guest forms
-  survive HTML caching. The nonce test turns personalization on through the
-  test helper's `e2e-filters` cookie (`setFilterValue()`), which is why it runs
-  in the logged-in describe.
+  on (the default) and the shopper is logged in (or an account is required), so
+  guest forms survive HTML caching. That is why the nonce test runs in the
+  logged-in describe.
 - Verify-link expiry is a filter
   (`woocommerce_customer_stock_notifications_verification_expiration_time_threshold`),
   not an option, so `expireVerificationLinks()` sets it to a negative value
-  through the same cookie. Both tests clear the cookie afterwards with
+  through the test helper's `e2e-filters` cookie, and clears it afterwards with
   `clearFilters()`.
+- Sign-ups are rate limited per client and per e-mail
+  (`woocommerce_customer_stock_notifications_signup_rate_limit_options`), and
+  the suite submits the form far more often than a shopper would from one
+  customer and one IP. `signUpOnProductPage()` disables the limiter through the
+  same cookie before every submit, so no spec has to opt in.
 - The email templates fork on `$is_guest`, which is "the signup has no
-  `WP_User`", not "the shopper was logged out": a guest signup with an email
-  that already belongs to an account, or one that created an account on signup,
-  also takes the logged-in branch. The specs cover it through the shared
-  `customer` account (`signUpAsCustomer()`).
-- Account-creation tests register a real customer for the guest's address. The
-  address comes from the `accountEmail` fixture, whose teardown looks it up and
-  deletes any account it finds, so a failed assertion (or a retry with a fresh
-  address) doesn't leave the account behind.
+  `WP_User`". A guest signup is never linked to an account by its email
+  address, so only a logged-in signup takes the other branch. The specs cover
+  it through the shared `customer` account (`signUpAsCustomer()`).
 
 ## Skipped scenarios
 
@@ -80,16 +81,20 @@ respective feature tickets:
 
 ## Prerequisites
 
-- BIS is gated by the `customer_stock_notifications` feature toggle (WooCommerce
-  → Settings → Advanced → Features → Experimental), enabled for the tests env
-  via `plugins/woocommerce/tests/e2e/bin/test-env-setup.sh`. If you bring
-  the env up manually, set `woocommerce_feature_customer_stock_notifications_enabled`
-  to `'yes'`.
+- BIS is gated by the "Enable back in stock notifications" setting (WooCommerce
+  → Settings → Products → Inventory), off by default on existing stores. Each spec
+  file sets it explicitly in a top-level `beforeAll` (`'yes'` for the enabled
+  suites, `'no'` for `feature-disabled.spec.ts`), and the enabled suites reset
+  it to `'no'` in `afterAll`, through `setOption()` (never `deleteOption()` —
+  that skips the `updated_option` hook the feature's teardown relies on). That
+  toggling is safe only because these specs take test locks — see below.
 - The tests assume the WP Mail Logging plugin is installed and active (it is,
   via the `.wp-env.e2e.json` plugins list).
 - `woocommerce-e2e-test-helper` zeroes
   `woocommerce_customer_stock_notifications_first_batch_delay`, so a restock
   dispatches its batch immediately instead of a minute later. Without it the
   back-in-stock specs time out with no email.
-- Run these under `core-serial` (`--project=core-serial`). They set global
-  options, so `playwright.config.ts` excludes them from `core-parallel`.
+- These specs run in `core-parallel`. They set global options, so each one
+  takes the `locks.STOCK_NOTIFICATIONS` lock (and the enabled suites also
+  `locks.EMAIL_FEATURE_FLAGS`) from `fixtures/fixtures.ts`. Specs that share a
+  lock never run at the same time.

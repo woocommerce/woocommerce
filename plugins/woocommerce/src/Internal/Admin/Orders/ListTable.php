@@ -26,7 +26,7 @@ class ListTable extends WP_List_Table {
 	/**
 	 * Underlying WordPress post type. Used for checking permissions.
 	 *
-	 * @var WP_Post_Type|null
+	 * @var \WP_Post_Type|null
 	 */
 	private $wp_post_type;
 
@@ -323,23 +323,32 @@ class ListTable extends WP_List_Table {
 	protected function get_bulk_actions() {
 		$selected_status = $this->order_query_args['status'] ?? false;
 
-		if ( ! current_user_can( $this->wp_post_type->cap->edit_others_posts ) ) {
+		if ( ! $this->wp_post_type || ! current_user_can( $this->wp_post_type->cap->edit_others_posts ) ) {
 			return array();
 		}
+
+		// Hide the destructive actions from roles that cannot delete orders.
+		$can_delete_orders = $this->current_user_can_delete_orders();
 
 		if ( array( 'trash' ) === $selected_status ) {
 			$actions = array(
 				'untrash' => __( 'Restore', 'woocommerce' ),
-				'delete'  => __( 'Delete permanently', 'woocommerce' ),
 			);
+
+			if ( $can_delete_orders ) {
+				$actions['delete'] = __( 'Delete permanently', 'woocommerce' );
+			}
 		} else {
 			$actions = array(
 				'mark_processing' => __( 'Change status to processing', 'woocommerce' ),
 				'mark_on-hold'    => __( 'Change status to on-hold', 'woocommerce' ),
 				'mark_completed'  => __( 'Change status to completed', 'woocommerce' ),
 				'mark_cancelled'  => __( 'Change status to cancelled', 'woocommerce' ),
-				'trash'           => __( 'Move to Trash', 'woocommerce' ),
 			);
+
+			if ( $can_delete_orders ) {
+				$actions['trash'] = __( 'Move to Trash', 'woocommerce' );
+			}
 		}
 
 		if ( wc_string_to_bool( get_option( 'woocommerce_allow_bulk_remove_personal_data', 'no' ) ) ) {
@@ -347,6 +356,20 @@ class ListTable extends WP_List_Table {
 		}
 
 		return $actions;
+	}
+
+	/**
+	 * Whether the current user can delete orders of this list table's type.
+	 *
+	 * Checks the `delete_others_posts` primitive (such as `delete_others_shop_orders`)
+	 * because that is what per-order `delete_post` checks resolve to: orders have no
+	 * meaningful author, so they are treated as belonging to someone else for every
+	 * user but ID 1.
+	 *
+	 * @return bool
+	 */
+	private function current_user_can_delete_orders(): bool {
+		return $this->wp_post_type && current_user_can( $this->wp_post_type->cap->delete_others_posts );
 	}
 
 	/**
@@ -496,11 +519,15 @@ class ListTable extends WP_List_Table {
 		if ( ! in_array( $field, $sortable, true ) ) {
 			$this->order_query_args['orderby'] = 'date';
 			$this->order_query_args['order']   = 'DESC';
-			return;
+		} else {
+			$this->order_query_args['orderby'] = $field;
+			$this->order_query_args['order']   = in_array( $direction, array( 'ASC', 'DESC' ), true ) ? $direction : 'ASC';
 		}
 
-		$this->order_query_args['orderby'] = $field;
-		$this->order_query_args['order']   = in_array( $direction, array( 'ASC', 'DESC' ), true ) ? $direction : 'ASC';
+		// Order by ID as well to keep the ordering stable.
+		if ( 'date' === $this->order_query_args['orderby'] ) {
+			$this->order_query_args['orderby'] = 'date ID';
+		}
 	}
 
 	/**
@@ -820,7 +847,9 @@ class ListTable extends WP_List_Table {
 			}
 		}
 
-		if ( $this->is_trash && $this->has_items() && current_user_can( 'edit_others_shop_orders' ) ) {
+		// Emptying the trash permanently deletes orders, so it needs the delete capability too.
+		if ( $this->is_trash && $this->has_items() && $this->wp_post_type
+			&& current_user_can( $this->wp_post_type->cap->edit_others_posts ) && $this->current_user_can_delete_orders() ) {
 			submit_button( __( 'Empty Trash', 'woocommerce' ), 'apply', 'delete_all', false );
 		}
 
@@ -900,9 +929,9 @@ class ListTable extends WP_List_Table {
 			$wpdb->prepare(
 				"SELECT MIN(date_created_gmt) as min_date_gmt, MAX(date_created_gmt) as max_date_gmt
 				 FROM (
-					( SELECT date_created_gmt FROM {$table_name} WHERE type = %s AND status != 'trash' ORDER BY date_created_gmt DESC LIMIT 1 )
+					( SELECT date_created_gmt FROM {$table_name} WHERE type = %s AND status != 'trash' AND date_created_gmt IS NOT NULL ORDER BY date_created_gmt DESC LIMIT 1 )
 					UNION ALL
-					( SELECT date_created_gmt FROM {$table_name} WHERE type = %s AND status != 'trash' ORDER BY date_created_gmt ASC LIMIT 1 )
+					( SELECT date_created_gmt FROM {$table_name} WHERE type = %s AND status != 'trash' AND date_created_gmt IS NOT NULL ORDER BY date_created_gmt ASC LIMIT 1 )
 				 ) d",
 				$this->order_type,
 				$this->order_type
@@ -1041,7 +1070,7 @@ class ListTable extends WP_List_Table {
 				'cb'               => '<input type="checkbox" />',
 				'order_number'     => esc_html__( 'Order', 'woocommerce' ),
 				'order_date'       => esc_html__( 'Date', 'woocommerce' ),
-				'order_status'     => esc_html__( 'Status', 'woocommerce' ),
+				'order_status'     => esc_html_x( 'Status', 'Order status', 'woocommerce' ),
 				'billing_address'  => esc_html__( 'Billing', 'woocommerce' ),
 				'shipping_address' => esc_html__( 'Ship to', 'woocommerce' ),
 				'order_total'      => esc_html__( 'Total', 'woocommerce' ),
@@ -1234,7 +1263,7 @@ class ListTable extends WP_List_Table {
 		}
 
 		if ( $tooltip ) {
-			printf( '<mark class="order-status %s tips" data-tip="%s"><span>%s</span></mark>', esc_attr( sanitize_html_class( 'status-' . $order->get_status() ) ), wp_kses_post( $tooltip ), esc_html( $status_name ) );
+			printf( '<mark class="order-status %s tips" data-tip="%s"><span>%s</span></mark>', esc_attr( sanitize_html_class( 'status-' . $order->get_status() ) ), esc_attr( $tooltip ), esc_html( $status_name ) );
 		} else {
 			printf( '<mark class="order-status %s"><span>%s</span></mark>', esc_attr( sanitize_html_class( 'status-' . $order->get_status() ) ), esc_html( $status_name ) );
 		}
@@ -1254,7 +1283,7 @@ class ListTable extends WP_List_Table {
 			'processing'     => __( 'Payment has been received (paid), and the stock has been reduced. The order is awaiting fulfillment.', 'woocommerce' ),
 			'completed'      => __( 'Order fulfilled and complete.', 'woocommerce' ),
 			'failed'         => __( 'The customer’s payment failed or was declined, and no payment has been successfully made.', 'woocommerce' ),
-			'checkout-draft' => __( 'Draft orders are created when customers start the checkout process while the block version of the checkout is in place.', 'woocommerce' ),
+			'checkout-draft' => __( 'Draft orders are created when customers start the checkout process while the block version of the checkout is in place, or when a cart is saved in Point of Sale.', 'woocommerce' ),
 			'cancelled'      => __( 'The order was canceled by an admin or the customer.', 'woocommerce' ),
 			'refunded'       => __( 'Orders are automatically put in the Refunded status when an admin or shop manager has fully refunded the order’s value after payment.', 'woocommerce' ),
 		);
@@ -1434,8 +1463,21 @@ class ListTable extends WP_List_Table {
 	public function handle_bulk_actions() {
 		$action = $this->current_action();
 
-		if ( ! $action || ! current_user_can( $this->wp_post_type->cap->edit_others_posts ) ) {
+		if ( ! $action || ! $this->wp_post_type || ! current_user_can( $this->wp_post_type->cap->edit_others_posts ) ) {
 			return;
+		}
+
+		/*
+		 * Checked here, before the nonce check and with no side effects, so the capability applies
+		 * however the request was assembled: the bulk UI, the Empty Trash button, or a crafted POST.
+		 * Failing loudly matches how wp-admin/edit.php handles the equivalent bulk actions.
+		 */
+		if ( in_array( $action, array( 'trash', 'delete', 'delete_all' ), true ) && ! $this->current_user_can_delete_orders() ) {
+			if ( 'trash' === $action ) {
+				wp_die( esc_html__( 'Sorry, you are not allowed to move these orders to the Trash.', 'woocommerce' ) );
+			}
+
+			wp_die( esc_html__( 'Sorry, you are not allowed to delete these orders.', 'woocommerce' ) );
 		}
 
 		check_admin_referer( 'bulk-orders' );
@@ -1578,7 +1620,7 @@ class ListTable extends WP_List_Table {
 		foreach ( $order_ids as $id ) {
 			$order = wc_get_order( $id );
 
-			if ( ! $order ) {
+			if ( ! $order instanceof WC_Order ) {
 				continue;
 			}
 
@@ -1593,6 +1635,9 @@ class ListTable extends WP_List_Table {
 	/**
 	 * Handles bulk trashing of orders.
 	 *
+	 * IDs that do not resolve to an order of this list table's type are skipped: the
+	 * `woocommerce_bulk_action_ids` filter can introduce arbitrary IDs into the list.
+	 *
 	 * @param int[] $ids Order IDs to be trashed.
 	 * @param bool  $force_delete When set, the order will be completed deleted. Otherwise, it will be trashed.
 	 *
@@ -1603,10 +1648,15 @@ class ListTable extends WP_List_Table {
 
 		foreach ( $ids as $id ) {
 			$order = wc_get_order( $id );
+
+			if ( ! $order instanceof WC_Order || $order->get_type() !== $this->order_type ) {
+				continue;
+			}
+
 			$order->delete( $force_delete );
 			$updated_order = wc_get_order( $id );
 
-			if ( ( $force_delete && false === $updated_order ) || ( ! $force_delete && $updated_order->get_status() === 'trash' ) ) {
+			if ( $force_delete ? false === $updated_order : ( $updated_order && OrderStatus::TRASH === $updated_order->get_status() ) ) {
 				++$changed;
 			}
 		}

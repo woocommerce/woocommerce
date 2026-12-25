@@ -1,6 +1,7 @@
 <?php
 namespace Automattic\WooCommerce\StoreApi\Schemas\V1;
 
+use Automattic\WooCommerce\Blocks\Utils\ProductDescriptionUtils;
 use Automattic\WooCommerce\StoreApi\Utilities\ProductItemTrait;
 
 /**
@@ -52,7 +53,7 @@ class OrderItemSchema extends ItemSchema {
 				'type'       => 'object',
 				'properties' => [
 					'id'            => [
-						'description' => __( 'Order item metadata ID. Null for entries an extension added that have no stored metadata row.', 'woocommerce' ),
+						'description' => __( 'Order item metadata ID. Null for an entry that no displayed metadata row backs, such as one an extension added.', 'woocommerce' ),
 						'type'        => [ 'integer', 'null' ],
 						'context'     => [ 'view', 'edit' ],
 						'readonly'    => true,
@@ -97,18 +98,36 @@ class OrderItemSchema extends ItemSchema {
 	 * @return array
 	 */
 	private function get_item_data( $order_item ) {
+		$item_data = [];
+
+		// A callback appending with `$formatted_meta[] =` gets PHP's next integer key, not a row ID.
+		// Mirror what `get_formatted_meta_data()` skips for this call's `_` prefix and `$include_all`:
+		// a row it leaves out never keys an entry, so counting its ID lets that key land on a hidden
+		// row saved right after the visible ones. Read rows first; formatting rewrites keys and values.
+		$meta_row_ids = [];
+
+		/**
+		 * `get_meta_data()` is documented as returning bare objects.
+		 *
+		 * @var \WC_Meta_Data[] $meta_rows
+		 */
+		$meta_rows = $order_item->get_meta_data();
+
+		foreach ( $meta_rows as $meta ) {
+			if ( empty( $meta->id ) || '' === $meta->value || ! is_scalar( $meta->value ) || 0 === strpos( (string) $meta->key, '_' ) ) {
+				continue;
+			}
+
+			$meta_row_ids[ $meta->id ] = true;
+		}
+
 		$formatted_meta_data = $order_item->get_all_formatted_meta_data();
-		$item_data           = [];
 
 		// A `woocommerce_order_item_get_formatted_meta_data` callback can return anything, and a bad
 		// one must not take the endpoint down.
 		if ( ! is_array( $formatted_meta_data ) ) {
 			return $item_data;
 		}
-
-		// A callback appending with `$formatted_meta[] =` gets PHP's next integer key, not a row ID.
-		// Same source the formatted metadata is built from, so matching costs no query.
-		$meta_row_ids = array_flip( array_filter( wp_list_pluck( $order_item->get_meta_data(), 'id' ) ) );
 
 		foreach ( $formatted_meta_data as $meta_id => $meta ) {
 			// Only public fields are meant to ship. Casting an object reaches past them and
@@ -175,8 +194,18 @@ class OrderItemSchema extends ItemSchema {
 		];
 
 		if ( is_a( $product, 'WC_Product' ) ) {
-			$product_properties['short_description']  = $product->get_short_description();
-			$product_properties['description']        = $product->get_description();
+			$product_properties['short_description']  = ProductDescriptionUtils::guarded_format(
+				$product,
+				function () use ( $product ) {
+					return wc_format_content( wp_kses_post( $product->get_short_description() ) );
+				}
+			);
+			$product_properties['description']        = ProductDescriptionUtils::guarded_format(
+				$product,
+				function () use ( $product ) {
+					return wc_format_content( wp_kses_post( $product->get_description() ) );
+				}
+			);
 			$product_properties['sku']                = $product->get_sku();
 			$product_properties['permalink']          = $product->get_permalink();
 			$product_properties['catalog_visibility'] = $product->get_catalog_visibility();
@@ -202,8 +231,8 @@ class OrderItemSchema extends ItemSchema {
 				'editable'    => false,
 			),
 			'name'                 => $order_item->get_name(),
-			'short_description'    => $this->prepare_html_response( wc_format_content( wp_kses_post( $product_properties['short_description'] ) ) ),
-			'description'          => $this->prepare_html_response( wc_format_content( wp_kses_post( $product_properties['description'] ) ) ),
+			'short_description'    => $this->prepare_html_response( $product_properties['short_description'] ),
+			'description'          => $this->prepare_html_response( $product_properties['description'] ),
 			'sku'                  => $this->prepare_html_response( $product_properties['sku'] ),
 			'low_stock_remaining'  => null,
 			'backorders_allowed'   => false,

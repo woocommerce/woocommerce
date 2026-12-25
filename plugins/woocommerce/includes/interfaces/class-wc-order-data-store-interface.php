@@ -64,9 +64,9 @@ interface WC_Order_Data_Store_Interface {
 	public function get_orders( $args = array() );
 
 	/**
-	 * Get unpaid orders after a certain date,
+	 * Get unpaid orders last updated before the specified date.
 	 *
-	 * @param int $date timestamp.
+	 * @param int $date Timestamp.
 	 * @return array
 	 */
 	public function get_unpaid_orders( $date );

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Product Rating block: the editor no longer doubles margin and padding, and shows the same star color as the storefront.

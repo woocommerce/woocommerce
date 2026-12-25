@@ -146,10 +146,12 @@ class Config {
 	/**
 	 * Check if double opt-in is required.
 	 *
+	 * On when never saved, so a store that turns the feature on later starts with verified sign-ups.
+	 *
 	 * @return bool
 	 */
 	public static function requires_double_opt_in(): bool {
-		return 'yes' === get_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'no' );
+		return 'yes' === get_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'yes' );
 	}
 
 	/**
@@ -162,12 +164,17 @@ class Config {
 	}
 
 	/**
-	 * Check if an account is created on signup.
+	 * Whether an account is created on signup.
+	 *
+	 * Guest sign-ups no longer create accounts, so this always returns false.
+	 *
+	 * @deprecated 11.2.0 Account creation on sign-up was removed.
 	 *
 	 * @return bool
 	 */
 	public static function creates_account_on_signup(): bool {
-		return 'yes' === get_option( 'woocommerce_customer_stock_notifications_create_account_on_signup', 'no' );
+		wc_deprecated_function( __METHOD__, '11.2.0' );
+		return false;
 	}
 
 	/**
@@ -176,8 +183,9 @@ class Config {
 	 * @return int
 	 */
 	public static function get_unverified_deletion_days_threshold(): int {
-		return absint(
-			get_option(
+		return max(
+			0,
+			(int) get_option(
 				'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold',
 				0
 			)

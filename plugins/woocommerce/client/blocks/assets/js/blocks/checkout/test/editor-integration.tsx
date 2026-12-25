@@ -1,14 +1,21 @@
 /**
  * External dependencies
  */
-import { act, screen, waitFor } from '@testing-library/react';
+import {
+	act,
+	screen,
+	waitFor,
+	getByLabelText,
+	getByRole,
+} from '@testing-library/react';
 import { registerCheckoutFilters } from '@woocommerce/blocks-checkout';
 import { type BlockAttributes } from '@wordpress/blocks';
-import { getByLabelText, getByRole } from '@testing-library/dom';
 import { userEvent } from '@testing-library/user-event';
+import { select } from '@wordpress/data';
+import { store as blockEditorStore } from '@wordpress/block-editor';
 
 jest.mock( '@wordpress/data', () =>
-	// eslint-disable-next-line @typescript-eslint/no-var-requires -- Must use require due to Jest mock hoisting
+	// eslint-disable-next-line @typescript-eslint/no-require-imports -- Must use require due to Jest mock hoisting
 	require( '@woocommerce/blocks-test-utils/mock-editor-store' ).mockWordPressDataWithEditorStore()
 );
 
@@ -22,9 +29,12 @@ import {
 import '../index';
 import '../inner-blocks/index';
 
-async function setup( attributes: BlockAttributes ) {
+async function setup(
+	attributes: BlockAttributes,
+	options: { useSubRegistry?: boolean } = {}
+) {
 	const testBlock = [ { name: 'woocommerce/checkout', attributes } ];
-	return initializeEditor( testBlock );
+	return initializeEditor( testBlock, {}, options );
 }
 
 describe( 'Checkout block editor integration', () => {
@@ -47,11 +57,9 @@ describe( 'Checkout block editor integration', () => {
 		} );
 	} );
 
-	// Skipped: wp-6.8's block-editor rendering pipeline no longer renders
-	// inner blocks in Jest's jsdom environment. Gutenberg tests block
-	// rendering via Playwright E2E; these should be migrated similarly.
-	it.skip( 'inner blocks can be added/removed by filters', async () => {
+	it( 'inner blocks can be added/removed by filters', async () => {
 		await setup( {} );
+		await selectBlock( /^Block: Checkout$/i );
 
 		// Verify Checkout block is properly initialized in the editor.
 		expect( screen.getByLabelText( /^Block: Checkout$/i ) ).toBeVisible();
@@ -131,5 +139,27 @@ describe( 'Checkout block editor integration', () => {
 			name: /Audio/i,
 		} );
 		expect( ContactInformationAudioOption ).not.toBeInTheDocument();
+	} );
+
+	it( 'uses native block locking to keep locked inner blocks in place', async () => {
+		await setup( {}, { useSubRegistry: false } );
+
+		const editor = select( blockEditorStore );
+		await waitFor( () => {
+			expect(
+				editor.getBlocksByName( 'woocommerce/checkout-fields-block' )
+			).toHaveLength( 1 );
+		} );
+
+		const [ checkoutClientId ] = editor.getBlocksByName(
+			'woocommerce/checkout'
+		);
+		const [ fieldsClientId ] = editor.getBlocksByName(
+			'woocommerce/checkout-fields-block'
+		);
+
+		expect( editor.canRemoveBlock( checkoutClientId ) ).toBe( true );
+		expect( editor.canRemoveBlock( fieldsClientId ) ).toBe( false );
+		expect( editor.canMoveBlock( fieldsClientId ) ).toBe( false );
 	} );
 } );

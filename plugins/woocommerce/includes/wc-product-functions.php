@@ -15,6 +15,8 @@ use Automattic\WooCommerce\Enums\CatalogVisibility;
 use Automattic\WooCommerce\Enums\TaxDisplayMode;
 use Automattic\WooCommerce\Internal\Caches\ProductTransientsDeferrer;
 use Automattic\WooCommerce\Internal\ProductGallery\ProductMediaGallery;
+use Automattic\WooCommerce\Internal\ScheduledSaleRun;
+use Automattic\WooCommerce\Internal\Tax\LineTaxCalculator;
 use Automattic\WooCommerce\Internal\Utilities\ProductUtil;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
@@ -29,7 +31,7 @@ defined( 'ABSPATH' ) || exit;
  * This function should be used for product retrieval so that we have a data agnostic
  * way to get a list of products.
  *
- * Args and usage: https://developer.woocommerce.com/docs/extensions/core-concepts/wc-get-products/
+ * Args and usage: https://developer.woocommerce.com/docs/features/products/wc-get-products/
  *
  * @since  3.0.0
  * @param  array $args Array of args (above).
@@ -70,8 +72,7 @@ function wc_get_products( $args ) {
  */
 function wc_get_product( $the_product = false, $deprecated = array() ) {
 	if ( ! did_action( 'woocommerce_init' ) || ! did_action( 'woocommerce_after_register_taxonomy' ) || ! did_action( 'woocommerce_after_register_post_type' ) ) {
-		/* translators: 1: wc_get_product 2: woocommerce_init 3: woocommerce_after_register_taxonomy 4: woocommerce_after_register_post_type */
-		wc_doing_it_wrong( __FUNCTION__, sprintf( __( '%1$s should not be called before the %2$s, %3$s and %4$s actions have finished.', 'woocommerce' ), 'wc_get_product', 'woocommerce_init', 'woocommerce_after_register_taxonomy', 'woocommerce_after_register_post_type' ), '3.9' );
+		wc_doing_it_wrong( __FUNCTION__, sprintf( '%1$s should not be called before the %2$s, %3$s and %4$s actions have finished.', 'wc_get_product', 'woocommerce_init', 'woocommerce_after_register_taxonomy', 'woocommerce_after_register_post_type' ), '3.9' );
 		return false;
 	}
 	if ( ! empty( $deprecated ) ) {
@@ -416,13 +417,10 @@ add_action( 'template_redirect', 'wc_product_canonical_redirect', 5 );
  * @return string
  */
 function wc_placeholder_img_src( $size = 'woocommerce_thumbnail' ) {
-	$src               = WC()->plugin_url() . '/assets/images/placeholder.webp';
 	$placeholder_image = get_option( 'woocommerce_placeholder_image', 0 );
-
 	if ( ! empty( $placeholder_image ) ) {
 		if ( is_numeric( $placeholder_image ) ) {
 			$image = wp_get_attachment_image_src( $placeholder_image, $size );
-
 			if ( ! empty( $image[0] ) ) {
 				$src = $image[0];
 			}
@@ -431,7 +429,15 @@ function wc_placeholder_img_src( $size = 'woocommerce_thumbnail' ) {
 		}
 	}
 
-	return apply_filters( 'woocommerce_placeholder_img_src', $src );
+	/**
+	 * Filters the placeholder image source URL.
+	 *
+	 * @since 1.0.0
+	 *
+	 * @param string $src Placeholder image URL.
+	 * @return string
+	 */
+	return apply_filters( 'woocommerce_placeholder_img_src', $src ?? ( WC()->plugin_url() . '/assets/images/placeholder.webp' ) );
 }
 
 /**
@@ -533,19 +539,33 @@ function wc_get_formatted_variation( $variation, $flat = false, $include_names =
 			$return = '<' . $list_type . ' class="variation">';
 		}
 
+		// Performance note: prefetch parent taxonomy terms to avoid per-attribute get_term_by queries.
+		$taxonomy_terms = array();
+		$parent_id      = $product instanceof WC_Product_Variation ? $product->get_parent_id() : 0;
+		if ( $parent_id ) {
+			foreach ( array_filter( array_keys( $variation_attributes ), 'taxonomy_exists' ) as $taxonomy ) {
+				$terms = get_the_terms( $parent_id, $taxonomy );
+				if ( is_array( $terms ) ) {
+					foreach ( array_filter( $terms, static fn( $term ) => $term instanceof \WP_Term ) as $term ) {
+						$taxonomy_terms[ $taxonomy ][ $term->slug ] = $term;
+					}
+				}
+			}
+		}
+
 		$variation_list = array();
 
 		foreach ( $variation_attributes as $name => $value ) {
 			// If this is a term slug, get the term's nice name.
 			if ( taxonomy_exists( $name ) ) {
-				$term = get_term_by( 'slug', $value, $name );
+				$term = $taxonomy_terms[ $name ][ $value ] ?? get_term_by( 'slug', $value, $name );
 				if ( ! is_wp_error( $term ) && $term && null !== $term->name && '' !== $term->name ) {
 					$value = $term->name;
 				}
 			}
 
 			// Do not list attributes already part of the variation name.
-			if ( '' === $value || ( $skip_attributes_in_name && wc_is_attribute_in_product_name( $value, $variation_name ) ) ) {
+			if ( '' === $value || ( $skip_attributes_in_name && wc_is_attribute_in_product_name( $value, $variation_name, $product ? $product : null ) ) ) {
 				continue;
 			}
 
@@ -670,13 +690,14 @@ function wc_apply_sale_state_for_product( WC_Product $product, string $mode ): v
 	// not in the tracked props list in handle_updated_props().
 	$data_store = WC_Data_Store::load( 'product' );
 	if ( $data_store->has_callable( 'refresh_product_lookup_table' ) ) {
-		$data_store->refresh_product_lookup_table( $product_id ); // @phpstan-ignore method.notFound (Guarded by has_callable() and called via __call() on the underlying product data store instance.)
+		$data_store->refresh_product_lookup_table( $product_id );
 	}
 
 	wc_delete_product_transients( $product_id );
 
-	// Sync parent variable product price range if this is a variation.
-	if ( $product->is_type( 'variation' ) ) {
+	// Sync parent variable product price range if this is a variation. Classes extending the variation class can have their own type.
+	$is_variation = $product instanceof WC_Product_Variation || $product->is_type( ProductType::VARIATION );
+	if ( $is_variation ) {
 		$parent_id = $product->get_parent_id();
 		if ( $parent_id ) {
 			WC_Product_Variable::sync( $parent_id );
@@ -721,7 +742,9 @@ function wc_handle_product_start_scheduled_sale( $product_id ): void {
 		return;
 	}
 
-	if ( (float) $product->get_price( 'edit' ) === (float) $product->get_sale_price( 'edit' ) ) {
+	$stored_price = wc_get_container()->get( ProductUtil::class )->get_stored_price( $product );
+
+	if ( (float) $stored_price === (float) $product->get_sale_price( 'edit' ) ) {
 		return;
 	}
 
@@ -756,7 +779,9 @@ function wc_handle_product_end_scheduled_sale( $product_id ): void {
 		return;
 	}
 
-	if ( (float) $product->get_price( 'edit' ) === (float) $product->get_regular_price( 'edit' ) ) {
+	$stored_price = wc_get_container()->get( ProductUtil::class )->get_stored_price( $product );
+
+	if ( (float) $stored_price === (float) $product->get_regular_price( 'edit' ) ) {
 		return;
 	}
 
@@ -846,33 +871,24 @@ add_action( 'deleted_post_meta', 'wc_maybe_schedule_sale_events_on_meta_change',
  * when this cron finds products to process. If per-product AS events handled sales
  * on time, these hooks may not fire.
  *
+ * Products are processed in batches by ScheduledSaleRun. Before hooks run
+ * before any batch is primed; after hooks run after the last batch's caches are cleared.
+ *
  * @since 3.0.0
  */
 function wc_scheduled_sales() {
 	$data_store = WC_Data_Store::load( 'product' );
 
-	$product_util           = wc_get_container()->get( ProductUtil::class );
 	$must_refresh_transient = false;
 
 	// Sales which are due to start.
 	$product_ids = $data_store->get_starting_sales();
 	if ( $product_ids ) {
-		_prime_post_caches( $product_ids );
 		$must_refresh_transient = true;
 		do_action( 'wc_before_products_starting_sales', $product_ids );
 
-		foreach ( $product_ids as $product_id ) {
-			$product = wc_get_product( $product_id );
+		( new ScheduledSaleRun( $product_ids, ScheduledSaleRun::MODE_START ) )->process();
 
-			if ( $product ) {
-				wc_apply_sale_state_for_product( $product, 'start' );
-				// Note: wc_apply_sale_state_for_product() calls save(), which writes sale
-				// date meta and triggers wc_maybe_schedule_sale_events_on_meta_change(),
-				// which schedules the end AS event.
-			}
-
-			$product_util->delete_product_specific_transients( $product ? $product : $product_id );
-		}
 		do_action( 'wc_after_products_starting_sales', $product_ids );
 		delete_transient( 'wc_products_onsale' );
 	}
@@ -880,19 +896,11 @@ function wc_scheduled_sales() {
 	// Sales which are due to end.
 	$product_ids = $data_store->get_ending_sales();
 	if ( $product_ids ) {
-		_prime_post_caches( $product_ids );
 		$must_refresh_transient = true;
 		do_action( 'wc_before_products_ending_sales', $product_ids );
 
-		foreach ( $product_ids as $product_id ) {
-			$product = wc_get_product( $product_id );
+		( new ScheduledSaleRun( $product_ids, ScheduledSaleRun::MODE_END ) )->process();
 
-			if ( $product ) {
-				wc_apply_sale_state_for_product( $product, 'end' );
-			}
-
-			$product_util->delete_product_specific_transients( $product ? $product : $product_id );
-		}
 		do_action( 'wc_after_products_ending_sales', $product_ids );
 		delete_transient( 'wc_products_onsale' );
 	}
@@ -1399,14 +1407,22 @@ function wc_get_product_tax_class_options() {
  * @return array
  */
 function wc_get_product_stock_status_options() {
-	return apply_filters(
-		'woocommerce_product_stock_status_options',
-		array(
-			ProductStockStatus::IN_STOCK     => __( 'In stock', 'woocommerce' ),
-			ProductStockStatus::OUT_OF_STOCK => __( 'Out of stock', 'woocommerce' ),
-			ProductStockStatus::ON_BACKORDER => __( 'On backorder', 'woocommerce' ),
-		)
+	$defaults = array(
+		ProductStockStatus::IN_STOCK     => __( 'In stock', 'woocommerce' ),
+		ProductStockStatus::OUT_OF_STOCK => __( 'Out of stock', 'woocommerce' ),
+		ProductStockStatus::ON_BACKORDER => __( 'On backorder', 'woocommerce' ),
 	);
+
+	/**
+	 * Filters the available product stock statuses.
+	 *
+	 * @since 3.6.0
+	 *
+	 * @param array $defaults Stock status labels keyed by status.
+	 */
+	$options = apply_filters( 'woocommerce_product_stock_status_options', $defaults );
+
+	return is_array( $options ) ? $options : $defaults;
 }
 
 /**
@@ -1471,7 +1487,6 @@ function wc_get_related_products( $product_id, $limit = 5, $exclude_ids = array(
 
 	// We want to query related posts if they are not cached, or we don't have enough.
 	if ( false === $related_posts || count( $related_posts ) < $limit ) {
-
 		$cats_array = apply_filters( 'woocommerce_product_related_posts_relate_by_category', true, $product_id ) ? apply_filters( 'woocommerce_get_related_product_cat_terms', wc_get_product_term_ids( $product_id, 'product_cat' ), $product_id ) : array();
 		$tags_array = apply_filters( 'woocommerce_product_related_posts_relate_by_tag', true, $product_id ) ? apply_filters( 'woocommerce_get_related_product_tag_terms', wc_get_product_term_ids( $product_id, 'product_tag' ), $product_id ) : array();
 
@@ -1483,13 +1498,32 @@ function wc_get_related_products( $product_id, $limit = 5, $exclude_ids = array(
 			$related_posts = $data_store->get_related_products( $cats_array, $tags_array, $exclude_ids, $limit + 10, $product_id );
 		}
 
+		$original_transient = $transient;
 		if ( $transient && is_array( $transient ) ) {
+			if ( ( $transient[ $query_args ] ?? null ) !== $related_posts ) {
+				unset( $transient[ $query_args ] );
+			}
 			$transient[ $query_args ] = $related_posts;
 		} else {
 			$transient = array( $query_args => $related_posts );
 		}
 
-		set_transient( $transient_name, $transient, DAY_IN_SECONDS );
+		// Drop the oldest queries when over budget, but keep the latest two so large alternating queries remain cacheable.
+		$size_limit = wp_using_ext_object_cache() ? 65536 : 8192;
+		$size       = 0;
+		$kept       = array();
+		foreach ( array_reverse( $transient, true ) as $query => $posts ) {
+			$size += strlen( maybe_serialize( array( $query => $posts ) ) );
+			if ( count( $kept ) >= 2 && $size > $size_limit ) {
+				break;
+			}
+			$kept[ $query ] = $posts;
+		}
+		$transient = array_reverse( $kept, true );
+
+		if ( $original_transient !== $transient ) {
+			set_transient( $transient_name, $transient, DAY_IN_SECONDS );
+		}
 	}
 
 	$related_posts = apply_filters(
@@ -1527,9 +1561,13 @@ function wc_get_product_term_ids( $product_id, $taxonomy ) {
 /**
  * For a given product, and optionally price/qty, work out the price with tax included, based on store settings.
  *
+ * With `round_tax`, a price entered including tax is split as the cart splits it when tax is rounded per line, so the
+ * price shown matches the cart line.
+ *
  * @since  3.0.0
+ * @since  11.5.0 Added the `round_tax` argument.
  * @param  WC_Product $product WC_Product object.
- * @param  array      $args Optional arguments to pass product quantity and price.
+ * @param  array      $args Optional arguments to pass product quantity and price, and `round_tax` (bool, default false).
  * @return float|string Price with tax included, or an empty string if price calculation failed.
  */
 function wc_get_price_including_tax( $product, $args = array() ) {
@@ -1571,12 +1609,26 @@ function wc_get_price_including_tax( $product, $args = array() ) {
 		} else {
 			$tax_rates      = WC_Tax::get_rates( $product->get_tax_class() );
 			$base_tax_rates = WC_Tax::get_base_tax_rates( $product->get_tax_class( 'unfiltered' ) );
+			$is_vat_exempt  = ! empty( WC()->customer ) && WC()->customer->get_is_vat_exempt();
 
-			/**
-			 * If the customer is exempt from VAT, remove the taxes here.
-			 * Either remove the base or the user taxes depending on woocommerce_adjust_non_base_location_prices setting.
-			 */
-			if ( ! empty( WC()->customer ) && WC()->customer->get_is_vat_exempt() ) { // @codingStandardsIgnoreLine.
+			if ( ! empty( $args['round_tax'] ) && 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
+				$calculator = wc_get_container()->get( LineTaxCalculator::class );
+				/** This filter is documented in includes/class-wc-cart-totals.php */
+				$adjust = (bool) apply_filters( 'woocommerce_adjust_non_base_location_prices', true ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment
+
+				// A customer who pays the entered price needs no split.
+				if ( ! $is_vat_exempt && ( ! $adjust || $calculator->are_same_rates( $tax_rates, $base_tax_rates ) ) ) {
+					$return_price = $line_price;
+				} else {
+					$parts        = $calculator->split_for_customer( wc_add_number_precision( $line_price ), $base_tax_rates, $tax_rates, $is_vat_exempt, $adjust );
+					$return_price = wc_remove_number_precision( $parts['net'] + array_sum( $parts['taxes'] ) );
+				}
+
+				/**
+				 * If the customer is exempt from VAT, remove the taxes here.
+				 * Either remove the base or the user taxes depending on woocommerce_adjust_non_base_location_prices setting.
+				 */
+			} elseif ( $is_vat_exempt ) {
 				$remove_taxes = apply_filters( 'woocommerce_adjust_non_base_location_prices', true ) ? WC_Tax::calc_tax( $line_price, $base_tax_rates, true ) : WC_Tax::calc_tax( $line_price, $tax_rates, true );
 
 				if ( 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
@@ -1614,9 +1666,14 @@ function wc_get_price_including_tax( $product, $args = array() ) {
 /**
  * For a given product, and optionally price/qty, work out the price with tax excluded, based on store settings.
  *
+ * A price entered including tax loses its exact taxes by default (£9.99 at 20% is £8.325), so code that multiplies it
+ * or adds it to an order charges the right amount. With `round_tax`, it loses its rounded taxes as the cart line does
+ * when tax is rounded per line (£8.32): use that to show the price.
+ *
  * @since  3.0.0
+ * @since  11.5.0 Added the `round_tax` argument.
  * @param  WC_Product $product WC_Product object.
- * @param  array      $args Optional arguments to pass product quantity and price.
+ * @param  array      $args Optional quantity, price, order, and tax location arguments, and `round_tax` (bool, default false).
  * @return float|string Price with tax excluded, or an empty string if price calculation failed.
  */
 function wc_get_price_excluding_tax( $product, $args = array() ) {
@@ -1648,21 +1705,30 @@ function wc_get_price_excluding_tax( $product, $args = array() ) {
 
 		if ( apply_filters( 'woocommerce_adjust_non_base_location_prices', true ) ) {
 			$tax_rates = WC_Tax::get_base_tax_rates( $product->get_tax_class( 'unfiltered' ) );
-		} elseif ( $customer_id ) {
+		} elseif ( $customer_id && empty( $args['tax_location']['country'] ) ) {
 			$customer  = wc_get_container()->get( LegacyProxy::class )->get_instance_of( WC_Customer::class, $customer_id );
 			$tax_rates = WC_Tax::get_rates( $product->get_tax_class(), $customer );
 		} elseif ( is_object( $order ) && method_exists( $order, 'get_taxable_location' ) ) {
-			$tax_location = $order->get_taxable_location();
+			$tax_location = $order->get_taxable_location( ! empty( $args['tax_location']['country'] ) ? $args['tax_location'] : array() );
 			if ( is_array( $tax_location ) && isset( $tax_location['country'] ) ) {
-				$tax_rates = WC_Tax::find_rates(
-					array(
-						'country'   => $tax_location['country'],
-						'state'     => $tax_location['state'] ?? '',
-						'postcode'  => $tax_location['postcode'] ?? '',
-						'city'      => $tax_location['city'] ?? '',
-						'tax_class' => $product->get_tax_class(),
-					)
-				);
+				if ( $customer_id ) {
+					$customer  = wc_get_container()->get( LegacyProxy::class )->get_instance_of( WC_Customer::class, $customer_id );
+					$tax_rates = WC_Tax::get_rates_from_location(
+						$product->get_tax_class(),
+						array( $tax_location['country'], $tax_location['state'] ?? '', $tax_location['postcode'] ?? '', $tax_location['city'] ?? '' ),
+						$customer
+					);
+				} else {
+					$tax_rates = WC_Tax::find_rates(
+						array(
+							'country'   => $tax_location['country'],
+							'state'     => $tax_location['state'] ?? '',
+							'postcode'  => $tax_location['postcode'] ?? '',
+							'city'      => $tax_location['city'] ?? '',
+							'tax_class' => $product->get_tax_class(),
+						)
+					);
+				}
 			}
 		}
 
@@ -1671,8 +1737,13 @@ function wc_get_price_excluding_tax( $product, $args = array() ) {
 			$tax_rates = WC_Tax::get_rates( $product->get_tax_class(), null );
 		}
 
-		$remove_taxes = WC_Tax::calc_tax( $line_price, $tax_rates, true );
-		$return_price = $line_price - array_sum( $remove_taxes ); // Unrounded since we're dealing with tax inclusive prices. Matches logic in cart-totals class. @see adjust_non_base_location_price.
+		if ( ! empty( $args['round_tax'] ) && 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
+			$split        = wc_get_container()->get( LineTaxCalculator::class )->split_price( wc_add_number_precision( $line_price ), $tax_rates );
+			$return_price = wc_remove_number_precision( $split['net'] );
+		} else {
+			$remove_taxes = WC_Tax::calc_tax( $line_price, $tax_rates, true );
+			$return_price = $line_price - array_sum( $remove_taxes ); // Unrounded since we're dealing with tax inclusive prices. Matches logic in cart-totals class. @see adjust_non_base_location_price.
+		}
 	} else {
 		$return_price = $line_price;
 	}
@@ -1688,6 +1759,7 @@ function wc_get_price_excluding_tax( $product, $args = array() ) {
  *
  * @since  3.0.0
  * @since  7.6.0 Added `display_context` argument.
+ * @since  11.5.0 Splits a price that includes tax as the cart does (`round_tax`), so it matches the cart line.
  *
  * @param  WC_Product $product WC_Product object.
  * @param  array      $args Optional arguments to pass product quantity and price.
@@ -1709,21 +1781,13 @@ function wc_get_price_to_display( $product, $args = array() ) {
 		'cart' === $args['display_context'] ? 'woocommerce_tax_display_cart' : 'woocommerce_tax_display_shop'
 	);
 
-	return TaxDisplayMode::INCLUSIVE === $tax_display ?
-		wc_get_price_including_tax(
-			$product,
-			array(
-				'qty'   => $qty,
-				'price' => $price,
-			)
-		) :
-		wc_get_price_excluding_tax(
-			$product,
-			array(
-				'qty'   => $qty,
-				'price' => $price,
-			)
-		);
+	$price_args = array(
+		'qty'       => $qty,
+		'price'     => $price,
+		'round_tax' => true,
+	);
+
+	return TaxDisplayMode::INCLUSIVE === $tax_display ? wc_get_price_including_tax( $product, $price_args ) : wc_get_price_excluding_tax( $product, $price_args );
 }
 
 /**
@@ -1749,8 +1813,7 @@ function wc_get_product_category_list( $product_id, $sep = ', ', $before = '', $
 			wc_doing_it_wrong(
 				__FUNCTION__,
 				sprintf(
-					/* translators: 1: the unsupported ordering mode that was passed. */
-					__( 'Unsupported $orderby value "%1$s". Use "name", "breadcrumb", or an empty string for WordPress term-list order.', 'woocommerce' ),
+					'Unsupported $orderby value "%1$s". Use "name", "breadcrumb", or an empty string for WordPress term-list order.',
 					is_scalar( $orderby ) ? (string) $orderby : gettype( $orderby )
 				),
 				'11.2.0'
@@ -2131,6 +2194,40 @@ function wc_products_array_orderby_price( $a, $b ) {
 }
 
 /**
+ * Get min/max price meta query args for the `_price` meta key.
+ *
+ * Deprecated in 3.6.0 and restored in 11.3.0, because the REST API products and
+ * variations controllers still use it for the min_price and max_price filters.
+ *
+ * @since 3.0.0
+ * @param array|WP_REST_Request<array<string, mixed>> $args Min price and max price arguments.
+ * @return array
+ */
+function wc_get_min_max_price_meta_query( $args ) {
+	$current_min_price = isset( $args['min_price'] ) && '' !== $args['min_price'] ? floatval( $args['min_price'] ) : 0;
+	$current_max_price = isset( $args['max_price'] ) && '' !== $args['max_price'] ? floatval( $args['max_price'] ) : PHP_INT_MAX;
+
+	/**
+	 * Filters the meta query used to match products by price.
+	 *
+	 * @since 3.0.0
+	 *
+	 * @param array                                       $meta_query Meta query args for the `_price` meta key.
+	 * @param array|WP_REST_Request<array<string, mixed>> $args       Min price and max price arguments.
+	 */
+	return apply_filters(
+		'woocommerce_get_min_max_price_meta_query',
+		array(
+			'key'     => '_price',
+			'value'   => array( $current_min_price, $current_max_price ),
+			'compare' => 'BETWEEN',
+			'type'    => 'DECIMAL(10,' . wc_get_price_decimals() . ')',
+		),
+		$args
+	);
+}
+
+/**
  * Queue a product for syncing at the end of the request.
  *
  * @param int $product_id Product ID.
@@ -2205,6 +2302,10 @@ function wc_update_product_lookup_tables() {
 		'tax_status', // When last column is updated, woocommerce_product_lookup_table_is_generating is updated.
 	);
 
+	if ( get_option( 'woocommerce_schema_version', 0 ) >= 1140 ) {
+		array_splice( $columns, 4, 0, array( 'mpn' ) );
+	}
+
 	foreach ( $columns as $index => $column ) {
 		if ( 'average_rating' === $column && ! $reviews_enabled ) {
 			continue;
@@ -2275,7 +2376,7 @@ function wc_update_product_lookup_tables_column( $column ) {
 				"
 				UPDATE
 					{$wpdb->wc_product_meta_lookup} lookup_table
-					INNER JOIN (
+					LEFT JOIN (
 						SELECT lookup_table.product_id, MIN( meta_value+0 ) as min_price, MAX( meta_value+0 ) as max_price
 						FROM {$wpdb->wc_product_meta_lookup} lookup_table
 						LEFT JOIN {$wpdb->postmeta} meta1 ON lookup_table.product_id = meta1.post_id AND meta1.meta_key = '_price'
@@ -2290,17 +2391,26 @@ function wc_update_product_lookup_tables_column( $column ) {
 			);
 			break;
 		case 'stock_quantity':
+			// The subquery narrows the update to managed-stock products by primary key, so the optimizer never scans the whole lookup table.
 			$wpdb->query(
 				"
 				UPDATE
 					{$wpdb->wc_product_meta_lookup} lookup_table
-					LEFT JOIN {$wpdb->postmeta} meta1 ON lookup_table.product_id = meta1.post_id AND meta1.meta_key = '_manage_stock'
-					LEFT JOIN {$wpdb->postmeta} meta2 ON lookup_table.product_id = meta2.post_id AND meta2.meta_key = '_stock'
+					LEFT JOIN {$wpdb->postmeta} meta ON lookup_table.product_id = meta.post_id AND meta.meta_key = '_stock'
 				SET
-					lookup_table.stock_quantity = meta2.meta_value
+					lookup_table.stock_quantity = meta.meta_value
 				WHERE
-					meta1.meta_value = 'yes'
+					lookup_table.product_id IN (
+						SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_manage_stock' AND meta_value = 'yes'
+					)
 				"
+			);
+			break;
+		case 'mpn':
+			$wpdb->query(
+				"UPDATE {$wpdb->wc_product_meta_lookup} lookup_table
+				LEFT JOIN {$wpdb->postmeta} meta ON lookup_table.product_id = meta.post_id AND meta.meta_key = '_mpn'
+				SET lookup_table.mpn = LEFT( COALESCE( meta.meta_value, '' ), 100 )"
 			);
 			break;
 		case 'sku':

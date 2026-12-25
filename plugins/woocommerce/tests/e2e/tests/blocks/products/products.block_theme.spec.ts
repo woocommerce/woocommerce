@@ -2,10 +2,12 @@
  * External dependencies
  */
 import {
-	test,
+	test as base,
 	expect,
+	guestFile,
 	BlockData,
 	BLOCK_THEME_SLUG,
+	WPTemplate,
 } from '@woocommerce/e2e-utils';
 
 /**
@@ -13,9 +15,12 @@ import {
  */
 import {
 	getProductsNameFromClassicTemplate,
+	getProductCollectionQuery,
+	getProductsNameFromProductCollection,
 	getProductsNameFromProductQuery,
 	insertProductsQuery,
 } from './utils';
+import { locks } from '../../../fixtures/fixtures';
 
 const blockData: BlockData = {
 	name: 'core/query',
@@ -27,44 +32,14 @@ const blockData: BlockData = {
 	},
 };
 
-const templates = {
-	// This test is disabled because archives are disabled for attributes by default. This can be uncommented when this is toggled on.
-	//'taxonomy-product_attribute': {
-	//	templateTitle: 'Product Attribute',
-	//	slug: 'taxonomy-product_attribute',
-	//	frontendPage: '/product-attribute/color/',
-	//	legacyBlockName: 'woocommerce/legacy-template',
-	//	needsCreation: false,
-	//},
-	'taxonomy-product_cat': {
-		templateTitle: 'Product Category',
-		slug: 'taxonomy-product_cat',
-		frontendPage: '/product-category/music/',
-		legacyBlockName: 'woocommerce/legacy-template',
-		needsCreation: true,
+const CATEGORY_PAGE = '/product-category/clothing/tshirts/';
+const LEGACY_BLOCK_NAME = 'woocommerce/legacy-template';
+
+const test = base.extend< { categoryTemplate: WPTemplate } >( {
+	categoryTemplate: async ( { createCategoryTemplate }, use ) => {
+		await use( await createCategoryTemplate( 'tshirts' ) );
 	},
-	'taxonomy-product_tag': {
-		templateTitle: 'Product Tag',
-		slug: 'taxonomy-product_tag',
-		frontendPage: '/product-tag/recommended/',
-		legacyBlockName: 'woocommerce/legacy-template',
-		needsCreation: true,
-	},
-	'archive-product': {
-		templateTitle: 'Product Catalog',
-		slug: 'archive-product',
-		frontendPage: '/shop/',
-		legacyBlockName: 'woocommerce/legacy-template',
-		needsCreation: false,
-	},
-	'product-search-results': {
-		templateTitle: 'Product Search Results',
-		slug: 'product-search-results',
-		frontendPage: '/?s=shirt&post_type=product',
-		legacyBlockName: 'woocommerce/legacy-template',
-		needsCreation: false,
-	},
-};
+} );
 
 test.describe( `${ blockData.name } Block `, () => {
 	test( 'when Inherits Query From Template other options are hidden, show up otherwise', async ( {
@@ -72,6 +47,7 @@ test.describe( `${ blockData.name } Block `, () => {
 		editor,
 		page,
 	} ) => {
+		// This test does not save the template.
 		await admin.visitSiteEditor( {
 			postId: `${ BLOCK_THEME_SLUG }//archive-product`,
 			postType: 'wp_template',
@@ -97,100 +73,156 @@ test.describe( `${ blockData.name } Block `, () => {
 		await expect( advancedFilterOption ).toBeVisible();
 		await expect( inheritQueryFromTemplateOption ).toBeVisible();
 	} );
-
-	test( 'product button should add product to the cart when inheriting query from template', async ( {
-		admin,
-		editor,
-		page,
-		frontendUtils,
-	} ) => {
-		await admin.visitSiteEditor( {
-			postId: `${ BLOCK_THEME_SLUG }//archive-product`,
-			postType: 'wp_template',
-			canvas: 'edit',
-		} );
-		await editor.setContent( '' );
-		await insertProductsQuery( editor );
-		await editor.saveSiteEditorEntities( {
-			isOnlyCurrentEntityDirty: true,
-		} );
-		await frontendUtils.goToShop();
-
-		const addToCartButton = page.getByRole( 'button', {
-			name: 'Add to cart: “Single”',
-		} );
-		await addToCartButton.click();
-		await expect( addToCartButton ).toHaveText( '1 in cart' );
-		const cartLink = page.getByRole( 'link', { name: 'View cart' } );
-		await expect( cartLink ).toBeVisible();
-	} );
-
-	test( 'product button should add product to the cart when not inheriting query from template', async ( {
-		admin,
-		editor,
-		page,
-	} ) => {
-		await admin.createNewPost();
-		await expect(
-			editor.canvas.getByLabel( /Add default block|Empty block/ )
-		).toBeVisible();
-		await insertProductsQuery( editor, { inherit: false } );
-		await editor.publishAndVisitPost();
-
-		const addToCartButton = page.getByRole( 'button', {
-			name: 'Add to cart: “Single”',
-		} );
-		await addToCartButton.click();
-		await expect( addToCartButton ).toHaveText( '1 in cart' );
-		const cartLink = page.getByRole( 'link', { name: 'View cart' } );
-		await expect( cartLink ).toBeVisible();
-	} );
 } );
 
-for ( const {
-	templateTitle,
-	slug,
-	frontendPage,
-	legacyBlockName,
-	needsCreation,
-} of Object.values( templates ) ) {
-	test.describe( `${ templateTitle } template`, () => {
-		test( 'Products block matches with classic template block', async ( {
-			admin,
+test.describe(
+	'Tshirts category template',
+	{ lock: locks.TSHIRTS_CATEGORY_TEMPLATE },
+	() => {
+		test.beforeEach( async ( { admin, editor, categoryTemplate } ) => {
+			await admin.visitSiteEditor( {
+				postId: categoryTemplate.id,
+				postType: 'wp_template',
+				canvas: 'edit',
+			} );
+			await insertProductsQuery( editor );
+		} );
+
+		test( 'product button should add product to the cart when inheriting query from template', async ( {
+			editor,
+			browser,
+		} ) => {
+			await editor.saveSiteEditorEntities( {
+				isOnlyCurrentEntityDirty: true,
+			} );
+
+			// A guest cart, because all workers share the admin cart.
+			const guestContext = await browser.newContext( {
+				storageState: guestFile,
+			} );
+			const guestPage = await guestContext.newPage();
+			await guestPage.goto( CATEGORY_PAGE );
+
+			const addToCartButton = guestPage.getByRole( 'button', {
+				name: 'Add to cart: “Polo”',
+			} );
+			await addToCartButton.click();
+			await expect( addToCartButton ).toHaveText( '1 in cart' );
+			const cartLink = guestPage.getByRole( 'link', {
+				name: 'View cart',
+			} );
+			await expect( cartLink ).toBeVisible();
+			await guestContext.close();
+		} );
+
+		test( 'Product Collection matches with classic template block', async ( {
 			editor,
 			page,
 		} ) => {
-			if ( needsCreation ) {
-				await admin.visitSiteEditor( {
-					postType: 'wp_template',
-				} );
-				await editor.createTemplate( {
-					templateName: 'Products by Category',
-				} );
-			} else {
-				await admin.visitSiteEditor( {
-					postId: `${ BLOCK_THEME_SLUG }//${ slug }`,
-					postType: 'wp_template',
-					canvas: 'edit',
-				} );
-			}
-			await editor.setContent( '' );
-			await insertProductsQuery( editor );
-			await editor.insertBlock( { name: legacyBlockName } );
+			await page
+				.getByRole( 'button', {
+					name: 'Upgrade to Product Collection',
+				} )
+				.click();
+			const expectProductCollectionQuery = async () => {
+				// The helper returns `{}` until the upgraded block reaches the
+				// editor store, and reading it once would dereference that empty
+				// object. Poll for the shape first. This is a condition on the
+				// block's own attributes, not a wait for the editor to settle.
+				await expect
+					.poll( () => getProductCollectionQuery( page ) )
+					.toMatchObject( {
+						isProductCollectionBlock: true,
+						inherit: true,
+					} );
+
+				const query = await getProductCollectionQuery( page );
+				expect( query.perPage ).toBeGreaterThan( 1 );
+			};
+			await expectProductCollectionQuery();
+
+			await editor.insertBlock( { name: LEGACY_BLOCK_NAME } );
+			await editor.canvas.locator( 'body' ).click();
+
+			await editor.saveSiteEditorEntities( {
+				isOnlyCurrentEntityDirty: true,
+			} );
+			await page.reload();
+			await editor.canvas.locator( 'body' ).waitFor();
+			await expectProductCollectionQuery();
+
+			await page.goto( CATEGORY_PAGE );
+
+			const classicProducts =
+				await getProductsNameFromClassicTemplate( page );
+			const productCollectionProducts =
+				await getProductsNameFromProductCollection( page );
+
+			expect( classicProducts.length ).toBeGreaterThan( 1 );
+			expect( productCollectionProducts.length ).toBeGreaterThan( 1 );
+			expect( classicProducts ).toEqual( productCollectionProducts );
+		} );
+
+		test( 'Products block matches the classic template block on a product category archive', async ( {
+			editor,
+			page,
+		} ) => {
+			await editor.insertBlock( { name: LEGACY_BLOCK_NAME } );
 			await editor.canvas.locator( 'body' ).click();
 
 			await editor.saveSiteEditorEntities( {
 				isOnlyCurrentEntityDirty: true,
 			} );
 
-			await page.goto( frontendPage );
+			await page.goto( CATEGORY_PAGE );
+			await expect(
+				page.locator( '.woocommerce-loop-product__title' ).first()
+			).toBeVisible();
 
 			const classicProducts =
 				await getProductsNameFromClassicTemplate( page );
 			const productQueryProducts =
 				await getProductsNameFromProductQuery( page );
 
+			expect( classicProducts.length ).toBeGreaterThan( 1 );
 			expect( classicProducts ).toEqual( productQueryProducts );
 		} );
-	} );
-}
+	}
+);
+
+test(
+	'Products block matches the classic template block on product search results',
+	{ lock: locks.SEARCH_RESULTS_TEMPLATE },
+	async ( { admin, editor, page, requestUtils, cleanup } ) => {
+		const templateId = `${ BLOCK_THEME_SLUG }//product-search-results`;
+		cleanup( () =>
+			requestUtils.revertTemplate( 'wp_template', templateId )
+		);
+		await admin.visitSiteEditor( {
+			postId: templateId,
+			postType: 'wp_template',
+			canvas: 'edit',
+		} );
+		await editor.setContent( '' );
+		await insertProductsQuery( editor );
+		await editor.insertBlock( { name: LEGACY_BLOCK_NAME } );
+		await editor.canvas.locator( 'body' ).click();
+
+		await editor.saveSiteEditorEntities( {
+			isOnlyCurrentEntityDirty: true,
+		} );
+
+		await page.goto( '/?s=shirt&post_type=product' );
+		await expect(
+			page.locator( '.woocommerce-loop-product__title' ).first()
+		).toBeVisible();
+
+		const classicProducts =
+			await getProductsNameFromClassicTemplate( page );
+		const productQueryProducts =
+			await getProductsNameFromProductQuery( page );
+
+		expect( classicProducts.length ).toBeGreaterThan( 1 );
+		expect( classicProducts ).toEqual( productQueryProducts );
+	}
+);

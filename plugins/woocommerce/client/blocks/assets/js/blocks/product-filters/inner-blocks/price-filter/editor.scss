@@ -1,0 +1,18 @@
+// Give every row the same height, including the last row, which has no field.
+// The parent class makes this rule win over the WordPress row styles, which load later.
+.wc-block-product-filter-price__ranges .wc-block-product-filter-price__range-row {
+	min-height: $grid-unit-50;
+}
+
+.wc-block-product-filter-price__range-start {
+	flex: 1;
+	font-variant-numeric: tabular-nums;
+}
+
+.wc-block-product-filter-price__range-input {
+	flex: 0 0 112px;
+
+	input {
+		text-align: end;
+	}
+}

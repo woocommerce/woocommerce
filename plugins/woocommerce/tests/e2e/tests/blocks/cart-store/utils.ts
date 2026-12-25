@@ -4,22 +4,18 @@
 import { Page, Locator } from '@playwright/test';
 
 /**
- * Activation slug of the cart-line-identity helper plugin
- * (`test-plugins/blocks/cart-line-identity.php`). When active, an add-to-cart
- * request that carries the `cart_line_identity_marker` flag receives a unique
- * `cart_item_data` entry, so core's `generate_cart_id` mints a distinct cart
- * line for the same product id — a stand-in for a bundle child / booking /
- * add-on / recipient (meta-differentiated) line.
- */
-export const CART_LINE_IDENTITY_PLUGIN =
-	'woocommerce-blocks-test-cart-line-identity';
-
-/**
  * Request flag the helper plugin reads to mark an add as a meta line.
  *
  * Kept identical to `CART_LINE_IDENTITY_FLAG` in the helper plugin.
  */
 export const CART_LINE_IDENTITY_FLAG = 'cart_line_identity_marker';
+
+/**
+ * Request flag the helper plugin reads to declare a seeded line's parent.
+ *
+ * Kept identical to `CART_LINE_PARENT_ITEM_KEY_FLAG` in the helper plugin.
+ */
+export const CART_LINE_PARENT_ITEM_KEY_FLAG = 'cart_line_parent_item_key';
 
 /**
  * Sample-data product used as "product X" throughout the simple-product flows.
@@ -44,7 +40,7 @@ export const PRODUCT_X = {
  * so a later keyless add of X operates against this same cart and is resolved
  * by the server as a separate standalone line.
  *
- * The helper plugin must already be active (activate it in `beforeEach`).
+ * `blocks setup` activates the helper plugin for all specs.
  *
  * @param page      The Playwright page.
  * @param productId The product id to seed as a meta line.
@@ -58,6 +54,28 @@ export const seedMetaLine = async (
 	const markerValue = marker ?? 'meta-line';
 	await page.goto(
 		`/?add-to-cart=${ productId }&${ CART_LINE_IDENTITY_FLAG }=${ markerValue }`
+	);
+};
+
+/**
+ * Seeds a product or variation as a child line with a declared parent key.
+ *
+ * The declared key is published as the line's `parent_item_key` only when it
+ * names a line in the cart; otherwise, `null` is emitted.
+ *
+ * @param page          The Playwright page.
+ * @param variationId   The product or variation id to add.
+ * @param parentItemKey The parent key to declare for the line.
+ */
+export const seedDeclaredChildLine = async (
+	page: Page,
+	variationId: number,
+	parentItemKey: string
+) => {
+	await page.goto(
+		`/?add-to-cart=${ variationId }&${ CART_LINE_PARENT_ITEM_KEY_FLAG }=${ encodeURIComponent(
+			parentItemKey
+		) }`
 	);
 };
 

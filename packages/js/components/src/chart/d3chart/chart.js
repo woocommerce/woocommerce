@@ -45,6 +45,7 @@ class D3Chart extends Component {
 
 	getFormatParams() {
 		const {
+			numberFormat,
 			screenReaderFormat,
 			xFormat,
 			x2Format,
@@ -59,8 +60,8 @@ class D3Chart extends Component {
 			),
 			xFormat: getFormatter( xFormat, d3TimeFormat ),
 			x2Format: getFormatter( x2Format, d3TimeFormat ),
-			yBelow1Format: getFormatter( yBelow1Format ),
-			yFormat: getFormatter( yFormat ),
+			yBelow1Format: getFormatter( yBelow1Format, numberFormat ),
+			yFormat: getFormatter( yFormat, numberFormat ),
 		};
 	}
 
@@ -118,6 +119,7 @@ class D3Chart extends Component {
 
 	createTooltip( chart, getColorFunction, visibleKeys ) {
 		const {
+			numberFormat,
 			tooltipLabelFormat,
 			tooltipPosition,
 			tooltipTitle,
@@ -130,7 +132,7 @@ class D3Chart extends Component {
 		tooltip.position = tooltipPosition;
 		tooltip.title = tooltipTitle;
 		tooltip.labelFormat = getFormatter( tooltipLabelFormat, d3TimeFormat );
-		tooltip.valueFormat = getFormatter( tooltipValueFormat );
+		tooltip.valueFormat = getFormatter( tooltipValueFormat, numberFormat );
 		tooltip.visibleKeys = visibleKeys;
 		tooltip.getColor = getColorFunction;
 		this.tooltip = tooltip;
@@ -155,10 +157,10 @@ class D3Chart extends Component {
 		this.createTooltip( g.node(), params.getColor, params.visibleKeys );
 
 		drawAxis( g, params, scales, formats, margin, isRTL() );
-		// eslint-disable-next-line no-unused-expressions
+
 		chartType === 'line' &&
 			drawLines( g, data, params, scales, formats, this.tooltip );
-		// eslint-disable-next-line no-unused-expressions
+
 		chartType === 'bar' &&
 			drawBars( g, data, params, scales, formats, this.tooltip );
 	}
@@ -299,6 +301,11 @@ D3Chart.propTypes = {
 	 * ARIA properties.
 	 */
 	mode: PropTypes.oneOf( [ 'item-comparison', 'time-comparison' ] ),
+	/**
+	 * A number formatting function, used instead of d3Format when `yFormat`, `yBelow1Format`
+	 * or `tooltipValueFormat` is a string.
+	 */
+	numberFormat: PropTypes.func,
 	/**
 	 * A datetime formatting string or overriding function to format the screen reader labels.
 	 */

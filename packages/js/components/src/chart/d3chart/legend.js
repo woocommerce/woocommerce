@@ -58,6 +58,7 @@ class D3Legend extends Component {
 			interactive,
 			legendDirection,
 			legendValueFormat,
+			numberFormat,
 			instanceId,
 			totalLabel,
 		} = this.props;
@@ -122,7 +123,7 @@ class D3Legend extends Component {
 													'woocommerce'
 												),
 												selectionLimit
-										  )
+											)
 										: ''
 								}
 							>
@@ -142,7 +143,7 @@ class D3Legend extends Component {
 															keys,
 															colorScheme
 														)( row.key ),
-												  }
+													}
 												: null
 										}
 									/>
@@ -150,9 +151,10 @@ class D3Legend extends Component {
 										{ row.label }
 									</span>
 									<span className="woocommerce-legend__item-total">
-										{ getFormatter( legendValueFormat )(
-											row.total
-										) }
+										{ getFormatter(
+											legendValueFormat,
+											numberFormat
+										)( row.total ) }
 									</span>
 								</div>
 							</button>
@@ -205,6 +207,11 @@ D3Legend.propTypes = {
 		PropTypes.string,
 		PropTypes.func,
 	] ),
+	/**
+	 * A number formatting function, used instead of d3Format when `legendValueFormat`
+	 * is a string.
+	 */
+	numberFormat: PropTypes.func,
 	/**
 	 * Label to describe the legend items. It will be displayed in the legend of
 	 * comparison charts when there are many.

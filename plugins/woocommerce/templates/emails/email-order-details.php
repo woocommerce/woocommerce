@@ -12,7 +12,7 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates\Emails
- * @version 11.1.0
+ * @version 11.5.0
  */
 
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
@@ -112,7 +112,7 @@ if ( $order_details_heading || $display_order_number ) :
 endif;
 ?>
 
-<div style="margin-bottom: <?php echo $email_improvements_enabled ? '24px' : '40px'; ?>;">
+<div class="<?php echo $display_section_divider ? 'has-section-dividers' : ''; ?>" style="margin-bottom: <?php echo $email_improvements_enabled ? '24px' : '40px'; ?>;">
 	<table class="td font-family <?php echo esc_attr( $order_table_class ); ?>" cellspacing="0" cellpadding="6" style="width: 100%;" border="1">
 		<?php if ( ! $block_email_editor_enabled ) : ?>
 		<thead>
@@ -140,7 +140,7 @@ endif;
 		</tbody>
 	</table>
 	<?php if ( $display_section_divider ) : ?>
-		<hr style="border: 0; border-top: 1px solid #1E1E1E; border-top-color: rgba(30, 30, 30, 0.2); margin: 20px 0;">
+		<hr class="email-section-divider" style="border: 0; border-top: 1px solid #1E1E1E; border-top-color: rgba(30, 30, 30, 0.2); margin: 20px 0;">
 	<?php endif; ?>
 	<table class="td font-family <?php echo esc_attr( $order_table_class ); ?>" cellspacing="0" cellpadding="6" style="width: 100%;" border="1">
 		<?php
@@ -152,9 +152,21 @@ endif;
 			foreach ( $item_totals as $total ) {
 				++$i;
 				$last_class = ( $i === $item_totals_count ) ? ' order-totals-last' : '';
-				// The shipping method name is already shown in the row header, so avoid duplicating it in the value cell.
 				if ( $email_improvements_enabled && 'shipping' === ( $total['type'] ?? '' ) && isset( $total['meta'] ) && $total['value'] === $total['meta'] ) {
-					$total['value'] = __( 'Free!', 'woocommerce' );
+					/**
+					 * Filters whether a zero cost shipping row shows 'Free!' in place of the repeated method name.
+					 *
+					 * Defaults to true only for Free Shipping. Other methods can cost nothing yet still use the
+					 * name to tell the customer something, such as 'Shipping TBD'.
+					 *
+					 * @since 11.2.0
+					 *
+					 * @param bool     $show_free_label Whether to replace the value with 'Free!'.
+					 * @param WC_Order $order           The order being emailed.
+					 */
+					if ( (bool) apply_filters( 'woocommerce_email_order_shipping_show_free_label', $order->has_shipping_method( 'free_shipping' ), $order ) ) {
+						$total['value'] = __( 'Free!', 'woocommerce' );
+					}
 				}
 				?>
 				<tr class="order-totals order-totals-<?php echo esc_attr( $total['type'] ?? 'unknown' ); ?><?php echo esc_attr( $last_class ); ?>">
@@ -183,7 +195,7 @@ endif;
 	</table>
 	<?php if ( $order->get_customer_note() && $email_improvements_enabled ) { ?>
 		<?php if ( $display_section_divider ) : ?>
-			<hr style="border: 0; border-top: 1px solid #1E1E1E; border-top-color: rgba(30, 30, 30, 0.2); margin: 20px 0;">
+			<hr class="email-section-divider" style="border: 0; border-top: 1px solid #1E1E1E; border-top-color: rgba(30, 30, 30, 0.2); margin: 20px 0;">
 		<?php endif; ?>
 		<table class="td font-family <?php echo esc_attr( $order_table_class ); ?>" cellspacing="0" cellpadding="6" style="width: 100%;" border="1" role="presentation">
 			<tr class="order-customer-note">

@@ -19,11 +19,14 @@ use Automattic\WooCommerce\Enums\TaxDisplayMode;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
 use Automattic\WooCommerce\Internal\Customers\SearchService as CustomersSearchService;
 use Automattic\WooCommerce\Internal\Orders\PaymentInfo;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
+use Automattic\WooCommerce\Internal\Tax\LineTaxCalculator;
 use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
+use Automattic\WooCommerce\Utilities\StringUtil;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -37,6 +40,28 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	use CogsAwareTrait;
 
 	/**
+	 * Whether set_coupon_discount_amounts() shares split lines' discounted tax between the coupons. True only while
+	 * recalculate_coupons() runs it after the line discounts are set.
+	 *
+	 * @var bool
+	 */
+	private $shares_split_line_taxes = false;
+
+	/**
+	 * Clone mode. A clone of an order keeps the meta IDs, so a cached copy does not insert its meta again.
+	 *
+	 * @var string
+	 */
+	protected $clone_mode = self::CLONE_MODE_CACHE;
+
+	/**
+	 * The exception that stopped the last save(), or null when the last save() wrote the order.
+	 *
+	 * @var Exception|null
+	 */
+	private $last_save_error = null;
+
+	/**
 	 * Order Data array. This is the core order data exposed in APIs since 3.0.0.
 	 *
 	 * Notes: cart_tax = cart_tax is the new name for the legacy 'order_tax'
@@ -46,20 +71,19 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @var array
 	 */
 	protected $data = array(
-		'parent_id'          => 0,
-		'status'             => '',
-		'currency'           => '',
-		'version'            => '',
-		'prices_include_tax' => false,
-		'date_created'       => null,
-		'date_modified'      => null,
-		'discount_total'     => 0,
-		'discount_tax'       => 0,
-		'shipping_total'     => 0,
-		'shipping_tax'       => 0,
-		'cart_tax'           => 0,
-		'total'              => 0,
-		'total_tax'          => 0,
+		'parent_id'      => 0,
+		'status'         => '',
+		'currency'       => '',
+		'version'        => '',
+		'date_created'   => null,
+		'date_modified'  => null,
+		'discount_total' => 0,
+		'discount_tax'   => 0,
+		'shipping_total' => 0,
+		'shipping_tax'   => 0,
+		'cart_tax'       => 0,
+		'total'          => 0,
+		'total_tax'      => 0,
 	);
 
 	/**
@@ -188,6 +212,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$this->data['cogs_total_value'] = 0;
 		}
 
+		$this->data['prices_include_tax'] = wc_prices_include_tax();
+
 		parent::__construct( $order );
 
 		if ( is_numeric( $order ) && $order > 0 ) {
@@ -208,15 +234,30 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * This method overwrites the base class's clone method to make it a no-op. In base class WC_Data, we are unsetting the meta_id to clone.
-	 * It seems like this was done to avoid conflicting the metadata when duplicating products. However, doing that does not seems necessary for orders.
-	 * In-fact, when we do that for orders, we lose the capability to clone orders with custom meta data by caching plugins. This is because, when we clone an order object for caching, it will clone the metadata without the ID. Unfortunately, when this cached object with nulled meta ID is retrieved, WC_Data will consider it as a new meta and will insert it as a new meta-data causing duplicates.
+	 * Clone the order.
 	 *
-	 * Eventually, we should move away from overwriting the __clone method in base class itself, since it's easily possible to still duplicate the product without having to hook into the __clone method.
+	 * Orders use cache mode. A cached copy keeps its meta IDs, so it does not insert its meta again on save.
+	 * Each copy gets its own meta, item, and date objects, so a change to one copy does not reach the others.
+	 *
+	 * Eventually, Core should stop unsetting meta IDs in WC_Data::__clone() for every subclass, and make
+	 * duplication an explicit operation. Duplicating an object does not need to hook into __clone().
 	 *
 	 * @since 7.6.0
 	 */
-	public function __clone() {}
+	public function __clone() {
+		parent::__clone();
+		foreach ( $this->items as $group => $items ) {
+			foreach ( $items as $key => $item ) {
+				$mode = $item->get_clone_mode();
+				$item->set_clone_mode( self::CLONE_MODE_CACHE );
+				$copy = clone $item;
+				$item->set_clone_mode( $mode );
+				$copy->set_order( $this );
+				$copy->set_clone_mode( $mode );
+				$this->items[ $group ][ $key ] = $copy;
+			}
+		}
+	}
 
 	/**
 	 * Get internal type.
@@ -275,6 +316,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			return $this->get_id();
 		}
 
+		$persisted             = false;
+		$this->last_save_error = null;
+
 		try {
 			/**
 			 * Trigger action before saving to the DB. Allows you to adjust object props before save.
@@ -292,6 +336,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 			$this->save_items();
 
+			$persisted = true;
+
 			/**
 			 * Trigger action after saving to the DB.
 			 *
@@ -301,6 +347,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			do_action( 'woocommerce_after_' . $this->object_type . '_object_save', $this, $this->data_store );
 
 		} catch ( Exception $e ) {
+			// A callback on the after-save action throwing doesn't mean the order wasn't saved.
+			if ( ! $persisted ) {
+				$this->last_save_error = $e;
+			}
+
 			$message_id = $this->get_id() ? $this->get_id() : __( '(no ID)', 'woocommerce' );
 			$this->handle_exception(
 				$e,
@@ -315,6 +366,33 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		return $this->get_id();
+	}
+
+	/**
+	 * Get the exception that stopped the last save(). save() logs that exception and does not throw it.
+	 *
+	 * @internal
+	 * @since 11.2.2
+	 * @return Exception|null The exception, or null when the last save() wrote the order.
+	 */
+	public function get_last_save_error(): ?Exception {
+		return $this->last_save_error;
+	}
+
+	/**
+	 * Delete the order, set its ID to 0, and return result.
+	 *
+	 * @since 11.5.0 Returns false when the order has no ID, for example after a previous delete() call.
+	 *
+	 * @param  bool $force_delete Should the order be deleted permanently.
+	 * @return bool result
+	 */
+	public function delete( $force_delete = false ) {
+		if ( ! $this->get_id() ) {
+			return false;
+		}
+
+		return parent::delete( $force_delete );
 	}
 
 	/**
@@ -350,7 +428,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$data_store = $this->data_store;
 
 		if ( $data_store->has_callable( 'delete_items_by_ids' ) ) {
-			// @phpstan-ignore-next-line -- Optional data store method checked above.
 			$data_store->delete_items_by_ids( $this, $item_ids );
 		} else {
 			// Custom data stores may not support bulk deletion by IDs, so delete the snapshotted items individually
@@ -428,7 +505,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$data_store = $this->data_store;
 
 		if ( $data_store->has_callable( 'get_item_ids' ) ) {
-			// @phpstan-ignore-next-line -- Optional data store method checked above.
 			$item_ids = $data_store->get_item_ids( $this, $type );
 
 			return array_values(
@@ -816,6 +892,18 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Whether the order can have a status.
+	 *
+	 * @since 11.3.0
+	 *
+	 * @param string $status Status slug, with or without the `wc-` prefix.
+	 * @return bool
+	 */
+	public function is_valid_status( string $status ): bool {
+		return in_array( 'wc-' . OrderUtil::remove_status_prefix( $status ), $this->get_valid_statuses(), true );
+	}
+
+	/**
 	 * Get user ID. Used by orders, not other order types like refunds.
 	 *
 	 * @param  string $context View or edit context.
@@ -915,9 +1003,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$new_status = OrderStatus::PENDING;
 			}
 
-			// If the old status is set but unknown (e.g. draft) assume its pending for action usage.
+			// If the status is changing from auto-draft or an unknown status (e.g. draft), assume it was pending for action usage.
 			if (
 				$old_status
+				&& $old_status !== $new_status
 				&& (
 					OrderStatus::AUTO_DRAFT === $old_status
 					|| (
@@ -1126,8 +1215,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		if ( null !== $type && ! is_string( $type ) ) {
 			wc_doing_it_wrong(
 				__METHOD__,
-				/* translators: %s: PHP type that was passed instead of a string. */
-				sprintf( esc_html__( 'remove_order_items() expects a string item type or null; received %s.', 'woocommerce' ), esc_html( gettype( $type ) ) ),
+				sprintf( esc_html( 'remove_order_items() expects a string item type or null; received %s.' ), esc_html( gettype( $type ) ) ),
 				'11.0.0'
 			);
 			return;
@@ -1260,17 +1348,25 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Mappings of order item types to groups.
+	 * The order item types of Core, mapped to their groups. Extensions add types with the woocommerce_order_type_to_group filter.
 	 *
-	 * @var array
+	 * @since 11.5.0
+	 * @var array<string, string>
 	 */
-	protected array $item_types_to_group = array(
+	public const CORE_ITEM_TYPES_TO_GROUP = array(
 		'line_item' => 'line_items',
 		'tax'       => 'tax_lines',
 		'shipping'  => 'shipping_lines',
 		'fee'       => 'fee_lines',
 		'coupon'    => 'coupon_lines',
 	);
+
+	/**
+	 * Mappings of order item types to groups.
+	 *
+	 * @var array
+	 */
+	protected array $item_types_to_group = self::CORE_ITEM_TYPES_TO_GROUP;
 
 	/**
 	 * Return an array of items/products within this order.
@@ -1415,8 +1511,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * Get an order item object, based on its type.
 	 *
 	 * @since  3.0.0
-	 * @param  int  $item_id ID of item to get.
-	 * @param  bool $load_from_db Prior to 3.2 this item was loaded direct from WC_Order_Factory, not this object. This param is here for backwards compatibility with that. If false, uses the local items variable instead.
+	 * @param  int|string $item_id ID of item to get, or the temporary key of an unsaved item when $load_from_db is false.
+	 * @param  bool       $load_from_db Prior to 3.2 this item was loaded direct from WC_Order_Factory, not this object. This param is here for backwards compatibility with that. If false, uses the local items variable instead.
 	 * @return WC_Order_Item|false
 	 */
 	public function get_item( $item_id, $load_from_db = true ) {
@@ -1468,9 +1564,25 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Get the key an item is stored under in this order's items list.
+	 *
+	 * Unsaved items are stored under a temporary key such as 'new:fee_lines0' rather than their ID.
+	 * Falls back to the item ID when the item isn't in the list, e.g. a filtered copy of a saved item.
+	 *
+	 * @param WC_Order_Item $item Order item.
+	 * @return int|string
+	 */
+	private function get_stored_item_key( $item ) {
+		$items_key = $this->get_items_key( $item );
+		$item_key  = $items_key && isset( $this->items[ $items_key ] ) ? array_search( $item, $this->items[ $items_key ], true ) : false;
+
+		return false === $item_key ? $item->get_id() : $item_key;
+	}
+
+	/**
 	 * Remove item from the order.
 	 *
-	 * @param int $item_id Item ID to delete.
+	 * @param int|string $item_id Item ID, or the temporary key of an unsaved item, to delete.
 	 * @return false|void
 	 */
 	public function remove_item( $item_id ) {
@@ -1481,9 +1593,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			return false;
 		}
 
+		if ( ( $this->items[ $items_key ][ $item_id ] ?? null ) !== $item ) {
+			$item_id = $this->get_stored_item_key( $item );
+		}
+
 		// Unset and remove later.
 		$this->items_to_delete[] = $item;
-		unset( $this->items[ $items_key ][ $item->get_id() ] );
+		unset( $this->items[ $items_key ][ $item_id ] );
 	}
 
 	/**
@@ -1572,7 +1688,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 						$user_ids_and_emails = $this->get_billing_and_current_user_ids_and_aliases( $billing_email );
 					}
 
-					$held_key_for_user = $this->hold_coupon_for_users( $coupon, $user_ids_and_emails, $user_alias );
+					$coupon_data_store = $coupon->get_data_store();
+					$coupon_aliases    = $user_ids_and_emails;
+					if ( $coupon_data_store instanceof WC_Data_Store && $coupon_data_store->has_callable( 'add_recorded_user_ids_to_aliases' ) ) {
+						$coupon_aliases = $coupon_data_store->add_recorded_user_ids_to_aliases( $coupon, $user_ids_and_emails );
+					}
+					$held_key_for_user = $this->hold_coupon_for_users( $coupon, $coupon_aliases, $user_alias );
 
 					if ( $held_key_for_user ) {
 						$held_keys_for_user[ $coupon->get_id() ] = $held_key_for_user;
@@ -1639,19 +1760,32 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	/**
 	 * Helper method to get all aliases and IDs for current user and provided billing email.
 	 *
+	 * A logged in customer's uses and holds are recorded under their user ID, so the list includes the current
+	 * user's ID and the ID of the account that owns each email.
+	 *
 	 * @param string $billing_email Billing email to look up for.
 	 *
 	 * @return array     Array of all aliases and IDs.
 	 * @throws Exception When validation fails.
 	 */
 	private function get_billing_and_current_user_ids_and_aliases( $billing_email ): array {
-		$emails = array( $billing_email );
+		$emails   = array( $billing_email );
+		$user_ids = array();
 		if ( get_current_user_id() ) {
-			$emails[] = wp_get_current_user()->user_email;
+			$emails[]   = wp_get_current_user()->user_email;
+			$user_ids[] = get_current_user_id();
 		}
 		$emails   = array_unique( array_map( 'strtolower', array_map( 'sanitize_email', $emails ) ) );
-		$user_ids = wc_get_container()->get( CustomersSearchService::class )->find_user_ids_by_billing_email_for_coupons_usage_lookup( $emails );
-		return array_merge( $user_ids, $emails );
+		$user_ids = array_merge( $user_ids, wc_get_container()->get( CustomersSearchService::class )->find_user_ids_by_billing_email_for_coupons_usage_lookup( $emails ) );
+
+		foreach ( array_filter( $emails ) as $email ) {
+			$user = get_user_by( 'email', $email );
+			if ( $user ) {
+				$user_ids[] = $user->ID;
+			}
+		}
+
+		return array_merge( array_unique( array_map( 'intval', $user_ids ) ), $emails );
 	}
 
 	/**
@@ -1700,7 +1834,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$data_store = $coupon->get_data_store();
 
 		// Check specific for guest checkouts here as well since WC_Cart handles that separately in check_customer_coupons.
-		if ( $data_store && 0 === $this->get_customer_id() ) {
+		// Order types without a customer ID are treated as guests.
+		$customer_id = is_callable( array( $this, 'get_customer_id' ) ) ? $this->get_customer_id() : 0;
+		if ( $data_store && 0 === $customer_id && is_callable( array( $this, 'get_billing_email' ) ) ) {
 			$usage_count = $data_store->get_usage_by_email( $coupon, $this->get_billing_email() );
 			if ( 0 < $coupon->get_usage_limit_per_user() && $usage_count >= $coupon->get_usage_limit_per_user() ) {
 				return new WP_Error(
@@ -1724,6 +1860,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		do_action( 'woocommerce_order_applied_coupon', $coupon, $this );
 
 		$this->set_coupon_discount_amounts( $discounts );
+		/**
+		 * Data store wrapper.
+		 *
+		 * @var WC_Data_Store $order_data_store
+		 */
+		$order_data_store = $this->get_data_store();
+		// Read before the save: when the save itself records the usage, the status hook has already counted this coupon.
+		$recorded_before_save = $order_data_store->has_callable( 'get_recorded_coupon_usage_counts' ) && $order_data_store->get_recorded_coupon_usage_counts( $this );
+
 		$this->save();
 
 		// Recalculate totals and taxes.
@@ -1732,13 +1877,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		// Record usage so counts and validation is correct.
 		$used_by = $this->get_user_id();
 
-		if ( ! $used_by ) {
+		if ( ! $used_by && is_callable( array( $this, 'get_billing_email' ) ) ) {
 			$used_by = $this->get_billing_email();
 		}
 
-		$order_data_store = $this->get_data_store();
-		if ( $order_data_store->get_recorded_coupon_usage_counts( $this ) ) {
-			$coupon->increase_usage_count( $used_by );
+		if ( $recorded_before_save && $order_data_store->has_callable( 'get_recorded_coupon_usage_counts' ) && $order_data_store->get_recorded_coupon_usage_counts( $this ) ) {
+			$coupon->increase_usage_count( $used_by, $this instanceof WC_Order ? $this : null );
+			if ( $coupon->get_id() ) {
+				$this->save_coupon_usage_identities( array( $coupon->get_id() => $used_by ) + $this->get_coupon_usage_identities() );
+			}
 		}
 
 		wc_update_coupon_usage_counts( $this->get_id() );
@@ -1865,13 +2012,31 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function remove_coupon( $code ) {
 		$coupons = $this->get_items( 'coupon' );
+		/**
+		 * Data store wrapper.
+		 *
+		 * @var WC_Data_Store $order_data_store
+		 */
+		$order_data_store = $this->get_data_store();
+		$has_recorded     = $order_data_store->has_callable( 'get_recorded_coupon_usage_counts' ) && $order_data_store->get_recorded_coupon_usage_counts( $this );
+
+		$used_by = $this->get_user_id();
+		if ( ! $used_by && is_callable( array( $this, 'get_billing_email' ) ) ) {
+			$used_by = $this->get_billing_email();
+		}
 
 		// Remove the coupon line.
-		foreach ( $coupons as $item_id => $coupon ) {
+		foreach ( $coupons as $coupon ) {
 			if ( wc_is_same_coupon( $coupon->get_code(), $code ) ) {
-				$this->remove_item( $item_id );
+				$item_key    = $this->get_stored_item_key( $coupon );
+				$stored_item = $this->get_item( $item_key, false );
+				$this->remove_item( $item_key );
 				$coupon_object = new WC_Coupon( $code );
-				$coupon_object->decrease_usage_count( $this->get_user_id() );
+
+				if ( $has_recorded ) {
+					$this->release_removed_coupon_usage( $stored_item, $coupon_object, $used_by );
+				}
+
 				$this->recalculate_coupons();
 
 				/**
@@ -1892,6 +2057,126 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Delete the line of a removed coupon whose use the order counted, and give the use back if this call deleted it.
+	 *
+	 * @param WC_Order_Item|false $stored_item   Removed coupon line, as stored in this order.
+	 * @param WC_Coupon           $coupon_object Removed coupon.
+	 * @param int|string          $used_by       User ID or billing email to use when no identity was stored.
+	 */
+	private function release_removed_coupon_usage( $stored_item, WC_Coupon $coupon_object, $used_by ): void {
+		// Read before the line is deleted: a cancellation running meanwhile deletes the identities.
+		$identities     = $this->get_coupon_usage_identities();
+		$gives_use_back = $this->delete_counted_coupon_line( $stored_item );
+
+		// Null: another call deleted the line, or the delete failed and the use stays counted. Either way the counted flag is left alone.
+		if ( null !== $gives_use_back ) {
+			$this->clear_recorded_coupon_usage_without_coupons();
+		}
+
+		if ( $gives_use_back ) {
+			$coupon_object->decrease_usage_count( $identities[ $coupon_object->get_id() ] ?? $used_by );
+			unset( $identities[ $coupon_object->get_id() ] );
+			$this->save_coupon_usage_identities( $identities );
+		}
+	}
+
+	/**
+	 * Delete the coupon line of an order that counted its use, and tell whether this call should give the use back.
+	 *
+	 * Only the call that deleted the line gives the use back, and only while the stored order is still counted, so
+	 * parallel removals and a parallel cancellation give it back at most once.
+	 * If a cancellation, or a removal that empties the order, runs at the same moment, both can skip it and the count stays one too high.
+	 *
+	 * @param WC_Order_Item|false $stored_item Removed coupon line, as stored in this order.
+	 * @return bool|null True if this call should give the coupon's use back, false if not, null if another call deleted the line or the delete failed.
+	 */
+	private function delete_counted_coupon_line( $stored_item ): ?bool {
+		if ( ! $stored_item instanceof WC_Order_Item_Coupon || ! $stored_item->get_id() ) {
+			return true;
+		}
+
+		/**
+		 * Data store wrapper.
+		 *
+		 * @var WC_Data_Store $item_data_store
+		 */
+		$item_data_store = $stored_item->get_data_store();
+		$deleted         = $item_data_store->delete( $stored_item );
+		if ( false === $deleted ) {
+			// A database error. The delete that remove_item() queued runs again on save.
+			return null;
+		}
+
+		// The row is gone, so the delete that remove_item() queued for save() must not run again.
+		$stored_item->set_id( 0 );
+
+		// No row deleted: another call deleted the line first. Item data stores that return nothing (custom or
+		// overridden) cannot report it, so only the counted check below applies to them.
+		if ( null !== $deleted && ! $deleted ) {
+			return null;
+		}
+
+		/**
+		 * Data store wrapper.
+		 *
+		 * @var WC_Data_Store $order_data_store
+		 */
+		$order_data_store = $this->get_data_store();
+		if ( ! $order_data_store->has_callable( 'get_stored_recorded_coupon_usage_counts' ) ) {
+			return true;
+		}
+
+		return $order_data_store->get_stored_recorded_coupon_usage_counts( $this );
+	}
+
+	/**
+	 * Clear the counted flag when the order has no coupon left.
+	 */
+	private function clear_recorded_coupon_usage_without_coupons(): void {
+		$remaining_codes = array_filter( $this->get_coupon_codes(), fn( $remaining_code ) => ! StringUtil::is_null_or_whitespace( $remaining_code ) );
+		if ( ! $remaining_codes ) {
+			// Mirror the stored flag into this instance so clearing it is tracked as a change and saved.
+			$this->set_recorded_coupon_usage_counts( true );
+			$this->set_recorded_coupon_usage_counts( false );
+		}
+	}
+
+	/**
+	 * Get the identity each coupon was counted under, keyed by coupon ID.
+	 *
+	 * Reads and writes go through a fresh order instance, like wc_update_coupon_usage_counts(), so this
+	 * instance never holds a stale copy of the key.
+	 *
+	 * @return array
+	 */
+	private function get_coupon_usage_identities() {
+		$order      = wc_get_order( $this->get_id() );
+		$identities = $order ? $order->get_meta( '_coupon_usage_identities' ) : array();
+
+		return is_array( $identities ) ? $identities : array();
+	}
+
+	/**
+	 * Store the identity each coupon was counted under, or clear it when there are none.
+	 *
+	 * @param array $identities Identities keyed by coupon ID.
+	 * @return void
+	 */
+	private function save_coupon_usage_identities( array $identities ) {
+		$order = wc_get_order( $this->get_id() );
+		if ( ! $order ) {
+			return;
+		}
+
+		if ( $identities ) {
+			$order->update_meta_data( '_coupon_usage_identities', $identities );
+		} else {
+			$order->delete_meta_data( '_coupon_usage_identities' );
+		}
+		$order->save_meta_data();
+	}
+
+	/**
 	 * Apply all coupons in this order again to all line items.
 	 * This method is public since WooCommerce 3.8.0.
 	 *
@@ -1903,6 +2188,17 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		foreach ( $this->get_items() as $item ) {
 			$item->set_total( $item->get_subtotal() );
 			$item->set_total_tax( $item->get_subtotal_tax() );
+
+			// A line split from its entered price also resets its taxes by rate, so a removed coupon leaves no discount.
+			if ( $item instanceof WC_Order_Item_Product && $item->meta_exists( EnteredLinePrice::META_KEY ) ) {
+				$taxes = $item->get_taxes();
+				$item->set_taxes(
+					array(
+						'subtotal' => $taxes['subtotal'],
+						'total'    => $taxes['subtotal'],
+					)
+				);
+			}
 		}
 
 		$discounts = new WC_Discounts( $this );
@@ -1947,8 +2243,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 
-		$this->set_coupon_discount_amounts( $discounts );
+		// Line discounts first: a line split from its entered price gets its discounted tax there, which the coupons share.
 		$this->set_item_discount_amounts( $discounts );
+		$this->shares_split_line_taxes = true;
+
+		try {
+			$this->set_coupon_discount_amounts( $discounts );
+		} finally {
+			$this->shares_split_line_taxes = false;
+		}
 
 		// Recalculate totals and taxes.
 		$this->calculate_totals( true );
@@ -1992,15 +2295,24 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	protected function set_item_discount_amounts( $discounts ) {
 		$item_discounts = $discounts->get_discounts_by_item();
-		$tax_location   = $this->get_tax_location();
-		$tax_location   = array( $tax_location['country'], $tax_location['state'], $tax_location['postcode'], $tax_location['city'] );
+		$is_vat_exempt  = $this->is_vat_exempt();
+
+		$tax_location = $this->get_tax_location();
+		$tax_location = array( $tax_location['country'], $tax_location['state'], $tax_location['postcode'], $tax_location['city'] );
+
+		$entered = wc_get_container()->get( EnteredLinePrice::class );
 
 		if ( $item_discounts ) {
 			foreach ( $item_discounts as $item_id => $amount ) {
 				$item = $this->get_item( $item_id, false );
 
+				if ( $item instanceof WC_Order_Item_Product && $item->meta_exists( EnteredLinePrice::META_KEY )
+					&& $entered->apply_discount( $item, (float) $amount, $this->get_tax_rates( $item->get_tax_class(), $tax_location ), $is_vat_exempt ) ) {
+					continue;
+				}
+
 				// If the prices include tax, discounts should be taken off the tax inclusive prices like in the cart.
-				if ( $this->get_prices_include_tax() && wc_tax_enabled() && ProductTaxStatus::TAXABLE === $item->get_tax_status() ) {
+				if ( ! $is_vat_exempt && $this->get_prices_include_tax() && wc_tax_enabled() && ProductTaxStatus::TAXABLE === $item->get_tax_status() ) {
 					$taxes = WC_Tax::calc_tax( $amount, $this->get_tax_rates( $item->get_tax_class(), $tax_location ), true );
 
 					// Use unrounded taxes so totals will be re-calculated accurately, like in cart.
@@ -2024,30 +2336,39 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$coupon_code_to_id = wc_list_pluck( $coupons, 'get_id', 'get_code' );
 		$all_discounts     = $discounts->get_discounts();
 		$coupon_discounts  = $discounts->get_discounts_by_coupon();
-		$tax_location      = $this->get_tax_location();
-		$tax_location      = array(
+		$is_vat_exempt     = $this->is_vat_exempt();
+
+		$tax_location = $this->get_tax_location();
+		$tax_location = array(
 			$tax_location['country'],
 			$tax_location['state'],
 			$tax_location['postcode'],
 			$tax_location['city'],
 		);
 
+		$split_taxes = $this->get_split_line_discount_taxes( $all_discounts );
+
 		if ( $coupon_discounts ) {
 			foreach ( $coupon_discounts as $coupon_code => $amount ) {
-				$item_id = isset( $coupon_code_to_id[ $coupon_code ] ) ? $coupon_code_to_id[ $coupon_code ] : 0;
+				// Reuse a coupon line that has no ID yet, so recalculating doesn't add a second line.
+				$item_id       = isset( $coupon_code_to_id[ $coupon_code ] ) ? $coupon_code_to_id[ $coupon_code ] : 0;
+				$unsaved_item  = $item_id ? null : $this->get_unsaved_coupon_item( $coupon_code );
+				$reuse_unsaved = null !== $unsaved_item;
 
-				if ( ! $item_id ) {
-					$coupon_item = new WC_Order_Item_Coupon();
-					$coupon_item->set_code( $coupon_code );
-
-					// Add coupon data.
-					$coupon_id = wc_get_coupon_id_by_code( $coupon_code );
-					$coupon    = new WC_Coupon( $coupon_id );
-
-					$coupon_info = $coupon->get_short_info();
-					$coupon_item->add_meta_data( 'coupon_info', $coupon_info );
-				} else {
+				if ( $item_id ) {
 					$coupon_item = $this->get_item( $item_id, false );
+				} else {
+					$coupon_item = $unsaved_item;
+					if ( ! $coupon_item ) {
+						$coupon_item = new WC_Order_Item_Coupon();
+						$coupon_item->set_code( $coupon_code );
+					}
+
+					// Store the coupon definition so recalculation still works if the coupon is deleted later.
+					if ( ! $coupon_item->meta_exists( 'coupon_info' ) && ! $coupon_item->meta_exists( 'coupon_data' ) ) {
+						$coupon = new WC_Coupon( wc_get_coupon_id_by_code( $coupon_code ) );
+						$coupon_item->add_meta_data( 'coupon_info', $coupon->get_short_info() );
+					}
 				}
 
 				$discount_tax = 0;
@@ -2056,13 +2377,17 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				foreach ( $all_discounts[ $coupon_code ] as $item_id => $item_discount_amount ) {
 					$item = $this->get_item( $item_id, false );
 
-					if ( ProductTaxStatus::TAXABLE !== $item->get_tax_status() || ! wc_tax_enabled() ) {
+					if ( $is_vat_exempt || ProductTaxStatus::TAXABLE !== $item->get_tax_status() || ! wc_tax_enabled() ) {
 						continue;
 					}
 
-					$taxes = array_sum( WC_Tax::calc_tax( $item_discount_amount, $this->get_tax_rates( $item->get_tax_class(), $tax_location ), $this->get_prices_include_tax() ) );
-					if ( 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
-						$taxes = wc_round_tax_total( $taxes );
+					if ( isset( $split_taxes[ $item_id ][ $coupon_code ] ) ) {
+						$taxes = $split_taxes[ $item_id ][ $coupon_code ];
+					} else {
+						$taxes = array_sum( WC_Tax::calc_tax( $item_discount_amount, $this->get_tax_rates( $item->get_tax_class(), $tax_location ), $this->get_prices_include_tax() ) );
+						if ( 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
+							$taxes = wc_round_tax_total( $taxes );
+						}
 					}
 
 					$discount_tax += $taxes;
@@ -2075,9 +2400,69 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$coupon_item->set_discount( $amount );
 				$coupon_item->set_discount_tax( $discount_tax );
 
-				$this->add_item( $coupon_item );
+				if ( ! $reuse_unsaved ) {
+					$this->add_item( $coupon_item );
+				}
 			}
 		}
+	}
+
+	/**
+	 * Share the discounted tax of each line split from its entered price between the coupons that discount it.
+	 *
+	 * A line's discounted tax is its subtotal tax less its total tax. Each coupon gets a share in proportion to its
+	 * discount on the line, so the coupon lines add up to the line.
+	 *
+	 * @param array $all_discounts Discounts keyed by coupon code, then item ID.
+	 * @return array Discounted tax keyed by item ID, then coupon code.
+	 */
+	private function get_split_line_discount_taxes( array $all_discounts ): array {
+		if ( ! $this->shares_split_line_taxes || ! $this->get_prices_include_tax() || self::round_at_subtotal() ) {
+			return array();
+		}
+
+		$entered    = wc_get_container()->get( EnteredLinePrice::class );
+		$calculator = wc_get_container()->get( LineTaxCalculator::class );
+		$by_item    = array();
+		$shares     = array();
+		$unit       = 10 ** wc_get_price_decimals();
+
+		foreach ( $all_discounts as $coupon_code => $item_discounts ) {
+			foreach ( $item_discounts as $item_id => $amount ) {
+				$by_item[ $item_id ][ $coupon_code ] = (float) $amount;
+			}
+		}
+
+		foreach ( $by_item as $item_id => $weights ) {
+			$item = $this->get_item( $item_id, false );
+
+			if ( ! $item instanceof WC_Order_Item_Product || ! $entered->is_split_line( $item ) ) {
+				continue;
+			}
+
+			$taxes = $item->get_taxes( 'edit' );
+			$tax   = (int) round( ( NumberUtil::array_sum( $taxes['subtotal'] ?? array() ) - NumberUtil::array_sum( $taxes['total'] ?? array() ) ) * $unit );
+
+			$shares[ $item_id ] = array_map( fn( $share ) => $share / $unit, $calculator->share( $tax, $weights ) );
+		}
+
+		return $shares;
+	}
+
+	/**
+	 * Find the unsaved coupon item for a code. A coupon line has no ID until the order is saved.
+	 *
+	 * @param string $coupon_code Coupon code.
+	 * @return WC_Order_Item_Coupon|null
+	 */
+	private function get_unsaved_coupon_item( string $coupon_code ): ?WC_Order_Item_Coupon {
+		foreach ( $this->get_items( 'coupon' ) as $coupon_item ) {
+			if ( $coupon_item instanceof WC_Order_Item_Coupon && ! $coupon_item->get_id() && $coupon_item->get_code() === $coupon_code ) {
+				return $coupon_item;
+			}
+		}
+
+		return null;
 	}
 
 	/**
@@ -2086,17 +2471,20 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 *
 	 * @param  WC_Product $product Product object.
 	 * @param  int        $qty Quantity to add.
-	 * @param  array      $args Args for the added product.
+	 * @param  array      $args Args for the added product, including an optional tax location for its price.
 	 * @return int
 	 */
 	public function add_product( $product, $qty = 1, $args = array() ) {
+		$sets_amounts = isset( $args['subtotal'] ) || isset( $args['total'] ) || isset( $args['totals'] );
+
 		if ( $product ) {
 			$order = ArrayUtil::get_value_or_default( $args, 'order' );
 			$total = wc_get_price_excluding_tax(
 				$product,
 				array(
-					'qty'   => $qty,
-					'order' => $order,
+					'qty'          => $qty,
+					'order'        => $order,
+					'tax_location' => ArrayUtil::get_value_or_default( $args, 'tax_location' ),
 				)
 			);
 
@@ -2134,6 +2522,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$item = wc_get_container()->get( LegacyProxy::class )->get_instance_of( WC_Order_Item_Product::class );
 		$item->set_props( $args );
 		$item->set_backorder_meta();
+
+		// A line priced from the product is split from that price when the order's taxes are calculated.
+		if ( $product instanceof WC_Product && ! $sets_amounts ) {
+			wc_get_container()->get( EnteredLinePrice::class )->record_product_line( $item, $product, $this );
+		}
 		$item->set_order_id( $this->get_id() );
 		$item->save();
 		$this->add_item( $item );
@@ -2312,6 +2705,24 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Get the filtered VAT exemption for this order.
+	 *
+	 * @return bool Whether the order is exempt from VAT.
+	 */
+	private function is_vat_exempt(): bool {
+		/**
+		 * Filters whether the order is exempt from VAT.
+		 *
+		 * @since 3.3.0
+		 * @since 11.3.0 Also applied to discounts.
+		 *
+		 * @param bool              $is_vat_exempt Whether the order is exempt from VAT.
+		 * @param WC_Abstract_Order $order         Order instance.
+		 */
+		return (bool) apply_filters( 'woocommerce_order_is_vat_exempt', 'yes' === $this->get_meta( 'is_vat_exempt' ), $this );
+	}
+
+	/**
 	 * Calculate taxes for all line items and shipping, and store the totals and tax rows.
 	 *
 	 * If by default the taxes are based on the shipping address and the current order doesn't
@@ -2338,13 +2749,18 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 
-		$is_vat_exempt = apply_filters( 'woocommerce_order_is_vat_exempt', 'yes' === $this->get_meta( 'is_vat_exempt' ), $this );
+		$is_vat_exempt = $this->is_vat_exempt();
+		$entered       = wc_get_container()->get( EnteredLinePrice::class );
 
 		// Trigger tax recalculation for all items.
 		foreach ( $this->get_items( array( 'line_item', 'fee' ) ) as $item_id => $item ) {
 			if ( ! $is_vat_exempt ) {
 				$item->calculate_taxes( $calculate_tax_for );
-			} else {
+				continue;
+			}
+
+			// A line split from its entered price drops its taxes from that price, not from the price before tax.
+			if ( ! ( $item instanceof WC_Order_Item_Product && $entered->calculate_taxes( $item, $calculate_tax_for, true ) ) ) {
 				$item->set_taxes( false );
 			}
 		}
@@ -2414,7 +2830,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$tax_rate_id = $tax->get_rate_id();
 			// Remove taxes which no longer exist for cart/shipping.
 			if ( ( ! array_key_exists( $tax_rate_id, $cart_taxes ) && ! array_key_exists( $tax_rate_id, $shipping_taxes ) ) || in_array( $tax_rate_id, $saved_rate_ids, true ) ) {
-				$this->remove_item( $tax->get_id() );
+				$this->remove_item( $this->get_stored_item_key( $tax ) );
 				continue;
 			}
 
@@ -2510,22 +2926,29 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->set_shipping_total( $shipping_total );
 
 		// Sum fee costs.
-		foreach ( $this->get_fees() as $item ) {
-			$fee_total = (float) $item->get_total();
+		$fee_totals = array();
 
-			if ( 0 > $fee_total ) {
-				$max_discount = NumberUtil::round( $cart_total + $fees_total + $shipping_total, $price_decimals ) * -1;
-
-				if ( $fee_total < $max_discount && 0 > $max_discount ) {
-					$item->set_total( $max_discount );
-				}
-			}
-			$fees_total += (float) $item->get_total();
+		foreach ( $this->get_fees() as $fee ) {
+			$fee_totals[ spl_object_id( $fee ) ] = (float) $fee->get_total();
 		}
+
+		list( $fees_total ) = $this->cap_negative_fees( $cart_total, $shipping_total );
 
 		// Calculate taxes for items, shipping, discounts. Note; this also triggers save().
 		if ( $and_taxes ) {
 			$this->calculate_taxes();
+
+			// Lines split from their entered price can get new amounts before tax, so read the item totals again and cap
+			// negative fees against them, from the fees' totals before the first cap. If a fee changes, its taxes need
+			// calculating again.
+			$cart_subtotal = $this->get_cart_subtotal_for_order();
+			$cart_total    = (float) $this->get_cart_total_for_order();
+
+			list( $fees_total, $capped ) = $this->cap_negative_fees( $cart_total, $shipping_total, $fee_totals );
+
+			if ( $capped ) {
+				$this->calculate_taxes();
+			}
 		}
 
 		// Sum taxes again so we can work out how much tax was discounted. This uses original values, not those possibly rounded to 2dp.
@@ -2549,11 +2972,54 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$this->calculate_cogs_total_value();
 		}
 
+		/**
+		 * Fires after the order totals are calculated.
+		 *
+		 * @param bool              $and_taxes Whether the taxes were calculated too.
+		 * @param WC_Abstract_Order $order     Order object.
+		 * @since 3.3.0
+		 */
 		do_action( 'woocommerce_order_after_calculate_totals', $and_taxes, $this );
 
 		$this->save();
 
 		return $this->get_total();
+	}
+
+	/**
+	 * Cap negative fees so they don't take the order below zero, and add up the fees.
+	 *
+	 * @param float   $cart_total     Items total before tax.
+	 * @param float   $shipping_total Shipping total before tax.
+	 * @param float[] $fee_totals     Fee totals to cap from, keyed by spl_object_id(). Defaults to their current totals.
+	 * @return array The fees total, and whether a fee total changed.
+	 */
+	private function cap_negative_fees( float $cart_total, float $shipping_total, array $fee_totals = array() ): array {
+		$price_decimals = wc_get_price_decimals();
+		$fees_total     = 0;
+		$changed        = false;
+
+		foreach ( $this->get_fees() as $item ) {
+			$current   = (float) $item->get_total();
+			$fee_total = $fee_totals[ spl_object_id( $item ) ] ?? $current;
+
+			if ( 0 > $fee_total ) {
+				$max_discount = NumberUtil::round( $cart_total + $fees_total + $shipping_total, $price_decimals ) * -1;
+
+				if ( $fee_total < $max_discount && 0 > $max_discount ) {
+					$fee_total = $max_discount;
+				}
+			}
+
+			if ( $fee_total !== $current ) {
+				$item->set_total( $fee_total );
+				$changed = true;
+			}
+
+			$fees_total += (float) $item->get_total();
+		}
+
+		return array( $fees_total, $changed );
 	}
 
 	/**
@@ -2851,7 +3317,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return void
 	 */
 	protected function add_order_item_totals_discount_row( &$total_rows, $tax_display ) {
-		if ( $this->get_total_discount() > 0 ) {
+		if ( $this->get_total_discount( TaxDisplayMode::EXCLUSIVE === $tax_display ) > 0 ) {
 			$total_rows['discount'] = array(
 				'type'  => 'discount',
 				'label' => __( 'Discount:', 'woocommerce' ),

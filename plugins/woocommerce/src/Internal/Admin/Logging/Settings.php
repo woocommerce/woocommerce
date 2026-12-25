@@ -113,7 +113,7 @@ class Settings {
 				'type'     => 'checkbox',
 				'value'    => $this->logging_is_enabled() ? 'yes' : 'no',
 				'default'  => self::DEFAULTS['logging_enabled'] ? 'yes' : 'no',
-				'autoload' => false,
+				'autoload' => true,
 			),
 			'default_handler'       => array(),
 			'retention_period_days' => array(),
@@ -390,7 +390,7 @@ class Settings {
 			check_admin_referer( self::PREFIX . 'settings' );
 
 			if ( ! current_user_can( 'manage_woocommerce' ) ) {
-				wp_die( esc_html__( 'You do not have permission to manage logging settings.', 'woocommerce' ) );
+				wp_die( esc_html__( 'You do not have permission to manage logging settings.', 'woocommerce' ), 403 );
 			}
 
 			$settings = $this->get_settings_definitions();

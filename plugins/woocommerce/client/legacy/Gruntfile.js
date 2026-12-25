@@ -2,6 +2,28 @@ module.exports = function ( grunt ) {
 	'use strict';
 	var sass = require( 'sass' );
 
+	/**
+	 * Rename DOMPurify's Trusted Types policy so it does not collide with other
+	 * DOMPurify copies on the same page. Fails the build if the upstream line changes.
+	 *
+	 * @param {string} content The contents of DOMPurify's dist/purify.js.
+	 * @return {string} The contents with the policy renamed.
+	 */
+	function renameDompurifyPolicy( content ) {
+		var policyName = /(\bpolicyName\s*=\s*)(['"])dompurify\2/g;
+		var matches = content.match( policyName ) || [];
+
+		if ( matches.length !== 1 ) {
+			grunt.fail.fatal(
+				'Expected one Trusted Types policy name in dompurify/dist/purify.js, found ' +
+					matches.length +
+					'. Update renameDompurifyPolicy() in Gruntfile.js.'
+			);
+		}
+
+		return content.replace( policyName, '$1$2woocommerce-dompurify$2' );
+	}
+
 	grunt.initConfig( {
 		// Setting folder templates.
 		dirs: {
@@ -22,13 +44,14 @@ module.exports = function ( grunt ) {
 			options: {
 				configFile: '.stylelintrc',
 			},
-			all: [ '<%= dirs.css %>/*.scss', '!<%= dirs.css %>/select2.scss' ],
+			// select2.scss is excluded through `ignoreFiles` in .stylelintrc,
+			// so a direct stylelint run skips it too.
+			all: [ '<%= dirs.css %>/*.scss' ],
 		},
 
 		// Minify .js files.
 		uglify: {
 			options: {
-				ie8: true,
 				parse: {
 					strict: false,
 				},
@@ -195,6 +218,19 @@ module.exports = function ( grunt ) {
 					},
 				],
 			},
+			// Served as the `wc-dompurify` script. Built from the npm package so it stays on
+			// the version .syncpackrc pins for @woocommerce/sanitize.
+			dompurify: {
+				options: {
+					process: renameDompurifyPolicy,
+				},
+				files: [
+					{
+						src: 'node_modules/dompurify/dist/purify.js',
+						dest: '<%= dirs.jsDest %>/dompurify/purify.js',
+					},
+				],
+			},
 		},
 	} );
 
@@ -212,7 +248,12 @@ module.exports = function ( grunt ) {
 	// Register tasks.
 	grunt.registerTask( 'default', [ 'js', 'css' ] );
 
-	grunt.registerTask( 'js', [ 'copy:js', 'concat:js', 'uglify:js_assets' ] );
+	grunt.registerTask( 'js', [
+		'copy:js',
+		'copy:dompurify',
+		'concat:js',
+		'uglify:js_assets',
+	] );
 
 	grunt.registerTask( 'css', [
 		'sass',
@@ -289,6 +330,7 @@ module.exports = function ( grunt ) {
 					] )
 				);
 
+			runQueued( [ 'assets' ] );
 			grunt.log.writeln( 'Watching css/ and js/ for changes...' );
 		}
 	);

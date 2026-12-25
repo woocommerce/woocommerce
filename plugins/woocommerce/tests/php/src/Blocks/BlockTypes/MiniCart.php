@@ -3,8 +3,10 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Blocks\BlockTypes;
 
 use Automattic\WooCommerce\Blocks\BlockTypes\MiniCart as MiniCartBlock;
+use Automattic\WooCommerce\Blocks\Assets\AssetDataRegistry;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Blocks\Utils\BlockTemplateUtils;
+use Automattic\WooCommerce\Tests\Blocks\Helpers\BlockTypeRegistryTrait;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Tests\Blocks\Mocks\MiniCartMock;
@@ -14,7 +16,8 @@ use Automattic\WooCommerce\Tests\Blocks\Mocks\MiniCartMock;
  *
  * @since $VID:$
  */
-class MiniCart extends \WP_UnitTestCase {
+class MiniCart extends \WC_Unit_Test_Case {
+	use BlockTypeRegistryTrait;
 
 	/**
 	 * Mock instance of the MiniCart block.
@@ -22,13 +25,6 @@ class MiniCart extends \WP_UnitTestCase {
 	 * @var MiniCartMock
 	 */
 	protected $mock;
-
-	/**
-	 * The original block type registry entry for the MiniCart block.
-	 *
-	 * @var \WP_Block_Type
-	 */
-	protected $original_block_type;
 
 	/**
 	 * The upcoming template for the Mini-Cart block.
@@ -121,15 +117,7 @@ class MiniCart extends \WP_UnitTestCase {
 	public function setUp(): void {
 		parent::setUp();
 
-		$registry = \WP_Block_Type_Registry::get_instance();
-
-		$this->original_block_type = null;
-		if ( $registry->is_registered( 'woocommerce/mini-cart' ) ) {
-			$this->original_block_type = $registry->get_registered( 'woocommerce/mini-cart' );
-			$registry->unregister( 'woocommerce/mini-cart' );
-		}
-
-		$this->mock = new MiniCartMock();
+		$this->mock = $this->replace_block_type( 'woocommerce/mini-cart', static fn () => new MiniCartMock() );
 
 		$fixtures       = new FixtureData();
 		$this->products = array(
@@ -144,22 +132,16 @@ class MiniCart extends \WP_UnitTestCase {
 		);
 		WC()->cart->empty_cart();
 		add_filter( 'woocommerce_is_rest_api_request', '__return_false', 1 );
-	}
 
-	/**
-	 * Tear down test. Called after every test.
-	 * @return void
-	 */
-	public function tearDown(): void {
-		parent::tearDown();
-		WC()->cart->empty_cart();
-		remove_filter( 'woocommerce_is_rest_api_request', '__return_false', 1 );
-
-		$registry = \WP_Block_Type_Registry::get_instance();
-		$registry->unregister( 'woocommerce/mini-cart' );
-		if ( $this->original_block_type ) {
-			$registry->register( $this->original_block_type );
-		}
+		// Earlier tests leave WOOCOMMERCE_CART and WOOCOMMERCE_CHECKOUT defined for the rest of the process, so the real
+		// is_cart() and is_checkout() can never return false again here. Start each test on neither page;
+		// use_cart_or_checkout_page() switches a test back to the real checks.
+		$this->register_legacy_proxy_function_mocks(
+			array(
+				'is_cart'     => '__return_false',
+				'is_checkout' => '__return_false',
+			)
+		);
 	}
 
 	/**
@@ -372,6 +354,49 @@ class MiniCart extends \WP_UnitTestCase {
 	}
 
 	/**
+	 * Data provider for the displayStyle attribute.
+	 *
+	 * @return array<string, array{0: string, 1: bool, 2: bool, 3: bool}>
+	 */
+	public function provider_display_style(): array {
+		return array(
+			'default (no attribute)' => array( '', true, false, false ),
+			'icon_only'              => array( ',"displayStyle":"icon_only"', true, false, false ),
+			'text_only'              => array( ',"displayStyle":"text_only"', false, true, true ),
+			'icon_and_text'          => array( ',"displayStyle":"icon_and_text"', true, true, false ),
+			'invalid value'          => array( ',"displayStyle":"foo"', true, false, false ),
+		);
+	}
+
+	/**
+	 * @testdox Should render the icon and the "Cart" text label according to the displayStyle attribute.
+	 *
+	 * @dataProvider provider_display_style
+	 *
+	 * @param string $attrs          Serialized block attributes.
+	 * @param bool   $expects_icon   Whether the icon should be rendered.
+	 * @param bool   $expects_label  Whether the text label should be rendered.
+	 * @param bool   $expects_count  Whether the item count should be rendered as text.
+	 */
+	public function test_display_style_controls_icon_and_label( string $attrs, bool $expects_icon, bool $expects_label, bool $expects_count ): void {
+		$block  = parse_blocks( '<!-- wp:woocommerce/mini-cart {"productCountVisibility":"always"' . $attrs . '} /-->' );
+		$output = render_block( $block[0] );
+
+		$icon_processor = new \WP_HTML_Tag_Processor( $output );
+		$this->assertSame( $expects_icon, $icon_processor->next_tag( array( 'class_name' => 'wc-block-mini-cart__quantity-badge' ) ), 'Icon visibility should match the display style.' );
+
+		$label_processor = new \WP_HTML_Tag_Processor( $output );
+		$this->assertSame( $expects_label, $label_processor->next_tag( array( 'class_name' => 'wc-block-mini-cart__label' ) ), 'Text label visibility should match the display style.' );
+
+		$count_processor = new \WP_HTML_Tag_Processor( $output );
+		$this->assertSame( $expects_count, $count_processor->next_tag( array( 'class_name' => 'wc-block-mini-cart__label-count' ) ), 'The item count should be rendered as text only in the text-only display style.' );
+
+		$button_processor = new \WP_HTML_Tag_Processor( $output );
+		$button_processor->next_tag( array( 'class_name' => 'wc-block-mini-cart__button' ) );
+		$this->assertSame( 'state.buttonAriaLabel', $button_processor->get_attribute( 'data-wp-bind--aria-label' ), 'The button should keep its accessible name.' );
+	}
+
+	/**
 	 * Test that mini-cart does not render for logged-out users when coming soon mode is enabled for store pages only.
 	 *
 	 * @return void
@@ -389,10 +414,6 @@ class MiniCart extends \WP_UnitTestCase {
 
 		// Mini-cart should not render (empty output).
 		$this->assertEmpty( $output, 'Mini-cart should not render for logged-out users when store is in coming soon mode.' );
-
-		// Clean up.
-		update_option( 'woocommerce_coming_soon', 'no' );
-		update_option( 'woocommerce_store_pages_only', 'no' );
 	}
 
 	/**
@@ -417,8 +438,6 @@ class MiniCart extends \WP_UnitTestCase {
 
 		// Clean up.
 		wp_set_current_user( 0 );
-		update_option( 'woocommerce_coming_soon', 'no' );
-		update_option( 'woocommerce_store_pages_only', 'no' );
 	}
 
 	/**
@@ -513,9 +532,124 @@ class MiniCart extends \WP_UnitTestCase {
 
 		// Mini-cart should render (non-empty output) because the logic only checks for store pages coming soon.
 		$this->assertNotEmpty( $output, 'Mini-cart should render when site-wide coming soon is enabled but not store pages only.' );
+	}
 
-		// Clean up.
-		update_option( 'woocommerce_coming_soon', 'no' );
-		update_option( 'woocommerce_store_pages_only', 'no' );
+	/**
+	 * @testdox Should not enqueue the view script module when rendered on the cart or checkout page.
+	 *
+	 * @testWith [ "is_cart" ]
+	 *           [ "is_checkout" ]
+	 *
+	 * @param string $page_check The conditional function for the page: is_cart or is_checkout.
+	 */
+	public function test_view_script_module_is_not_enqueued_on_cart_and_checkout_pages( string $page_check ): void {
+		wp_dequeue_script_module( 'woocommerce/mini-cart' );
+		$this->use_cart_or_checkout_page( $page_check );
+
+		$block = parse_blocks( '<!-- wp:woocommerce/mini-cart /-->' );
+		render_block( $block[0] );
+
+		$this->assertNotContains( 'woocommerce/mini-cart', $this->get_enqueued_script_module_ids(), 'View script module should not be enqueued on the cart and checkout pages.' );
+	}
+
+	/**
+	 * @testdox Should not declare a view script module so WordPress never enqueues it automatically.
+	 */
+	public function test_view_script_module_is_not_declared_on_the_block_type(): void {
+		$block_type = \WP_Block_Type_Registry::get_instance()->get_registered( 'woocommerce/mini-cart' );
+
+		$this->assertSame( array(), $block_type->view_script_module_ids, 'The view script module must only be enqueued explicitly from render().' );
+	}
+
+	/**
+	 * @testdox Should refresh the cart through the woocommerce store's refreshCart action on cart events.
+	 */
+	public function test_cart_events_call_the_refresh_cart_action(): void {
+		$output = $this->render_mini_cart_block();
+
+		$this->assertStringContainsString( 'data-wp-on-document--wc-blocks_added_to_cart="woocommerce::actions.refreshCart"', $output );
+		$this->assertStringContainsString( 'data-wp-on-document--wc-blocks_removed_from_cart="woocommerce::actions.refreshCart"', $output );
+	}
+
+	/**
+	 * @testdox Should keep the closed drawer out of the tab order and the accessibility tree.
+	 */
+	public function test_closed_drawer_is_inert_and_hidden(): void {
+		$this->render_mini_cart_block();
+
+		$this->assertSame( 10, has_action( 'wp_footer', array( $this->mock, 'render_mini_cart_overlay' ) ), 'The overlay should be printed in the footer.' );
+
+		ob_start();
+		$this->mock->render_mini_cart_overlay();
+		$processor = new \WP_HTML_Tag_Processor( (string) ob_get_clean() );
+
+		$this->assertTrue( $processor->next_tag( array( 'class_name' => 'wc-block-mini-cart__drawer' ) ), 'The drawer should be rendered.' );
+		$this->assertTrue( $processor->get_attribute( 'inert' ), 'The closed drawer should be inert so its contents are not focusable.' );
+		$this->assertSame( 'true', $processor->get_attribute( 'aria-hidden' ), 'The closed drawer should be hidden from assistive technologies.' );
+	}
+
+	/**
+	 * @testdox Should not print the drawer overlay in the footer on the cart or checkout page.
+	 *
+	 * @testWith [ "is_cart" ]
+	 *           [ "is_checkout" ]
+	 *
+	 * @param string $page_check The conditional function for the page: is_cart or is_checkout.
+	 */
+	public function test_overlay_is_not_printed_on_cart_and_checkout_pages( string $page_check ): void {
+		$this->use_cart_or_checkout_page( $page_check );
+		$asset_data_registry = $this->createMock( AssetDataRegistry::class );
+		$asset_data_registry->expects( $this->never() )->method( 'add' );
+		$this->mock = $this->replace_block_type( 'woocommerce/mini-cart', static fn () => new MiniCartMock( $asset_data_registry ) );
+
+		$output = $this->render_mini_cart_block();
+
+		$this->assertFalse( has_action( 'wp_footer', array( $this->mock, 'render_mini_cart_overlay' ) ), 'The overlay should not be printed on the cart and checkout pages.' );
+		$this->assert_hidden_mini_cart_markup( $output );
+	}
+
+	/**
+	 * Assert the markup is the hidden, disabled Mini-Cart button rendered on the cart and checkout pages.
+	 *
+	 * @param string $output Rendered block markup.
+	 */
+	private function assert_hidden_mini_cart_markup( string $output ): void {
+		$processor = new \WP_HTML_Tag_Processor( $output );
+
+		$this->assertTrue( $processor->next_tag( array( 'class_name' => 'wc-block-mini-cart' ) ), 'The Mini-Cart wrapper should be rendered.' );
+		$this->assertStringContainsString( 'visibility:hidden', (string) $processor->get_attribute( 'style' ), 'The Mini-Cart should be hidden on the cart and checkout pages.' );
+		$this->assertTrue( $processor->next_tag( array( 'class_name' => 'wc-block-mini-cart__button' ) ), 'The Mini-Cart button should be rendered.' );
+		$this->assertTrue( $processor->get_attribute( 'disabled' ), 'The Mini-Cart button should be disabled on the cart and checkout pages.' );
+	}
+
+	/**
+	 * Put the current test on the cart or checkout page.
+	 *
+	 * Replaces the setUp() stub with the real page check and turns it on through its public filter.
+	 *
+	 * @param string $page_check The conditional function for the page: is_cart or is_checkout.
+	 */
+	private function use_cart_or_checkout_page( string $page_check ): void {
+		$this->register_legacy_proxy_function_mocks( array( $page_check => $page_check ) );
+		add_filter( 'woocommerce_' . $page_check, '__return_true' );
+	}
+
+	/**
+	 * Render the Mini-Cart block.
+	 *
+	 * @return string Rendered block markup.
+	 */
+	private function render_mini_cart_block(): string {
+		$block = parse_blocks( '<!-- wp:woocommerce/mini-cart /-->' );
+		return render_block( $block[0] );
+	}
+
+	/**
+	 * Return the identifiers of the currently enqueued script modules.
+	 *
+	 * @return string[]
+	 */
+	private function get_enqueued_script_module_ids(): array {
+		return wp_script_modules()->get_queue();
 	}
 }

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Let AI assistants update settings, payment methods, shipping methods and tax rates through the WordPress abilities REST API.

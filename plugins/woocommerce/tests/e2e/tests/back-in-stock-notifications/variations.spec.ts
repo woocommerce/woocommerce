@@ -1,13 +1,15 @@
 /**
  * Internal dependencies
  */
-import { expect, request, tags } from '../../fixtures/fixtures';
+import { expect, request, tags, locks } from '../../fixtures/fixtures';
 import { ADMIN_STATE_PATH } from '../../playwright.config';
 import {
 	BIS_EMAIL_ELEMENTS,
 	BIS_EMAIL_LINKS,
+	BIS_FEATURE_OPTION,
 	bisEmailBody,
 	bisEmailSubject,
+	bisNotice,
 	bisFormLocator,
 	bisTargetProductInput,
 	escapeRegExp,
@@ -24,15 +26,28 @@ import {
 	triggerStockNotificationsBatch,
 	uniqueGuestEmail,
 } from '../../utils/back-in-stock-notifications';
+import { quotedPattern } from '../../utils/helpers';
+import { setOption } from '../../utils/options';
 
 test.describe(
 	'Back in Stock Notifications — variable products and variations',
-	{ tag: [ tags.SERVICES ] },
+	{
+		tag: [ tags.SKIP_ON_EXTERNAL_ENV ],
+		lock: [ locks.STOCK_NOTIFICATIONS, locks.EMAIL_FEATURE_FLAGS ],
+	},
 	() => {
 		test.use( { storageState: ADMIN_STATE_PATH } );
 
+		test.beforeAll( async ( { baseURL } ) => {
+			await setOption( request, baseURL!, BIS_FEATURE_OPTION, 'yes' );
+		} );
+
 		test.afterAll( async ( { baseURL } ) => {
-			await resetBISOptions( request, baseURL! );
+			try {
+				await resetBISOptions( request, baseURL! );
+			} finally {
+				await setOption( request, baseURL!, BIS_FEATURE_OPTION, 'no' );
+			}
 		} );
 
 		test.describe( 'Single opt-in', () => {
@@ -55,12 +70,7 @@ test.describe(
 
 				// Before a variation is picked the form is rendered but
 				// hidden, and still points at the parent product.
-				//
-				// Asserted on the `hidden` class rather than on visibility:
-				// that class is the contract `back-in-stock-form.js` drives,
-				// while whether it actually hides the form depends on the
-				// theme's stylesheet.
-				await expect( form ).toContainClass( 'hidden' );
+				await expect( form ).toBeHidden();
 				await expect( targetProduct ).toHaveValue(
 					String( variableProduct.id )
 				);
@@ -71,7 +81,7 @@ test.describe(
 					variableProduct.outOfStockVariation
 				);
 
-				await expect( form ).not.toContainClass( 'hidden' );
+				await expect( form ).toBeVisible();
 				await expect(
 					form.getByRole( 'button', { name: /Notify me/i } )
 				).toBeVisible();
@@ -88,7 +98,37 @@ test.describe(
 					variableProduct.inStockVariation!
 				);
 
-				await expect( form ).toContainClass( 'hidden' );
+				await expect( form ).toBeHidden();
+			} );
+
+			test( 'a logged-in shopper who joined a variation sees the notice when selecting it', async ( {
+				page,
+				variableProduct,
+			} ) => {
+				const { outOfStockVariation } = variableProduct;
+				await page.goto( variableProduct.permalink );
+				await selectVariation(
+					page,
+					variableProduct,
+					outOfStockVariation
+				);
+				await signUpOnProductPage( page );
+				// Let the sign-up finish before navigating away.
+				await expect(
+					page.getByText( /You have successfully signed up/ )
+				).toBeVisible();
+
+				await page.goto( variableProduct.permalink );
+				await selectVariation(
+					page,
+					variableProduct,
+					outOfStockVariation
+				);
+
+				await expect(
+					page.getByText( bisNotice.alreadyJoined )
+				).toBeVisible();
+				await expect( bisFormLocator( page ) ).toBeHidden();
 			} );
 
 			test( 'signing up for an out-of-stock variation confirms the variation by name', async ( {
@@ -122,11 +162,13 @@ test.describe(
 				await expect(
 					guestPage.getByText(
 						new RegExp(
-							`You have successfully signed up! You will be notified when "${ escapeRegExp(
-								variableProduct.name
-							) } [-–] ${ escapeRegExp(
-								outOfStockVariation.option
-							) }" is back in stock\\.`
+							`You have successfully signed up! You will be notified when ${ quotedPattern(
+								`${ escapeRegExp(
+									variableProduct.name
+								) } [-–] ${ escapeRegExp(
+									outOfStockVariation.option
+								) }`
+							) } is back in stock\\.`
 						)
 					)
 				).toBeVisible();

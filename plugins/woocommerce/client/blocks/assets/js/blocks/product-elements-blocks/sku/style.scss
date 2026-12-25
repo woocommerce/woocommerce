@@ -1,0 +1,20 @@
+.wc-block-components-product-sku {
+	display: block;
+	overflow-wrap: break-word;
+
+	&--hide-when-unavailable:has(> .sku:empty) {
+		display: none;
+	}
+
+	&__prefix {
+		color: var(--wp--preset--color--contrast-2);
+	}
+	&__suffix {
+		display: none;
+
+		.wc-block-components-product-sku.is-selected &,
+		&.has-content {
+			display: inline;
+		}
+	}
+}
