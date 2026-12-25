@@ -31,6 +31,13 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	private static $shared_order;
 
 	/**
+	 * $_SERVER as each test found it.
+	 *
+	 * @var array
+	 */
+	private $server;
+
+	/**
 	 * Build the shared order once; the base class restores product terms only after this runs.
 	 */
 	public static function wpSetUpBeforeClass(): void {
@@ -59,6 +66,7 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	 */
 	public function setUp(): void {
 		parent::setUp();
+		$this->server = $_SERVER;
 		update_option( 'woocommerce_feature_customer_review_request_enabled', 'yes' );
 		update_option( 'comment_moderation', '0' );
 		update_option( 'comment_max_links', 0 );
@@ -80,7 +88,8 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		try {
-			$_POST = array();
+			$_POST   = array();
+			$_SERVER = $this->server;
 			ItemEligibility::reset_cache();
 		} finally {
 			parent::tearDown();
@@ -280,24 +289,42 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A spoofed customer IP from a proxy header is reduced to IP characters on the review.
+	 * @testdox A review stores the submitter's IP address and browser, cleaned, and never the order's.
 	 */
-	public function test_spoofed_ip_is_reduced_to_ip_characters(): void {
-		$built   = $this->make_order( array( 'ip' => '1.2.3.4"><script>alert(1)</script>' ) );
+	public function test_review_stores_the_request_ip_and_browser(): void {
+		$built                      = $this->make_order( array( 'ip' => '203.0.113.7' ) );
+		$_SERVER['REMOTE_ADDR']     = '198.51.100.4"><script>';
+		$_SERVER['HTTP_USER_AGENT'] = 'Review browser <script>alert(1)</script>' . str_repeat( 'A', 400 );
+
 		$comment = $this->submit_single_review( $built, 'Nice.' );
 
+		$this->assertStringStartsWith( '198.51.100.4', $comment->comment_author_IP );
 		$this->assertMatchesRegularExpression( '/^[0-9a-fA-F:., ]*$/', $comment->comment_author_IP );
+		$this->assertStringStartsWith( 'Review browser', $comment->comment_agent );
+		$this->assertLessThanOrEqual( 254, strlen( $comment->comment_agent ) );
 	}
 
 	/**
-	 * @testdox An oversized user agent with markup is truncated to the column limit.
+	 * @testdox An edited review is checked against the submitter's current details, and keeps the stored ones.
+	 * @testWith ["REMOTE_ADDR", "198.51.100.99"]
+	 *           ["HTTP_USER_AGENT", "Blocked browser"]
+	 *
+	 * @param string $field Server variable that changes before the edit.
+	 * @param string $value Its value during the edit, also set as a moderation key.
 	 */
-	public function test_user_agent_payload_is_truncated(): void {
-		$agent   = '<script>alert(1)</script>' . str_repeat( 'A', 400 );
-		$built   = $this->make_order( array( 'agent' => $agent ) );
-		$comment = $this->submit_single_review( $built, 'Nice.' );
+	public function test_edit_is_checked_against_the_request_details( string $field, string $value ): void {
+		$built                      = $this->make_order();
+		$_SERVER['REMOTE_ADDR']     = '198.51.100.4';
+		$_SERVER['HTTP_USER_AGENT'] = 'Review browser';
+		$this->submit_single_review( $built, 'Nice.' );
+		update_option( 'moderation_keys', $value );
+		$_SERVER[ $field ] = $value;
 
-		$this->assertLessThanOrEqual( 254, strlen( $comment->comment_agent ) );
+		$edited = $this->submit_single_review( $built, 'Nice, edited.' );
+
+		$this->assertSame( '0', $edited->comment_approved );
+		$this->assertSame( '198.51.100.4', $edited->comment_author_IP );
+		$this->assertSame( 'Review browser', $edited->comment_agent );
 	}
 
 	/**
@@ -575,18 +602,6 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 		$response = $this->submit( $built['order'], $rows );
 
 		$this->assertSame( array( 'ok', 'ok', 'ok' ), array_column( $response['data']['results'], 'status' ) );
-	}
-
-	/**
-	 * @testdox An order without a customer IP can be reviewed right after a new order note.
-	 */
-	public function test_order_without_ip_is_not_blocked_by_a_recent_order_note(): void {
-		$built = $this->make_order( array( 'ip' => '' ) );
-		$built['order']->add_order_note( 'A fresh note with an empty author IP.' );
-
-		$comment = $this->submit_single_review( $built, 'Nice.' );
-
-		$this->assertSame( 'review', $comment->comment_type );
 	}
 
 	/**

@@ -171,8 +171,6 @@ class SubmissionHandler {
 		$item_index   = $this->index_eligible_order_items( $order );
 		$author_name  = trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() );
 		$author_email = $order->get_billing_email();
-		$author_ip    = $order->get_customer_ip_address();
-		$author_agent = $order->get_customer_user_agent();
 
 		// Drop any per-request memoisation a prior caller may have populated,
 		// then preload the eligibility cache so the per-row decide() calls
@@ -310,8 +308,6 @@ class SubmissionHandler {
 				'comment_author'       => '' !== sanitize_text_field( $author_name ) ? $author_name : __( 'Anonymous', 'woocommerce' ),
 				'comment_author_email' => $author_email,
 				'comment_author_url'   => '',
-				'comment_author_IP'    => $author_ip,
-				'comment_agent'        => $author_agent,
 				'comment_content'      => $text,
 				'comment_type'         => 'review',
 				'user_id'              => $comment_user_id,
@@ -511,7 +507,7 @@ class SubmissionHandler {
 		add_filter( 'duplicate_comment_id', '__return_zero' );
 		// Keep the sanitized address as-is; core's chain would otherwise encode `&`.
 		add_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
-		// Rows are capped at one review per purchased item, and core's flood query matches order notes by IP.
+		// Rows are capped at one review per purchased item, so several at once are not a flood.
 		add_filter( 'wp_is_comment_flood', '__return_false', PHP_INT_MAX );
 
 		try {
