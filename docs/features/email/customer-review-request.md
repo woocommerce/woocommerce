@@ -21,7 +21,7 @@ When the feature is enabled, these pieces register their hooks:
 
 - **Scheduler** — on order completion, schedules the delayed email via Action Scheduler, and cancels it if the order later leaves the eligible set (cancelled, refunded, processing, on-hold, pending, failed, trashed, deleted). It also skips scheduling when nothing on the order is reviewable (see "Skip when nothing is reviewable" below).
 - **Endpoint** — routes `/review-order/{id}/?key={order_key}` to the WC-managed Review Order page and renders it through the `[woocommerce_review_order]` shortcode. Access requires a matching order key and an eligible status; for an order that has a customer id, a logged-in visitor must be that customer (guests, and anyone holding the key for a customer-less guest order, still pass).
-- **SubmissionHandler** — the AJAX endpoint that stores submitted reviews, one per `(product, variation)` slot, honoring the `comment_moderation` option and refusing a row the customer has already reviewed on this order. As on the product page, a submitted review cannot be edited.
+- **SubmissionHandler** — the AJAX endpoint that stores submitted reviews, one per `(product, variation)` slot, honoring the `comment_moderation` option and refusing a row the customer has already reviewed on this order. As on the product page, a submitted review cannot be edited. A review the store marked as spam or moved to the trash no longer counts, so the customer can write a new one, which is stored separately.
 - **ItemEligibility** — decides which line items are reviewable, excludes fully-refunded items, and keeps each variation's row independent.
 
 `StarRating` and `Meta` are stateless view helpers the templates call directly.
