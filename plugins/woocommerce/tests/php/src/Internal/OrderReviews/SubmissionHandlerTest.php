@@ -386,9 +386,9 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Rows with no rating are skipped silently.
+	 * @testdox Empty rows are skipped silently.
 	 */
-	public function test_skips_rows_without_rating(): void {
+	public function test_skips_empty_rows(): void {
 		$built = $this->make_order( 2 );
 		/** @var WC_Order $order */
 		$order = $built['order'];
@@ -757,6 +757,78 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		}
 		$this->assertSame( 1, $ok_count );
 		$this->assertSame( 1, $error_count );
+	}
+
+	/**
+	 * @testdox Editing text while ratings are turned off keeps the stored rating.
+	 */
+	public function test_editing_with_ratings_off_keeps_the_stored_rating(): void {
+		$built = $this->make_order( 1 );
+		$this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 4, 'Works well.' );
+		update_option( 'woocommerce_enable_review_rating', 'no' );
+
+		$row = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 0, 'Still works well.' );
+
+		$this->assertSame( 'ok', $row['status'] );
+		$this->assertSame( '4', get_comment_meta( (int) $row['comment_id'], 'rating', true ) );
+	}
+
+	/**
+	 * @testdox The store's rating settings decide what a row needs: $_dataName.
+	 *
+	 * @dataProvider provide_rating_settings
+	 *
+	 * @param string $enabled         Whether ratings are enabled.
+	 * @param string $required        Whether ratings are required.
+	 * @param int    $rating          Submitted rating, 0 for none.
+	 * @param string $text            Submitted text.
+	 * @param string $expected        Expected status or error, empty when the row is skipped.
+	 * @param string $expected_rating Expected stored rating.
+	 */
+	public function test_follows_rating_settings( string $enabled, string $required, int $rating, string $text, string $expected, string $expected_rating = '' ): void {
+		update_option( 'woocommerce_enable_review_rating', $enabled );
+		update_option( 'woocommerce_review_rating_required', $required );
+		$built = $this->make_order( 1 );
+
+		$_POST   = array(
+			'order_id' => $built['order']->get_id(),
+			'key'      => $built['order']->get_order_key(),
+			'_wcnonce' => wp_create_nonce( SubmissionHandler::ACTION ),
+			'reviews'  => array(
+				array(
+					'product_id'    => $built['product_ids'][0],
+					'order_item_id' => $built['item_ids'][0],
+					'rating'        => $rating,
+					'text'          => $text,
+				),
+			),
+		);
+		$results = $this->dispatch()['data']['results'];
+
+		$this->assertSame( $expected, $results[0]['error'] ?? $results[0]['status'] ?? '' );
+		if ( isset( $results[0]['error'] ) ) {
+			$this->assertNotEmpty( $results[0]['message'] ?? '' );
+		}
+		if ( 'ok' === $expected ) {
+			$this->assertSame( $expected_rating, get_comment_meta( (int) $results[0]['comment_id'], 'rating', true ) );
+		}
+	}
+
+	/**
+	 * @return array<string, array{string, string, int, string, string, 5?: string}>
+	 */
+	public function provide_rating_settings(): array {
+		return array(
+			'off, stars are ignored'   => array( 'no', 'yes', 5, 'Works well.', 'ok', '' ),
+			'off, stars alone'         => array( 'no', 'yes', 5, '', 'text_required' ),
+			'optional, text alone'     => array( 'yes', 'no', 0, 'Works well.', 'ok', '' ),
+			'optional, text and stars' => array( 'yes', 'no', 4, 'Works well.', 'ok', '4' ),
+			'optional, only markup'    => array( 'yes', 'no', 0, '<script></script>', 'text_required' ),
+			'optional, stars alone'    => array( 'yes', 'no', 4, '', 'text_required' ),
+			'required, text alone'     => array( 'yes', 'yes', 0, 'Works well.', 'rating_required' ),
+			'required, empty row'      => array( 'yes', 'yes', 0, '', '' ),
+			'required, text and stars' => array( 'yes', 'yes', 4, 'Works well.', 'ok', '4' ),
+		);
 	}
 
 	/**

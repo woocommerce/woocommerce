@@ -980,12 +980,15 @@ class Endpoint {
 			'wc-order-review',
 			'wcOrderReview',
 			array(
-				'i18n' => array(
+				'review_rating_required' => wc_review_ratings_enabled() && wc_review_ratings_required() ? 'yes' : 'no',
+				'i18n'                   => array(
 					'ok'                 => __( 'Thanks, your review is live.', 'woocommerce' ),
 					'pending_moderation' => __( 'Thanks, your review is pending approval.', 'woocommerce' ),
 					'error'              => __( 'Something went wrong, please try again.', 'woocommerce' ),
 					'rating_required'    => __( 'Please rate this product before submitting your review.', 'woocommerce' ),
-					'submit_hint'        => __( 'Add or change a rating or review to submit.', 'woocommerce' ),
+					'submit_hint'        => wc_review_ratings_enabled()
+						? __( 'Add or change a rating or review to submit.', 'woocommerce' )
+						: __( 'Add or change a review to submit.', 'woocommerce' ),
 				),
 			)
 		);

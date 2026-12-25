@@ -909,6 +909,37 @@ class EndpointTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The page and its script follow the store's rating settings.
+	 * @testWith ["yes", "yes", true, "yes"]
+	 *           ["yes", "no", true, "no"]
+	 *           ["no", "yes", false, "no"]
+	 *
+	 * @param string $enabled           Whether ratings are enabled.
+	 * @param string $required          Whether ratings are required.
+	 * @param bool   $has_stars         Whether the page should show stars.
+	 * @param string $required_for_page Expected value for the script.
+	 */
+	public function test_page_follows_rating_settings( string $enabled, string $required, bool $has_stars, string $required_for_page ): void {
+		update_option( 'woocommerce_enable_review_rating', $enabled );
+		update_option( 'woocommerce_review_rating_required', $required );
+		$order = OrderHelper::create_order( 0 );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$this->stage_review_order_request( $order );
+
+		$this->endpoint->gate_request();
+		$html = $this->endpoint->render_shortcode();
+		$data = (string) wp_scripts()->get_data( 'wc-order-review', 'data' );
+
+		$this->assertStringContainsString( 'woocommerce-review-order__item-review-textarea', $html );
+		$this->assertStringContainsString( '[product_id]', $html );
+		$this->assertSame( $has_stars, str_contains( $html, 'woocommerce-star-rating__input' ) );
+		$this->assertSame( $has_stars, str_contains( $html, 'Your rating' ) );
+		$this->assertStringContainsString( '"review_rating_required":"' . $required_for_page . '"', $data );
+		$this->assertSame( $has_stars, str_contains( $data, 'Add or change a rating' ) );
+	}
+
+	/**
 	 * @testdox A pre-filled row exposes the existing rating and text via data-initial-* attributes so the JS dirty gate can detect edits.
 	 */
 	public function test_row_exposes_data_initial_attributes_for_prefilled_review(): void {

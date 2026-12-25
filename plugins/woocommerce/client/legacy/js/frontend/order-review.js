@@ -194,6 +194,14 @@
 	}
 
 	/**
+	 * @param {HTMLElement} row `.woocommerce-review-order__item`
+	 * @return {boolean} Whether the row has a rating or text.
+	 */
+	function isRowFilled( row ) {
+		return currentRating( row ) > 0 || currentText( row ).length > 0;
+	}
+
+	/**
 	 * Whether a row has been edited since page load.
 	 *
 	 * @param {HTMLElement} row `.woocommerce-review-order__item`
@@ -206,8 +214,10 @@
 		) || 0;
 		// Trim to match currentText so prefilled whitespace doesn't mark the row dirty.
 		var initialText = ( row.getAttribute( 'data-initial-text' ) || '' ).trim();
+		// Without stars on the page, a stored rating is not an edit.
+		var hasStars = !! row.querySelector( '.woocommerce-star-rating__input' );
 		return (
-			currentRating( row ) !== initialRating ||
+			( hasStars && currentRating( row ) !== initialRating ) ||
 			currentText( row ) !== initialText
 		);
 	}
@@ -408,11 +418,17 @@
 			rowRegion( row, STATUS_CLASS, 'status' );
 		} );
 
+		var required =
+			! window.wcOrderReview ||
+			window.wcOrderReview.review_rating_required !== 'no';
+
 		function validate() {
 			var ok = true;
 			rows.forEach( function ( row ) {
 				var needsRating =
-					currentText( row ).length > 0 && currentRating( row ) === 0;
+					required &&
+					currentText( row ).length > 0 &&
+					currentRating( row ) === 0;
 				setRowRatingError( row, needsRating );
 				if ( needsRating ) {
 					ok = false;
@@ -529,11 +545,7 @@
 								'.woocommerce-review-order__item'
 							),
 							function ( row ) {
-								if (
-									row.querySelector(
-										'.woocommerce-star-rating__input:checked'
-									)
-								) {
+								if ( isRowFilled( row ) ) {
 									renderRowStatus( row, 'error' );
 								}
 							}
@@ -620,11 +632,7 @@
 							'.woocommerce-review-order__item'
 						),
 						function ( row ) {
-							if (
-								row.querySelector(
-									'.woocommerce-star-rating__input:checked'
-								)
-							) {
+							if ( isRowFilled( row ) ) {
 								renderRowStatus( row, 'error' );
 							}
 						}
