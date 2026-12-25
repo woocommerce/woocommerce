@@ -10,6 +10,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
+use Automattic\Jetpack\Status\Host;
 use Automattic\WooCommerce\Internal\WCCom\ConnectionHelper;
 use Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Register as Download_Directories;
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer as Order_DataSynchronizer;
@@ -263,6 +264,12 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 						),
 						'language'                  => array(
 							'description' => __( 'WordPress language.', 'woocommerce' ),
+							'type'        => 'string',
+							'context'     => array( 'view' ),
+							'readonly'    => true,
+						),
+						'hosting_environment'       => array(
+							'description' => __( 'Name of the hosting environment. Empty when unknown.', 'woocommerce' ),
 							'type'        => 'string',
 							'context'     => array( 'view' ),
 							'readonly'    => true,
@@ -1169,6 +1176,7 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 			'wp_environment_type'       => wp_get_environment_type(),
 			'language'                  => get_locale(),
 			'external_object_cache'     => wp_using_ext_object_cache(),
+			'hosting_environment'       => $this->get_hosting_environment(),
 			'server_info'               => isset( $_SERVER['SERVER_SOFTWARE'] ) ? wc_clean( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) ) : '',
 			'server_architecture'       => $server_architecture,
 			'php_version'               => phpversion(),
@@ -1191,6 +1199,33 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 			'remote_get_successful'     => $get_response_successful,
 			'remote_get_response'       => $get_response_code,
 		);
+	}
+
+	/**
+	 * Get the name of the hosting environment.
+	 *
+	 * @return string Empty when the host is unknown.
+	 */
+	private function get_hosting_environment(): string {
+		// A Newspack site is left out: it is recognized by its plugin, which can run on any host.
+		$host_names = array(
+			'woa'    => 'WordPress.com',
+			'wpcom'  => 'WordPress.com',
+			'atomic' => 'WP Cloud',
+			'vip'    => 'WordPress VIP',
+		);
+		$detected   = $host_names[ ( new Host() )->get_known_host_guess() ] ?? '';
+
+		/**
+		 * Filters the name of the hosting environment shown in the system status report.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param string $hosting_environment Name of the host, or an empty string when it is unknown. An empty string hides the row.
+		 */
+		$hosting_environment = apply_filters( 'woocommerce_system_status_hosting_environment', $detected );
+
+		return is_string( $hosting_environment ) ? $hosting_environment : $detected;
 	}
 
 	/**
