@@ -154,19 +154,32 @@ class SubmissionHandler {
 
 		$results = $this->process_rows( $order, $rows_in, (string) $author_name );
 
-		$this->maybe_mark_order_complete( $order );
+		// The reviews are stored, so a plugin failing from here on must not make them look unsaved.
+		self::contain_failure(
+			function () use ( $order ) {
+				$this->maybe_mark_order_complete( $order );
+			},
+			$order,
+			0
+		);
+		self::contain_failure(
+			function () use ( $order, $results ) {
+				/**
+				 * Fires after the Review Order form has been processed.
+				 *
+				 * @since 10.8.0
+				 *
+				 * @param WC_Order $order   The order.
+				 * @param array    $results Per-row outcomes — see `SubmissionHandler::process_rows()`.
+				 */
+				do_action( 'woocommerce_review_order_submitted', $order, $results );
+			},
+			$order,
+			0
+		);
 
-		/**
-		 * Fires after the Review Order form has been processed.
-		 *
-		 * @since 10.8.0
-		 *
-		 * @param WC_Order $order   The order.
-		 * @param array    $results Per-row outcomes — see `SubmissionHandler::process_rows()`.
-		 */
-		do_action( 'woocommerce_review_order_submitted', $order, $results );
-
-		wp_send_json_success( array( 'results' => $results ) );
+		// Set the status, because a plugin stopped above may have set its own.
+		wp_send_json_success( array( 'results' => $results ), 200 );
 	}
 
 	/**
@@ -312,7 +325,18 @@ class SubmissionHandler {
 
 			// Reject submissions for products whose review form was never
 			// rendered (comments disabled on the product).
-			$decision = ItemEligibility::decide( $item, $order );
+			$decision = self::contain_failure(
+				function () use ( $item, $order ) {
+					return ItemEligibility::decide( $item, $order );
+				},
+				$order,
+				$line_product_id
+			);
+			if ( is_wp_error( $decision ) ) {
+				$result['error']       = 'insert_failed';
+				$results[ $row_index ] = $result;
+				continue;
+			}
 			if ( ItemEligibility::STATUS_SKIP === $decision['status'] ) {
 				$result['error']       = 'reviews_not_open';
 				$result['message']     = self::not_reviewable_message();
@@ -351,8 +375,14 @@ class SubmissionHandler {
 				$order_meta['rating'] = $rating;
 			}
 
-			$variation_summary = ItemEligibility::format_variation_summary( $item );
-			if ( '' !== $variation_summary ) {
+			$variation_summary = self::contain_failure(
+				function () use ( $item ) {
+					return ItemEligibility::format_variation_summary( $item );
+				},
+				$order,
+				$line_product_id
+			);
+			if ( is_string( $variation_summary ) && '' !== $variation_summary ) {
 				$order_meta[ ItemEligibility::VARIATION_SUMMARY_META_KEY ] = $variation_summary;
 			}
 
@@ -417,13 +447,26 @@ class SubmissionHandler {
 		$captchas->stop();
 
 		// Counts the products' comments, which insert_review() put off.
-		self::contain_failure(
+		$counted = self::contain_failure(
 			function () use ( $was_deferring ) {
 				wp_defer_comment_counting( $was_deferring );
 			},
 			$order,
 			0
 		);
+		if ( is_wp_error( $counted ) ) {
+			// Core stops at the first product a plugin fails on, so count each one separately.
+			$product_ids = array_unique( array_column( $request_slot_comments, 'product_id' ) );
+			foreach ( $product_ids as $product_id ) {
+				self::contain_failure(
+					function () use ( $product_id ) {
+						wp_update_comment_count_now( $product_id );
+					},
+					$order,
+					$product_id
+				);
+			}
+		}
 
 		return $results;
 	}
@@ -463,7 +506,7 @@ class SubmissionHandler {
 	 *
 	 * @param callable $step       The step to run.
 	 * @param WC_Order $order      Order being reviewed, for the log.
-	 * @param int      $product_id Product being reviewed, for the log.
+	 * @param int      $product_id Product being reviewed, for the log, or 0 for a step that covers the whole order.
 	 * @return mixed What the step returned, or a `WP_Error` with the text given to `wp_die()`, if any.
 	 */
 	private static function contain_failure( callable $step, WC_Order $order, int $product_id ) {
@@ -482,9 +525,12 @@ class SubmissionHandler {
 		try {
 			return $step();
 		} catch ( \Throwable $e ) {
-			if ( null === $die_message ) {
+			// Without a product there is no row to show the text given to `wp_die()`.
+			if ( null === $die_message || ! $product_id ) {
+				$step_name = $product_id ? "saving a review of product $product_id" : 'finishing the reviews';
+				$reason    = is_string( $die_message ) && '' !== $die_message ? $die_message : $e->getMessage();
 				wc_get_logger()->error(
-					sprintf( 'Error while saving a review of product %1$d from order %2$d: %3$s in %4$s:%5$d', $product_id, $order->get_id(), $e->getMessage(), $e->getFile(), $e->getLine() ),
+					sprintf( 'Error while %1$s from order %2$d: %3$s in %4$s:%5$d', $step_name, $order->get_id(), $reason, $e->getFile(), $e->getLine() ),
 					array( 'source' => 'order-reviews' )
 				);
 			}

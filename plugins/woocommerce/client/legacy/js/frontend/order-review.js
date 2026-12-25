@@ -240,15 +240,6 @@
 	 */
 	function lockRow( row ) {
 		row.wcReviewOrderLocked = true;
-		// Disabling the focused field would drop focus to the document.
-		if ( row.contains( document.activeElement ) ) {
-			var submit = row
-				.closest( 'form' )
-				.querySelector( '.woocommerce-review-order__submit' );
-			if ( submit ) {
-				submit.focus( { preventScroll: true } );
-			}
-		}
 		Array.prototype.forEach.call(
 			row.querySelectorAll( 'input, textarea, select, button' ),
 			function ( field ) {
@@ -689,6 +680,46 @@
 	}
 
 	/**
+	 * Make everything in a row inert except its status, which could not announce the result then.
+	 *
+	 * @param {HTMLElement} container
+	 * @param {boolean} inert
+	 */
+	function toggleInert( container, inert ) {
+		Array.prototype.forEach.call( container.children, function ( child ) {
+			if ( child.querySelector( '.' + STATUS_CLASS ) ) {
+				toggleInert( child, inert );
+			} else if ( ! child.matches( '.' + STATUS_CLASS ) ) {
+				child.toggleAttribute( 'inert', inert );
+			}
+		} );
+	}
+
+	/**
+	 * Stop edits while the reviews are sent, so a saved row shows what was sent.
+	 *
+	 * @param {HTMLFormElement} form
+	 * @param {boolean} paused
+	 */
+	function pauseEditing( form, paused ) {
+		var submit = form.querySelector( '.woocommerce-review-order__submit' );
+		Array.prototype.forEach.call(
+			form.querySelectorAll( '.woocommerce-review-order__item' ),
+			function ( row ) {
+				// Focus would drop to the document otherwise.
+				if (
+					paused &&
+					submit &&
+					row.contains( document.activeElement )
+				) {
+					submit.focus( { preventScroll: true } );
+				}
+				toggleInert( row, paused );
+			}
+		);
+	}
+
+	/**
 	 * Intercept form submit and POST it to wc-ajax.
 	 *
 	 * @param {HTMLFormElement} form
@@ -743,11 +774,14 @@
 				form.syncReviewOrderSubmitGate();
 			}
 
+			var body = new window.FormData( form );
+			pauseEditing( form, true );
+
 			window
 				.fetch( ajaxUrl, {
 					method: 'POST',
 					credentials: 'same-origin',
-					body: new window.FormData( form ),
+					body: body,
 				} )
 				.then( function ( response ) {
 					return response.json().catch( function () {
@@ -755,6 +789,7 @@
 					} );
 				} )
 				.then( function ( payload ) {
+					pauseEditing( form, false );
 					if ( ! payload || ! payload.success || ! payload.data ) {
 						var problem = ( payload && payload.data ) || {};
 						if (
@@ -874,6 +909,7 @@
 					}
 				} )
 				.catch( function () {
+					pauseEditing( form, false );
 					renderFormError( form );
 				} )
 				.then( function () {
