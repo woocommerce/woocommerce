@@ -901,6 +901,7 @@ class EndpointTest extends WC_Unit_Test_Case {
 				'pending_moderation' => 'Thanks, your review is pending approval.',
 				'error'              => 'Something went wrong, please try again.',
 				'rating_required'    => 'Please rate this product before submitting your review.',
+				'name_required'      => 'Please enter your name.',
 				'submit_hint'        => 'Add a rating or review to submit.',
 			),
 			$payload['i18n'] ?? null,
@@ -982,6 +983,38 @@ class EndpointTest extends WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'woocommerce-review-order__reviewed-item', $html );
 		$this->assertStringContainsString( 'Solid four.', $html );
 		$this->assertStringNotContainsString( '<textarea', $html );
+	}
+
+	/**
+	 * @testdox Guests get an empty name field, required only when the store requires a name.
+	 * @testWith [false, false, "1", true, true]
+	 *           [false, false, "0", true, false]
+	 *           [false, true, "1", true, true]
+	 *           [true, true, "1", false, false]
+	 *
+	 * @param bool   $owned     Whether the order belongs to an account.
+	 * @param bool   $signed_in Whether a customer is signed in: the owner, for an owned order.
+	 * @param string $setting   Value of the require_name_email option.
+	 * @param bool   $shown     Whether the field is expected.
+	 * @param bool   $required  Whether it is expected to be required.
+	 */
+	public function test_name_field( bool $owned, bool $signed_in, string $setting, bool $shown, bool $required ): void {
+		update_option( 'require_name_email', $setting );
+		$user_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$order   = OrderHelper::create_order( $owned ? $user_id : 0 );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		wp_set_current_user( $signed_in ? $user_id : 0 );
+		$_GET = array( 'key' => $order->get_order_key() );
+
+		$tags  = new \WP_HTML_Tag_Processor( $this->render( $order->get_id() ) );
+		$found = $tags->next_tag( array( 'class_name' => 'woocommerce-review-order__name-input' ) );
+
+		$this->assertSame( $shown, $found );
+		if ( $shown ) {
+			$this->assertNull( $tags->get_attribute( 'value' ) );
+			$this->assertSame( $required, true === $tags->get_attribute( 'required' ) );
+		}
 	}
 
 	/**

@@ -487,6 +487,69 @@
 	}
 
 	/**
+	 * Show or clear the error under the guest's name.
+	 *
+	 * @param {HTMLFormElement} form `.woocommerce-review-order__form`
+	 * @param {string}          text Message, or an empty string to clear it.
+	 * @return {boolean} Whether the form has a name field.
+	 */
+	function setNameError( form, text ) {
+		var input = form.querySelector( '.woocommerce-review-order__name-input' );
+		var error = form.querySelector( '.woocommerce-review-order__name-error' );
+		if ( ! input ) {
+			return false;
+		}
+		// A theme override may have dropped the paragraph.
+		if ( ! error ) {
+			error = document.createElement( 'p' );
+			error.className = 'woocommerce-review-order__name-error';
+			input.parentNode.insertBefore( error, input.nextSibling );
+		}
+
+		error.textContent = text;
+		if ( text ) {
+			input.setAttribute( 'aria-invalid', 'true' );
+		} else {
+			input.removeAttribute( 'aria-invalid' );
+		}
+		toggleToken( input, 'aria-describedby', idOf( error ), !! text );
+		return true;
+	}
+
+	/**
+	 * The field is only on the page for guests, and only `required` when the
+	 * store requires a name.
+	 *
+	 * @param {HTMLFormElement} form `.woocommerce-review-order__form`
+	 * @return {function(): boolean} Validator the AJAX submit handler re-runs.
+	 */
+	function initNameValidation( form ) {
+		var input = form.querySelector( '.woocommerce-review-order__name-input' );
+		if ( ! input ) {
+			return function () {
+				return true;
+			};
+		}
+
+		input.addEventListener( 'input', function () {
+			if ( input.value.trim() ) {
+				setNameError( form, '' );
+			}
+		} );
+
+		return function () {
+			var i18n =
+				( window.wcOrderReview && window.wcOrderReview.i18n ) || {};
+			var missing = input.required && ! input.value.trim();
+			setNameError(
+				form,
+				missing ? i18n.name_required || 'Please enter your name.' : ''
+			);
+			return ! missing;
+		};
+	}
+
+	/**
 	 * Render per-row outcome below the row's columns.
 	 *
 	 * @param {HTMLElement} row    `.woocommerce-review-order__item`
@@ -575,6 +638,13 @@
 						firstInvalid.closest( '.woocommerce-star-rating' )
 					);
 					revealRatingError( firstInvalid, focused );
+					return;
+				}
+				var invalidName = form.querySelector(
+					'.woocommerce-review-order__name-input[aria-invalid="true"]'
+				);
+				if ( invalidName ) {
+					invalidName.focus();
 				}
 				return;
 			}
@@ -597,10 +667,17 @@
 				} )
 				.then( function ( payload ) {
 					if ( ! payload || ! payload.success || ! payload.data ) {
-						renderFormError(
-							form,
-							payload && payload.data && payload.data.message
-						);
+						var problem = ( payload && payload.data ) || {};
+						if (
+							problem.error === 'invalid_name' &&
+							setNameError( form, problem.message )
+						) {
+							form.querySelector(
+								'.woocommerce-review-order__name-input'
+							).focus();
+							return;
+						}
+						renderFormError( form, problem.message );
 						return;
 					}
 
@@ -724,8 +801,13 @@
 		);
 		Array.prototype.forEach.call( forms, function ( form ) {
 			initSubmitGate( form );
-			var validate = initRatingValidation( form );
-			initAjaxSubmit( form, validate );
+			var validateRatings = initRatingValidation( form );
+			var validateName = initNameValidation( form );
+			initAjaxSubmit( form, function () {
+				// Run both, so every error shows at once.
+				var ratingsValid = validateRatings();
+				return validateName() && ratingsValid;
+			} );
 		} );
 
 		var notices = document.querySelectorAll(
