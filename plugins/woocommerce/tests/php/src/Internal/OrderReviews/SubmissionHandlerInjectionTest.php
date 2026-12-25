@@ -212,16 +212,30 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Billing name payload "$payload" is stored as plain text and renders safely.
+	 * @testdox Name payload "$payload" is stored as plain text and renders safely, from the order or the form.
 	 *
 	 * @dataProvider provide_name_payloads
 	 *
-	 * @param string $payload Billing first name.
+	 * @param string $payload Name.
 	 */
 	public function test_name_payload_is_neutralised( string $payload ): void {
-		$built   = $this->make_order( array( 'first_name' => $payload ) );
-		$comment = $this->submit_single_review( $built, 'Nice.' );
+		$built = $this->make_order( array( 'first_name' => $payload ) );
+		$this->assert_author_is_safe( $this->submit_single_review( $built, 'Nice.' ), $built );
 
+		$built    = $this->make_order();
+		$response = $this->submit_row( $built, array(), array( 'reviewer_name' => $payload ) );
+		$comment  = get_comment( (int) $response['data']['results'][0]['comment_id'] );
+		$this->assert_author_is_safe( $comment, $built );
+		$this->assertStringNotContainsString( 'Doe', $comment->comment_author, 'The typed name is stored, not the billing name.' );
+	}
+
+	/**
+	 * Assert the stored author name and its public renderings contain no markup.
+	 *
+	 * @param WP_Comment $comment Stored review.
+	 * @param array      $built   Order fixture from make_order().
+	 */
+	private function assert_author_is_safe( WP_Comment $comment, array $built ): void {
 		$this->assertStringNotContainsString( '<', $comment->comment_author, 'Stored author must not contain a raw tag opener.' );
 		$this->assertStringNotContainsString( '>', $comment->comment_author, 'Stored author must not contain a raw tag closer.' );
 

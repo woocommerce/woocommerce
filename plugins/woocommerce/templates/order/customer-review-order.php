@@ -185,6 +185,28 @@ $meta_tag = wp_is_block_theme() ? 'address' : 'p';
 			?>
 		</ul>
 
+		<?php if ( \Automattic\WooCommerce\Internal\OrderReviews\Endpoint::reviews_as_guest( $order ) ) : ?>
+			<?php $name_required = (bool) get_option( 'require_name_email', 1 ); ?>
+			<div class="woocommerce-review-order__name">
+				<label for="woocommerce-review-order-name">
+					<?php esc_html_e( 'Name', 'woocommerce' ); ?>
+					<?php if ( $name_required ) : ?>
+						<span class="required">*</span>
+					<?php endif; ?>
+				</label>
+				<input
+					type="text"
+					id="woocommerce-review-order-name"
+					class="woocommerce-review-order__name-input input-text"
+					name="reviewer_name"
+					autocomplete="name"
+					maxlength="245"
+					<?php echo $name_required ? 'required' : ''; ?>
+				/>
+				<p id="woocommerce-review-order-name-error" class="woocommerce-review-order__name-error"></p>
+			</div>
+		<?php endif; ?>
+
 		<div class="woocommerce-review-order__actions">
 			<button
 				type="submit"

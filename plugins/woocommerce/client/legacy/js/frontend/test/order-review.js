@@ -944,6 +944,103 @@ describe( 'Review Order frontend behavior', () => {
 		);
 	} );
 
+	test.each( [
+		[ 'required', 'required', 0 ],
+		[ 'optional', '', 1 ],
+	] )( 'with a %s name, an empty one sends %s requests', ( label, attribute, requests ) => {
+		window.fetch = jest.fn( () => new Promise( () => {} ) );
+		global.fetch = window.fetch;
+		window.FormData = TestFormData;
+		document.body.innerHTML = `
+			<form class="woocommerce-review-order__form" data-ajax-url="https://example.test/" novalidate>
+				<div class="woocommerce-review-order__item" data-row-index="0">
+					<input class="woocommerce-star-rating__input" name="rating" type="radio" value="5" />
+				</div>
+				<input class="woocommerce-review-order__name-input" type="text" ${ attribute } />
+				<p id="name-error" class="woocommerce-review-order__name-error"></p>
+				<button class="woocommerce-review-order__submit" type="submit">Submit</button>
+			</form>
+		`;
+		initializeReviewOrder();
+		const name = document.querySelector( '[type="text"]' );
+		const error = document.querySelector( '#name-error' );
+		const submit = document.querySelector( 'button' );
+
+		document.querySelector( '[type="radio"]' ).click();
+		submit.click();
+		expect( window.fetch ).toHaveBeenCalledTimes( requests );
+		if ( requests ) {
+			return;
+		}
+
+		expect( document.activeElement ).toBe( name );
+		expect( name.getAttribute( 'aria-invalid' ) ).toBe( 'true' );
+		expect( name.getAttribute( 'aria-describedby' ) ).toBe( 'name-error' );
+		expect( error.textContent ).toBe( 'Please enter your name.' );
+
+		name.value = 'Jane';
+		name.dispatchEvent( new Event( 'input', { bubbles: true } ) );
+		expect( error.textContent ).toBe( '' );
+		submit.click();
+		expect( window.fetch ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	test( 'shows a name the server refused at the name field, after a missing rating', async () => {
+		window.fetch = jest.fn( () =>
+			Promise.resolve( {
+				json: async () => ( {
+					success: false,
+					data: {
+						error: 'invalid_name',
+						message: 'Your name is too long.',
+					},
+				} ),
+			} )
+		);
+		global.fetch = window.fetch;
+		window.FormData = TestFormData;
+		document.body.innerHTML = `
+			<form class="woocommerce-review-order__form" data-ajax-url="https://example.test/" novalidate>
+				<div class="woocommerce-review-order__item" data-row-index="0">
+					<div class="woocommerce-star-rating">
+						<input class="woocommerce-star-rating__input" name="rating" type="radio" value="5" />
+					</div>
+					<textarea class="woocommerce-review-order__item-review-textarea"></textarea>
+				</div>
+				<input class="woocommerce-review-order__name-input" type="text" required />
+				<button class="woocommerce-review-order__submit" type="submit">Submit</button>
+			</form>
+		`;
+		initializeReviewOrder();
+		const name = document.querySelector( '[type="text"]' );
+		const star = document.querySelector( '[type="radio"]' );
+		const text = document.querySelector( 'textarea' );
+		const submit = document.querySelector( 'button' );
+
+		// Both problems show at once, and the first one gets the focus.
+		text.value = 'Good.';
+		text.dispatchEvent( new Event( 'input', { bubbles: true } ) );
+		submit.click();
+		// The fixture leaves the paragraph out, as a theme override might.
+		const error = document.querySelector(
+			'.woocommerce-review-order__name-error'
+		);
+		expect( error.textContent ).toBe( 'Please enter your name.' );
+		expect( document.activeElement ).toBe( star );
+		expect( window.fetch ).not.toHaveBeenCalled();
+
+		star.click();
+		name.value = 'A name';
+		submit.click();
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+
+		expect( error.textContent ).toBe( 'Your name is too long.' );
+		expect( document.activeElement ).toBe( name );
+		expect(
+			document.querySelector( '.woocommerce-review-order__form-error' )
+		).toBeNull();
+	} );
+
 	test( 'keeps the gate shut while a request is in flight', () => {
 		const ajaxUrl = 'https://example.test/wp-admin/admin-ajax.php';
 		window.fetch = jest.fn( () => new Promise( () => {} ) );

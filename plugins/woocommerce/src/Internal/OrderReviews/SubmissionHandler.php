@@ -142,7 +142,18 @@ class SubmissionHandler {
 			wp_send_json_error( array( 'message' => __( 'You must be logged in to post a review.', 'woocommerce' ) ), 403 );
 		}
 
-		$results = $this->process_rows( $order, $rows_in );
+		$author_name = self::author_name( $order );
+		if ( is_wp_error( $author_name ) ) {
+			wp_send_json_error(
+				array(
+					'error'   => 'invalid_name',
+					'message' => $author_name->get_error_message(),
+				),
+				400
+			);
+		}
+
+		$results = $this->process_rows( $order, $rows_in, (string) $author_name );
 
 		$this->maybe_mark_order_complete( $order );
 
@@ -160,16 +171,49 @@ class SubmissionHandler {
 	}
 
 	/**
+	 * The name to show on the reviews: the display name for the order's own
+	 * customer, or the name typed in the form for a guest.
+	 *
+	 * @param WC_Order $order Order being reviewed.
+	 * @return string|\WP_Error
+	 */
+	private static function author_name( WC_Order $order ) {
+		if ( ! Endpoint::reviews_as_guest( $order ) ) {
+			$user = wp_get_current_user();
+			return (string) ( $user->display_name ? $user->display_name : $user->user_login );
+		}
+
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- nonce is checked in handle().
+		if ( ! isset( $_POST['reviewer_name'] ) || ! is_string( $_POST['reviewer_name'] ) ) {
+			// Theme templates copied before 11.5.0 have no name field.
+			return trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() );
+		}
+		$name = sanitize_text_field( wp_unslash( $_POST['reviewer_name'] ) );
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+		if ( '' === $name && get_option( 'require_name_email', 1 ) ) {
+			return new \WP_Error( 'name_required', __( 'Please enter your name.', 'woocommerce' ) );
+		}
+
+		$max_lengths = wp_get_comment_fields_max_lengths();
+		if ( strlen( $name ) > $max_lengths['comment_author'] ) {
+			return new \WP_Error( 'name_too_long', __( 'Your name is too long.', 'woocommerce' ) );
+		}
+
+		return $name;
+	}
+
+	/**
 	 * Process the submitted row payload and return per-row outcomes.
 	 *
-	 * @param WC_Order $order  Order being reviewed.
-	 * @param array    $rows_in Raw `$_POST['reviews']` value.
+	 * @param WC_Order $order       Order being reviewed.
+	 * @param array    $rows_in     Raw `$_POST['reviews']` value.
+	 * @param string   $author_name Name to show on the reviews.
 	 * @return array<int, array{product_id:int, status:string, comment_id?:int, error?:string, message?:string}>
 	 */
-	private function process_rows( WC_Order $order, array $rows_in ): array {
+	private function process_rows( WC_Order $order, array $rows_in, string $author_name ): array {
 		$results      = array();
 		$item_index   = $this->index_eligible_order_items( $order );
-		$author_name  = trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() );
 		$author_email = $order->get_billing_email();
 
 		// Drop any per-request memoisation a prior caller may have populated,

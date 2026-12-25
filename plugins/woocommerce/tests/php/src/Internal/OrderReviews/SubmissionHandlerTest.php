@@ -64,7 +64,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	 * already written to stdout, so no status is ever set under PHPUnit. The
 	 * message identifies which guard refused instead.
 	 *
-	 * @return array{success:bool, message:string}
+	 * @return array{success:bool, message:string, error:string}
 	 */
 	private function dispatch_once(): array {
 
@@ -90,6 +90,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		return array(
 			'success' => is_array( $decoded ) && ! empty( $decoded['success'] ),
 			'message' => is_array( $decoded ) ? (string) ( $decoded['data']['message'] ?? '' ) : '',
+			'error'   => is_array( $decoded ) ? (string) ( $decoded['data']['error'] ?? '' ) : '',
 		);
 	}
 
@@ -1628,6 +1629,116 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 			$this->assertStringNotContainsString( '<script', $comment->comment_content );
 		} finally {
 			kses_init_filters();
+		}
+	}
+
+	/**
+	 * @testdox The name on a review: $name typed by a $visitor is stored as $expected.
+	 * @testWith ["guest", "1", "O'Neil \\o/", "O'Neil \\o/"]
+	 *           ["guest", "0", "", "Anonymous"]
+	 *           ["guest", "1", null, "Jane Doe"]
+	 *           ["other customer", "1", "Typed", "Typed"]
+	 *           ["owner", "1", null, "Shown Name"]
+	 *           ["owner", "1", "Typed", "Shown Name"]
+	 *
+	 * @param string      $visitor  Who submits the review.
+	 * @param string      $setting  Value of the require_name_email option.
+	 * @param string|null $name     Name sent with the form, or null when the template has no field.
+	 * @param string      $expected Stored author name.
+	 */
+	public function test_reviewer_name( string $visitor, string $setting, ?string $name, string $expected ): void {
+		update_option( 'require_name_email', $setting );
+		$built   = $this->make_order( 1 );
+		$user_id = self::factory()->user->create( array( 'display_name' => 'Shown Name' ) );
+		if ( 'owner' === $visitor ) {
+			$built['order']->set_customer_id( $user_id );
+			$built['order']->save();
+		}
+		wp_set_current_user( 'guest' === $visitor ? 0 : $user_id );
+
+		$this->stage_named_submission( $built, $name );
+		$response = $this->dispatch();
+		$row      = reset( $response['data']['results'] );
+		$comment  = get_comment( (int) $row['comment_id'] );
+
+		$this->assertSame( $expected, wp_specialchars_decode( $comment->comment_author, ENT_QUOTES ) );
+		$this->assertSame( 'owner' === $visitor ? $user_id : 0, (int) $comment->user_id );
+	}
+
+	/**
+	 * @testdox A guest's name is refused when it is missing or too long, and nothing is saved.
+	 *
+	 * @dataProvider provide_invalid_names
+	 *
+	 * @param string $name    Submitted name.
+	 * @param string $message Expected error message.
+	 */
+	public function test_invalid_reviewer_name_is_refused( string $name, string $message ): void {
+		update_option( 'require_name_email', '1' );
+		$built = $this->make_order( 1 );
+
+		$this->stage_named_submission( $built, $name );
+		$response = $this->dispatch_once();
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( $message, $response['message'] );
+		$this->assertSame( 'invalid_name', $response['error'] );
+		$this->assertSame( 0, $this->count_reviews( $built['product_ids'][0] ) );
+	}
+
+	/**
+	 * @return array<string, array{string, string}>
+	 */
+	public function provide_invalid_names(): array {
+		return array(
+			'empty'                       => array( '', 'Please enter your name.' ),
+			'only markup'                 => array( '<b></b>', 'Please enter your name.' ),
+			'too many characters'         => array( str_repeat( 'a', 246 ), 'Your name is too long.' ),
+			'too many bytes when encoded' => array( str_repeat( 'Я', 130 ), 'Your name is too long.' ),
+		);
+	}
+
+	/**
+	 * @testdox A retry with a new name replaces a review that was rejected for the name.
+	 */
+	public function test_retry_with_a_new_name_after_an_automatic_rejection(): void {
+		update_option( 'disallowed_keys', 'casino-bonus' );
+		$built = $this->make_order( 1 );
+
+		$this->stage_named_submission( $built, 'casino-bonus' );
+		$first = $this->dispatch()['data']['results'][0];
+		$this->assertContains( wp_get_comment_status( (int) $first['comment_id'] ), array( 'spam', 'trash' ) );
+		$this->stage_named_submission( $built, 'Jane' );
+		$response = $this->dispatch();
+
+		$row = $response['data']['results'][0];
+		$this->assertSame( 'ok', $row['status'] );
+		$this->assertSame( 'Jane', get_comment( (int) $row['comment_id'] )->comment_author );
+		$this->assertSame( 1, $this->count_reviews( $built['product_ids'][0] ) );
+	}
+
+	/**
+	 * Fill `$_POST` with one review and the given reviewer name.
+	 *
+	 * @param array       $built Order fixture from make_order().
+	 * @param string|null $name  Reviewer name, or null to leave the field out.
+	 */
+	private function stage_named_submission( array $built, ?string $name ): void {
+		$_POST = array(
+			'order_id' => $built['order']->get_id(),
+			'key'      => $built['order']->get_order_key(),
+			'_wcnonce' => wp_create_nonce( SubmissionHandler::ACTION ),
+			'reviews'  => array(
+				array(
+					'product_id'    => $built['product_ids'][0],
+					'order_item_id' => $built['item_ids'][0],
+					'rating'        => 5,
+					'text'          => 'Nice.',
+				),
+			),
+		);
+		if ( null !== $name ) {
+			$_POST['reviewer_name'] = wp_slash( $name );
 		}
 	}
 
