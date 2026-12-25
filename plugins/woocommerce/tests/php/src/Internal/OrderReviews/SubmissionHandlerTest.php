@@ -235,6 +235,214 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A plugin that stops one review does not stop the next one: $_dataName.
+	 *
+	 * @dataProvider provide_blocking_callbacks
+	 *
+	 * @param callable    $block   What the plugin does.
+	 * @param string|null $message Message expected next to the blocked review.
+	 */
+	public function test_blocked_review_does_not_stop_the_others( callable $block, ?string $message ): void {
+		$built = $this->make_order( 2 );
+		add_filter(
+			'preprocess_comment',
+			function ( $data ) use ( $block ) {
+				if ( 'Blocked.' === $data['comment_content'] ) {
+					$block();
+				}
+				return $data;
+			}
+		);
+
+		// get_comment() falls back to this one when it is given no id.
+		$GLOBALS['comment'] = self::factory()->comment->create_and_get(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- cleared below.
+
+		$buffer_level = ob_get_level();
+		$results      = $this->submit_rows( $built['order'], $this->two_rows( $built, 'Blocked.', 'Good.' ) );
+		unset( $GLOBALS['comment'] );
+		$this->assertSame( $buffer_level, ob_get_level() );
+
+		$this->assertSame( 'insert_failed', $results[0]['error'] ?? null );
+		$this->assertSame( $message, $results[0]['message'] ?? null );
+		$this->assertSame( 0, $this->count_reviews( $built['product_ids'][0] ) );
+		$this->assertSame( 'ok', $results[1]['status'] );
+		$this->assertSame( 'Good.', get_comment( (int) $results[1]['comment_id'] )->comment_content );
+	}
+
+	/**
+	 * @return array<string, array{callable, string|null}>
+	 */
+	public function provide_blocking_callbacks(): array {
+		return array(
+			'exception'           => array(
+				function () {
+					throw new \RuntimeException( 'Internal detail.' );
+				},
+				null,
+			),
+			'wp_die with text'    => array(
+				function () {
+					wp_die( '<p>Please solve the CAPTCHA.</p>' );
+				},
+				'Please solve the CAPTCHA.',
+			),
+			'wp_die with error'   => array(
+				function () {
+					wp_die( new \WP_Error( 'captcha', 'Please solve the CAPTCHA.' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- test fixture.
+				},
+				'Please solve the CAPTCHA.',
+			),
+			'an open buffer'      => array(
+				function () {
+					ob_start();
+					throw new \RuntimeException( 'Internal detail.' );
+				},
+				null,
+			),
+			'its own JSON answer' => array(
+				function () {
+					echo '{"success":false}';
+					wp_die( '', '', array( 'response' => null ) );
+				},
+				null,
+			),
+		);
+	}
+
+	/**
+	 * @testdox A plugin that fails on $hook, after the review is stored, does not make it look unsaved.
+	 * @testWith ["wp_insert_comment"]
+	 *           ["comment_post"]
+	 *           ["delete_comment"]
+	 *           ["woocommerce_review_order_submitted"]
+	 *
+	 * @param string $hook Hook the plugin fails on.
+	 */
+	public function test_failure_after_saving_reports_the_review_as_saved( string $hook ): void {
+		update_option( 'disallowed_keys', 'casino-bonus' );
+		$built = $this->make_order( 2 );
+		$this->submit_rows( $built['order'], $this->two_rows( $built, 'Visit casino-bonus.', 'Visit casino-bonus.' ) );
+		$fail = function () {
+			throw new \RuntimeException( 'Internal detail.' );
+		};
+		add_action( $hook, $fail );
+
+		$rows    = $this->two_rows( $built, 'Good.', 'Good too.' );
+		$results = $this->submit_rows( $built['order'], $rows );
+		remove_action( $hook, $fail );
+		$retry = $this->submit_rows( $built['order'], $rows );
+
+		$this->assertSame( 1, wc_get_product( $built['product_ids'][0] )->get_rating_count() );
+		$this->assertSame( array( 'ok', 'ok' ), array_column( $results, 'status' ) );
+		$this->assertSame( array_column( $results, 'comment_id' ), array_column( $retry, 'comment_id' ), 'A retry must not save a second review.' );
+	}
+
+	/**
+	 * @testdox A review a plugin deletes and then refuses is reported with the plugin's reason.
+	 */
+	public function test_review_deleted_and_refused_by_a_plugin_is_an_error(): void {
+		$built = $this->make_order( 2 );
+		add_action(
+			'comment_post',
+			function ( $comment_id ) {
+				if ( 'Blocked.' === get_comment( $comment_id )->comment_content ) {
+					wp_delete_comment( $comment_id, true );
+					wp_die( 'Please solve the CAPTCHA.' );
+				}
+			}
+		);
+
+		$results = $this->submit_rows( $built['order'], $this->two_rows( $built, 'Blocked.', 'Good.' ) );
+
+		$this->assertSame( 'insert_failed', $results[0]['error'] ?? null );
+		$this->assertSame( 'Please solve the CAPTCHA.', $results[0]['message'] ?? null );
+		$this->assertSame( 'ok', $results[1]['status'] );
+	}
+
+	/**
+	 * @testdox A plugin that fails while a product is checked stops only that review.
+	 */
+	public function test_failure_while_checking_a_product_stops_only_that_review(): void {
+		$built = $this->make_order( 2 );
+		add_filter(
+			'comments_open',
+			function ( $open, $post_id ) use ( $built ) {
+				if ( (int) $post_id === $built['product_ids'][1] ) {
+					throw new \RuntimeException( 'Internal detail.' );
+				}
+				return $open;
+			},
+			10,
+			2
+		);
+
+		$results = $this->submit_rows( $built['order'], $this->two_rows( $built, 'Good.', 'Good too.' ) );
+
+		$this->assertSame( 'ok', $results[0]['status'] );
+		$this->assertSame( 'insert_failed', $results[1]['error'] );
+		$this->assertArrayNotHasKey( 'message', $results[1] );
+		$this->assertSame( '1', get_post( $built['product_ids'][0] )->comment_count );
+	}
+
+	/**
+	 * @testdox A plugin that sends its own answer after the reviews are stored does not hide the results.
+	 */
+	public function test_own_answer_after_the_submission_keeps_the_results(): void {
+		$built = $this->make_order( 2 );
+		add_action(
+			'woocommerce_review_order_submitted',
+			function () {
+				echo '{"success":false}';
+				wp_die();
+			}
+		);
+
+		$results = $this->submit_rows( $built['order'], $this->two_rows( $built, 'Good.', 'Good too.' ) );
+
+		$this->assertSame( array( 'ok', 'ok' ), array_column( $results, 'status' ) );
+	}
+
+	/**
+	 * @testdox A failed cleanup of the earlier attempt does not turn a rejected review into a final verdict.
+	 */
+	public function test_failed_cleanup_still_allows_another_attempt(): void {
+		update_option( 'disallowed_keys', 'casino-bonus' );
+		$built = $this->make_order( 2 );
+		$this->submit_rows( $built['order'], $this->two_rows( $built, 'Visit casino-bonus.', 'Good.' ) );
+		$fail = function () {
+			throw new \RuntimeException( 'Internal detail.' );
+		};
+		add_action( 'delete_comment', $fail );
+		$this->submit_rows( $built['order'], $this->two_rows( $built, 'See casino-bonus.', 'Good.' ) );
+		remove_action( 'delete_comment', $fail );
+
+		$results = $this->submit_rows( $built['order'], $this->two_rows( $built, 'Good now.', 'Good.' ) );
+
+		$this->assertSame( 'ok', $results[0]['status'] );
+	}
+
+	/**
+	 * One submitted row for each of the order's first two products.
+	 *
+	 * @param array  $built  Order fixture from make_order().
+	 * @param string $first  Text of the first review.
+	 * @param string $second Text of the second review.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function two_rows( array $built, string $first, string $second ): array {
+		$rows = array();
+		foreach ( array( $first, $second ) as $index => $text ) {
+			$rows[] = array(
+				'product_id'    => $built['product_ids'][ $index ],
+				'order_item_id' => $built['item_ids'][ $index ],
+				'rating'        => 5,
+				'text'          => $text,
+			);
+		}
+		return $rows;
+	}
+
+	/**
 	 * @testdox A review that WordPress or a plugin refuses returns the reason as plain text.
 	 * @testWith ["<strong>Error:</strong> it looks as though you&#8217;ve already said that!", "Error: it looks as though you\u2019ve already said that!"]
 	 *           ["Don&apos;t use &lt;b&gt;.", "Don't use <b>."]
