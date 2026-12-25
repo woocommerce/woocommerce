@@ -320,6 +320,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	 *           ["wp_insert_comment"]
 	 *           ["comment_post"]
 	 *           ["delete_comment"]
+	 *           ["woocommerce_review_order_submitted"]
 	 *
 	 * @param string $hook Hook the plugin fails on.
 	 */
@@ -340,6 +341,69 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$this->assertSame( 1, wc_get_product( $built['product_ids'][0] )->get_rating_count() );
 		$this->assertSame( array( 'ok', 'ok' ), array_column( $results, 'status' ) );
 		$this->assertSame( array_column( $results, 'comment_id' ), array_column( $retry, 'comment_id' ), 'A retry must not save a second review.' );
+	}
+
+	/**
+	 * @testdox A plugin that fails while a product is checked stops only that review.
+	 */
+	public function test_failure_while_checking_a_product_stops_only_that_review(): void {
+		$built = $this->make_order( 2 );
+		add_filter(
+			'comments_open',
+			function ( $open, $post_id ) use ( $built ) {
+				if ( (int) $post_id === $built['product_ids'][1] ) {
+					throw new \RuntimeException( 'Internal detail.' );
+				}
+				return $open;
+			},
+			10,
+			2
+		);
+
+		$results = $this->submit_rows( $built['order'], $this->two_rows( $built, 'Good.', 'Good too.' ) );
+
+		$this->assertSame( 'ok', $results[0]['status'] );
+		$this->assertSame( 'insert_failed', $results[1]['error'] );
+		$this->assertArrayNotHasKey( 'message', $results[1] );
+		$this->assertSame( '1', get_post( $built['product_ids'][0] )->comment_count );
+	}
+
+	/**
+	 * @testdox A plugin that sends its own answer after the reviews are stored does not hide the results.
+	 */
+	public function test_own_answer_after_the_submission_keeps_the_results(): void {
+		$built = $this->make_order( 2 );
+		add_action(
+			'woocommerce_review_order_submitted',
+			function () {
+				echo '{"success":false}';
+				wp_die();
+			}
+		);
+
+		$results = $this->submit_rows( $built['order'], $this->two_rows( $built, 'Good.', 'Good too.' ) );
+
+		$this->assertSame( array( 'ok', 'ok' ), array_column( $results, 'status' ) );
+	}
+
+	/**
+	 * @testdox A plugin that fails when one product's comments are counted does not stop the count of the other.
+	 */
+	public function test_failed_count_does_not_stop_the_other_products(): void {
+		$built = $this->make_order( 2 );
+		add_action(
+			'wp_update_comment_count',
+			function ( $post_id ) use ( $built ) {
+				if ( (int) $post_id === $built['product_ids'][0] ) {
+					throw new \RuntimeException( 'Internal detail.' );
+				}
+			}
+		);
+
+		$this->submit_rows( $built['order'], $this->two_rows( $built, 'Good.', 'Good too.' ) );
+
+		$this->assertSame( '1', get_post( $built['product_ids'][1] )->comment_count );
+		$this->assertFalse( wp_defer_comment_counting() );
 	}
 
 	/**
