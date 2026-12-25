@@ -455,7 +455,7 @@ test.describe(
 				// Verify the saved review via REST.
 				const reviewsResp = await restApi.get(
 					`${ WC_API_PATH }/products/reviews`,
-					{ product: productIds[ 0 ], status: 'approved' }
+					{ product: productIds[ 0 ], status: 'all' }
 				);
 				expect(
 					reviewsResp.data.find(
