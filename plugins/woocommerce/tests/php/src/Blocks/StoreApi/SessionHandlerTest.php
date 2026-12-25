@@ -4,6 +4,8 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Blocks\StoreApi;
 
 use Automattic\WooCommerce\StoreApi\SessionHandler;
+use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
+use Automattic\WooCommerce\StoreApi\Utilities\SessionConcurrencyGuard;
 use WC_Session;
 use WC_Unit_Test_Case;
 
@@ -28,14 +30,6 @@ class SessionHandlerTest extends WC_Unit_Test_Case {
 		$_SERVER['HTTP_CART_TOKEN'] = '';
 
 		$this->sut = new SessionHandler();
-	}
-
-	/**
-	 * Tear down test fixtures.
-	 */
-	public function tearDown(): void {
-		unset( $_SERVER['HTTP_CART_TOKEN'] );
-		parent::tearDown();
 	}
 
 	/**
@@ -119,5 +113,118 @@ class SessionHandlerTest extends WC_Unit_Test_Case {
 	public function test_set_and_get_session_data(): void {
 		$this->sut->set( 'test_key', 'test_value' );
 		$this->assertSame( 'test_value', $this->sut->get( 'test_key' ), 'Should return the value that was set' );
+	}
+
+	/**
+	 * @testdox A guest cart token loads the session it names.
+	 */
+	public function test_guest_token_loads_the_session_it_names(): void {
+		$_SERVER['HTTP_CART_TOKEN'] = CartTokenUtils::get_cart_token( 't_guest_session' );
+
+		$handler = new SessionHandler();
+		$handler->init();
+
+		$this->assertSame( 't_guest_session', $handler->get_customer_id(), 'A guest token should address its own session' );
+	}
+
+	/**
+	 * @testdox A registered customer cart token loads the session it names.
+	 */
+	public function test_customer_token_loads_the_session_it_names(): void {
+		$customer_id = (string) $this->factory->user->create( array( 'role' => 'customer' ) );
+
+		$_SERVER['HTTP_CART_TOKEN'] = CartTokenUtils::get_cart_token( $customer_id );
+
+		$handler = new SessionHandler();
+		$handler->init();
+
+		$this->assertSame( $customer_id, $handler->get_customer_id(), 'A customer token should address its own session' );
+	}
+
+	/**
+	 * @testdox A cart link token sent as a Cart-Token does not load the session it names.
+	 */
+	public function test_cart_link_token_does_not_load_the_session_it_names(): void {
+		$_SERVER['HTTP_CART_TOKEN'] = CartTokenUtils::get_cart_link_token( 't_guest_session' );
+
+		$handler = new SessionHandler();
+		$handler->init();
+
+		$this->assertNotSame( 't_guest_session', $handler->get_customer_id(), 'A link token should not address the session it names' );
+	}
+
+	/**
+	 * @testdox Saving or destroying a Cart-Token session clears the cached copy the cookie session handler reads.
+	 */
+	public function test_saving_a_token_session_clears_the_cookie_session_cache(): void {
+		$customer_id                = 't_cached_session';
+		$_SERVER['HTTP_CART_TOKEN'] = CartTokenUtils::get_cart_token( $customer_id );
+
+		$first_save = new SessionHandler();
+		$first_save->init();
+		$first_save->set( 'customer_note', 'First note' );
+		$first_save->save_data();
+
+		$cookie_session = new \WC_Session_Handler();
+		$this->assertSame( 'First note', maybe_unserialize( $cookie_session->get_session( $customer_id )['customer_note'] ?? '' ), 'The cookie session handler should cache the first save' );
+
+		$second_save = new SessionHandler();
+		$second_save->init();
+		$second_save->set( 'customer_note', 'Second note' );
+		$second_save->save_data();
+
+		$this->assertSame( 'Second note', maybe_unserialize( $cookie_session->get_session( $customer_id )['customer_note'] ?? '' ), 'The cookie session handler should read the latest save, not its cached copy' );
+
+		$second_save->destroy_session();
+
+		$this->assertFalse( $cookie_session->get_session( $customer_id ), 'The cookie session handler should not read a destroyed session from its cache' );
+	}
+
+	/**
+	 * @testdox Persisted session changes exclude unsaved changes made by the current request.
+	 */
+	public function test_detects_only_external_persisted_session_changes(): void {
+		global $wpdb;
+
+		$customer_id   = 't_session_revision';
+		$initial_data  = array( 'cart_version' => 'initial' );
+		$external_data = array( 'cart_version' => 'external' );
+		$table         = $wpdb->prefix . 'woocommerce_sessions';
+
+		try {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->replace(
+				$table,
+				array(
+					'session_key'    => $customer_id,
+					'session_value'  => maybe_serialize( $initial_data ),
+					'session_expiry' => time() + DAY_IN_SECONDS,
+				),
+				array( '%s', '%s', '%d' )
+			);
+			$_SERVER['HTTP_CART_TOKEN'] = CartTokenUtils::get_cart_token( $customer_id );
+
+			$handler = new SessionHandler();
+			$handler->init();
+			$handler->set( 'current_request', 'changed' );
+
+			$this->assertFalse( SessionConcurrencyGuard::has_changed( $handler ), 'Unsaved changes from this request should not look external.' );
+
+			$handler->save_data();
+			$this->assertFalse( SessionConcurrencyGuard::has_changed( $handler ), 'Saving this request should update its persisted baseline.' );
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->update(
+				$table,
+				array( 'session_value' => maybe_serialize( $external_data ) ),
+				array( 'session_key' => $customer_id ),
+				array( '%s' ),
+				array( '%s' )
+			);
+			$this->assertTrue( SessionConcurrencyGuard::has_changed( $handler ), 'A later persisted change should be detected.' );
+		} finally {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->delete( $table, array( 'session_key' => $customer_id ), array( '%s' ) );
+		}
 	}
 }

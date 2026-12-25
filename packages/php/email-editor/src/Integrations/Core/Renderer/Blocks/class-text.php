@@ -9,11 +9,12 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks;
 
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Rendering_Context;
+use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Html_Processing_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Styles_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Table_Wrapper_Helper;
 
 /**
- * This renderer covers both core/paragraph, core/heading and core/site-title blocks.
+ * This renderer covers the core/paragraph, core/heading, core/preformatted and core/site-title blocks.
  */
 class Text extends Abstract_Block_Renderer {
 	/**
@@ -26,17 +27,20 @@ class Text extends Abstract_Block_Renderer {
 	 */
 	protected function render_content( string $block_content, array $parsed_block, Rendering_Context $rendering_context ): string {
 		// Do not render empty blocks.
-		if ( empty( trim( wp_strip_all_tags( $block_content ) ) ) ) {
+		if ( empty( trim( wp_strip_all_tags( $block_content ) ) ) && ! $this->has_personalization_tag( $block_content ) ) {
 			return '';
 		}
 
-		$block_content        = $this->adjustStyleAttribute( $block_content );
 		$block_attributes     = wp_parse_args(
 			$parsed_block['attrs'] ?? array(),
 			array(
 				'style' => array(),
 			)
 		);
+		$block_styles         = Styles_Helper::add_background_image_defaults(
+			Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'spacing', 'border', 'background', 'background-color', 'color', 'typography' ) )
+		);
+		$block_content        = $this->adjustStyleAttribute( $block_content, ! empty( $block_styles['declarations']['background-image'] ) );
 		$html                 = new \WP_HTML_Tag_Processor( $block_content );
 		$classes              = 'email-text-block';
 		$alignment_from_class = null;
@@ -55,24 +59,28 @@ class Text extends Abstract_Block_Renderer {
 				$alignment_from_class = 'left';
 			}
 
-			// remove has-background to prevent double padding applied for wrapper and inner element.
-			$block_classes = str_replace( 'has-background', '', $block_classes );
-			// remove border related classes because we handle border on wrapping table cell.
-			$block_classes = preg_replace( '/[a-z-]+-border-[a-z-]+/', '', $block_classes );
-			/** @var string $block_classes */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort -- used for phpstan
-			$html->set_attribute( 'class', trim( $block_classes ) );
+			// Remove the background and border classes because we render both on the wrapping table cell.
+			Html_Processing_Helper::remove_wrapper_handled_classes( $html );
 			$block_content = $html->get_updated_html();
 		}
 
-		$block_styles      = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'spacing', 'border', 'background-color', 'color', 'typography' ) );
 		$additional_styles = array(
-			'min-width' => '100%', // prevent Gmail App from shrinking the table on mobile devices.
+			'min-width'  => '100%', // prevent Gmail App from shrinking the table on mobile devices.
+			'word-break' => 'break-word', // prevent long unbreakable words (e.g. URLs) from expanding the table and breaking the email layout.
 		);
 
 		// Add fallback text color when no custom text color or preset text color is set.
 		if ( empty( $block_styles['declarations']['color'] ) ) {
 			$email_styles               = $rendering_context->get_theme_styles();
 			$additional_styles['color'] = $parsed_block['email_attrs']['color'] ?? $email_styles['color']['text'] ?? '#000000'; // Fallback for the text color.
+		}
+
+		// Use the font size inherited from a parent block (e.g. a Group) when the block sets none.
+		if ( empty( $block_styles['declarations']['font-size'] ) && is_string( $parsed_block['email_attrs']['font-size'] ?? null ) ) {
+			$inherited_font_size = Styles_Helper::get_static_font_size( $parsed_block['email_attrs']['font-size'] );
+			if ( null !== $inherited_font_size ) {
+				$additional_styles['font-size'] = $inherited_font_size;
+			}
 		}
 
 		$additional_styles['text-align'] = $rendering_context->get_default_text_align();
@@ -101,37 +109,124 @@ class Text extends Abstract_Block_Renderer {
 	}
 
 	/**
-	 * 1) We need to remove padding because we render padding on wrapping table cell
-	 * 2) We also need to replace font-size to avoid clamp() because clamp() is not supported in many email clients.
-	 * The font size values is automatically converted to clamp() when WP site theme is configured to use fluid layouts.
-	 * Currently (WP 6.5), there is no way to disable this behavior.
+	 * Checks whether the content contains a personalization tag, e.g. <!--[woocommerce/customer-first-name]-->.
 	 *
 	 * @param string $block_content Block content.
 	 */
-	private function adjustStyleAttribute( string $block_content ): string {
+	private function has_personalization_tag( string $block_content ): bool {
+		$html = new \WP_HTML_Tag_Processor( $block_content );
+		while ( $html->next_token() ) {
+			if ( '#comment' === $html->get_token_type() && preg_match( '/^\[[a-zA-Z0-9\-\/]+(?:\s+.*)?\]$/s', trim( $html->get_modifiable_text() ) ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Removes from the block's inner element the styles that the wrapping table cell renders.
+	 *
+	 * @param string $block_content Block content.
+	 * @param bool   $cell_has_image Whether the wrapping table cell renders a background image or gradient.
+	 */
+	private function adjustStyleAttribute( string $block_content, bool $cell_has_image ): string {
 		$html = new \WP_HTML_Tag_Processor( $block_content );
 
 		if ( $html->next_tag() ) {
 			$element_style_value = $html->get_attribute( 'style' );
 			$element_style       = isset( $element_style_value ) ? strval( $element_style_value ) : '';
-			// Padding may contain value like 10px or variable like var(--spacing-10).
-			$element_style = (string) preg_replace( '/padding[^:]*:.?[0-9a-z-()]+;?/', '', $element_style );
 
-			// Margin is not supported in email renderer, so we need to remove it.
-			$element_style = (string) preg_replace( '/margin[^:]*:.?[0-9a-z-()]+;?/', '', $element_style );
-
-			// Remove border styles. We apply border styles on the wrapping table cell.
-			$element_style = (string) preg_replace( '/border[^:]*:.?[0-9a-z-()#]+;?/', '', $element_style );
-
-			// We define the font-size on the wrapper element, but we need to keep font-size definition here
-			// to prevent CSS Inliner from adding a default value and overriding the value set by user, which is on the wrapper element.
-			// The value provided by WP uses clamp() function which is not supported in many email clients.
-			$element_style = (string) preg_replace( '/font-size:[^;]+;?/', 'font-size: inherit;', $element_style );
-			/** @var string $element_style */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort -- used for phpstan
-			$html->set_attribute( 'style', esc_attr( $element_style ) );
+			// Padding, margin, border and the background are rendered on the wrapping table cell, so they are
+			// removed here; left here, a translucent background would paint twice. The inline background image
+			// stays when the cell has none. Declarations are matched by property name, so a value that
+			// contains one of these words (an image URL, say) is left alone.
+			// The font size is kept as "inherit": the CSS inliner would otherwise add a default that overrides
+			// the size on the table cell, and WordPress may write it as clamp(), which many email clients can't read.
+			$kept_declarations = array();
+			foreach ( $this->split_declarations( $element_style ) as $declaration ) {
+				$property = strtolower( trim( (string) strstr( $declaration, ':', true ) ) );
+				if ( $this->is_rendered_on_table_cell( $property, $cell_has_image ) ) {
+					continue;
+				}
+				$kept_declarations[] = 'font-size' === $property ? 'font-size: inherit' : $declaration;
+			}
+			$trailing_semicolon = str_ends_with( rtrim( $element_style ), ';' ) ? ';' : '';
+			$element_style      = $kept_declarations ? implode( ';', $kept_declarations ) . $trailing_semicolon : '';
+			$html->set_attribute( 'style', $element_style );
 			$block_content = $html->get_updated_html();
 		}
 
 		return $block_content;
+	}
+
+	/**
+	 * Splits an inline style into declarations, ignoring semicolons inside quotes and brackets such as url(),
+	 * escaped characters and comments.
+	 *
+	 * @param string $style Inline style.
+	 * @return string[] Trimmed, non-empty declarations.
+	 */
+	private function split_declarations( string $style ): array {
+		$declarations = array();
+		$current      = '';
+		$quote        = '';
+		$depth        = 0;
+		$length       = strlen( $style );
+		for ( $i = 0; $i < $length; $i++ ) {
+			$char = $style[ $i ];
+			if ( '\\' === $char && $i + 1 < $length ) {
+				$current .= $char . $style[ ++$i ];
+				continue;
+			}
+			if ( '' !== $quote ) {
+				if ( $char === $quote ) {
+					$quote = '';
+				}
+			} elseif ( 0 === $depth && '/' === $char && '*' === ( $style[ $i + 1 ] ?? '' ) ) {
+				$comment_end = strpos( $style, '*/', $i + 2 );
+				$i           = false === $comment_end ? $length : $comment_end + 1;
+				continue;
+			} elseif ( '"' === $char || "'" === $char ) {
+				$quote = $char;
+			} elseif ( '(' === $char ) {
+				++$depth;
+			} elseif ( ')' === $char && $depth > 0 ) {
+				--$depth;
+			} elseif ( ';' === $char && 0 === $depth ) {
+				$declarations[] = trim( $current );
+				$current        = '';
+				continue;
+			}
+			$current .= $char;
+		}
+		$declarations[] = trim( $current );
+
+		return array_values(
+			array_filter(
+				$declarations,
+				static function ( string $declaration ): bool {
+					return '' !== $declaration;
+				}
+			)
+		);
+	}
+
+	/**
+	 * Whether the wrapping table cell renders this property, so the inner element must not repeat it.
+	 *
+	 * @param string $property       Lowercase property name.
+	 * @param bool   $cell_has_image Whether the table cell renders a background image.
+	 */
+	private function is_rendered_on_table_cell( string $property, bool $cell_has_image ): bool {
+		foreach ( array( 'padding', 'margin', 'border' ) as $prefix ) {
+			if ( str_starts_with( $property, $prefix ) ) {
+				return true;
+			}
+		}
+		$background_properties = $cell_has_image
+			? array( 'background-color', 'background-image', 'background-size', 'background-position', 'background-repeat', 'background-attachment' )
+			: array( 'background-color' );
+
+		return in_array( $property, $background_properties, true );
 	}
 }

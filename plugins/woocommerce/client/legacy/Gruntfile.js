@@ -2,6 +2,28 @@ module.exports = function ( grunt ) {
 	'use strict';
 	var sass = require( 'sass' );
 
+	/**
+	 * Rename DOMPurify's Trusted Types policy so it does not collide with other
+	 * DOMPurify copies on the same page. Fails the build if the upstream line changes.
+	 *
+	 * @param {string} content The contents of DOMPurify's dist/purify.js.
+	 * @return {string} The contents with the policy renamed.
+	 */
+	function renameDompurifyPolicy( content ) {
+		var policyName = /(\bpolicyName\s*=\s*)(['"])dompurify\2/g;
+		var matches = content.match( policyName ) || [];
+
+		if ( matches.length !== 1 ) {
+			grunt.fail.fatal(
+				'Expected one Trusted Types policy name in dompurify/dist/purify.js, found ' +
+					matches.length +
+					'. Update renameDompurifyPolicy() in Gruntfile.js.'
+			);
+		}
+
+		return content.replace( policyName, '$1$2woocommerce-dompurify$2' );
+	}
+
 	grunt.initConfig( {
 		// Setting folder templates.
 		dirs: {
@@ -14,7 +36,6 @@ module.exports = function ( grunt ) {
 			js: 'js',
 			// See `cssDest`. The plugin enqueues from `assets/js`.
 			jsDest: '../../assets/js',
-			php: 'includes',
 		},
 
 
@@ -23,13 +44,14 @@ module.exports = function ( grunt ) {
 			options: {
 				configFile: '.stylelintrc',
 			},
-			all: [ '<%= dirs.css %>/*.scss', '!<%= dirs.css %>/select2.scss' ],
+			// select2.scss is excluded through `ignoreFiles` in .stylelintrc,
+			// so a direct stylelint run skips it too.
+			all: [ '<%= dirs.css %>/*.scss' ],
 		},
 
 		// Minify .js files.
 		uglify: {
 			options: {
-				ie8: true,
 				parse: {
 					strict: false,
 				},
@@ -136,36 +158,8 @@ module.exports = function ( grunt ) {
 			},
 		},
 
-		// PHP Code Sniffer.
-		phpcs: {
-			options: {
-				bin: 'vendor/bin/phpcs',
-			},
-			dist: {
-				src: [
-					'**/*.php', // Include all php files.
-					'!includes/api/legacy/**',
-					'!includes/libraries/**',
-					'!node_modules/**',
-					'!tests/cli/**',
-					'!tmp/**',
-					'!vendor/**',
-				],
-			},
-		},
-
-		// Autoprefixer.
-		postcss: {
-			options: {
-				processors: [ require( 'autoprefixer' ) ],
-			},
-			dist: {
-				src: [ '<%= dirs.css %>/*.css' ],
-			},
-		},
-
-		// Specifying different src/dest for postcss broke everything,
-		// so we'll just move files to their new location afterwards.
+		// The css tasks process files in place, so move them
+		// to their final location afterwards.
 		move: {
 			css: {
 				files: [
@@ -213,7 +207,7 @@ module.exports = function ( grunt ) {
 					{
 						cwd: '<%= dirs.js %>/',
 						expand: true,
-						src: [ '**', '!admin/utils/**' ],
+						src: [ '**', '!admin/utils/**', '!**/test/**' ],
 						dest: '<%= dirs.jsDest %>/',
 					},
 					{
@@ -224,32 +218,46 @@ module.exports = function ( grunt ) {
 					},
 				],
 			},
+			// Served as the `wc-dompurify` script. Built from the npm package so it stays on
+			// the version .syncpackrc pins for @woocommerce/sanitize.
+			dompurify: {
+				options: {
+					process: renameDompurifyPolicy,
+				},
+				files: [
+					{
+						src: 'node_modules/dompurify/dist/purify.js',
+						dest: '<%= dirs.jsDest %>/dompurify/purify.js',
+					},
+				],
+			},
 		},
 	} );
 
 	// Load NPM tasks to be used here.
 	grunt.loadNpmTasks( 'grunt-sass' );
-	grunt.loadNpmTasks( 'grunt-phpcs' );
 	grunt.loadNpmTasks( 'grunt-rtlcss' );
-	grunt.loadNpmTasks( 'grunt-postcss' );
 	grunt.loadNpmTasks( 'grunt-stylelint' );
 	grunt.loadNpmTasks( 'grunt-contrib-uglify-es' );
 	grunt.loadNpmTasks( 'grunt-contrib-cssmin' );
 	grunt.loadNpmTasks( 'grunt-contrib-concat' );
 	grunt.loadNpmTasks( 'grunt-contrib-copy' );
-	grunt.loadNpmTasks( 'grunt-contrib-clean' );
 	grunt.loadNpmTasks( 'grunt-newer' );
 	grunt.loadNpmTasks( 'grunt-move' );
 
 	// Register tasks.
 	grunt.registerTask( 'default', [ 'js', 'css' ] );
 
-	grunt.registerTask( 'js', [ 'copy:js', 'concat:js', 'uglify:js_assets' ] );
+	grunt.registerTask( 'js', [
+		'copy:js',
+		'copy:dompurify',
+		'concat:js',
+		'uglify:js_assets',
+	] );
 
 	grunt.registerTask( 'css', [
 		'sass',
 		'rtlcss',
-		'postcss',
 		'cssmin',
 		'concat:css',
 		'move:css',
@@ -302,7 +310,6 @@ module.exports = function ( grunt ) {
 					runQueued( [
 						'sass',
 						'rtlcss',
-						'postcss',
 						'cssmin',
 						'concat:css',
 						'move:css',
@@ -323,6 +330,7 @@ module.exports = function ( grunt ) {
 					] )
 				);
 
+			runQueued( [ 'assets' ] );
 			grunt.log.writeln( 'Watching css/ and js/ for changes...' );
 		}
 	);

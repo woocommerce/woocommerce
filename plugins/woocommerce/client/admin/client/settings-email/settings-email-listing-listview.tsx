@@ -1,7 +1,8 @@
 /**
  * External dependencies
  */
-import { useState, useMemo } from '@wordpress/element';
+import { useState, useMemo, useCallback } from '@wordpress/element';
+import { dispatch } from '@wordpress/data';
 import { pencil, external } from '@wordpress/icons';
 import { Icon } from '@wordpress/components';
 import { getAdminLink } from '@woocommerce/settings';
@@ -23,24 +24,45 @@ import {
 	useSendTestEmail,
 } from './settings-email-send-test';
 
+/**
+ * Send-test form for a listing row. A published post renders the saved
+ * content; any other state (no post, unpublished scratchpad) sends by email
+ * type and the server renders the file template — in both cases the test
+ * email matches what customers receive.
+ */
 const SendTestEmailModalContent = ( {
-	postId,
-	emailClassName,
+	email,
 	onClose,
 }: {
-	postId: number;
-	emailClassName: string;
+	email: EmailType;
 	onClose: () => void;
 } ) => {
-	const { email, setEmail, isSending, notice, noticeType, sendEmail } =
-		useSendTestEmail(
-			{ endpoint: 'editor', postId, emailType: emailClassName },
-			'email_listing'
-		);
+	const parsedPostId = parseInt( email.post_id, 10 );
+	const postId =
+		email.postStatus === 'publish' && Number.isFinite( parsedPostId )
+			? parsedPostId
+			: null;
+
+	const {
+		email: recipient,
+		setEmail,
+		isSending,
+		notice,
+		noticeType,
+		sendEmail,
+	} = useSendTestEmail(
+		{
+			endpoint: 'editor',
+			postId,
+			emailType: email.email_class_name,
+			emailTypeId: email.id,
+		},
+		'email_listing'
+	);
 
 	return (
 		<SendTestEmailForm
-			email={ email }
+			email={ recipient }
 			onEmailChange={ setEmail }
 			isSending={ isSending }
 			notice={ notice }
@@ -60,6 +82,7 @@ export const ListView = ( { emailTypes }: { emailTypes: EmailType[] } ) => {
 		page: 1,
 		perPage: 20,
 		titleField: 'title',
+		descriptionField: 'description',
 		showTitle: true,
 		layout: {},
 	} );
@@ -100,17 +123,12 @@ export const ListView = ( { emailTypes }: { emailTypes: EmailType[] } ) => {
 				id: 'title',
 				label: __( 'Title', 'woocommerce' ),
 				enableHiding: false,
-				render: ( row: { item: EmailType } ) => {
-					return (
-						<div className="woocommerce-email-listing-title">
-							{ row.item.title }
-							<br />
-							<span className="woocommerce-email-listing-description">
-								{ row.item.description }
-							</span>
-						</div>
-					);
-				},
+			},
+			{
+				id: 'description',
+				label: __( 'Description', 'woocommerce' ),
+				enableHiding: false,
+				enableSorting: false,
 			},
 			{
 				id: 'recipients',
@@ -166,6 +184,47 @@ export const ListView = ( { emailTypes }: { emailTypes: EmailType[] } ) => {
 		];
 	}, [ emailTypes ] );
 
+	const editEmail = useCallback(
+		async ( email: EmailType ) => {
+			if ( email.post_id ) {
+				window.location.href = getAdminLink(
+					`post.php?post=${ encodeURIComponent(
+						email.post_id
+					) }&action=edit`
+				);
+				return;
+			}
+			// Classic emails have no block template to edit; their
+			// settings live on the per-email section page.
+			if ( ! email.block_editor_supported ) {
+				window.location.href = getAdminLink(
+					`admin.php?page=wc-settings&tab=email&section=${ encodeURIComponent(
+						email.email_key
+					) }`
+				);
+				return;
+			}
+			// Lazily create the post (a draft with the file
+			// template content) and open it in the editor.
+			const response = await recreateEmailPost( email.id );
+			if ( response?.post_id ) {
+				window.location.href = getAdminLink(
+					`post.php?post=${ encodeURIComponent(
+						response.post_id
+					) }&action=edit`
+				);
+				return;
+			}
+			void dispatch( 'core/notices' ).createErrorNotice(
+				__(
+					'Could not prepare the email for editing. Please try again.',
+					'woocommerce'
+				)
+			);
+		},
+		[ recreateEmailPost ]
+	);
+
 	const actions = useMemo(
 		() => [
 			{
@@ -173,43 +232,40 @@ export const ListView = ( { emailTypes }: { emailTypes: EmailType[] } ) => {
 				label: __( 'Edit', 'woocommerce' ),
 				icon: <Icon icon={ pencil } />,
 				supportsBulk: false,
-				callback: ( items: EmailType[] ) => {
-					const email = items[ 0 ];
-					if ( email.post_id ) {
-						window.location.href = getAdminLink(
-							`post.php?post=${ encodeURIComponent(
-								email.post_id
-							) }&action=edit`
-						);
-					} else {
-						window.location.href = getAdminLink(
-							`admin.php?page=wc-settings&tab=email&section=${ encodeURIComponent(
-								email.email_key
-							) }`
-						);
-					}
-				},
+				callback: ( items: EmailType[] ) => editEmail( items[ 0 ] ),
 			},
 			{
 				id: 'preview',
 				label: __( 'Preview', 'woocommerce' ),
 				icon: <Icon icon={ external } />,
 				supportsBulk: false,
+				// A published post previews through its permalink (the saved
+				// content customers receive). Any other state — no post, or an
+				// unpublished draft — previews the file template via the admin
+				// preview page, matching what customers receive until the
+				// email is saved.
 				callback: ( items: EmailType[] ) => {
-					window.open( items[ 0 ].link );
+					const email = items[ 0 ];
+					const isPublished =
+						!! email.post_id && email.postStatus === 'publish';
+					const previewUrl = isPublished
+						? email.link
+						: email.file_template_preview_url;
+					if ( previewUrl ) {
+						window.open( previewUrl );
+					}
 				},
-				isEligible: ( item: EmailType ) => !! item.post_id,
+				isEligible: ( item: EmailType ) =>
+					( !! item.post_id &&
+						item.postStatus === 'publish' &&
+						!! item.link ) ||
+					!! item.file_template_preview_url,
 				isPrimary: true,
 			},
 			{
 				id: 'test',
 				label: __( 'Send test email', 'woocommerce' ),
 				supportsBulk: false,
-				// The editor's send_preview_email endpoint renders the
-				// woo_email post, so a numeric post ID is required — rows
-				// without one offer the "Recreate email post" action instead.
-				isEligible: ( item: EmailType ) =>
-					Number.isFinite( parseInt( item.post_id, 10 ) ),
 				modalHeader: __( 'Send a test email', 'woocommerce' ),
 				RenderModal: ( {
 					items,
@@ -219,8 +275,7 @@ export const ListView = ( { emailTypes }: { emailTypes: EmailType[] } ) => {
 					closeModal?: () => void;
 				} ) => (
 					<SendTestEmailModalContent
-						postId={ parseInt( items[ 0 ].post_id, 10 ) }
-						emailClassName={ items[ 0 ].email_class_name }
+						email={ items[ 0 ] }
 						onClose={ closeModal ?? ( () => {} ) }
 					/>
 				),
@@ -241,19 +296,8 @@ export const ListView = ( { emailTypes }: { emailTypes: EmailType[] } ) => {
 					);
 				},
 			},
-			{
-				id: 'recreate-email-post',
-				label: __( 'Recreate email post', 'woocommerce' ),
-				disabled: false,
-				supportsBulk: false,
-				isEligible: ( item: EmailType ) => ! item?.post_id,
-				callback: ( items: EmailType[] ) => {
-					void recreateEmailPost( items[ 0 ].id );
-					return true;
-				},
-			},
 		],
-		[ updateEmailEnabledStatus, recreateEmailPost ]
+		[ updateEmailEnabledStatus, editEmail ]
 	);
 
 	const form = {
@@ -267,6 +311,7 @@ export const ListView = ( { emailTypes }: { emailTypes: EmailType[] } ) => {
 			form={ form }
 			actions={ actions }
 			onChangeView={ setView }
+			onClickItem={ editEmail }
 			fields={ fields }
 			data={ emails ?? [] }
 			paginationInfo={ {

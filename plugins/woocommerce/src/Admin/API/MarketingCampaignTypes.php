@@ -21,14 +21,14 @@ defined( 'ABSPATH' ) || exit;
  *
  * @internal
  * @extends WC_REST_Controller
- * @since x.x.x
+ * @since 7.4.0
  */
 class MarketingCampaignTypes extends WC_REST_Controller {
 
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc-admin';
 

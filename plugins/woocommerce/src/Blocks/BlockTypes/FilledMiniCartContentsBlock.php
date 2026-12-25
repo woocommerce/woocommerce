@@ -24,7 +24,7 @@ class FilledMiniCartContentsBlock extends AbstractInnerBlock {
 	 */
 	protected function render( $attributes, $content, $block ) {
 		$consent = 'I acknowledge that using private APIs means my theme or plugin will inevitably break in the next version of WooCommerce';
-		$notices = BlocksSharedState::get_cart_error_notices( $consent );
+		$notices = BlocksSharedState::load_cart_error_notices( $consent );
 
 		$context = wp_json_encode(
 			array(

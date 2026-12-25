@@ -1,12 +1,12 @@
 $drawer-animation-duration: 0.3s;
 
-@keyframes fadein {
+@keyframes wc-block-components-drawer-backdrop-fade-in {
 	from {
-		opacity: 0;
+		background-color: transparent;
 	}
 
 	to {
-		opacity: 1;
+		background-color: $drawer-overlay-background;
 	}
 }
 
@@ -37,42 +37,41 @@ $drawer-animation-duration: 0.3s;
 	position: fixed;
 	right: 0;
 	top: 0;
-	transition: opacity $drawer-animation-duration;
+	transition: motion-state(background-color);
 	z-index: 9999;
-	opacity: 1;
 }
 
 .wc-block-components-drawer__screen-overlay--with-slide-out {
-	transition: opacity $drawer-animation-duration;
+	transition: motion-state(background-color);
 }
 
 // We can't use transition for the slide-in animation because the element
 // doesn't exist in the DOM when not open. Instead, use an animation that
 // is triggered when the element is appended to the DOM.
 .wc-block-components-drawer__screen-overlay--with-slide-in {
-	animation-duration: $drawer-animation-duration;
-	animation-name: fadein;
+	animation-duration: motion-duration(md);
+	animation-timing-function: motion-easing(subtle);
+	animation-name: wc-block-components-drawer-backdrop-fade-in;
 }
 
 .wc-block-components-drawer__screen-overlay--is-hidden {
 	pointer-events: none;
-	opacity: 0;
+	background-color: transparent;
 }
 
 .wc-block-components-drawer {
 	background: #fff;
 	display: block;
 	height: 100%;
-	left: 100%;
+	inset-inline-start: 100%;
 	position: fixed;
-	right: 0;
 	top: 0;
 	transform: translateX(max(-100%, var(--neg-drawer-width)));
 	width: var(--drawer-width);
 	max-width: 100%;
 }
 
-.rtl .wc-block-components-drawer {
+.wc-block-components-drawer:dir(rtl) {
 	transform: translateX(min(100%, var(--drawer-width)));
 }
 
@@ -87,9 +86,8 @@ $drawer-animation-duration: 0.3s;
 	animation-name: slidein;
 }
 
-.rtl
-	.wc-block-components-drawer__screen-overlay--with-slide-in
-	.wc-block-components-drawer {
+.wc-block-components-drawer__screen-overlay--with-slide-in
+	.wc-block-components-drawer:dir(rtl) {
 	animation-name: rtlslidein;
 }
 
@@ -99,10 +97,6 @@ $drawer-animation-duration: 0.3s;
 }
 
 @media screen and (prefers-reduced-motion: reduce) {
-	.wc-block-components-drawer__screen-overlay {
-		animation-name: none !important;
-		transition: none !important;
-	}
 	.wc-block-components-drawer {
 		animation-name: none !important;
 		transition: none !important;
@@ -115,8 +109,8 @@ $drawer-animation-duration: 0.3s;
 	background: transparent !important;
 	color: inherit !important;
 	position: absolute !important;
-	top: $gap-small;
-	right: $gap-small;
+	top: $gap-small + $gap-smallest;
+	inset-inline-end: $gap-small;
 	opacity: 0.6;
 	z-index: 2;
 	// Increase clickable area.

@@ -6,7 +6,7 @@ import { BlockEditProps } from '@wordpress/blocks';
 /**
  * Internal dependencies
  */
-import type { SelectableItemsBlockContext } from '../../../../types/type-defs/selectable-items';
+import type { SelectableItemsBlockContext } from '@woocommerce/types';
 import type { VisualAttributeTerm } from '../../../../base/utils/visual-attribute-terms';
 
 export type Color = {
@@ -30,6 +30,13 @@ export type BlockAttributes = {
 	customSelectedChipBackground?: string;
 	selectedChipBorder?: string;
 	customSelectedChipBorder?: string;
+	style?: {
+		typography?: {
+			fontStyle?: string;
+			fontWeight?: string;
+			lineHeight?: string | number;
+		};
+	};
 };
 
 export type EditProps = BlockEditProps< BlockAttributes > & {

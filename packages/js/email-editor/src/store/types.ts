@@ -41,6 +41,7 @@ export type EmailEditorSettings = EditorSettings &
 		isPreviewMode: boolean;
 		allowedIframeStyleHandles?: string[];
 		styles?: EmailBuiltStyles[];
+		readOnlySiteIdentityBlocks?: boolean;
 	};
 
 export type EmailTheme = Omit< GlobalStylesConfig, 'styles' > & {
@@ -170,11 +171,22 @@ export type TemplatePreview = {
 
 export type TemplateCategory = string;
 
+/**
+ * Query used to fetch the emails shown in the "Recent" category of the
+ * template selection modal. Accepts any parameter supported by the posts
+ * REST collection endpoint.
+ */
+export type RecentEmailsQuery = {
+	per_page?: number;
+	status?: string;
+	orderby?: string;
+	order?: string;
+	exclude?: Array< number | string >;
+	[ key: string ]: unknown;
+};
+
 export type Feature =
-	| 'fullscreenMode'
-	| 'showIconLabels'
-	| 'fixedToolbar'
-	| 'focusMode';
+	'fullscreenMode' | 'showIconLabels' | 'fixedToolbar' | 'focusMode';
 
 export type EmailEditorPostType = Omit< Post, 'type' > & {
 	type: string;

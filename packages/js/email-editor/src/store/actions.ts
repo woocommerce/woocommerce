@@ -4,11 +4,13 @@
 import { select } from '@wordpress/data';
 import { store as coreDataStore } from '@wordpress/core-data';
 import { apiFetch } from '@wordpress/data-controls';
+import { applyFilters } from '@wordpress/hooks';
 
 /**
  * Internal dependencies
  */
 import { storeName, PERSONALIZATION_TAG_ENTITY } from './constants';
+import { getPersonalizationTagsQuery } from './personalization-tags-query';
 import {
 	SendingPreviewStatus,
 	State,
@@ -55,23 +57,17 @@ export const setEmailPost =
 export const invalidatePersonalizationTagsCache =
 	() =>
 	async ( { registry } ) => {
-		// Get the current post ID to build the exact query params
+		// `invalidateResolution` matches resolver arguments structurally, so this
+		// has to be the same query the selector fetched with — hence the shared
+		// builder rather than a second literal.
 		const postId = registry.select( storeName ).getEmailPostId();
-		const queryParams: Record< string, unknown > = {
-			context: 'view',
-			per_page: -1,
-		};
-		if ( postId ) {
-			queryParams.post_id = postId;
-		}
 
-		// Invalidate the resolution for this specific query
 		registry
 			.dispatch( coreDataStore )
 			.invalidateResolution( 'getEntityRecords', [
 				PERSONALIZATION_TAG_ENTITY.kind,
 				PERSONALIZATION_TAG_ENTITY.name,
-				queryParams,
+				getPersonalizationTagsQuery( postId ),
 			] );
 	};
 
@@ -122,9 +118,21 @@ export function* requestSendingNewsletterPreview( email: string ) {
 	} as const;
 	try {
 		const postId = select( storeName ).getEmailPostId();
+		const postType = select( storeName ).getEmailPostType();
+
+		const defaultPath = '/woocommerce-email-editor/v1/send_preview_email';
+		const filteredPath = applyFilters(
+			'woocommerce_email_editor_send_preview_api_path',
+			defaultPath,
+			postType,
+			postId
+		);
 
 		yield apiFetch( {
-			path: '/woocommerce-email-editor/v1/send_preview_email',
+			path:
+				typeof filteredPath === 'string' && filteredPath
+					? filteredPath
+					: defaultPath,
 			method: 'POST',
 			data: {
 				email,
@@ -142,14 +150,21 @@ export function* requestSendingNewsletterPreview( email: string ) {
 		recordEvent( 'sent_preview_email', { postId, email } );
 	} catch ( errorResponse ) {
 		recordEvent( 'sent_preview_email_error', { email } );
+		// The package endpoint returns `error`; a standard WP REST error has `message`.
+		const { error, message } = ( errorResponse ?? {} ) as {
+			error?: unknown;
+			message?: unknown;
+		};
+		const detail = error ?? message;
 		yield {
 			type: 'CHANGE_PREVIEW_STATE',
 			state: {
 				sendingPreviewStatus: SendingPreviewStatus.ERROR,
 				isSendingPreviewEmail: false,
-				// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-				// @ts-ignore
-				errorMessage: JSON.stringify( errorResponse?.error ),
+				errorMessage:
+					typeof detail === 'string'
+						? detail
+						: JSON.stringify( detail ),
 			},
 		};
 	}

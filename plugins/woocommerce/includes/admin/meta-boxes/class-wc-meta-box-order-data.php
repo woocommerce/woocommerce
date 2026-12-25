@@ -9,6 +9,7 @@
  */
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Admin\Orders\IncompleteOrderRequestException;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
@@ -464,7 +465,7 @@ class WC_Meta_Box_Order_Data {
 								?>
 							</label>
 							<?php
-							$user_string = '';
+							$found_users = array( '' );
 							$user_id     = '';
 							if ( $order->get_user_id() ) {
 								$user_id = absint( $order->get_user_id() );
@@ -473,16 +474,18 @@ class WC_Meta_Box_Order_Data {
 								if ( ! is_wp_error( $user ) ) {
 									$customer = new WC_Customer( $user_id );
 									/* translators: 1: user display name 2: user ID 3: user email */
-									$user_string = sprintf(
-									/* translators: 1: customer name, 2 customer id, 3: customer email */
-										esc_html__( '%1$s (#%2$s &ndash; %3$s)', 'woocommerce' ),
-										$customer->get_first_name() . ' ' . $customer->get_last_name(),
-										$customer->get_id(),
-										$customer->get_email()
+									$found_users = array(
+										$user_id => sprintf(
+											/* translators: 1: customer name, 2 customer id, 3: customer email */
+											esc_html__( '%1$s (#%2$s &ndash; %3$s)', 'woocommerce' ),
+											$customer->get_first_name() . ' ' . $customer->get_last_name(),
+											$customer->get_id(),
+											$customer->get_email()
+										),
 									);
 								} else {
 									// print customer not available in the current site.
-									$user_string = esc_html__( '(Not available)', 'woocommerce' );
+									$found_users = array( $user_id => esc_html__( '(Not available)', 'woocommerce' ) );
 								}
 							}
 							?>
@@ -495,10 +498,11 @@ class WC_Meta_Box_Order_Data {
 								 *
 								 * @since 7.2.0 (this instance of the filter)
 								 *
-								 * @param array @user_info An array containing one item with the name and email of the user currently selected as the customer for the order.
+								 * @param array $found_users An array containing the selected customer label keyed by user ID.
+								 *                           Guest orders contain a single empty string with numeric key 0.
 								 */
 								?>
-								<option value="<?php echo esc_attr( $user_id ); ?>" selected="selected"><?php echo esc_html( htmlspecialchars( wp_kses_post( current( apply_filters( 'woocommerce_json_search_found_customers', array( $user_string ) ) ) ) ) ); ?></option>
+								<option value="<?php echo esc_attr( $user_id ); ?>" selected="selected"><?php echo esc_html( htmlspecialchars( wp_kses_post( current( apply_filters( 'woocommerce_json_search_found_customers', $found_users ) ) ), ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401 ) ); ?></option>
 								<?php // phpcs:enable WooCommerce.Commenting.CommentHooks.MissingHookComment ?>
 							</select>
 							<!--/email_off-->
@@ -610,7 +614,7 @@ class WC_Meta_Box_Order_Data {
 							<p class="form-field form-field-wide">
 								<label><?php esc_html_e( 'Payment method:', 'woocommerce' ); ?></label>
 								<select name="_payment_method" id="_payment_method" class="first">
-									<option value=""><?php esc_html_e( 'N/A', 'woocommerce' ); ?></option>
+									<option value=""><?php esc_html_e( 'All methods available', 'woocommerce' ); ?></option>
 									<?php
 									$found_method = false;
 
@@ -795,17 +799,17 @@ class WC_Meta_Box_Order_Data {
 	 * Save meta box data.
 	 *
 	 * @param int $order_id Order ID.
-	 * @throws Exception Required request data is missing.
+	 * @throws IncompleteOrderRequestException Required request data is missing.
 	 */
 	public static function save( $order_id ) {
 		// phpcs:disable WordPress.Security.NonceVerification.Missing
 
-		if ( ! isset( $_POST['order_status'] ) ) {
-			throw new Exception( __( 'Order status is missing.', 'woocommerce' ), 400 );
+		if ( ! isset( $_POST['order_status'] ) || ! is_string( $_POST['order_status'] ) ) {
+			throw new IncompleteOrderRequestException( esc_html__( 'Order status is missing.', 'woocommerce' ), 400 );
 		}
 
 		if ( ! isset( $_POST['_payment_method'] ) ) {
-			throw new Exception( __( 'Payment method is missing.', 'woocommerce' ), 400 );
+			throw new IncompleteOrderRequestException( esc_html__( 'Payment method is missing.', 'woocommerce' ), 400 );
 		}
 
 		// Ensure gateways are loaded in case they need to insert data into the emails.
@@ -815,6 +819,9 @@ class WC_Meta_Box_Order_Data {
 		// Get order object.
 		$order = wc_get_order( $order_id );
 		$props = array();
+		if ( ! $order instanceof WC_Order ) {
+			return;
+		}
 
 		// Create order key.
 		if ( ! $order->get_order_key() ) {
@@ -918,7 +925,7 @@ class WC_Meta_Box_Order_Data {
 			$date = time();
 		} else {
 			if ( ! isset( $_POST['order_date_hour'] ) || ! isset( $_POST['order_date_minute'] ) || ! isset( $_POST['order_date_second'] ) ) {
-				throw new Exception( __( 'Order date, hour, minute and/or second are missing.', 'woocommerce' ), 400 );
+				throw new IncompleteOrderRequestException( esc_html__( 'Order date, hour, minute and/or second are missing.', 'woocommerce' ), 400 );
 			}
 			// phpcs:ignore WordPress.Security.ValidatedSanitizedInput
 			$date = gmdate( 'Y-m-d H:i:s', strtotime( $_POST['order_date'] . ' ' . (int) $_POST['order_date_hour'] . ':' . (int) $_POST['order_date_minute'] . ':' . (int) $_POST['order_date_second'] ) );
@@ -938,7 +945,7 @@ class WC_Meta_Box_Order_Data {
 
 		// Save order data.
 		$order->set_props( $props );
-		$order->set_status( wc_clean( wp_unslash( $_POST['order_status'] ) ), '', true );
+		$order->set_status( sanitize_text_field( wp_unslash( $_POST['order_status'] ) ), '', true );
 		$order->save();
 
 		// phpcs:enable WordPress.Security.NonceVerification.Missing

@@ -1,6 +1,96 @@
 /*global inlineEditPost, woocommerce_admin, woocommerce_quick_edit */
 jQuery(
 	function( $ ) {
+		const taxonomyScopes = [];
+
+		function init_bulk_edit_taxonomies() {
+			taxonomyScopes.length = 0;
+			const bulk_row = $( '#bulk-edit.inline-editor' );
+			const checkedProducts = $( '#the-list .check-column input[name="post[]"]:checked' );
+			if ( ! bulk_row.length || ! checkedProducts.length ) {
+				return;
+			}
+
+			[ 'product_cat', 'product_brand' ].forEach( function( taxonomy ) {
+				const list = $( 'ul.' + taxonomy + '-checklist', bulk_row );
+				const checkboxes = list.find( 'input[type="checkbox"]' );
+				if ( ! checkboxes.length ) {
+					return;
+				}
+
+				const taxonomy_field = 'wc_bulk_edit_taxonomies[' + taxonomy + ']';
+				const mixed_field = 'wc_bulk_edit_indeterminate[' + taxonomy + '][]';
+				list.find( 'input[name="' + taxonomy_field + '"], input[name="' + mixed_field + '"]' ).remove();
+				checkboxes.prop( 'checked', false ).prop( 'indeterminate', false ).removeAttr( 'aria-label' );
+
+				const categories = {};
+				let has_data = true;
+				checkedProducts.each( function() {
+					const id = $( this ).val();
+					const terms = $( '#' + taxonomy + '_' + id );
+					if ( ! terms.length ) {
+						has_data = false;
+						return;
+					}
+					const checked = terms.text().split( ',' );
+					checked.map( function( cid ) {
+						categories[ cid ] || ( categories[ cid ] = 0 );
+						categories[ cid ]++;
+					} );
+				} );
+				if ( ! has_data ) {
+					return;
+				}
+
+				checkboxes.each( function() {
+					if ( categories[ $( this ).val() ] == checkedProducts.length ) {
+						$( this ).prop( 'checked', true );
+					} else if ( categories[ $( this ).val() ] > 0 ) {
+						$( this ).prop( 'indeterminate', true );
+						if ( ! $( this ).parent().find( 'input[name="' + mixed_field + '"]' ).length ) {
+							const label = $( this ).parent().text();
+							$( this ).after( '<input type="hidden" name="' + mixed_field + '" value="' + $( this ).val() + '">' )
+								.attr( 'aria-label', label.trim() + ': ' + woocommerce_quick_edit.strings.some_products_have_term );
+						}
+					}
+				} );
+
+				$( 'input[name="tax_input[' + taxonomy + '][]"]:indeterminate', bulk_row ).on( 'change', function() {
+					$( this ).removeAttr( 'aria-label' ).parent().find( 'input[name="' + mixed_field + '"]' ).remove();
+				} );
+
+				const scope = $( '<input>', { type: 'hidden', name: taxonomy_field } ).insertAfter( checkboxes.first() );
+				taxonomyScopes.push( { scope, checkboxes, categories } );
+			} );
+		}
+
+		function init_sale_datepickers( $row ) {
+			if ( ! $.fn.datepicker ) {
+				return;
+			}
+
+			var $date_from = $row.find( 'input[name="_sale_price_dates_from"]' ),
+				$date_to   = $row.find( 'input[name="_sale_price_dates_to"]' );
+
+			function sync_date_limits() {
+				$date_from.datepicker( 'option', 'maxDate', $date_to.datepicker( 'getDate' ) );
+				$date_to.datepicker( 'option', 'minDate', $date_from.datepicker( 'getDate' ) );
+			}
+
+			$date_from.add( $date_to ).datepicker( {
+				defaultDate: '',
+				dateFormat: 'yy-mm-dd',
+				numberOfMonths: 1,
+				showButtonPanel: true,
+				onSelect: function() {
+					sync_date_limits();
+					$( this ).trigger( 'change' );
+				}
+			} );
+
+			sync_date_limits();
+		}
+
 		$( '#the-list' ).on(
 			'click',
 			'.editinline',
@@ -14,24 +104,26 @@ jQuery(
 
 				var $wc_inline_data = $( '#woocommerce_inline_' + post_id );
 
-				var sku        = $wc_inline_data.find( '.sku' ).text(),
-				regular_price  = $wc_inline_data.find( '.regular_price' ).text(),
-				sale_price     = $wc_inline_data.find( '.sale_price ' ).text(),
-				weight         = $wc_inline_data.find( '.weight' ).text(),
-				length         = $wc_inline_data.find( '.length' ).text(),
-				width          = $wc_inline_data.find( '.width' ).text(),
-				height         = $wc_inline_data.find( '.height' ).text(),
-				shipping_class = $wc_inline_data.find( '.shipping_class' ).text(),
-				visibility     = $wc_inline_data.find( '.visibility' ).text(),
-				stock_status   = $wc_inline_data.find( '.stock_status' ).text(),
-				stock          = $wc_inline_data.find( '.stock' ).text(),
-				featured       = $wc_inline_data.find( '.featured' ).text(),
-				manage_stock   = $wc_inline_data.find( '.manage_stock' ).text(),
-				menu_order     = $wc_inline_data.find( '.menu_order' ).text(),
-				tax_status     = $wc_inline_data.find( '.tax_status' ).text(),
-				tax_class      = $wc_inline_data.find( '.tax_class' ).text(),
-				backorders     = $wc_inline_data.find( '.backorders' ).text(),
-				product_type   = $wc_inline_data.find( '.product_type' ).text();
+				var sku          = $wc_inline_data.find( '.sku' ).text(),
+				regular_price    = $wc_inline_data.find( '.regular_price' ).text(),
+				sale_price       = $wc_inline_data.find( '.sale_price ' ).text(),
+				sale_date_from   = $wc_inline_data.find( '.sale_price_dates_from' ).text(),
+				sale_date_to     = $wc_inline_data.find( '.sale_price_dates_to' ).text(),
+				weight           = $wc_inline_data.find( '.weight' ).text(),
+				length           = $wc_inline_data.find( '.length' ).text(),
+				width            = $wc_inline_data.find( '.width' ).text(),
+				height           = $wc_inline_data.find( '.height' ).text(),
+				shipping_class   = $wc_inline_data.find( '.shipping_class' ).text(),
+				visibility       = $wc_inline_data.find( '.visibility' ).text(),
+				stock_status     = $wc_inline_data.find( '.stock_status' ).text(),
+				stock            = $wc_inline_data.find( '.stock' ).text(),
+				featured         = $wc_inline_data.find( '.featured' ).text(),
+				manage_stock     = $wc_inline_data.find( '.manage_stock' ).text(),
+				menu_order       = $wc_inline_data.find( '.menu_order' ).text(),
+				tax_status       = $wc_inline_data.find( '.tax_status' ).text(),
+				tax_class        = $wc_inline_data.find( '.tax_class' ).text(),
+				backorders       = $wc_inline_data.find( '.backorders' ).text(),
+				product_type     = $wc_inline_data.find( '.product_type' ).text();
 
 				var formatted_regular_price = regular_price.replace( '.', woocommerce_admin.mon_decimal_point ),
 				formatted_sale_price        = sale_price.replace( '.', woocommerce_admin.mon_decimal_point );
@@ -45,10 +137,15 @@ jQuery(
 				$( 'input[name="_sku"]', '.inline-edit-row' ).val( sku );
 				$( 'input[name="_regular_price"]', '.inline-edit-row' ).val( formatted_regular_price );
 				$( 'input[name="_sale_price"]', '.inline-edit-row' ).val( formatted_sale_price );
-				$( 'input[name="_weight"]', '.inline-edit-row' ).val( weight );
-				$( 'input[name="_length"]', '.inline-edit-row' ).val( length );
-				$( 'input[name="_width"]', '.inline-edit-row' ).val( width );
-				$( 'input[name="_height"]', '.inline-edit-row' ).val( height );
+				$( 'input[name="_sale_price_dates_from"]', '.inline-edit-row' ).val( sale_date_from );
+				$( 'input[name="_sale_price_dates_to"]', '.inline-edit-row' ).val( sale_date_to );
+				setTimeout( function() {
+					init_sale_datepickers( $( '#edit-' + post_id ) );
+				}, 0 );
+				$( 'input[name="_weight"]', '.inline-edit-row' ).val( weight.replace( '.', woocommerce_admin.decimal_point ) );
+				$( 'input[name="_length"]', '.inline-edit-row' ).val( length.replace( '.', woocommerce_admin.decimal_point ) );
+				$( 'input[name="_width"]', '.inline-edit-row' ).val( width.replace( '.', woocommerce_admin.decimal_point ) );
+				$( 'input[name="_height"]', '.inline-edit-row' ).val( height.replace( '.', woocommerce_admin.decimal_point ) );
 
 				$( 'select[name="_shipping_class"] option:selected', '.inline-edit-row' ).attr( 'selected', false ).trigger( 'change' );
 				$( 'select[name="_shipping_class"] option[value="' + shipping_class + '"]' ).attr( 'selected', 'selected' )
@@ -145,8 +242,23 @@ jQuery(
 				$( 'input.text', '.inline-edit-row' ).val( '' );
 				$( '#woocommerce-fields' ).find( 'select' ).prop( 'selectedIndex', 0 );
 				$( '#woocommerce-fields-bulk' ).find( '.inline-edit-group .change-input' ).hide();
+				init_bulk_edit_taxonomies();
 			}
 		);
+
+		$( '#posts-filter' ).on( 'submit', function() {
+			if ( ! this.querySelector( '#bulk-edit.inline-editor' ) ) {
+				return;
+			}
+
+			for ( const { scope, checkboxes, categories } of taxonomyScopes ) {
+				// Include checked terms and possible removals.
+				const seen = checkboxes.filter( function() {
+					return ! this.indeterminate && ( this.checked || categories[ this.value ] > 0 );
+				} ).map( function() { return this.value; } ).get().join( ',' );
+				scope.val( seen );
+			}
+		} );
 
 		$( '#wpbody' ).on(
 			'change',

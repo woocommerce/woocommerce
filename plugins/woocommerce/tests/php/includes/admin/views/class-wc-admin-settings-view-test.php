@@ -50,7 +50,6 @@ class WC_Admin_Settings_View_Test extends WC_Unit_Test_Case {
 	 * Tear down test fixtures.
 	 */
 	public function tearDown(): void {
-		remove_filter( 'woocommerce_admin_features', array( $this, 'get_mocked_admin_features' ), self::HOOK_PRIORITY );
 		unset( $_GET['zone_id'] );
 		delete_option( 'woocommerce_show_marketplace_suggestions' );
 		delete_option( 'woocommerce_default_country' );
@@ -75,6 +74,82 @@ class WC_Admin_Settings_View_Test extends WC_Unit_Test_Case {
 			'shipping-delivery-and-fulfillment',
 			$output,
 			'The generic Shipping settings marketplace URL should not be rendered by the PHP settings template.'
+		);
+	}
+
+	/**
+	 * @testdox Should render the shipping marketplace link on Shipping settings subsections.
+	 */
+	public function test_shipping_marketplace_link_is_rendered_on_shipping_settings_subsections(): void {
+		$output = $this->render_settings_view( 'shipping', 'options' );
+
+		$this->assertStringContainsString(
+			'data-settings-tab="shipping"',
+			$output
+		);
+		$this->assertStringContainsString(
+			'data-settings-section="options"',
+			$output
+		);
+		$this->assertStringContainsString(
+			'shipping-delivery-and-fulfillment',
+			$output
+		);
+	}
+
+	/**
+	 * @testdox Should not render the shipping marketplace link when marketplace suggestions are disabled.
+	 */
+	public function test_shipping_marketplace_link_is_not_rendered_when_marketplace_suggestions_are_disabled(): void {
+		update_option( 'woocommerce_show_marketplace_suggestions', 'no' );
+
+		$output = $this->render_settings_view( 'shipping', 'options' );
+
+		$this->assertStringNotContainsString(
+			'data-settings-tab="shipping"',
+			$output
+		);
+		$this->assertStringNotContainsString(
+			'shipping-delivery-and-fulfillment',
+			$output
+		);
+	}
+
+	/**
+	 * @testdox Should render the shipping marketplace link on Shipping zone screens.
+	 */
+	public function test_shipping_marketplace_link_is_rendered_on_shipping_zone_screens(): void {
+		$_GET['zone_id'] = '1';
+
+		$output = $this->render_settings_view( 'shipping' );
+
+		$this->assertStringContainsString(
+			'data-settings-tab="shipping"',
+			$output
+		);
+		$this->assertStringContainsString(
+			'shipping-delivery-and-fulfillment',
+			$output
+		);
+	}
+
+	/**
+	 * @testdox Should render the shipping marketplace link for users who cannot install plugins.
+	 */
+	public function test_shipping_marketplace_link_is_rendered_for_users_without_plugin_install_permissions(): void {
+		$shop_manager_user_id = self::factory()->user->create( array( 'role' => 'shop_manager' ) );
+		wp_set_current_user( $shop_manager_user_id );
+		$this->assertFalse( current_user_can( 'install_plugins' ) );
+
+		$output = $this->render_settings_view( 'shipping' );
+
+		$this->assertStringContainsString(
+			'data-settings-tab="shipping"',
+			$output
+		);
+		$this->assertStringContainsString(
+			'shipping-delivery-and-fulfillment',
+			$output
 		);
 	}
 

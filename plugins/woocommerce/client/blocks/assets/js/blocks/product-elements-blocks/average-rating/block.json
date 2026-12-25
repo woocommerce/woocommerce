@@ -1,0 +1,48 @@
+{
+	"name": "woocommerce/product-average-rating",
+	"title": "Product Average Rating (Beta)",
+	"description": "Display the average rating of a product",
+	"apiVersion": 3,
+	"category": "woocommerce-product-elements",
+	"attributes": {
+		"textAlign": {
+			"type": "string"
+		}
+	},
+	"usesContext": [ "postId" ],
+	"keywords": [ "WooCommerce" ],
+	"ancestor": [ "woocommerce/single-product" ],
+	"supports": {
+		"interactivity": {
+			"clientNavigation": true
+		},
+		"color": {
+			"text": true,
+			"background": true,
+			"gradients": true
+		},
+		"spacing": {
+			"margin": true,
+			"padding": true
+		},
+		"typography": {
+			"fontSize": true,
+			"lineHeight": true,
+			"__experimentalFontWeight": true,
+			"__experimentalFontFamily": true,
+			"__experimentalFontStyle": true,
+			"__experimentalTextTransform": true,
+			"__experimentalTextDecoration": true,
+			"__experimentalLetterSpacing": true
+		},
+		"__experimentalBorder": {
+			"color": true,
+			"radius": true,
+			"style": true,
+			"width": true
+		}
+	},
+	"viewScript": "file:../product-average-rating-frontend.js",
+	"textdomain": "woocommerce",
+	"$schema": "https://schemas.wp.org/trunk/block.json"
+}

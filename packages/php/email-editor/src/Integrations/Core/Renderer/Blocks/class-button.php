@@ -28,10 +28,10 @@ class Button extends Abstract_Block_Renderer {
 	 * @return array
 	 */
 	private function get_wrapper_styles( array $block_attributes, Rendering_Context $rendering_context ) {
-		$block_styles = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'border', 'background-color', 'color', 'typography', 'spacing' ) );
+		$block_styles = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'border', 'background', 'background-color', 'color', 'typography', 'spacing' ) );
 
 		return Styles_Helper::extend_block_styles(
-			$block_styles,
+			Styles_Helper::add_background_image_defaults( $block_styles ),
 			array(
 				'word-break' => 'break-word',
 				'display'    => 'block',
@@ -111,7 +111,7 @@ class Button extends Abstract_Block_Renderer {
 		);
 
 		$cell_attrs = array(
-			'class'  => $wrapper_styles['classnames'] . ' ' . $block_classname,
+			'class'  => trim( $wrapper_styles['classnames'] . ' ' . $block_classname ),
 			'style'  => $wrapper_styles['css'],
 			'align'  => $block_attributes['textAlign'],
 			'valign' => 'middle',

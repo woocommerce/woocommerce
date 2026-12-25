@@ -23,7 +23,7 @@ We also have [more in-depth documentation](https://github.com/woocommerce/woocom
 
 ## Code of Conduct
 
-Contributing to an open source project requires cooperation amongst individuals and organizations all working to make our project a stable and safe place to build and ask questions. Please thoroughly read our [Code of Conduct](https://github.com/woocommerce/woocommerce/blob/trunk/CODE_OF_CONDUCT.md) to get familiar with our standards and processes.
+Contributing to an open source project requires cooperation amongst individuals and organizations all working to make our project a stable and safe place to build and ask questions. Please thoroughly read our [Code of Conduct](https://developer.woocommerce.com/woocommerce-community-code-of-conduct/) to get familiar with our standards and processes.
 
 ## Contributor Guidelines
 
@@ -33,6 +33,7 @@ Our [contributor guidelines](https://github.com/woocommerce/woocommerce/blob/tru
 - [PNPM commands, plugin development environment packages, and troubleshooting](https://github.com/woocommerce/woocommerce/blob/trunk/DEVELOPMENT.md)
 - [Coding standards, E2E testing links](https://github.com/woocommerce/woocommerce/blob/trunk/.github/CONTRIBUTING.md) 
 - [Community contributions](/docs/contribution/contributing/community-contributions/)
+- [WordPress and WooCommerce version support policy](/docs/contribution/contributing/version-support-policy/)
 
 ## Templates, Bug Reports, and Feature Requests
 

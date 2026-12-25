@@ -101,6 +101,38 @@ class Button_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test an unresolvable background color slug falls back to the theme's button color.
+	 */
+	public function testItFallsBackToThemeColorForUnresolvableBackgroundSlug(): void {
+		$this->parsed_button['attrs']['backgroundColor'] = 'theme-4';
+		unset( $this->parsed_button['attrs']['style']['color']['background'] );
+
+		$output = $this->button_renderer->render( $this->parsed_button['innerHTML'], $this->parsed_button, $this->rendering_context );
+
+		// The slug never reaches the markup as a color, and nothing claims a background is set.
+		$this->assertStringNotContainsString( 'theme-4', $output );
+		$this->assertStringNotContainsString( 'background-color:;', $output );
+	}
+
+	/**
+	 * Test the cell's class attribute has no stray leading space.
+	 *
+	 * The cell's class list is the style engine's class names joined to the block's own, and with no
+	 * background color to resolve the style engine contributes none.
+	 */
+	public function testItRendersCellClassWithoutLeadingSpace(): void {
+		$this->parsed_button['attrs']['backgroundColor'] = 'theme-4';
+
+		// No color styles at all, so the style engine contributes no class names. A text color makes
+		// it emit `has-text-color`, and then the leading space cannot occur.
+		unset( $this->parsed_button['attrs']['style']['color'] );
+
+		$output = $this->button_renderer->render( $this->parsed_button['innerHTML'], $this->parsed_button, $this->rendering_context );
+
+		$this->assertStringNotContainsString( 'class=" ', $output );
+	}
+
+	/**
 	 * Test it renders colors
 	 */
 	public function testItRendersColors(): void {
@@ -250,5 +282,24 @@ class Button_Test extends \Email_Editor_Integration_Test_Case {
 
 		// Note: esc_attr() encodes single quotes as &#039;.
 		$this->assertStringContainsString( 'data-link-href="[trackable-link url=&#039;test&#039;]"', $output );
+	}
+
+	/**
+	 * Test it renders the background image on the button's table cell.
+	 */
+	public function testItRendersBackgroundImage(): void {
+		$parsed_button                                 = $this->parsed_button;
+		$parsed_button['attrs']['style']['background'] = array( 'backgroundImage' => array( 'url' => 'https://example.com/image.jpg' ) );
+		// The button saves its background on the link.
+		$parsed_button['innerHTML'] = '<div class="wp-block-button"><a href="http://example.com" class="wp-block-button__link has-background wp-element-button" style="background-image:url(&apos;https://example.com/image.jpg&apos;);background-size:cover;">Button Text</a></div>';
+
+		$rendered = $this->button_renderer->render( $parsed_button['innerHTML'], $parsed_button, $this->rendering_context );
+
+		$this->assertSame( 1, substr_count( $rendered, 'background-image' ) );
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'td' ) ) );
+		$cell_style = (string) $html->get_attribute( 'style' );
+		$this->assertStringContainsString( "background-image:url('https://example.com/image.jpg');", $cell_style );
+		$this->assertStringContainsString( 'background-size:cover;', $cell_style );
 	}
 }

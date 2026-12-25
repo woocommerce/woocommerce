@@ -6,7 +6,7 @@ import type { BlockEditProps } from '@wordpress/blocks';
 /**
  * Internal dependencies
  */
-import type { SelectableItem } from '../../types/type-defs/selectable-items';
+import type { SelectableItem } from '@woocommerce/types';
 import type { VisualAttributeTerm } from '../../base/utils/visual-attribute-terms';
 
 // ----------------------------------------
@@ -31,17 +31,21 @@ export type ActiveFilterItem = {
 	type: string;
 	value: string;
 	attributeQueryType?: 'and' | 'or';
+	label?: string;
 	activeLabel: string;
 };
 
 export type ProductFiltersContext = {
 	isOverlayOpened: boolean;
+	queryId?: number;
+	openButtonRef?: HTMLElement | null;
 	params: Record< string, string >;
 	activeFilters: ActiveFilterItem[];
 	items?: FilterOptionItem[];
 	item: FilterOptionItem;
 	activeLabelTemplate: string;
 	filterType: string;
+	selectionMode?: 'single' | 'multiple';
 	// Set when Product Filters is a descendant of Product Collection. Null
 	// signals the frontend to fall back to the global interactivity config
 	// (sibling-block layout).
@@ -51,10 +55,15 @@ export type ProductFiltersContext = {
 // ----------------------------------------
 // Block props
 // ----------------------------------------
+export type OverlayMode = 'off' | 'mobile' | 'always';
+
+export type OverlayButtonStyle = 'plain' | 'button';
+
 export type BlockAttributes = {
 	productId?: string;
-	isPreview: boolean;
-	showFilterDrawer?: boolean;
+	overlayMode?: OverlayMode;
+	overlayPosition?: 'left' | 'right';
+	overlayButtonStyle?: OverlayButtonStyle;
 };
 
 export type EditProps = BlockEditProps< BlockAttributes >;

@@ -128,11 +128,11 @@ export const Inspector = ( {
 											{
 												b: <strong />,
 											}
-									  )
+										)
 									: __(
 											"Display products that match any of the selected attributes (they don't need to match all).",
 											'woocommerce'
-									  )
+										)
 							}
 						>
 							<ToggleGroupControlOption
@@ -172,7 +172,7 @@ export const Inspector = ( {
 						/>
 					</ToolsPanelItem>
 					<ToolsPanelItem
-						label={ __( 'Product counts', 'woocommerce' ) }
+						label={ __( 'Show product counts', 'woocommerce' ) }
 						hasValue={ () =>
 							showCounts !==
 							metadata.attributes.showCounts.default
@@ -186,7 +186,7 @@ export const Inspector = ( {
 						isShownByDefault={ true }
 					>
 						<ToggleControl
-							label={ __( 'Product counts', 'woocommerce' ) }
+							label={ __( 'Show product counts', 'woocommerce' ) }
 							checked={ showCounts }
 							onChange={ ( value ) =>
 								setAttributes( { showCounts: value } )

@@ -219,6 +219,10 @@ class WC_Regenerate_Images {
 			return $image;
 		}
 
+		if ( ! is_string( $size ) || ! has_image_size( $size ) ) {
+			return $image;
+		}
+
 		$target_size      = wc_get_image_size( $size );
 		$image_width      = $image[1];
 		$image_height     = $image[2];
@@ -333,7 +337,13 @@ class WC_Regenerate_Images {
 	 * @return array|false An array of the filename, thumbnail width, and thumbnail height, or false on failure to resize such as the thumbnail being larger than the fullsize image.
 	 */
 	private static function get_image( $fullsizepath, $thumbnail_width, $thumbnail_height, $crop ) {
-		list( $fullsize_width, $fullsize_height ) = getimagesize( $fullsizepath );
+		$imagesize = wp_getimagesize( $fullsizepath );
+
+		if ( false === $imagesize ) {
+			return false;
+		}
+
+		list( $fullsize_width, $fullsize_height ) = $imagesize;
 
 		$dimensions = image_resize_dimensions( $fullsize_width, $fullsize_height, $thumbnail_width, $thumbnail_height, $crop );
 		$editor     = wp_get_image_editor( $fullsizepath );
@@ -364,7 +374,7 @@ class WC_Regenerate_Images {
 	 * @param array  $image Original Image.
 	 * @param string $size Size to return for new URL.
 	 * @param bool   $icon If icon or not.
-	 * @return string
+	 * @return array
 	 */
 	private static function resize_and_return_image( $attachment_id, $image, $size, $icon ) {
 		if ( ! self::is_regeneratable( $attachment_id ) ) {
@@ -374,6 +384,18 @@ class WC_Regenerate_Images {
 		$fullsizepath = get_attached_file( $attachment_id );
 
 		if ( false === $fullsizepath || is_wp_error( $fullsizepath ) || ! file_exists( $fullsizepath ) ) {
+			return $image;
+		}
+
+		// Files without a supporting image editor (e.g. SVGs) can never be resized, so don't attempt it on every request.
+		// The file-derived mime type is checked first, since the editor loads the file and the recorded type can be stale.
+		$mime_type = wp_check_filetype( $fullsizepath )['type'];
+
+		if ( ! $mime_type ) {
+			$mime_type = get_post_mime_type( $attachment_id );
+		}
+
+		if ( ! $mime_type || ! wp_image_editor_supports( array( 'mime_type' => $mime_type ) ) ) {
 			return $image;
 		}
 
@@ -405,7 +427,8 @@ class WC_Regenerate_Images {
 			}
 		}
 
-		$metadata = wp_get_attachment_metadata( $attachment_id );
+		// Unfiltered: this is the base for a write, so it must be the stored value.
+		$metadata = wp_get_attachment_metadata( $attachment_id, true );
 
 		// Fix for images with no metadata.
 		if ( ! is_array( $metadata ) ) {
@@ -423,13 +446,32 @@ class WC_Regenerate_Images {
 
 		// If something went wrong lets just return the original image.
 		if ( is_wp_error( $new_metadata ) || empty( $new_metadata ) ) {
+			wp_update_attachment_metadata( $attachment_id, $metadata );
+
 			return $image;
+		}
+
+		// wp_generate_attachment_metadata() can also replace the main file with a scaled or rotated copy.
+		// Take these keys from its result so they describe the file that is now attached.
+		foreach ( array( 'file', 'width', 'height', 'filesize' ) as $key ) {
+			if ( isset( $new_metadata[ $key ] ) ) {
+				$metadata[ $key ] = $new_metadata[ $key ];
+			}
+		}
+
+		// Keep a stored original_image, because it names the upload. When WordPress scales the
+		// -scaled copy again, it reports that copy as the original.
+		if ( empty( $metadata['original_image'] ) && isset( $new_metadata['original_image'] ) ) {
+			$metadata['original_image'] = $new_metadata['original_image'];
 		}
 
 		if ( isset( $new_metadata['sizes'][ self::$regenerate_size ] ) ) {
 			$metadata['sizes'][ self::$regenerate_size ] = $new_metadata['sizes'][ self::$regenerate_size ];
-			wp_update_attachment_metadata( $attachment_id, $metadata );
 		}
+
+		// wp_generate_attachment_metadata() first saves a record with no sizes. Always save the stored
+		// record again, even when WordPress made no new size, for example because a site filter skipped it.
+		wp_update_attachment_metadata( $attachment_id, $metadata );
 
 		// Now we've done our regen, attempt to return the new size.
 		$new_image = self::unfiltered_image_downsize( $attachment_id, self::$regenerate_size );
@@ -442,7 +484,7 @@ class WC_Regenerate_Images {
 	 *
 	 * @param int    $attachment_id Attachment ID.
 	 * @param string $size Size to downsize to.
-	 * @return string New image URL.
+	 * @return array|false Image data array as returned by image_downsize(), or false on failure.
 	 */
 	private static function unfiltered_image_downsize( $attachment_id, $size ) {
 		remove_action( 'image_get_intermediate_size', array( __CLASS__, 'filter_image_get_intermediate_size' ), 10, 3 );

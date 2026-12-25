@@ -93,7 +93,7 @@ describe( 'Job Processing', () => {
 			expect( jobs.test ).toHaveLength( 0 );
 		} );
 
-		it( 'should throw when invalid var to replace in lint command', () => {
+		it( 'should throw when invalid var to replace in lint command', async () => {
 			const promise = createJobsForChanges(
 				{
 					name: 'test',
@@ -116,7 +116,7 @@ describe( 'Job Processing', () => {
 				{}
 			);
 
-			expect( promise ).rejects.toThrow();
+			await expect( promise ).rejects.toThrow();
 		} );
 
 		it( 'should not trigger a lint job that has already been created', async () => {
@@ -1010,6 +1010,274 @@ describe( 'Job Processing', () => {
 			} );
 		} );
 
+		it( 'should not trigger job when all changes are ignored', async () => {
+			const jobs = await createJobsForChanges(
+				{
+					name: 'test',
+					path: 'test',
+					ciConfig: {
+						jobs: [
+							{
+								type: JobType.Lint,
+								changes: [ /.*/ ],
+								ignore: [ /\.md$/ ],
+								command: 'test-lint',
+								events: [],
+							},
+						],
+					},
+					dependencies: [],
+				},
+				{
+					test: [ 'README.md' ],
+				},
+				{}
+			);
+
+			expect( jobs.lint ).toHaveLength( 0 );
+			expect( jobs.test ).toHaveLength( 0 );
+		} );
+
+		it( 'should trigger job when changes remain after ignoring', async () => {
+			const jobs = await createJobsForChanges(
+				{
+					name: 'test',
+					path: 'test',
+					ciConfig: {
+						jobs: [
+							{
+								type: JobType.Lint,
+								changes: [ /.*/ ],
+								ignore: [ /\.md$/ ],
+								command: 'test-lint',
+								events: [],
+							},
+						],
+					},
+					dependencies: [],
+				},
+				{
+					test: [ 'README.md', 'test.js' ],
+				},
+				{}
+			);
+
+			expect( jobs.lint ).toHaveLength( 1 );
+			expect( jobs.lint ).toContainEqual( {
+				projectName: 'test',
+				projectPath: 'test',
+				command: 'test-lint',
+			} );
+		} );
+
+		it( 'should not force test job for dependency changes the job ignores', async () => {
+			const testType = 'unit';
+			const jobs = await createJobsForChanges(
+				{
+					name: 'test',
+					path: 'test',
+					ciConfig: {
+						jobs: [
+							{
+								type: JobType.Test,
+								testType,
+								name: 'With Ignore',
+								shardingArguments: [],
+								events: [],
+								changes: [ /test.js$/ ],
+								ignore: [ /\.md$/ ],
+								command: 'test-cmd',
+							},
+							{
+								type: JobType.Test,
+								testType,
+								name: 'Without Ignore',
+								shardingArguments: [],
+								events: [],
+								changes: [ /test.js$/ ],
+								command: 'test-cmd-other',
+							},
+						],
+					},
+					dependencies: [
+						{
+							name: 'test-a',
+							path: 'test-a',
+							dependencies: [],
+						},
+					],
+				},
+				{
+					'test-a': [ 'README.md' ],
+				},
+				{}
+			);
+
+			// The ignore is scoped to the job: the sibling without one is
+			// still forced by the dependency's changes.
+			expect( jobs.test ).toHaveLength( 1 );
+			expect( jobs.test ).toContainEqual( {
+				projectName: 'test',
+				projectPath: 'test',
+				name: 'Without Ignore',
+				command: 'test-cmd-other',
+				shardNumber: 0,
+				testEnv: {
+					shouldCreate: false,
+					envVars: {},
+				},
+				testType,
+			} );
+		} );
+
+		it( 'should force test job when an ignored change spawns dependency jobs', async () => {
+			const testType = 'unit';
+			const jobs = await createJobsForChanges(
+				{
+					name: 'test',
+					path: 'test',
+					ciConfig: {
+						jobs: [
+							{
+								type: JobType.Test,
+								testType,
+								name: 'Default',
+								shardingArguments: [],
+								events: [],
+								changes: [ /test.js$/ ],
+								ignore: [ /\.md$/ ],
+								command: 'test-cmd',
+							},
+						],
+					},
+					dependencies: [
+						{
+							name: 'test-a',
+							path: 'test-a',
+							ciConfig: {
+								jobs: [
+									{
+										type: JobType.Test,
+										testType,
+										name: 'Default A',
+										shardingArguments: [],
+										events: [],
+										changes: [ /\.md$/ ],
+										command: 'test-cmd-a',
+									},
+								],
+							},
+							dependencies: [],
+						},
+					],
+				},
+				{
+					'test-a': [ 'README.md' ],
+				},
+				{}
+			);
+
+			// The dependency's own job triggered, so the dependent must
+			// retest regardless of what it ignores.
+			expect( jobs.test ).toHaveLength( 2 );
+		} );
+
+		it( 'should not trigger test job when the listed dependency only has ignored changes', async () => {
+			const testType = 'unit';
+			const jobs = await createJobsForChanges(
+				{
+					name: 'test',
+					path: 'test',
+					ciConfig: {
+						jobs: [
+							{
+								type: JobType.Test,
+								testType,
+								name: 'Default',
+								shardingArguments: [],
+								events: [],
+								changes: [ /test.js$/ ],
+								ignore: [ /\.md$/ ],
+								command: 'test-cmd',
+								onlyForDependencies: [ 'test-a' ],
+							},
+						],
+					},
+					dependencies: [
+						{
+							name: 'test-a',
+							path: 'test-a',
+							dependencies: [],
+						},
+					],
+				},
+				{
+					'test-a': [ 'README.md' ],
+				},
+				{}
+			);
+
+			expect( jobs.test ).toHaveLength( 0 );
+		} );
+
+		it( 'should not force lint job for ignored shared ESLint project changes', async () => {
+			const jobs = await createJobsForChanges(
+				{
+					name: 'test',
+					path: 'test',
+					ciConfig: {
+						jobs: [
+							{
+								type: JobType.Lint,
+								changes: [ /test.js$/ ],
+								ignore: [ /\.md$/ ],
+								command: 'test-lint',
+								events: [],
+							},
+						],
+					},
+					dependencies: [
+						{
+							name: '@woocommerce/eslint-plugin',
+							path: 'packages/js/eslint-plugin',
+							dependencies: [],
+						},
+					],
+				},
+				{
+					'@woocommerce/eslint-plugin': [ 'README.md' ],
+				},
+				{}
+			);
+
+			expect( jobs.lint ).toHaveLength( 0 );
+		} );
+
+		it( 'should trigger job with ignore when all changes are forced', async () => {
+			const jobs = await createJobsForChanges(
+				{
+					name: 'test',
+					path: 'test',
+					ciConfig: {
+						jobs: [
+							{
+								type: JobType.Lint,
+								changes: [ /test.js$/ ],
+								ignore: [ /.*/ ],
+								command: 'test-lint',
+								events: [],
+							},
+						],
+					},
+					dependencies: [],
+				},
+				true,
+				{}
+			);
+
+			expect( jobs.lint ).toHaveLength( 1 );
+		} );
+
 		it( 'should trigger test job for single node and parse test environment config', async () => {
 			const testType = 'unit';
 			jest.mocked( parseTestEnvConfig ).mockResolvedValue( {
@@ -1421,6 +1689,73 @@ describe( 'Job Processing', () => {
 			expect( jobs.test ).toHaveLength( 0 );
 		} );
 
+		it( 'should trigger jobs matching any event in a comma-separated event cli argument', async () => {
+			const testType = 'unit';
+			const jobs = await createJobsForChanges(
+				{
+					name: 'test',
+					path: 'test',
+					ciConfig: {
+						jobs: [
+							{
+								type: JobType.Test,
+								testType,
+								name: 'Pull request only',
+								shardingArguments: [],
+								events: [ 'pull_request' ],
+								changes: [ /test.js$/ ],
+								command: 'pr-cmd',
+							},
+							{
+								type: JobType.Test,
+								testType,
+								name: 'Push only',
+								shardingArguments: [],
+								events: [ 'push' ],
+								changes: [ /test.js$/ ],
+								command: 'push-cmd',
+							},
+							{
+								type: JobType.Test,
+								testType,
+								name: 'Both events',
+								shardingArguments: [],
+								events: [ 'pull_request', 'push' ],
+								changes: [ /test.js$/ ],
+								command: 'both-cmd',
+							},
+							{
+								type: JobType.Test,
+								testType,
+								name: 'Nightly only',
+								shardingArguments: [],
+								events: [ 'nightly-checks' ],
+								changes: [ /test.js$/ ],
+								command: 'nightly-cmd',
+							},
+						],
+					},
+					dependencies: [],
+				},
+				{
+					test: [ 'test.js' ],
+				},
+				{
+					commandVars: {
+						baseRef: 'test-base-ref',
+						event: 'pull_request, PUSH',
+					},
+				}
+			);
+
+			expect( jobs.lint ).toHaveLength( 0 );
+			expect( jobs.test.map( ( job ) => job.name ) ).toEqual( [
+				'Pull request only',
+				'Push only',
+				'Both events',
+			] );
+		} );
+
 		it( 'should create non-optional lint job', async () => {
 			const jobs = await createJobsForChanges(
 				{
@@ -1531,7 +1866,7 @@ describe( 'Job Processing', () => {
 					report: {
 						resultsBlobName: 'blob-name',
 						resultsPath: 'results-path',
-						allure: false,
+						publish: false,
 					},
 				},
 				{
@@ -1545,7 +1880,7 @@ describe( 'Job Processing', () => {
 					report: {
 						resultsBlobName: 'blob-name',
 						resultsPath: 'results-path',
-						allure: false,
+						publish: false,
 					},
 				}
 			);
@@ -1568,7 +1903,7 @@ describe( 'Job Processing', () => {
 						report: {
 							resultsBlobName: 'blob-name',
 							resultsPath: 'results-path',
-							allure: false,
+							publish: false,
 						},
 					},
 					{
@@ -1586,7 +1921,7 @@ describe( 'Job Processing', () => {
 						report: {
 							resultsBlobName: 'blob-name',
 							resultsPath: 'results-path',
-							allure: false,
+							publish: false,
 						},
 					},
 				] )
@@ -1610,7 +1945,7 @@ describe( 'Job Processing', () => {
 					report: {
 						resultsBlobName: 'blob-name',
 						resultsPath: 'results-path',
-						allure: false,
+						publish: false,
 					},
 				},
 				{
@@ -1624,7 +1959,7 @@ describe( 'Job Processing', () => {
 					report: {
 						resultsBlobName: 'blob-name',
 						resultsPath: 'results-path',
-						allure: false,
+						publish: false,
 					},
 				}
 			);
@@ -1645,7 +1980,7 @@ describe( 'Job Processing', () => {
 				report: {
 					resultsBlobName: 'blob-name',
 					resultsPath: 'results-path',
-					allure: false,
+					publish: false,
 				},
 			} );
 		} );
@@ -1667,7 +2002,7 @@ describe( 'Job Processing', () => {
 					report: {
 						resultsBlobName: 'blob-name',
 						resultsPath: 'results-path',
-						allure: false,
+						publish: false,
 					},
 				},
 				{
@@ -1681,7 +2016,7 @@ describe( 'Job Processing', () => {
 					report: {
 						resultsBlobName: 'blob-name',
 						resultsPath: 'results-path',
-						allure: false,
+						publish: false,
 					},
 				}
 			);
@@ -1702,7 +2037,7 @@ describe( 'Job Processing', () => {
 				report: {
 					resultsBlobName: 'blob-name',
 					resultsPath: 'results-path',
-					allure: false,
+					publish: false,
 				},
 			} );
 		} );

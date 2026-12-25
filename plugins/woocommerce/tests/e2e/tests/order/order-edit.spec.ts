@@ -1,6 +1,7 @@
 /**
  * External dependencies
  */
+import type { Request } from '@playwright/test';
 import { ApiClient, WC_API_PATH } from '@woocommerce/e2e-utils-playwright';
 
 /**
@@ -14,10 +15,20 @@ import { wpCLI } from '../../utils/cli';
 
 test.use( { storageState: ADMIN_STATE_PATH } );
 
+const isOrderFormPost = ( request: Request ) =>
+	request.method() === 'POST' && request.resourceType() === 'document';
+
+// The order form saves to admin.php with HPOS and post.php with posts storage.
+const isOrderSaveUrl = ( url: URL ) =>
+	url.pathname.endsWith( '/wp-admin/admin.php' ) ||
+	url.pathname.endsWith( '/wp-admin/post.php' );
+
 test.describe( 'Edit order', { tag: [ tags.SERVICES, tags.HPOS ] }, () => {
 	let orderId: number,
 		secondOrderId: number,
 		orderToCancel: number,
+		doubleClickOrderId: number,
+		incompleteSaveOrderId: number,
 		customerId: number;
 	const username = `big.archie.${ Date.now() }`;
 
@@ -31,7 +42,7 @@ test.describe( 'Edit order', { tag: [ tags.SERVICES, tags.HPOS ] }, () => {
 			} );
 		await restApi
 			.post( `${ WC_API_PATH }/orders`, {
-				status: 'processing',
+				status: 'pending',
 			} )
 			.then( ( response: { data: { id: number } } ) => {
 				secondOrderId = response.data.id;
@@ -43,7 +54,22 @@ test.describe( 'Edit order', { tag: [ tags.SERVICES, tags.HPOS ] }, () => {
 			.then( ( response: { data: { id: number } } ) => {
 				orderToCancel = response.data.id;
 			} );
-
+		await restApi
+			.post( `${ WC_API_PATH }/orders`, {
+				status: 'processing',
+				billing: { email: `${ username }@email.addr` },
+			} )
+			.then( ( response: { data: { id: number } } ) => {
+				doubleClickOrderId = response.data.id;
+			} );
+		await restApi
+			.post( `${ WC_API_PATH }/orders`, {
+				status: 'on-hold',
+				fee_lines: [ { name: 'Gift wrapping', total: '10.00' } ],
+			} )
+			.then( ( response: { data: { id: number } } ) => {
+				incompleteSaveOrderId = response.data.id;
+			} );
 		await restApi
 			.post( `${ WC_API_PATH }/customers`, {
 				email: `${ username }@email.addr`,
@@ -90,6 +116,14 @@ test.describe( 'Edit order', { tag: [ tags.SERVICES, tags.HPOS ] }, () => {
 		await restApi.delete( `${ WC_API_PATH }/orders/${ orderToCancel }`, {
 			force: true,
 		} );
+		await restApi.delete(
+			`${ WC_API_PATH }/orders/${ doubleClickOrderId }`,
+			{ force: true }
+		);
+		await restApi.delete(
+			`${ WC_API_PATH }/orders/${ incompleteSaveOrderId }`,
+			{ force: true }
+		);
 		await restApi.delete( `${ WC_API_PATH }/customers/${ customerId }`, {
 			force: true,
 		} );
@@ -193,9 +227,104 @@ test.describe( 'Edit order', { tag: [ tags.SERVICES, tags.HPOS ] }, () => {
 				.locator( 'div.notice-success > p' )
 				.filter( { hasText: 'Order updated.' } )
 		).toBeVisible();
+		await expect( page.locator( '#woocommerce_errors' ) ).toHaveCount( 0 );
 		await expect( page.locator( 'input[name=order_date]' ) ).toHaveValue(
 			'2018-12-14'
 		);
+	} );
+
+	test( 'shows a notice when an order is only partly saved', async ( {
+		page,
+	} ) => {
+		const incompleteSaveNotice = page
+			.locator( '#woocommerce_errors' )
+			.filter( {
+				hasText: `Some changes to order #${ incompleteSaveOrderId } weren't saved.`,
+			} );
+		const orderUpdatedNotice = page
+			.locator( 'div.notice-success > p' )
+			.filter( { hasText: 'Order updated.' } );
+		const orderStatus = page.locator( '#order_status' );
+		const feeTotal = page.locator(
+			'#order_fee_line_items input.line_total'
+		);
+
+		await page.goto(
+			`wp-admin/admin.php?page=wc-orders&action=edit&id=${ incompleteSaveOrderId }`
+		);
+
+		await page.locator( '#order_fee_line_items tr.fee' ).hover();
+		await page.locator( '#order_fee_line_items a.edit-order-item' ).click();
+		await feeTotal.fill( '25.00' );
+		await orderStatus.selectOption( 'wc-processing' );
+		await page
+			.locator( 'input[name=order_date_hour]' )
+			.evaluate( ( input ) => input.remove() );
+		await page.locator( 'button.save_order' ).click();
+
+		await expect( incompleteSaveNotice ).toBeVisible();
+		await expect( orderUpdatedNotice ).toHaveCount( 0 );
+		await expect( feeTotal ).toHaveValue( '25.00' );
+		await expect( orderStatus ).toHaveValue( 'wc-on-hold' );
+
+		await page.reload();
+		await expect( orderStatus ).toBeVisible();
+		await expect( incompleteSaveNotice ).toHaveCount( 0 );
+
+		await orderStatus.selectOption( 'wc-processing' );
+		await page.locator( 'button.save_order' ).click();
+
+		await expect( orderUpdatedNotice ).toBeVisible();
+		await expect( incompleteSaveNotice ).toHaveCount( 0 );
+		await expect( orderStatus ).toHaveValue( 'wc-processing' );
+	} );
+
+	test( 'double-clicking Update only submits the order once', async ( {
+		page,
+	} ) => {
+		await page.goto(
+			`wp-admin/admin.php?page=wc-orders&action=edit&id=${ doubleClickOrderId }`
+		);
+
+		const requests: Request[] = [];
+		page.on( 'request', ( request ) => requests.push( request ) );
+
+		await page
+			.locator( 'select[name="wc_order_action"]' )
+			.selectOption( 'send_order_details' );
+
+		// Hold the save request so the second click lands on the same page, like a double-click on a slow site.
+		let releaseSave = () => {};
+		const saveReleased = new Promise< void >( ( resolve ) => {
+			releaseSave = resolve;
+		} );
+		await page.route( isOrderSaveUrl, async ( route ) => {
+			await saveReleased;
+			await route.continue().catch( () => undefined );
+		} );
+
+		// Mouse clicks don't wait for the pending navigation, unlike locator clicks.
+		const updateButton = ( await page
+			.locator( 'button.save_order' )
+			.boundingBox() )!;
+		const x = updateButton.x + updateButton.width / 2;
+		const y = updateButton.y + updateButton.height / 2;
+		const firstPost = page.waitForRequest( isOrderFormPost );
+		await page.mouse.click( x, y );
+		await firstPost;
+		await page.mouse.click( x, y );
+		releaseSave();
+
+		await expect(
+			page
+				.locator( 'div.notice-success > p' )
+				.filter( { hasText: /^Order updated/ } )
+		).toBeVisible();
+		const orderDetailsSentNotes = page
+			.locator( '#woocommerce-order-notes .note_content' )
+			.filter( { hasText: 'Order details manually sent to customer.' } );
+		await expect( orderDetailsSentNotes ).toHaveCount( 1 );
+		expect( requests.filter( isOrderFormPost ) ).toHaveLength( 1 );
 	} );
 
 	test( 'saving an order does not trigger a false unsaved-changes warning', async ( {
@@ -372,6 +501,39 @@ test.describe( 'Edit order', { tag: [ tags.SERVICES, tags.HPOS ] }, () => {
 				.pressSequentially( username );
 			await page.waitForSelector( 'li.select2-results__option' );
 			await page.locator( 'li.select2-results__option' ).click();
+		} );
+
+		await test.step( 'Update the shipping method name', async () => {
+			await page.getByRole( 'button', { name: 'Add item(s)' } ).click();
+			await page.getByRole( 'button', { name: 'Add shipping' } ).click();
+
+			const shippingRow = page.locator( 'tr.shipping' ).last();
+			await expect( shippingRow ).toBeVisible();
+			await shippingRow
+				.getByRole( 'link', { name: 'Edit shipping' } )
+				.click();
+
+			const method = shippingRow.locator( 'select.shipping_method' );
+			const name = shippingRow.locator( 'input.shipping_method_name' );
+
+			await method.selectOption( 'free_shipping' );
+			await expect( name ).toHaveValue( 'Free shipping' );
+
+			await method.selectOption( '' );
+			await expect( name ).toHaveValue( 'Shipping' );
+
+			await method.selectOption( 'free_shipping' );
+			await expect( name ).toHaveValue( 'Free shipping' );
+			await method.selectOption( 'other' );
+			await expect( name ).toHaveValue( 'Shipping' );
+
+			await method.selectOption( 'free_shipping' );
+			await expect( name ).toHaveValue( 'Free shipping' );
+			await name.fill( 'Local courier' );
+			await method.selectOption( '' );
+			await expect( name ).toHaveValue( 'Local courier' );
+
+			await page.locator( 'button.save-action' ).click();
 		} );
 
 		await test.step( 'Load the billing address and then copy it to the shipping address', async () => {
