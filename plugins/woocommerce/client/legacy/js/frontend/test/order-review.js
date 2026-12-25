@@ -1075,7 +1075,9 @@ describe( 'Review Order frontend behavior', () => {
 		star.click();
 		name.value = 'A name';
 		submit.click();
+		expect( name.readOnly ).toBe( true );
 		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+		expect( name.readOnly ).toBe( false );
 
 		expect( error.textContent ).toBe( 'Your name is too long.' );
 		expect( document.activeElement ).toBe( name );

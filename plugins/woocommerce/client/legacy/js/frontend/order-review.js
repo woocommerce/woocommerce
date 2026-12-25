@@ -659,6 +659,10 @@
 	 */
 	function pauseEditing( form, paused ) {
 		var submit = form.querySelector( '.woocommerce-review-order__submit' );
+		var name = form.querySelector( '.woocommerce-review-order__name-input' );
+		if ( name ) {
+			name.readOnly = paused;
+		}
 		Array.prototype.forEach.call(
 			form.querySelectorAll( '.woocommerce-review-order__item' ),
 			function ( row ) {
