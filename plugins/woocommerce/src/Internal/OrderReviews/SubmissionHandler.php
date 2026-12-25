@@ -238,20 +238,25 @@ class SubmissionHandler {
 		// the loop reject later rows for a slot already handled in the same request.
 		$request_slot_comments = array();
 
+		$ratings_enabled = wc_review_ratings_enabled();
+		$rating_required = $ratings_enabled && wc_review_ratings_required();
+
 		foreach ( $rows_in as $row_index => $row ) {
 			$row_index = (int) $row_index;
 			$row       = is_array( $row ) ? $row : array();
 
-			$rating = isset( $row['rating'] ) ? (int) $row['rating'] : 0;
-			if ( 0 === $rating ) {
-				// Empty rating means the customer chose to skip this row; allowed.
+			// $rows_in was already unslashed in handle(); avoid double-unslashing.
+			$raw_text = isset( $row['text'] ) && is_string( $row['text'] ) ? trim( $row['text'] ) : '';
+			$rating   = isset( $row['rating'] ) ? (int) $row['rating'] : 0;
+			if ( 0 === $rating && '' === $raw_text ) {
+				// The customer chose to skip this row; allowed.
 				continue;
 			}
+			$rating = $ratings_enabled ? $rating : 0;
 
 			$product_id    = isset( $row['product_id'] ) ? absint( $row['product_id'] ) : 0;
 			$order_item_id = isset( $row['order_item_id'] ) ? absint( $row['order_item_id'] ) : 0;
-			// $rows_in was already unslashed in handle(); avoid double-unslashing.
-			$text = isset( $row['text'] ) && is_string( $row['text'] ) ? trim( wp_kses( $row['text'], 'pre_comment_content' ) ) : '';
+			$text          = trim( wp_kses( $raw_text, 'pre_comment_content' ) );
 
 			// Per-row result always carries `product_id` (parent product, where
 			// the review lives) and `variation_id` (0 for simple products) so
@@ -265,7 +270,7 @@ class SubmissionHandler {
 				'status'       => 'error',
 			);
 
-			if ( $rating < 1 || $rating > 5 ) {
+			if ( $rating < 0 || $rating > 5 ) {
 				$result['error']       = 'invalid_rating';
 				$results[ $row_index ] = $result;
 				continue;
@@ -342,6 +347,14 @@ class SubmissionHandler {
 				continue;
 			}
 
+			// The script checks this too, but the setting can change while the page is open.
+			if ( 0 === $rating && $rating_required ) {
+				$result['error']       = 'rating_required';
+				$result['message']     = __( 'Please rate this product before submitting your review.', 'woocommerce' );
+				$results[ $row_index ] = $result;
+				continue;
+			}
+
 			if ( $existing instanceof \WP_Comment ) {
 				// decide() only returns approved or held reviews, so a spam/trash row
 				// here would be a moderator's final verdict; never edit it.
@@ -381,11 +394,13 @@ class SubmissionHandler {
 			}
 
 			$comment_meta = array(
-				'rating'                            => $rating,
 				'verified'                          => 1,
 				ItemEligibility::ORDER_META_KEY     => (int) $order->get_id(),
 				ItemEligibility::VARIATION_META_KEY => $line_variation_id,
 			);
+			if ( $rating > 0 ) {
+				$comment_meta['rating'] = $rating;
+			}
 
 			$variation_summary = ItemEligibility::format_variation_summary( $item );
 			if ( '' !== $variation_summary ) {
@@ -444,7 +459,7 @@ class SubmissionHandler {
 	 *
 	 * @param \WP_Comment $existing The review being updated.
 	 * @param string      $content  The new content (already run through comment kses).
-	 * @param int         $rating   Rating value 1-5.
+	 * @param int         $rating   Rating value 1-5, or 0 for none.
 	 * @param string      $ip       Comment author IP.
 	 * @param string      $agent    Comment author user agent.
 	 * @return array{comment_id?:int, status?:string, error?:string}
@@ -483,7 +498,7 @@ class SubmissionHandler {
 						'comment_ID'      => $existing_id,
 						'comment_content' => $content,
 						// Stored by core before it recounts the product's ratings.
-						'comment_meta'    => array( 'rating' => $rating ),
+						'comment_meta'    => $rating > 0 ? array( 'rating' => $rating ) : array(),
 					)
 				)
 			);
@@ -492,6 +507,11 @@ class SubmissionHandler {
 		}
 		if ( false === $update_ok || is_wp_error( $update_ok ) ) {
 			return array( 'error' => 'update_failed' );
+		}
+
+		// A stored rating stays while the store has ratings turned off.
+		if ( 0 === $rating && wc_review_ratings_enabled() ) {
+			delete_comment_meta( $existing_id, 'rating' );
 		}
 
 		// Drive the status explicitly so a previously auto-rejected row is untrashed

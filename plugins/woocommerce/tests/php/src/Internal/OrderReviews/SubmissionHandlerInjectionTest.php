@@ -404,7 +404,7 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 			'float'             => array( '4.9', 'ok', '4' ),
 			'array'             => array( array( 'x' ), 'ok', '1' ),
 			'sql fragment'      => array( '5 OR 1=1', 'ok', '5' ),
-			'hex'               => array( '0x5', 'skipped', null ),
+			'hex'               => array( '0x5', 'error', null ),
 			'whitespace number' => array( ' 3 ', 'ok', '3' ),
 		);
 	}
@@ -415,7 +415,7 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	 * @dataProvider provide_rating_payloads
 	 *
 	 * @param mixed       $rating          Posted rating.
-	 * @param string      $expected_status Expected row status, or "skipped" when no result is returned.
+	 * @param string      $expected_status Expected row status.
 	 * @param string|null $expected_meta   Expected stored rating meta.
 	 */
 	public function test_rating_payload_is_cast_or_rejected( $rating, string $expected_status, ?string $expected_meta ): void {
@@ -428,11 +428,6 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 				'text'   => 'Rated.',
 			)
 		);
-
-		if ( 'skipped' === $expected_status ) {
-			$this->assertSame( array(), $response['data']['results'] );
-			return;
-		}
 
 		$row = $response['data']['results'][0];
 		$this->assertSame( $expected_status, $row['status'] );
