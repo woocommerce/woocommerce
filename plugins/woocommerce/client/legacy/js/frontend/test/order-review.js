@@ -565,6 +565,11 @@ describe( 'Review Order frontend behavior', () => {
 									message: 'Please write a review.',
 								},
 								1: { status: 'error', error: 'insert_failed' },
+								2: {
+									status: 'error',
+									error: 'text_required',
+									message: 'Please write a review.',
+								},
 							},
 						},
 					} ),
@@ -577,12 +582,12 @@ describe( 'Review Order frontend behavior', () => {
 				<div class="woocommerce-star-rating">
 					<input class="woocommerce-star-rating__input" name="rating-${ index }" type="radio" value="5" />
 				</div>
-				<textarea class="woocommerce-review-order__item-review-textarea"></textarea>
-				<p class="woocommerce-review-order__item-status"></p>
+				<textarea class="woocommerce-review-order__item-review-textarea" aria-describedby="theme-help"></textarea>
+				<p id="status-${ index }" class="woocommerce-review-order__item-status"></p>
 			</div>`;
 		document.body.innerHTML = `
 			<form class="woocommerce-review-order__form" data-ajax-url="https://example.test/">
-				${ row( 0 ) }${ row( 1 ) }
+				${ row( 0 ) }${ row( 1 ) }${ row( 2 ) }
 				<button class="woocommerce-review-order__submit" type="submit">Submit</button>
 			</form>
 		`;
@@ -601,10 +606,45 @@ describe( 'Review Order frontend behavior', () => {
 		).toEqual( [
 			'Please write a review.',
 			'Something went wrong, please try again.',
+			'Please write a review.',
 		] );
-		expect( document.activeElement ).toBe(
-			document.querySelector( 'textarea' )
+
+		const textareas = [ ...document.querySelectorAll( 'textarea' ) ];
+		const errorLinks = () =>
+			textareas.map( ( textarea ) => [
+				textarea.getAttribute( 'aria-invalid' ),
+				textarea.getAttribute( 'aria-describedby' ),
+			] );
+		expect( document.activeElement ).toBe( textareas[ 0 ] );
+		expect( errorLinks() ).toEqual( [
+			[ 'true', 'theme-help status-0' ],
+			[ null, 'theme-help' ],
+			[ 'true', 'theme-help status-2' ],
+		] );
+
+		textareas[ 0 ].value = 'Works well.';
+		textareas[ 0 ].dispatchEvent( new Event( 'input', { bubbles: true } ) );
+		expect( errorLinks() ).toEqual( [
+			[ null, 'theme-help' ],
+			[ null, 'theme-help' ],
+			[ 'true', 'theme-help status-2' ],
+		] );
+		const statuses = document.querySelectorAll(
+			'.woocommerce-review-order__item-status'
 		);
+		expect( statuses[ 0 ].textContent ).toBe( '' );
+
+		// The same answer again: row 2 got its text while the request ran.
+		document.querySelector( 'button' ).click();
+		textareas[ 0 ].value = '';
+		textareas[ 2 ].value = 'Also works well.';
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+		expect( errorLinks() ).toEqual( [
+			[ 'true', 'theme-help status-0' ],
+			[ null, 'theme-help' ],
+			[ null, 'theme-help' ],
+		] );
+		expect( statuses[ 2 ].textContent ).toBe( 'Please write a review.' );
 	} );
 
 	test( 'keeps the gate shut while a request is in flight', () => {

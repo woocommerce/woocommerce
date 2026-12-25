@@ -348,6 +348,35 @@
 	}
 
 	/**
+	 * Link a row's textarea to its status message while review text is missing,
+	 * and clear both once it isn't.
+	 *
+	 * @param {HTMLElement} row     `.woocommerce-review-order__item`
+	 * @param {boolean}     missing Whether the text is missing.
+	 * @return {?HTMLElement} The textarea, or null.
+	 */
+	function setRowTextError( row, missing ) {
+		var textarea = row.querySelector(
+			'.woocommerce-review-order__item-review-textarea'
+		);
+		if ( ! textarea ) {
+			return null;
+		}
+
+		var region = rowRegion( row, STATUS_CLASS, 'status' );
+		if ( missing ) {
+			textarea.setAttribute( 'aria-invalid', 'true' );
+			toggleToken( textarea, 'aria-describedby', idOf( region ), true );
+		} else if ( textarea.hasAttribute( 'aria-invalid' ) ) {
+			textarea.removeAttribute( 'aria-invalid' );
+			toggleToken( textarea, 'aria-describedby', region.id, false );
+			region.classList.remove( STATUS_CLASS + '--error' );
+			region.textContent = '';
+		}
+		return textarea;
+	}
+
+	/**
 	 * Focus a group's first star in reading order, which the reversed markup
 	 * puts last in DOM order.
 	 *
@@ -431,6 +460,9 @@
 				}
 			} );
 			row.addEventListener( 'input', function () {
+				if ( currentText( row ).length > 0 ) {
+					setRowTextError( row, false );
+				}
 				if (
 					currentText( row ).length === 0 ||
 					currentRating( row ) > 0
@@ -553,11 +585,14 @@
 								'"]'
 						);
 						if ( row && entry && entry.status ) {
+							// The customer may have typed text while the request was running.
+							var needsText =
+								entry.error === 'text_required' &&
+								currentText( row ).length === 0;
+							var textarea = setRowTextError( row, needsText );
 							renderRowStatus( row, entry.status, entry.message );
-							if ( ! missingText && entry.error === 'text_required' ) {
-								missingText = row.querySelector(
-									'.woocommerce-review-order__item-review-textarea'
-								);
+							if ( needsText && ! missingText ) {
+								missingText = textarea;
 							}
 						}
 						if ( ! entry || ! entry.status ) {
