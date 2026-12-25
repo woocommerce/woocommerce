@@ -1,0 +1,4 @@
+Significance: minor
+Type: enhancement
+
+Clear the MPN on duplicated products and their variations, so copies don't carry over the original's MPN.
