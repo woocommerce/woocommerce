@@ -675,6 +675,21 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * A logger of the kind `woocommerce_logging_class` can supply, whose `error()` fails.
+	 *
+	 * A mock of the interface is not a `WC_Logger`, so the object `wc_get_logger()` caches is
+	 * replaced on the next lookup instead of satisfying its `is_a()` check for good.
+	 *
+	 * @return \WC_Logger_Interface
+	 */
+	private function throwing_logger(): \WC_Logger_Interface {
+		$logger = $this->createMock( \WC_Logger_Interface::class );
+		$logger->method( 'error' )->willThrowException( new \RuntimeException( 'Logger failure.' ) );
+
+		return $logger;
+	}
+
+	/**
 	 * A callback that throws, as a misbehaving plugin's would.
 	 *
 	 * @return callable
@@ -737,6 +752,358 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		remove_action( 'comment_post', $callback );
 		$this->assertSame( 'insert_failed', $row['error'] ?? null, 'The row must report the insert as failed.' );
 		$this->assertArrayNotHasKey( 'comment_id', $row, 'A row that failed must not claim a comment.' );
+	}
+
+	/**
+	 * @testdox A callback that throws on the order meta write does not cost the other rows their results.
+	 */
+	public function test_callback_that_throws_on_the_meta_write_does_not_cost_the_others(): void {
+		$built              = $this->make_order( 2 );
+		$failing_product_id = $built['product_ids'][0];
+
+		// The order meta is written after the insert, so this callback runs outside the insert's own
+		// guard. Scoped to one product, since the write runs for every row.
+		$callback = function ( $check, $comment_id, $meta_key ) use ( $failing_product_id ) {
+			$comment        = get_comment( (int) $comment_id );
+			$is_the_binding = ItemEligibility::ORDER_META_KEY === $meta_key
+				&& $comment instanceof \WP_Comment
+				&& (int) $comment->comment_post_ID === $failing_product_id;
+			if ( $is_the_binding ) {
+				throw new \RuntimeException( 'Callback failure.' );
+			}
+
+			return $check;
+		};
+		add_filter( 'update_comment_metadata', $callback, 10, 3 );
+
+		$results = $this->submit_rows(
+			$built['order'],
+			array(
+				array(
+					'product_id'    => $failing_product_id,
+					'order_item_id' => $built['item_ids'][0],
+					'rating'        => 5,
+					'text'          => 'This row throws on its meta.',
+				),
+				array(
+					'product_id'    => $built['product_ids'][1],
+					'order_item_id' => $built['item_ids'][1],
+					'rating'        => 4,
+					'text'          => 'This row saves.',
+				),
+			)
+		);
+
+		remove_filter( 'update_comment_metadata', $callback, 10 );
+		$this->assertSame( 'insert_failed', $results[0]['error'] ?? null, 'The throwing row must report a failed insert.' );
+		$this->assertArrayNotHasKey( 'error', $results[1], 'The other row must still save.' );
+		$this->assertGreaterThan( 0, (int) ( $results[1]['comment_id'] ?? 0 ), 'The other row must report its review.' );
+		$this->assertSame(
+			(string) $built['order']->get_id(),
+			get_comment_meta( (int) $results[1]['comment_id'], ItemEligibility::ORDER_META_KEY, true ),
+			"The other row's review must still carry its order."
+		);
+	}
+
+	/**
+	 * @testdox A logger a plugin supplies that throws is recorded in the PHP error log and does not cost the other rows their results.
+	 */
+	public function test_logger_that_throws_does_not_cost_the_others(): void {
+		$built              = $this->make_order( 2 );
+		$failing_product_id = $built['product_ids'][0];
+
+		// The failure is reported through `wc_get_logger()`, which builds whatever class a plugin
+		// names, so the report itself can fail while another failure is being handled.
+		$logger  = $this->throwing_logger();
+		$use_it  = function () use ( $logger ) {
+			return $logger;
+		};
+		$thrower = function ( $comment_id, $approved, $commentdata ) use ( $failing_product_id ) {
+			unset( $comment_id, $approved ); // Avoid parameter not used PHPCS errors.
+			if ( (int) $commentdata['comment_post_ID'] === $failing_product_id ) {
+				throw new \RuntimeException( 'Callback failure.' );
+			}
+		};
+		add_filter( 'woocommerce_logging_class', $use_it );
+		add_action( 'comment_post', $thrower, 10, 3 );
+
+		$error_log          = tempnam( sys_get_temp_dir(), 'wc-order-reviews-error-log' );
+		$previous_error_log = ini_set( 'error_log', $error_log ); // phpcs:ignore WordPress.PHP.IniSet.Risky
+
+		try {
+			$results  = $this->submit_rows(
+				$built['order'],
+				array(
+					array(
+						'product_id'    => $failing_product_id,
+						'order_item_id' => $built['item_ids'][0],
+						'rating'        => 5,
+						'text'          => 'This row throws.',
+					),
+					array(
+						'product_id'    => $built['product_ids'][1],
+						'order_item_id' => $built['item_ids'][1],
+						'rating'        => 4,
+						'text'          => 'This row saves.',
+					),
+				)
+			);
+			$fallback = file_get_contents( $error_log ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		} finally {
+			ini_set( 'error_log', $previous_error_log ); // phpcs:ignore WordPress.PHP.IniSet.Risky
+			wp_delete_file( $error_log );
+		}
+
+		remove_action( 'comment_post', $thrower, 10 );
+		remove_filter( 'woocommerce_logging_class', $use_it );
+		$this->assertNotSame( $logger, wc_get_logger(), 'The fake must not outlive this test in the logger cache.' );
+		$this->assertSame( 'insert_failed', $results[0]['error'] ?? null, 'The throwing row must report a failed insert.' );
+		$this->assertArrayNotHasKey( 'error', $results[1], 'The other row must still save.' );
+		$this->assertGreaterThan( 0, (int) ( $results[1]['comment_id'] ?? 0 ), 'The other row must report its review.' );
+
+		$this->assertStringContainsString( 'Callback failure.', $fallback, 'The original failure must reach the PHP error log when the logger fails.' );
+		$this->assertStringContainsString( 'Logger failure.', $fallback, 'The logging failure itself must be recorded alongside it.' );
+	}
+
+	/**
+	 * @testdox A callback that throws on the auto-rejected tag does not cost the other rows their results.
+	 */
+	public function test_callback_that_throws_after_the_insert_does_not_cost_the_others(): void {
+		$built              = $this->make_order( 2 );
+		$failing_product_id = $built['product_ids'][0];
+
+		// The spam verdict makes the handler tag the row, which happens after `insert_review()` has
+		// returned and so outside the insert's own guard.
+		$to_spam = function ( $approved, $comment_data ) use ( $failing_product_id ) {
+			return (int) ( $comment_data['comment_post_ID'] ?? 0 ) === $failing_product_id ? 'spam' : $approved;
+		};
+		$thrower = function ( $check, $comment_id, $meta_key ) {
+			unset( $comment_id );
+			if ( '_wc_auto_rejected' === $meta_key ) {
+				throw new \RuntimeException( 'Callback failure.' );
+			}
+
+			return $check;
+		};
+		add_filter( 'pre_comment_approved', $to_spam, 10, 2 );
+		add_filter( 'update_comment_metadata', $thrower, 10, 3 );
+
+		$results = $this->submit_rows(
+			$built['order'],
+			array(
+				array(
+					'product_id'    => $failing_product_id,
+					'order_item_id' => $built['item_ids'][0],
+					'rating'        => 5,
+					'text'          => 'This row is tagged and throws.',
+				),
+				array(
+					'product_id'    => $built['product_ids'][1],
+					'order_item_id' => $built['item_ids'][1],
+					'rating'        => 4,
+					'text'          => 'This row saves.',
+				),
+			)
+		);
+
+		remove_filter( 'update_comment_metadata', $thrower, 10 );
+		remove_filter( 'pre_comment_approved', $to_spam, 10 );
+		$this->assertSame( 'insert_failed', $results[0]['error'] ?? null, 'The throwing row must report a failed insert.' );
+		$this->assertArrayNotHasKey( 'error', $results[1], 'The other row must still save.' );
+		$this->assertGreaterThan( 0, (int) ( $results[1]['comment_id'] ?? 0 ), 'The other row must report its review.' );
+	}
+
+	/**
+	 * @testdox A second row for a slot whose insert threw reuses that failure instead of storing another review.
+	 */
+	public function test_second_row_for_a_failed_slot_does_not_store_another_review(): void {
+		$built      = $this->make_order( 1 );
+		$product_id = $built['product_ids'][0];
+		$item_id    = $built['item_ids'][0];
+
+		// `verified` is written after the insert, so the review is already stored when this throws.
+		$thrower = function ( $check, $comment_id, $meta_key ) {
+			unset( $comment_id ); // Avoid parameter not used PHPCS errors.
+			if ( 'verified' === $meta_key ) {
+				throw new \RuntimeException( 'Callback failure.' );
+			}
+
+			return $check;
+		};
+		add_filter( 'update_comment_metadata', $thrower, 10, 3 );
+
+		// The page sends one row per slot; a tampered POST can repeat one.
+		$results = $this->submit_rows(
+			$built['order'],
+			array(
+				array(
+					'product_id'    => $product_id,
+					'order_item_id' => $item_id,
+					'rating'        => 5,
+					'text'          => 'This row throws on its meta.',
+				),
+				array(
+					'product_id'    => $product_id,
+					'order_item_id' => $item_id,
+					'rating'        => 4,
+					'text'          => 'The same slot again.',
+				),
+			)
+		);
+
+		remove_filter( 'update_comment_metadata', $thrower, 10 );
+		$this->assertSame( 'insert_failed', $results[0]['error'] ?? null, 'The throwing row must report a failed insert.' );
+		$this->assertSame( 'insert_failed', $results[1]['error'] ?? null, 'The repeated row must report the same failure.' );
+		$this->assertCount(
+			1,
+			get_comments(
+				array(
+					'post_id' => $product_id,
+					'type'    => 'review',
+					'status'  => 'all',
+				)
+			),
+			'The repeated row must not store a second review.'
+		);
+	}
+
+	/**
+	 * @testdox A repeated row that throws does not replace the outcome the rows after it reuse.
+	 */
+	public function test_repeated_row_that_throws_does_not_replace_the_reused_outcome(): void {
+		$built      = $this->make_order( 1 );
+		$product_id = $built['product_ids'][0];
+		$item_id    = $built['item_ids'][0];
+
+		// Matched on the text, since core filters other content through the same hook.
+		$thrower = function ( $content ) {
+			if ( is_string( $content ) && false !== strpos( $content, 'THROW' ) ) {
+				throw new \RuntimeException( 'Callback failure.' );
+			}
+
+			return $content;
+		};
+		add_filter( 'pre_kses', $thrower );
+
+		// Three rows for one slot: the first stores the review, the second would throw on its text
+		// if it ever reached the filter, and the third reads whatever the slot ended up holding.
+		$results = $this->submit_rows(
+			$built['order'],
+			array(
+				array(
+					'product_id'    => $product_id,
+					'order_item_id' => $item_id,
+					'rating'        => 5,
+					'text'          => 'This row saves.',
+				),
+				array(
+					'product_id'    => $product_id,
+					'order_item_id' => $item_id,
+					'rating'        => 4,
+					'text'          => 'This row would THROW in the text filter.',
+				),
+				array(
+					'product_id'    => $product_id,
+					'order_item_id' => $item_id,
+					'rating'        => 3,
+					'text'          => 'The same slot once more.',
+				),
+			)
+		);
+
+		remove_filter( 'pre_kses', $thrower );
+		$comment_id = (int) ( $results[0]['comment_id'] ?? 0 );
+		$this->assertGreaterThan( 0, $comment_id, 'The first row must store its review.' );
+		$this->assertSame( $comment_id, (int) ( $results[1]['comment_id'] ?? 0 ), 'The repeated row must reuse that review.' );
+		$this->assertSame( $comment_id, (int) ( $results[2]['comment_id'] ?? 0 ), 'The row after it must reuse the same review.' );
+		$this->assertArrayNotHasKey( 'error', $results[2], 'A stored review must not be reported as a failure.' );
+	}
+
+	/**
+	 * @testdox A callback that throws while filtering the text does not cost the other rows their results.
+	 */
+	public function test_callback_that_throws_on_the_text_filter_does_not_cost_the_others(): void {
+		$built = $this->make_order( 2 );
+
+		// `wp_kses()` fires `pre_kses` on the row's text, ahead of every lookup and the insert.
+		// Matched on the text, since core filters other content through the same hook.
+		$thrower = function ( $content ) {
+			if ( is_string( $content ) && false !== strpos( $content, 'THROW' ) ) {
+				throw new \RuntimeException( 'Callback failure.' );
+			}
+
+			return $content;
+		};
+		add_filter( 'pre_kses', $thrower );
+
+		$results = $this->submit_rows(
+			$built['order'],
+			array(
+				array(
+					'product_id'    => $built['product_ids'][0],
+					'order_item_id' => $built['item_ids'][0],
+					'rating'        => 5,
+					'text'          => 'This row will THROW in the text filter.',
+				),
+				array(
+					'product_id'    => $built['product_ids'][1],
+					'order_item_id' => $built['item_ids'][1],
+					'rating'        => 4,
+					'text'          => 'This row saves.',
+				),
+			)
+		);
+
+		remove_filter( 'pre_kses', $thrower );
+		$this->assertSame( 'insert_failed', $results[0]['error'] ?? null, 'The throwing row must report a failed insert.' );
+		$this->assertArrayNotHasKey( 'error', $results[1], 'The other row must still save.' );
+		$this->assertGreaterThan( 0, (int) ( $results[1]['comment_id'] ?? 0 ), 'The other row must report its review.' );
+	}
+
+	/**
+	 * @testdox A review saved before a callback threw still carries its order, so a retry edits it.
+	 */
+	public function test_review_saved_before_a_callback_threw_still_carries_its_order(): void {
+		$built      = $this->make_order( 1 );
+		$product_id = $built['product_ids'][0];
+
+		// The order binding is written before the rest, so a throw on a later key leaves a review this
+		// page can still find.
+		$thrower = function ( $check, $comment_id, $meta_key ) {
+			unset( $comment_id );
+			if ( 'verified' === $meta_key ) {
+				throw new \RuntimeException( 'Callback failure.' );
+			}
+
+			return $check;
+		};
+		add_filter( 'update_comment_metadata', $thrower, 10, 3 );
+
+		$row = $this->submit_review( $built['order'], $product_id, $built['item_ids'][0], 5, 'Saved before the throw.' );
+
+		remove_filter( 'update_comment_metadata', $thrower, 10 );
+		$this->assertSame( 'insert_failed', $row['error'] ?? null, 'The row must report the insert as failed.' );
+
+		$reviews = get_comments(
+			array(
+				'post_id' => $product_id,
+				'type'    => 'review',
+				'status'  => 'all',
+			)
+		);
+		$this->assertCount( 1, $reviews, 'The review core saved must still be there.' );
+		$this->assertSame(
+			(string) $built['order']->get_id(),
+			get_comment_meta( (int) $reviews[0]->comment_ID, ItemEligibility::ORDER_META_KEY, true ),
+			'A review saved before the throw must still carry its order.'
+		);
+
+		$retry = $this->submit_review( $built['order'], $product_id, $built['item_ids'][0], 4, 'Second attempt.' );
+		$this->assertSame(
+			(int) $reviews[0]->comment_ID,
+			(int) ( $retry['comment_id'] ?? 0 ),
+			'The retry must edit that review rather than stack a second one.'
+		);
 	}
 
 	/**
