@@ -6,10 +6,11 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates
- * @version 11.4.0
+ * @version 11.5.0
  *
- * @var WC_Order $order          Order being reviewed.
- * @var int      $reviewed_count Number of items reviewed on this order.
+ * @var WC_Order $order              Order being reviewed.
+ * @var int      $reviewed_count     Number of items reviewed on this order.
+ * @var bool     $has_pending_review Whether any of those reviews is awaiting approval. Not passed by copies of customer-review-order.php older than 11.5.0.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -49,4 +50,10 @@ $meta_tag = wp_is_block_theme() ? 'address' : 'p';
 		}
 		?>
 	</p>
+
+	<?php if ( ! empty( $has_pending_review ) ) : ?>
+		<p class="woocommerce-review-order__pending">
+			<?php esc_html_e( 'One or more of your reviews are awaiting approval. They will appear once the store approves them.', 'woocommerce' ); ?>
+		</p>
+	<?php endif; ?>
 </div>
