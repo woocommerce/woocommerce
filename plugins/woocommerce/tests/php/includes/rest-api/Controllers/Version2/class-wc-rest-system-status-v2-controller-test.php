@@ -280,6 +280,8 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 	 *           [{"IS_WPCOM": true}, "WordPress.com"]
 	 *           [{"ATOMIC_SITE_ID": 1, "ATOMIC_CLIENT_ID": 3}, "WP Cloud"]
 	 *           [{"WPCOM_IS_VIP_ENV": true}, "WordPress VIP"]
+	 *           [{"WPCOM_IS_VIP_ENV": true, "NEWSPACK_PLUGIN_FILE": "newspack.php"}, "WordPress VIP"]
+	 *           [{"IS_WPCOM": true, "NEWSPACK_PLUGIN_FILE": "newspack.php"}, "WordPress.com"]
 	 *           [{}, ""]
 	 *
 	 * @param array  $constants Constants the host defines.
@@ -299,12 +301,14 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 	 * @testdox Should let a host name itself, and ignore a filtered value that is not a string.
 	 *
 	 * @testWith ["Example Host", "Example Host"]
-	 *           [["Example Host"], ""]
+	 *           ["", ""]
+	 *           [["Example Host"], "WordPress VIP"]
 	 *
 	 * @param mixed  $filtered The value a filter callback returns.
 	 * @param string $expected The expected name.
 	 */
 	public function test_hosting_environment_can_be_filtered( $filtered, string $expected ): void {
+		Constants::set_constant( 'WPCOM_IS_VIP_ENV', true );
 		add_filter( 'woocommerce_system_status_hosting_environment', fn() => $filtered );
 
 		$environment = $this->sut->get_environment_info_per_fields( array() );

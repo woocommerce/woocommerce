@@ -1207,21 +1207,24 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 	 * @return string Empty when the host is unknown.
 	 */
 	private function get_hosting_environment(): string {
-		// A Newspack site is left out: it is recognized by its plugin, which can run on any host.
-		$host_names = array(
-			'woa'    => 'WordPress.com',
-			'wpcom'  => 'WordPress.com',
-			'atomic' => 'WP Cloud',
-			'vip'    => 'WordPress VIP',
-		);
-		$detected   = $host_names[ ( new Host() )->get_known_host_guess() ] ?? '';
+		// Host::get_known_host_guess() is not used: it reports the Newspack plugin, which can run on any host, instead of the host.
+		$host     = new Host();
+		$detected = '';
+		if ( $host->is_vip_site() ) {
+			$detected = 'WordPress VIP';
+		} elseif ( $host->is_wpcom_platform() ) {
+			$detected = 'WordPress.com';
+		} elseif ( $host->is_atomic_platform() ) {
+			// Checked after WordPress.com, which also runs on this platform.
+			$detected = 'WP Cloud';
+		}
 
 		/**
 		 * Filters the name of the hosting environment shown in the system status report.
 		 *
 		 * @since 11.5.0
 		 *
-		 * @param string $hosting_environment Name of the host, or an empty string when it is unknown. An empty string hides the row.
+		 * @param string $hosting_environment Name of the host, or an empty string when it is unknown. An empty string hides the row. A value that is not a string is ignored.
 		 */
 		$hosting_environment = apply_filters( 'woocommerce_system_status_hosting_environment', $detected );
 
