@@ -21,7 +21,7 @@ When the feature is enabled, these pieces register their hooks:
 
 - **Scheduler** — on order completion, schedules the delayed email via Action Scheduler, and cancels it if the order later leaves the eligible set (cancelled, refunded, processing, on-hold, pending, failed, trashed, deleted). It also skips scheduling when nothing on the order is reviewable (see "Skip when nothing is reviewable" below).
 - **Endpoint** — routes `/review-order/{id}/?key={order_key}` to the WC-managed Review Order page and renders it through the `[woocommerce_review_order]` shortcode. Access requires a matching order key and an eligible status; for an order that has a customer id, a logged-in visitor must be that customer (guests, and anyone holding the key for a customer-less guest order, still pass).
-- **SubmissionHandler** — the AJAX endpoint that stores submitted reviews, one per `(product, variation)` slot, honoring the `comment_moderation` option and updating a review in place when the customer resubmits the same row.
+- **SubmissionHandler** — the AJAX endpoint that stores submitted reviews, one per `(product, variation)` slot, honoring the `comment_moderation` option and refusing a row the customer has already reviewed on this order. As on the product page, a submitted review cannot be edited.
 - **ItemEligibility** — decides which line items are reviewable, excludes fully-refunded items, and keeps each variation's row independent.
 
 `StarRating` and `Meta` are stateless view helpers the templates call directly.
@@ -45,7 +45,7 @@ Storage is on the parent product post — WC reviews don't live on variations �
 - `_review_variation_id` — the line item's `variation_id` (`0` for simple products, kept for symmetry).
 - `_review_variation_summary` — the attribute summary at the moment the review was written (e.g. `"Size: Small, Colour: Red"`). Captured as a snapshot so historical reviews stay readable even if the variation is later retired or its attribute terms are renamed.
 
-`ItemEligibility::find_existing_review()` keys by `(order_id, product_id, variation_id, email)`, so each variation row pre-fills against its own review on revisit. The Review Order row template renders the variation's attribute summary via `ItemEligibility::format_variation_summary()`, which restricts the attributes to the live variation's whitelisted slugs before passing them to `wc_get_formatted_variation()` — third-party item meta (engraving, gift-wrap, custom add-ons) is intentionally excluded so private personalisation data can't leak into the public review snapshot.
+`ItemEligibility::find_existing_review()` keys by `(order_id, product_id, variation_id, email)`, so each variation row shows its own review on revisit. The Review Order row template renders the variation's attribute summary via `ItemEligibility::format_variation_summary()`, which restricts the attributes to the live variation's whitelisted slugs before passing them to `wc_get_formatted_variation()` — third-party item meta (engraving, gift-wrap, custom add-ons) is intentionally excluded so private personalisation data can't leak into the public review snapshot.
 
 On the parent product's single-product Reviews tab, the variation summary is prepended above each comment body through the existing `woocommerce_review_before_comment_text` action; reviews without the summary meta render unchanged. The theming class is `.woocommerce-review__variation-summary`.
 
@@ -92,14 +92,14 @@ Returns the tokenized review-order URL for a given `WC_Order`. Use this rather t
 #### Form
 
 - `woocommerce_review_order_form_fields` (`WC_Order_Item_Product`, `WC_Product`, `WC_Order`, `int $row_index`)  
-  Fires after each row's image / rating / review columns, as a sibling of `.woocommerce-review-order__item-row` and immediately before `</li>`. Echo extra fields directly; they render below the row's columns so injected UI doesn't disturb the three-column layout.
+  Fires after each row's image / rating / review columns, as a sibling of `.woocommerce-review-order__item-row` and immediately before `</li>`. Echo extra fields directly; they render below the row's columns so injected UI doesn't disturb the three-column layout. It does not fire for products already reviewed on this order, which have no form.
 
 - `woocommerce_review_order_submitted` (`WC_Order $order`, `array $results`)  
-  Fires after the form has been processed, even when some rows ended in `error`. `$results` is the per-row outcome map keyed by row index, with `product_id`, `variation_id`, `status` (`ok | pending_moderation | error`), and (on success) `comment_id`.
+  Fires after the form has been processed, even when some rows ended in `error`. `$results` is the per-row outcome map keyed by row index, with `product_id`, `variation_id`, `status` (`ok | pending_moderation | error`), (on success) `comment_id`, and (on failure) `error`. An `already_reviewed` error also carries a customer-facing `message`.
 
 ## Post-submit thank-you flow
 
-After a successful AJAX submission the thank-you view is shown in place of the form, re-using the empty-state copy. If any row failed, the form stays visible so the per-row error notes remain readable.
+After a successful AJAX submission the thank-you view is shown in place of the form, re-using the empty-state copy. If any row failed, the form stays visible so the per-row error notes remain readable. Rows that were saved are locked and are not sent again.
 
 Refreshing the page or re-clicking the email link re-renders the form for any remaining items — server-side routing is unchanged, so there is no URL hop and no server-side flag.
 
@@ -108,7 +108,8 @@ Refreshing the page or re-clicking the email link re-renders the form for any re
 The page renders through `wc_get_template()`, so themes can override any of:
 
 - `templates/order/customer-review-order.php` — the page wrapper. Branches between the form view and the empty-state thank-you view, and pre-computes the per-row decisions consumed by the row template.
-- `templates/order/customer-review-order-row.php` — one form row per item. Receives `existing_rating` and `existing_text` so the row pre-fills when the customer already submitted a review for this order.
+- `templates/order/customer-review-order-row.php` — one form row per item that has no review for this order yet.
+- `templates/order/customer-review-order-reviewed-row.php` — read-only row for an item already reviewed on this order. Receives `rating` and `text`.
 - `templates/order/customer-review-order-empty.php` — thank-you view rendered when no actionable rows remain (every item already reviewed for this order, or every item skipped because reviews are disabled).
 - `templates/order/star-rating.php` — the accessible star-rating control partial.
 

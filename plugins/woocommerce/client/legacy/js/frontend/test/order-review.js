@@ -440,7 +440,7 @@ describe( 'Review Order frontend behavior', () => {
 			'.woocommerce-review-order__submit-hint'
 		);
 
-		// Nothing to add or change, so the gate stays shut and the hint must
+		// Nothing to add, so the gate stays shut and the hint must
 		// not name an action the page does not offer.
 		expect( submit.getAttribute( 'aria-disabled' ) ).toBe( 'true' );
 		expect( hint.hidden ).toBe( true );
@@ -549,6 +549,111 @@ describe( 'Review Order frontend behavior', () => {
 
 		// A failed request has to leave the customer able to try again.
 		expect( submit.getAttribute( 'aria-disabled' ) ).toBe( 'false' );
+	} );
+
+	test( 'locks saved and already reviewed rows, leaving the failed one open', async () => {
+		window.fetch = jest.fn( () =>
+			Promise.resolve( {
+				json: () =>
+					Promise.resolve( {
+						success: true,
+						data: {
+							results: {
+								0: { status: 'ok' },
+								1: {
+									status: 'error',
+									error: 'already_reviewed',
+									message: 'Already reviewed.',
+								},
+								2: { status: 'error', error: 'insert_failed' },
+							},
+						},
+					} ),
+			} )
+		);
+		global.fetch = window.fetch;
+		window.FormData = TestFormData;
+		const row = ( index ) => `
+			<div class="woocommerce-review-order__item" data-row-index="${ index }">
+				<div class="woocommerce-star-rating">
+					<input class="woocommerce-star-rating__input" name="rating-${ index }" type="radio" value="5" />
+				</div>
+				<textarea class="woocommerce-review-order__item-review-textarea"></textarea>
+				<p class="woocommerce-review-order__item-status"></p>
+			</div>`;
+		document.body.innerHTML = `
+			<form class="woocommerce-review-order__form" data-ajax-url="https://example.test/">
+				${ row( 0 ) }${ row( 1 ) }${ row( 2 ) }
+				<button class="woocommerce-review-order__submit" type="submit">Submit</button>
+			</form>
+		`;
+		initializeReviewOrder();
+
+		const stars = [
+			...document.querySelectorAll( '.woocommerce-star-rating__input' ),
+		];
+		const submit = document.querySelector( 'button' );
+		stars.forEach( ( star ) => star.click() );
+		stars[ 0 ].focus();
+		submit.click();
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+
+		expect( stars.map( ( star ) => star.disabled ) ).toEqual( [
+			true,
+			true,
+			false,
+		] );
+		expect(
+			document.querySelectorAll( '.woocommerce-review-order__item-status' )[ 1 ]
+				.textContent
+		).toBe( 'Already reviewed.' );
+		expect( submit.getAttribute( 'aria-disabled' ) ).toBe( 'false' );
+
+		expect( document.activeElement ).toBe( submit );
+
+		// Without the failed row there is nothing left to send.
+		stars[ 2 ].checked = false;
+		stars[ 2 ].dispatchEvent( new Event( 'change', { bubbles: true } ) );
+		expect( submit.getAttribute( 'aria-disabled' ) ).toBe( 'true' );
+	} );
+
+	test( 'hides the hint once every row is locked', async () => {
+		window.fetch = jest.fn( () =>
+			Promise.resolve( {
+				json: () =>
+					Promise.resolve( {
+						success: true,
+						data: {
+							results: {
+								0: {
+									status: 'error',
+									error: 'already_reviewed',
+								},
+							},
+						},
+					} ),
+			} )
+		);
+		global.fetch = window.fetch;
+		window.FormData = TestFormData;
+		document.body.innerHTML = `
+			<form class="woocommerce-review-order__form" data-ajax-url="https://example.test/">
+				<div class="woocommerce-review-order__item" data-row-index="0">
+					<input class="woocommerce-star-rating__input" name="rating" type="radio" value="5" />
+				</div>
+				<button class="woocommerce-review-order__submit" type="submit">Submit</button>
+			</form>
+		`;
+		initializeReviewOrder();
+
+		document.querySelector( 'input' ).click();
+		document.querySelector( 'button' ).click();
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+
+		expect(
+			document.querySelector( '.woocommerce-review-order__submit-hint' )
+				.hidden
+		).toBe( true );
 	} );
 
 	test( 'keeps the gate shut while a request is in flight', () => {

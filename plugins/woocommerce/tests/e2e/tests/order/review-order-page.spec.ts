@@ -469,7 +469,7 @@ test.describe(
 			}
 		} );
 
-		test( 'Scenario 2 — refresh after partial submit pre-fills the submitted row', async ( {
+		test( 'Scenario 2 — refresh after partial submit shows the submitted review read-only', async ( {
 			page,
 			restApi,
 		} ) => {
@@ -491,7 +491,7 @@ test.describe(
 				await rateRow( rowA, 4 );
 				await rowA
 					.locator( 'textarea' )
-					.fill( 'Pre-filled by Scenario 2.' );
+					.fill( 'Written in Scenario 2.' );
 				await submit.click();
 				await expect(
 					page.getByRole( 'heading', {
@@ -505,26 +505,31 @@ test.describe(
 				const rowsAfter = page.locator(
 					'.woocommerce-review-order__item'
 				);
-				await expect( rowsAfter ).toHaveCount( 2 );
+				await expect( rowsAfter ).toHaveCount( 1 );
+				await expect( rowsAfter ).toContainText( 'CRR Refresh B' );
+				await expect( rowsAfter.locator( 'textarea' ) ).toHaveValue(
+					''
+				);
 
-				// Row A is pre-filled, row B is empty.
+				const reviewed = page.locator(
+					'.woocommerce-review-order__reviewed-item'
+				);
+				await expect( reviewed ).toContainText( 'CRR Refresh A' );
+				await expect( reviewed ).toContainText(
+					'Written in Scenario 2.'
+				);
 				await expect(
-					rowsAfter.nth( 0 ).locator( 'textarea' )
-				).toHaveValue( 'Pre-filled by Scenario 2.' );
+					reviewed.getByRole( 'img', { name: 'Rated 4 out of 5' } )
+				).toBeVisible();
 				await expect(
-					rowsAfter
-						.nth( 0 )
-						.locator( 'input[type="radio"][value="4"]:checked' )
-				).toHaveCount( 1 );
-				await expect(
-					rowsAfter.nth( 1 ).locator( 'textarea' )
-				).toHaveValue( '' );
+					reviewed.locator( 'input, textarea, button' )
+				).toHaveCount( 0 );
 
-				// Submit is disabled until a row diverges from its initial state.
+				// Submit is disabled until the remaining row is filled in.
 				await expect(
 					page.locator( '.woocommerce-review-order__submit' )
 				).toBeDisabled();
-				await rateRow( rowsAfter.nth( 1 ), 5 );
+				await rateRow( rowsAfter, 5 );
 				await expect(
 					page.locator( '.woocommerce-review-order__submit' )
 				).toBeEnabled();
@@ -601,25 +606,15 @@ test.describe(
 				).toBeVisible();
 
 				// Reload — under per-variation tracking the sibling Medium row
-				// is still pending, so the form stays open with both rows
-				// visible. Under per-parent tracking, one review would close
-				// the whole form and the thank-you state would persist.
+				// is still open and the Small one is read-only. Under
+				// per-parent tracking, one review would close the whole form.
 				await page.goto( reviewOrderUrl( order ) );
 				await expect(
-					page.locator( '.woocommerce-review-order__item' )
-				).toHaveCount( 2 );
-				await expect(
-					page
-						.locator( '.woocommerce-review-order__item' )
-						.nth( 0 )
-						.locator( 'textarea' )
-				).toHaveValue( 'Small fit great.' );
-				await expect(
-					page
-						.locator( '.woocommerce-review-order__item' )
-						.nth( 1 )
-						.locator( 'textarea' )
-				).toHaveValue( '' );
+					page.locator( '.woocommerce-review-order__reviewed-item' )
+				).toContainText( 'Small fit great.' );
+				await expect( rows ).toHaveCount( 1 );
+				await expect( rows ).toContainText( /Size:\s*Medium/i );
+				await expect( rows.locator( 'textarea' ) ).toHaveValue( '' );
 			} finally {
 				await cleanupOrder( restApi, order.id );
 				await cleanupProducts( restApi, [ parentId ] );

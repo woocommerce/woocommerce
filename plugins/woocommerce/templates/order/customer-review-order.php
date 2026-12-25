@@ -6,7 +6,7 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates
- * @version 11.4.0
+ * @version 11.5.0
  *
  * @var WC_Order $order Order being reviewed.
  */
@@ -130,11 +130,13 @@ $meta_tag = wp_is_block_theme() ? 'address' : 'p';
 		</div>
 	<?php endif; ?>
 
+	<?php // Firefox restores fields by position, so a reload could put one product's review on the next. ?>
 	<form
 		class="woocommerce-review-order__form"
 		method="post"
 		action="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>"
 		data-ajax-url="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>"
+		autocomplete="off"
 		novalidate
 	>
 		<input type="hidden" name="action" value="<?php echo esc_attr( 'woocommerce_submit_order_reviews' ); ?>" />
@@ -150,17 +152,28 @@ $meta_tag = wp_is_block_theme() ? 'address' : 'p';
 				$product  = $entry['product'];
 				$decision = $entry['decision'];
 
-				$prefill = \Automattic\WooCommerce\Internal\OrderReviews\ItemEligibility::prefill_for_item( $item, $order );
+				if ( $decision['comment'] instanceof WP_Comment ) {
+					$review = \Automattic\WooCommerce\Internal\OrderReviews\ItemEligibility::prefill_for_item( $item, $order );
+
+					wc_get_template(
+						'order/customer-review-order-reviewed-row.php',
+						array(
+							'item'    => $item,
+							'product' => $product,
+							'rating'  => $review['rating'],
+							'text'    => $review['text'],
+						)
+					);
+					continue;
+				}
 
 				wc_get_template(
 					'order/customer-review-order-row.php',
 					array(
-						'item'            => $item,
-						'product'         => $product,
-						'order'           => $order,
-						'row_index'       => $row_index,
-						'existing_rating' => $prefill['rating'],
-						'existing_text'   => $prefill['text'],
+						'item'      => $item,
+						'product'   => $product,
+						'order'     => $order,
+						'row_index' => $row_index,
 					)
 				);
 				++$row_index;
