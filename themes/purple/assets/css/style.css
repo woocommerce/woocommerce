@@ -16,7 +16,7 @@
 }
 
 /* Native checkboxes and radios, such as the Product Filters options, use the
- * theme's text color instead of the browser's blue. */
+ * theme's contrast color instead of the browser's blue. */
 input[type="checkbox"],
 input[type="radio"] {
 	accent-color: var(--wp--preset--color--theme-2);
