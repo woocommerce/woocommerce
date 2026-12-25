@@ -44,8 +44,7 @@ class SubmissionHandler {
 
 	/**
 	 * Comment meta flag set on reviews the comment pipeline auto-rejected (spam or
-	 * trash, e.g. a disallowed-keys hit), so a later resubmission is not treated as a
-	 * moderator's final verdict by has_rejected_review().
+	 * trash, e.g. a disallowed-keys hit), so a later resubmission replaces them.
 	 */
 	private const AUTO_REJECTED_META_KEY = '_wc_auto_rejected';
 
@@ -70,9 +69,8 @@ class SubmissionHandler {
 	/**
 	 * Drop the automatic-rejection tag when a tagged review's status later changes.
 	 *
-	 * A moderator confirming the rejection is the final word, so the row should no
-	 * longer be skipped by has_rejected_review(). Our own auto-rejection sets the
-	 * tag after the status transition, so it is not affected.
+	 * A review a moderator acted on is kept when the customer writes a new one. Our own
+	 * auto-rejection sets the tag after the status transition, so it is not affected.
 	 *
 	 * @param int|string  $new_status New comment status.
 	 * @param int|string  $old_status Old comment status.
@@ -287,14 +285,6 @@ class SubmissionHandler {
 				continue;
 			}
 
-			// A moderator's spam/trash verdict for this slot is final.
-			if ( self::has_rejected_review( $order, $line_product_id, $line_variation_id ) ) {
-				$result['error']       = 'update_failed';
-				$result['message']     = self::not_reviewable_message();
-				$results[ $row_index ] = $result;
-				continue;
-			}
-
 			$comment_meta = array(
 				'rating'                            => $rating,
 				'verified'                          => 1,
@@ -340,8 +330,7 @@ class SubmissionHandler {
 			}
 
 			// Tag a row the checks rejected (spam/trash) as an automatic rejection,
-			// so a later valid resubmission is treated as a fresh attempt rather
-			// than a moderator's final verdict by has_rejected_review().
+			// so the next attempt replaces it.
 			$comment_status = wp_get_comment_status( $comment_id );
 			if ( in_array( $comment_status, array( 'spam', 'trash' ), true ) ) {
 				update_comment_meta( (int) $comment_id, self::AUTO_REJECTED_META_KEY, 1 );
@@ -446,64 +435,9 @@ class SubmissionHandler {
 	}
 
 	/**
-	 * Whether a moderator already marked this exact order/product/variation
-	 * review as spam or trash. Reviews the comment pipeline auto-rejected (tagged
-	 * with AUTO_REJECTED_META_KEY) are excluded, so an automatic verdict does not
-	 * lock the customer out of resubmitting a clean review.
-	 *
-	 * @param WC_Order $order        Order being reviewed.
-	 * @param int      $product_id   Parent product id.
-	 * @param int      $variation_id Variation id (0 for simple products).
-	 * @return bool
-	 */
-	private static function has_rejected_review( WC_Order $order, int $product_id, int $variation_id ): bool {
-		$comments = get_comments(
-			array(
-				'post_id'    => $product_id,
-				'type'       => 'review',
-				'status'     => array( 'spam', 'trash' ),
-				'number'     => 1,
-				'meta_query' => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded by post_id + the order meta.
-					'relation' => 'AND',
-					array(
-						'key'   => ItemEligibility::ORDER_META_KEY,
-						'value' => (string) $order->get_id(),
-					),
-					array(
-						// Only a moderator's verdict is final; skip pipeline auto-rejections.
-						'relation' => 'OR',
-						array(
-							'key'     => self::AUTO_REJECTED_META_KEY,
-							'compare' => 'NOT EXISTS',
-						),
-						array(
-							'key'     => self::MODERATOR_HELD_META_KEY,
-							'compare' => 'EXISTS',
-						),
-					),
-					array(
-						'relation' => 'OR',
-						array(
-							'key'   => ItemEligibility::VARIATION_META_KEY,
-							'value' => (string) $variation_id,
-						),
-						array(
-							// Pre-10.9.0 reviews have no VARIATION_META_KEY row at all.
-							'key'     => ItemEligibility::VARIATION_META_KEY,
-							'compare' => 'NOT EXISTS',
-						),
-					),
-				),
-			)
-		);
-
-		return is_array( $comments ) && ! empty( $comments );
-	}
-
-	/**
 	 * The customer's own auto-rejected (spam/trash, tagged) review for this
 	 * order/product/variation, if any, so a resubmission can replace it instead
-	 * of stacking up. Moderator verdicts (untagged) are not returned.
+	 * of stacking up. Reviews a moderator removed, or had put on hold before, are not returned.
 	 *
 	 * @param WC_Order $order        Order being reviewed.
 	 * @param int      $product_id   Parent product id.
@@ -528,6 +462,10 @@ class SubmissionHandler {
 					array(
 						'key'     => self::AUTO_REJECTED_META_KEY,
 						'compare' => 'EXISTS',
+					),
+					array(
+						'key'     => self::MODERATOR_HELD_META_KEY,
+						'compare' => 'NOT EXISTS',
 					),
 					array(
 						'relation' => 'OR',
