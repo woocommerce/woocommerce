@@ -634,7 +634,7 @@ describe( 'Review Order frontend behavior', () => {
 		);
 		expect( statuses[ 0 ].textContent ).toBe( '' );
 
-		// The same answer again: row 2 got its text while the request ran.
+		// The server's answer counts, even when the field has text by now.
 		document.querySelector( 'button' ).click();
 		textareas[ 0 ].value = '';
 		textareas[ 2 ].value = 'Also works well.';
@@ -642,9 +642,30 @@ describe( 'Review Order frontend behavior', () => {
 		expect( errorLinks() ).toEqual( [
 			[ 'true', 'theme-help status-0' ],
 			[ null, 'theme-help' ],
-			[ null, 'theme-help' ],
+			[ 'true', 'theme-help status-2' ],
 		] );
-		expect( statuses[ 2 ].textContent ).toBe( 'Please write a review.' );
+
+		// A later answer clears a row that is still marked.
+		window.fetch.mockResolvedValueOnce( {
+			json: () =>
+				Promise.resolve( {
+					success: true,
+					data: {
+						results: {
+							1: { status: 'error', error: 'insert_failed' },
+							2: { status: 'ok' },
+						},
+					},
+				} ),
+		} );
+		// No event here: an `input` event would clear the row first.
+		document.querySelector( '[name="rating-2"]' ).checked = true;
+		document.querySelector( 'button' ).click();
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+		expect( errorLinks()[ 2 ] ).toEqual( [ null, 'theme-help' ] );
+		expect( statuses[ 2 ].textContent ).toBe(
+			'Thanks, your review is live.'
+		);
 	} );
 
 	test( 'keeps the gate shut while a request is in flight', () => {

@@ -585,10 +585,7 @@
 								'"]'
 						);
 						if ( row && entry && entry.status ) {
-							// The customer may have typed text while the request was running.
-							var needsText =
-								entry.error === 'text_required' &&
-								currentText( row ).length === 0;
+							var needsText = entry.error === 'text_required';
 							var textarea = setRowTextError( row, needsText );
 							renderRowStatus( row, entry.status, entry.message );
 							if ( needsText && ! missingText ) {
