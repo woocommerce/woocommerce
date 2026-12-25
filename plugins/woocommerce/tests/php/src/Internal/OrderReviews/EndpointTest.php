@@ -1004,6 +1004,48 @@ class EndpointTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The thank-you view tells the customer about a review that is awaiting approval.
+	 * @testWith [true, 0, true]
+	 *           [true, 1, false]
+	 *           [false, 0, true]
+	 *           [false, 1, false]
+	 *
+	 * @param bool $all_reviewed Whether every product is reviewed, so the page opens on the thank-you view.
+	 * @param int  $approved     Approval status of the review.
+	 * @param bool $shown        Whether the note is expected to be visible.
+	 */
+	public function test_thank_you_view_mentions_reviews_awaiting_approval( bool $all_reviewed, int $approved, bool $shown ): void {
+		$order    = OrderHelper::create_order( 0 );
+		$items    = array_values( $order->get_items() );
+		$reviewed = $items[0]->get_product_id();
+		if ( ! $all_reviewed ) {
+			$order->add_product( WC_Helper_Product::create_simple_product(), 1 );
+		}
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+
+		$comment_id = (int) wp_insert_comment(
+			array(
+				'comment_post_ID'      => $reviewed,
+				'comment_author_email' => $order->get_billing_email(),
+				'comment_content'      => 'Good.',
+				'comment_type'         => 'review',
+				'comment_approved'     => $approved,
+			)
+		);
+		add_comment_meta( $comment_id, 'rating', 4, true );
+		add_comment_meta( $comment_id, ItemEligibility::ORDER_META_KEY, (int) $order->get_id(), true );
+		$_GET = array( 'key' => $order->get_order_key() );
+
+		$html = $this->render( $order->get_id() );
+		$tags = new \WP_HTML_Tag_Processor( $html );
+
+		$this->assertSame( $all_reviewed, ! str_contains( $html, 'woocommerce-review-order__form' ) );
+		$found = $tags->next_tag( array( 'class_name' => 'woocommerce-review-order__pending' ) );
+		$this->assertSame( $shown, $found && ! $tags->get_attribute( 'hidden' ) );
+	}
+
+	/**
 	 * @testdox The completed-at meta is never overwritten on subsequent loads.
 	 */
 	public function test_completed_meta_is_not_overwritten(): void {

@@ -689,6 +689,20 @@
 							);
 							if ( success ) {
 								success.hidden = false;
+								var pending = success.querySelector(
+									'.woocommerce-review-order__pending'
+								);
+								// Any row, as it may be from an earlier attempt.
+								if (
+									pending &&
+									form.querySelector(
+										'.' +
+											STATUS_CLASS +
+											'--pending_moderation'
+									)
+								) {
+									pending.hidden = false;
+								}
 								// `is-success` hides the form and the
 								// focused button in it. The heading, not
 								// the container: an unnamed div announces
@@ -698,6 +712,15 @@
 									success;
 								if ( ! target.hasAttribute( 'tabindex' ) ) {
 									target.setAttribute( 'tabindex', '-1' );
+								}
+								// Focus only reads the heading out.
+								if ( pending && ! pending.hidden ) {
+									toggleToken(
+										target,
+										'aria-describedby',
+										idOf( pending ),
+										true
+									);
 								}
 								if ( typeof target.focus === 'function' ) {
 									target.focus( { preventScroll: true } );

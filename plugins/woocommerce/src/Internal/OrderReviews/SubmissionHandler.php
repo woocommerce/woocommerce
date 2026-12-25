@@ -499,10 +499,6 @@ class SubmissionHandler {
 			return $raw_email;
 		};
 
-		// These reviews are tied to a real purchased line item, so don't hold them
-		// behind the "commenter must already have an approved comment" gate that
-		// core applies to anonymous blog commenters.
-		add_filter( 'pre_option_comment_previously_approved', '__return_zero' );
 		// Within one order, variations of a product may share text, and a retry may repeat the text of
 		// the rejected attempt it replaces.
 		$comment_meta     = $comment_data['comment_meta'];
@@ -523,7 +519,6 @@ class SubmissionHandler {
 		try {
 			return wp_new_comment( wp_slash( $comment_data ), true );
 		} finally {
-			remove_filter( 'pre_option_comment_previously_approved', '__return_zero' );
 			remove_filter( 'duplicate_comment_id', $allow_same_order );
 			remove_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
 			remove_filter( 'wp_is_comment_flood', '__return_false', PHP_INT_MAX );

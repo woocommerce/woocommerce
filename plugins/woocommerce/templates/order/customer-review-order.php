@@ -42,6 +42,7 @@ $items = \Automattic\WooCommerce\Internal\OrderReviews\ItemEligibility::unique_s
 // Skipped rows are counted so the disabled-products notice can render above the form.
 $decisions          = array();
 $has_unreviewed_row = false;
+$has_pending_review = false;
 $skipped_count      = 0;
 foreach ( $items as $item ) {
 	if ( ! $item instanceof WC_Order_Item_Product ) {
@@ -60,6 +61,8 @@ foreach ( $items as $item ) {
 
 	if ( ! ( $decision['comment'] instanceof WP_Comment ) ) {
 		$has_unreviewed_row = true;
+	} elseif ( '0' === $decision['comment']->comment_approved ) {
+		$has_pending_review = true;
 	}
 
 	$decisions[] = array(
@@ -81,8 +84,9 @@ if ( ! $has_unreviewed_row ) {
 	wc_get_template(
 		'order/customer-review-order-empty.php',
 		array(
-			'order'          => $order,
-			'reviewed_count' => $reviewed_count,
+			'order'              => $order,
+			'reviewed_count'     => $reviewed_count,
+			'has_pending_review' => $has_pending_review,
 		)
 	);
 	return;
@@ -198,6 +202,10 @@ $meta_tag = wp_is_block_theme() ? 'address' : 'p';
 		</h1>
 		<p class="woocommerce-review-order__empty-body">
 			<?php esc_html_e( 'Your feedback helps other customers make better purchasing decisions.', 'woocommerce' ); ?>
+		</p>
+		<?php // Also shown by the script, when a review sent from this page has to be approved. ?>
+		<p class="woocommerce-review-order__pending" <?php echo $has_pending_review ? '' : 'hidden'; ?>>
+			<?php esc_html_e( 'One or more of your reviews are awaiting approval. They will appear once the store approves them.', 'woocommerce' ); ?>
 		</p>
 	</div>
 </div>
