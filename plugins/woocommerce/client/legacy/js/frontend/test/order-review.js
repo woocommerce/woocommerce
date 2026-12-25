@@ -644,6 +644,7 @@ describe( 'Review Order frontend behavior', () => {
 			[ null, 'theme-help' ],
 			[ 'true', 'theme-help status-2' ],
 		] );
+		expect( statuses[ 2 ].textContent ).toBe( 'Please write a review.' );
 
 		// A later answer clears a row that is still marked.
 		window.fetch.mockResolvedValueOnce( {
