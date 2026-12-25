@@ -1084,6 +1084,13 @@ describe( 'Review Order frontend behavior', () => {
 		expect(
 			document.querySelector( '.woocommerce-review-order__form-error' )
 		).toBeNull();
+
+		// A field the theme made read-only stays that way.
+		name.readOnly = true;
+		submit.click();
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+		expect( window.fetch ).toHaveBeenCalledTimes( 2 );
+		expect( name.readOnly ).toBe( true );
 	} );
 
 	test( 'keeps the gate shut while a request is in flight', () => {

@@ -705,7 +705,11 @@
 		var submit = form.querySelector( '.woocommerce-review-order__submit' );
 		var name = form.querySelector( '.woocommerce-review-order__name-input' );
 		if ( name ) {
-			name.readOnly = paused;
+			// A theme may render the field read-only.
+			if ( paused ) {
+				name.wcWasReadOnly = name.readOnly;
+			}
+			name.readOnly = paused || name.wcWasReadOnly;
 		}
 		Array.prototype.forEach.call(
 			form.querySelectorAll( '.woocommerce-review-order__item' ),
