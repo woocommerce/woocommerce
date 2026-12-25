@@ -68,7 +68,7 @@ class VariationSelectorAttribute extends AbstractBlock {
 			$variation_maps[] = array_map( 'strval', $variation->get_variation_attributes() );
 		}
 
-		$available_values_by_attribute = $this->get_available_variation_values_by_attribute_slug( $variation_maps );
+		$available_values_by_attribute = self::get_available_variation_values_by_attribute_slug( $variation_maps );
 
 		$rows = array();
 		foreach ( $product_attributes as $product_attribute_name => $product_attribute_terms ) {
@@ -252,7 +252,7 @@ class VariationSelectorAttribute extends AbstractBlock {
 	 * @param array $variation_maps Attribute value maps, one per available variation.
 	 * @return array Map of attribute slug to set of values (keys are values).
 	 */
-	private function get_available_variation_values_by_attribute_slug( array $variation_maps ): array {
+	private static function get_available_variation_values_by_attribute_slug( array $variation_maps ): array {
 		$available_by_slug = array();
 
 		foreach ( $variation_maps as $variation_values ) {
@@ -307,7 +307,7 @@ class VariationSelectorAttribute extends AbstractBlock {
 				$candidate          = $chosen;
 				$candidate[ $slug ] = $value;
 
-				if ( $this->variation_exists_for_values( $variation_maps, $candidate ) ) {
+				if ( self::variation_exists_for_values( $variation_maps, $candidate ) ) {
 					$selected[ $slug ] = $value;
 					$chosen[ $slug ]   = $value;
 				}
@@ -326,7 +326,7 @@ class VariationSelectorAttribute extends AbstractBlock {
 	 * @param array $required_values Required attribute values keyed by slug.
 	 * @return bool
 	 */
-	private function variation_exists_for_values( array $variation_maps, array $required_values ): bool {
+	private static function variation_exists_for_values( array $variation_maps, array $required_values ): bool {
 		foreach ( $variation_maps as $variation_values ) {
 			foreach ( $required_values as $slug => $value ) {
 				$variation_value = $variation_values[ $slug ] ?? '';
