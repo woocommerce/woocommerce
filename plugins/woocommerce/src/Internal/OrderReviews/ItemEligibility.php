@@ -265,6 +265,20 @@ class ItemEligibility {
 	}
 
 	/**
+	 * Whether the product takes reviews from the public: published, not password-protected, and open for reviews.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int $product_id Parent product id.
+	 * @return bool
+	 */
+	private static function accepts_reviews( int $product_id ): bool {
+		return comments_open( $product_id )
+			&& is_post_publicly_viewable( $product_id )
+			&& ! post_password_required( $product_id );
+	}
+
+	/**
 	 * Decide how an order line item should render on the Review Order page.
 	 *
 	 * Returns one of the STATUS_* constants plus the matched comment (when
@@ -286,7 +300,7 @@ class ItemEligibility {
 			'variation_id' => $variation_id,
 		);
 
-		if ( $product_id <= 0 || ! comments_open( $product_id ) ) {
+		if ( $product_id <= 0 || ! self::accepts_reviews( $product_id ) ) {
 			$result['status'] = self::STATUS_SKIP;
 			return $result;
 		}
@@ -389,8 +403,8 @@ class ItemEligibility {
 	 *
 	 * Walks the same eligible-items list and per-item decisions the page
 	 * renders, so the answer matches what `customer-review-order.php` would
-	 * show: items with `STATUS_SKIP` (reviews disabled on the product, or
-	 * site-wide via `woocommerce_enable_reviews`) and items already reviewed
+	 * show: items with `STATUS_SKIP` (the product does not take reviews, or
+	 * they are off site-wide via `woocommerce_enable_reviews`) and items already reviewed
 	 * on this order are excluded. Any remaining `STATUS_FORM` row without a
 	 * matching review counts as actionable.
 	 *

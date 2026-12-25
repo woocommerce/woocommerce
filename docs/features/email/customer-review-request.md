@@ -20,7 +20,7 @@ The feature ships **off by default** behind the `customer_review_request` featur
 When the feature is enabled, these pieces register their hooks:
 
 - **Scheduler** — on order completion, schedules the delayed email via Action Scheduler, and cancels it if the order later leaves the eligible set (cancelled, refunded, processing, on-hold, pending, failed, trashed, deleted). It also skips scheduling when nothing on the order is reviewable (see "Skip when nothing is reviewable" below).
-- **Endpoint** — routes `/review-order/{id}/?key={order_key}` to the WC-managed Review Order page and renders it through the `[woocommerce_review_order]` shortcode. Access requires a matching order key and an eligible status; for an order that has a customer id, a logged-in visitor must be that customer (guests, and anyone holding the key for a customer-less guest order, still pass).
+- **Endpoint** — routes `/review-order/{id}/?key={order_key}` to the WC-managed Review Order page and renders it through the `[woocommerce_review_order]` shortcode. Access requires a matching order key, an eligible status and a billing email on the order; for an order that has a customer id, a logged-in visitor must be that customer (guests, and anyone holding the key for a customer-less guest order, still pass).
 - **SubmissionHandler** — the AJAX endpoint that stores submitted reviews, one per `(product, variation)` slot, honoring the `comment_moderation` option and refusing a row the customer has already reviewed on this order. As on the product page, a submitted review cannot be edited. A review the store marked as spam or moved to the trash no longer counts, so the customer can write a new one, which is stored separately.
 - **ItemEligibility** — decides which line items are reviewable, excludes fully-refunded items, and keeps each variation's row independent.
 
@@ -32,7 +32,7 @@ When the feature is enabled, WooCommerce creates and maintains a dedicated Revie
 
 ## Skip when nothing is reviewable
 
-If an order would land on the empty "nothing to review" page anyway, no email is scheduled or sent. At schedule time the Scheduler skips the order and logs the reason `no reviewable items`; at send time the email re-checks and is silently dropped if every item has since been reviewed or had reviews disabled (for example, the admin turns off reviews during the delay window).
+If an order would land on the empty "nothing to review" page anyway, no email is scheduled or sent. At schedule time the Scheduler skips the order and logs the reason `no reviewable items`; at send time the email re-checks and is silently dropped if every item has since been reviewed or stopped taking reviews (for example, the admin turns off reviews or unpublishes the product during the delay window). The email is also dropped at send time when the order has no billing email, even if a filter supplies a recipient, because the page refuses such an order.
 
 A customer can still reach the empty-state page directly — by finishing or losing their reviewable items after the email went out, or by opening a bookmarked or admin-shared link — so `customer-review-order-empty.php` keeps rendering that fallback.
 
@@ -110,7 +110,7 @@ The page renders through `wc_get_template()`, so themes can override any of:
 - `templates/order/customer-review-order.php` — the page wrapper. Branches between the form view and the empty-state thank-you view, and pre-computes the per-row decisions consumed by the row template.
 - `templates/order/customer-review-order-row.php` — one form row per item that has no review for this order yet.
 - `templates/order/customer-review-order-reviewed-row.php` — read-only row for an item already reviewed on this order. Receives `rating` and `text`.
-- `templates/order/customer-review-order-empty.php` — thank-you view rendered when no actionable rows remain (every item already reviewed for this order, or every item skipped because reviews are disabled).
+- `templates/order/customer-review-order-empty.php` — thank-you view rendered when no actionable rows remain (every item already reviewed for this order, or every item skipped because its product does not take reviews).
 - `templates/order/star-rating.php` — the accessible star-rating control partial.
 
 To override, copy a template into your theme while preserving the relative path:
