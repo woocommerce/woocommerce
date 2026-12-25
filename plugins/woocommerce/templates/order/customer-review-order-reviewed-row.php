@@ -10,7 +10,7 @@
  *
  * @var WC_Order_Item_Product $item    Order line item being rendered.
  * @var WC_Product            $product Product attached to the line item.
- * @var int                   $rating  Rating the customer gave, 1-5.
+ * @var int                   $rating  Rating the customer gave, 1-5, or 0 for none.
  * @var string                $text    Review text. Empty for a rating-only review.
  */
 
@@ -48,7 +48,7 @@ $variation_summary = \Automattic\WooCommerce\Internal\OrderReviews\ItemEligibili
 			<p class="woocommerce-review-order__item-rating-label">
 				<?php esc_html_e( 'Reviewed', 'woocommerce' ); ?>
 			</p>
-			<?php echo wc_get_rating_html( $rating ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wc_get_rating_html() returns escaped HTML. ?>
+			<?php echo wc_review_ratings_enabled() ? wc_get_rating_html( $rating ) : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wc_get_rating_html() returns escaped HTML. ?>
 		</div>
 
 		<div class="woocommerce-review-order__item-review">

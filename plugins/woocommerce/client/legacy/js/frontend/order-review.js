@@ -216,8 +216,10 @@
 		) || 0;
 		// Trim to match currentText so prefilled whitespace doesn't mark the row dirty.
 		var initialText = ( row.getAttribute( 'data-initial-text' ) || '' ).trim();
+		// Without stars on the page, a stored rating is not an edit.
+		var hasStars = !! row.querySelector( '.woocommerce-star-rating__input' );
 		return (
-			currentRating( row ) !== initialRating ||
+			( hasStars && currentRating( row ) !== initialRating ) ||
 			currentText( row ) !== initialText
 		);
 	}
@@ -479,11 +481,17 @@
 			rowRegion( row, STATUS_CLASS, 'status' );
 		} );
 
+		var required =
+			! window.wcOrderReview ||
+			window.wcOrderReview.review_rating_required !== 'no';
+
 		function validate() {
 			var ok = true;
 			rows.forEach( function ( row ) {
 				var needsRating =
-					currentText( row ).length > 0 && currentRating( row ) === 0;
+					required &&
+					currentText( row ).length > 0 &&
+					currentRating( row ) === 0;
 				setRowRatingError( row, needsRating );
 				if ( needsRating ) {
 					ok = false;
