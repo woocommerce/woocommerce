@@ -1,0 +1,4 @@
+Significance: patch
+Type: tweak
+
+Refuse repeated review text for the same product on the Review Order page, as on the product page.

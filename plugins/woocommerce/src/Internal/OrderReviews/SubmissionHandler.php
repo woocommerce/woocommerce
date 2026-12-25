@@ -428,8 +428,18 @@ class SubmissionHandler {
 		// behind the "commenter must already have an approved comment" gate that
 		// core applies to anonymous blog commenters.
 		add_filter( 'pre_option_comment_previously_approved', '__return_zero' );
-		// Variations share the parent product, so identical text on two of them is not a duplicate.
-		add_filter( 'duplicate_comment_id', '__return_zero' );
+		// Within one order, variations of a product may share text, and a retry may repeat the text of
+		// the rejected attempt it replaces.
+		$comment_meta     = $comment_data['comment_meta'];
+		$allow_same_order = function ( $duplicate_id ) use ( $comment_meta ) {
+			if ( ! $duplicate_id || (int) get_comment_meta( (int) $duplicate_id, ItemEligibility::ORDER_META_KEY, true ) !== (int) $comment_meta[ ItemEligibility::ORDER_META_KEY ] ) {
+				return $duplicate_id;
+			}
+			$is_other_variation = (int) get_comment_meta( (int) $duplicate_id, ItemEligibility::VARIATION_META_KEY, true ) !== (int) $comment_meta[ ItemEligibility::VARIATION_META_KEY ];
+			$is_rejected        = (bool) get_comment_meta( (int) $duplicate_id, self::AUTO_REJECTED_META_KEY, true );
+			return $is_other_variation || $is_rejected ? 0 : $duplicate_id;
+		};
+		add_filter( 'duplicate_comment_id', $allow_same_order );
 		// Keep the sanitized address as-is; core's chain would otherwise encode `&`.
 		add_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
 		// Rows are capped at one review per purchased item, and core's flood query matches order notes by IP.
@@ -439,7 +449,7 @@ class SubmissionHandler {
 			return wp_new_comment( wp_slash( $comment_data ), true );
 		} finally {
 			remove_filter( 'pre_option_comment_previously_approved', '__return_zero' );
-			remove_filter( 'duplicate_comment_id', '__return_zero' );
+			remove_filter( 'duplicate_comment_id', $allow_same_order );
 			remove_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
 			remove_filter( 'wp_is_comment_flood', '__return_false', PHP_INT_MAX );
 		}
