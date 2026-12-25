@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show CAPTCHA plugins on the Review Order page, with one check for all the reviews sent together.
