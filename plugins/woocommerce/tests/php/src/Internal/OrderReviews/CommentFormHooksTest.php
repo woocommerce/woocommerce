@@ -87,18 +87,8 @@ class CommentFormHooksTest extends WC_Unit_Test_Case {
 			}
 		);
 
-		$message = '';
-		$level   = ob_get_level();
-		try {
-			wc_get_template_html( 'order/customer-review-order.php', array( 'order' => $order ) );
-		} catch ( \RuntimeException $e ) {
-			$message = $e->getMessage();
-			while ( ob_get_level() > $level ) {
-				ob_end_clean();
-			}
-		}
+		wc_get_template_html( 'order/customer-review-order.php', array( 'order' => $order ) );
 
-		$this->assertSame( $fails ? 'Plugin failed.' : '', $message );
 		$this->assertSame( 0, $seen );
 		$this->assertSame( $user_id, get_current_user_id() );
 		$this->assertSame( $page_id, get_the_ID() );
@@ -128,6 +118,48 @@ class CommentFormHooksTest extends WC_Unit_Test_Case {
 		$html = (string) ob_get_clean();
 
 		$this->assertStringStartsWith( $printed . '<i>CAPTCHA</i><button', $html );
+	}
+
+	/**
+	 * @testdox A plugin that fails on $hook leaves the submit button and the fields added on other hooks.
+	 *
+	 * @testWith ["comment_form_top"]
+	 *           ["comment_form_before_fields"]
+	 *           ["comment_form_after_fields"]
+	 *           ["comment_form_logged_in_after"]
+	 *           ["comment_form_field_comment"]
+	 *           ["comment_form_submit_button"]
+	 *           ["comment_form_submit_field"]
+	 *           ["comment_form"]
+	 *
+	 * @param string $hook Hook the plugin fails on.
+	 */
+	public function test_failing_plugin_leaves_the_rest_of_the_form( string $hook ): void {
+		$post_id = WC_Helper_Product::create_simple_product()->get_id();
+		$level   = ob_get_level();
+		add_filter(
+			$hook,
+			function () {
+				ob_start();
+				throw new \RuntimeException( 'Internal detail.' );
+			}
+		);
+		$other = 'comment_form' === $hook ? 'comment_form_top' : 'comment_form';
+		add_action(
+			$other,
+			function () {
+				echo '[CAPTCHA]';
+			}
+		);
+
+		ob_start();
+		CommentFormHooks::render_submit( 'button', 'Submit', $post_id, 'comment_form_logged_in_after' !== $hook );
+		$html = (string) ob_get_clean();
+
+		$this->assertSame( $level, ob_get_level() );
+		$this->assertStringContainsString( '[CAPTCHA]', $html );
+		$this->assertStringContainsString( '<button name="submit_reviews"', $html );
+		$this->assertStringNotContainsString( 'Internal detail.', $html );
 	}
 
 	/**

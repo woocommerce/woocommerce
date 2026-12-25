@@ -65,79 +65,111 @@ final class CommentFormHooks {
 				wp_set_current_user( 0 );
 			}
 
-			/**
-			 * Fires at the top of the comment form, inside the form tag.
-			 *
-			 * @since 3.0.0
-			 */
-			do_action( 'comment_form_top' );
+			self::run_hook(
+				function () {
+					/**
+					 * Fires at the top of the comment form, inside the form tag.
+					 *
+					 * @since 3.0.0
+					 */
+					do_action( 'comment_form_top' );
+				}
+			);
 
 			if ( $as_guest ) {
-				/**
-				 * Fires before the comment fields in the comment form.
-				 *
-				 * @since 3.0.0
-				 */
-				do_action( 'comment_form_before_fields' );
-				/**
-				 * Fires after the comment fields in the comment form.
-				 *
-				 * @since 3.0.0
-				 */
-				do_action( 'comment_form_after_fields' );
+				self::run_hook(
+					function () {
+						/**
+						 * Fires before the comment fields in the comment form.
+						 *
+						 * @since 3.0.0
+						 */
+						do_action( 'comment_form_before_fields' );
+					}
+				);
+				self::run_hook(
+					function () {
+						/**
+						 * Fires after the comment fields in the comment form.
+						 *
+						 * @since 3.0.0
+						 */
+						do_action( 'comment_form_after_fields' );
+					}
+				);
 			} else {
-				/**
-				 * Fires in the comment form of a signed-in visitor.
-				 *
-				 * @since 3.0.0
-				 *
-				 * @param array  $commenter     The visitor's comment cookie details.
-				 * @param string $user_identity The visitor's display name.
-				 */
-				do_action( 'comment_form_logged_in_after', wp_get_current_commenter(), wp_get_current_user()->display_name );
+				self::run_hook(
+					function () {
+						/**
+						 * Fires in the comment form of a signed-in visitor.
+						 *
+						 * @since 3.0.0
+						 *
+						 * @param array  $commenter     The visitor's comment cookie details.
+						 * @param string $user_identity The visitor's display name.
+						 */
+						do_action( 'comment_form_logged_in_after', wp_get_current_commenter(), wp_get_current_user()->display_name );
+					}
+				);
 			}
 
-			/**
-			 * Filters the comment field. Each product has its own here, so only what plugins add is printed.
-			 *
-			 * @since 3.0.0
-			 *
-			 * @param string $field Field markup.
-			 */
-			$added = apply_filters( 'comment_form_field_comment', '' );
+			$added = self::run_hook(
+				function () {
+					/**
+					 * Filters the comment field. Each product has its own here, so only what plugins add is printed.
+					 *
+					 * @since 3.0.0
+					 *
+					 * @param string $field Field markup.
+					 */
+					return apply_filters( 'comment_form_field_comment', '' );
+				}
+			);
 			// Leave out a text field for the comment, which nothing here would read.
 			echo is_string( $added ) ? preg_replace( '#<(textarea|label)\b[^>]*\s(?:name|for)=(["\']?)comment\2(?=[\s>])[^>]*>.*?</\1>#is', '', $added ) : '';
 
-			/**
-			 * Filters the submit button of the comment form.
-			 *
-			 * @since 4.2.0
-			 *
-			 * @param string $button Button markup.
-			 * @param array  $args   Comment form arguments.
-			 */
-			$filtered = apply_filters( 'comment_form_submit_button', $button, $args );
+			$filtered = self::run_hook(
+				function () use ( $button, $args ) {
+					/**
+					 * Filters the submit button of the comment form.
+					 *
+					 * @since 4.2.0
+					 *
+					 * @param string $button Button markup.
+					 * @param array  $args   Comment form arguments.
+					 */
+					return apply_filters( 'comment_form_submit_button', $button, $args );
+				}
+			);
 			$button   = is_string( $filtered ) ? $filtered : $button;
 
-			/**
-			 * Filters the submit button of the comment form with what surrounds it.
-			 *
-			 * @since 4.2.0
-			 *
-			 * @param string $button Field markup.
-			 * @param array  $args   Comment form arguments.
-			 */
-			$filtered = apply_filters( 'comment_form_submit_field', $button, $args );
+			$filtered = self::run_hook(
+				function () use ( $button, $args ) {
+					/**
+					 * Filters the submit button of the comment form with what surrounds it.
+					 *
+					 * @since 4.2.0
+					 *
+					 * @param string $button Field markup.
+					 * @param array  $args   Comment form arguments.
+					 */
+					return apply_filters( 'comment_form_submit_field', $button, $args );
+				}
+			);
 			echo is_string( $filtered ) ? $filtered : $button;
 
-			/**
-			 * Fires at the bottom of the comment form, inside the form tag.
-			 *
-			 * @since 1.5.0
-			 *
-			 * @param int $post_id The product ID.
-			 */
-			do_action( 'comment_form', $post_id );
+			self::run_hook(
+				function () use ( $post_id ) {
+					/**
+					 * Fires at the bottom of the comment form, inside the form tag.
+					 *
+					 * @since 1.5.0
+					 *
+					 * @param int $post_id The product ID.
+					 */
+					do_action( 'comment_form', $post_id );
+				}
+			);
 		} finally {
 			$GLOBALS['post'] = $original_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- puts back what was there.
 			if ( $switch_user ) {
@@ -145,5 +177,28 @@ final class CommentFormHooks {
 			}
 		}
 		// phpcs:enable WordPress.Security.EscapeOutput.OutputNotEscaped
+	}
+
+	/**
+	 * Run one hook, so a plugin made for the product page cannot take down this one. `wp_die()` still ends the page.
+	 *
+	 * @param callable $hook Runs the hook.
+	 * @return mixed What the hook returned, or null when a plugin failed.
+	 */
+	private static function run_hook( callable $hook ) {
+		$buffer_level = ob_get_level();
+		try {
+			return $hook();
+		} catch ( \Throwable $e ) {
+			$opened_buffers = ob_get_level() - $buffer_level;
+			for ( $i = 0; $i < $opened_buffers; $i++ ) {
+				ob_end_clean();
+			}
+			wc_get_logger()->error(
+				sprintf( 'Error while adding plugin fields to the Review Order page: %1$s in %2$s:%3$d', $e->getMessage(), $e->getFile(), $e->getLine() ),
+				array( 'source' => 'order-reviews' )
+			);
+			return null;
+		}
 	}
 }
