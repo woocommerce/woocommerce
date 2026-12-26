@@ -1733,6 +1733,31 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox An explicit cost calculation inside a totals hook still uses current product costs.
+	 */
+	public function test_explicit_cost_calculation_during_preservation(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->add_product( $product, 5 );
+		$order->calculate_totals();
+
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_action(
+			'woocommerce_order_before_calculate_totals',
+			static function ( $and_taxes, $current_order ) {
+				$current_order->calculate_cogs_total_value();
+			},
+			10,
+			2
+		);
+
+		$order->calculate_totals_preserving_costs();
+		$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox The 'calculate_cogs_total_value_core' method can be overridden in derived classes.
 	 */
 	public function test_calculate_cogs_core_can_be_overridden() {

@@ -53,7 +53,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 *
 	 * @var array|null
 	 */
-	protected $original_cost_inputs = null;
+	private $original_cost_inputs = null;
+
+	/**
+	 * Product details to preserve only while automatically rebuilding the order cost.
+	 * Explicit cost calculations from totals hooks still use current product costs.
+	 *
+	 * @var array|null
+	 */
+	protected $preserved_cost_inputs = null;
 
 	/**
 	 * Clone mode. A clone of an order keeps the meta IDs, so a cached copy does not insert its meta again.
@@ -254,7 +262,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function __clone() {
 		parent::__clone();
-		$this->original_cost_inputs = null;
+		$this->original_cost_inputs  = null;
+		$this->preserved_cost_inputs = null;
 
 		foreach ( $this->items as $group => $items ) {
 			foreach ( $items as $key => $item ) {
@@ -2942,7 +2951,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				// Reapplying coupons already calculates and saves totals.
 				$this->recalculate_coupons();
 			} else {
-				$this->calculate_cogs_total_value();
+				$this->rebuild_costs_from_items();
 				$this->save();
 			}
 		} finally {
@@ -3019,9 +3028,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->set_discount_tax( wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax ) );
 		$this->set_total( NumberUtil::round( $cart_total + $fees_total + (float) $this->get_shipping_total() + (float) $this->get_cart_tax() + (float) $this->get_shipping_tax(), $price_decimals ) );
 
-		if ( $this->has_cogs() && $this->cogs_is_enabled()
-			&& ( null === $this->original_cost_inputs || OrderItemCostInputs::capture_products( $this ) !== $this->original_cost_inputs ) ) {
-			$this->calculate_cogs_total_value();
+		if ( $this->has_cogs() && $this->cogs_is_enabled() ) {
+			if ( null === $this->original_cost_inputs ) {
+				$this->calculate_cogs_total_value();
+			} elseif ( OrderItemCostInputs::capture_products( $this ) !== $this->original_cost_inputs ) {
+				$this->rebuild_costs_from_items();
+			}
 		}
 
 		/**
@@ -3623,6 +3635,19 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Rebuild the order cost using the recorded costs of unchanged lines.
+	 */
+	private function rebuild_costs_from_items(): void {
+		$previous                    = $this->preserved_cost_inputs;
+		$this->preserved_cost_inputs = $this->original_cost_inputs;
+		try {
+			$this->calculate_cogs_total_value();
+		} finally {
+			$this->preserved_cost_inputs = $previous;
+		}
+	}
+
+	/**
 	 * Core method to calculate the Cost of Goods Sold value for this order:
 	 * it doesn't check if COGS is enabled at class or system level, doesn't fire hooks, and doesn't set the value as the current one for the order.
 	 *
@@ -3635,8 +3660,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$order_items = $this->get_items( $item_type );
 			foreach ( $order_items as $item ) {
 				if ( $item->has_cogs() ) {
-					if ( null === $this->original_cost_inputs || ( $item instanceof WC_Order_Item_Product
-						&& OrderItemCostInputs::capture( $item, array() ) !== ( $this->original_cost_inputs[ $item->get_id() ] ?? null ) ) ) {
+					if ( null === $this->preserved_cost_inputs || ( $item instanceof WC_Order_Item_Product
+						&& OrderItemCostInputs::capture( $item, array() ) !== ( $this->preserved_cost_inputs[ $item->get_id() ] ?? null ) ) ) {
 						$item->calculate_cogs_value();
 					}
 					$value += $item->get_cogs_value();
