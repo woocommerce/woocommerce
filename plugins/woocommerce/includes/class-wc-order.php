@@ -2724,11 +2724,21 @@ class WC_Order extends WC_Abstract_Order {
 		$value = parent::calculate_cogs_total_value_core();
 
 		$refunds = $this->get_refunds();
+		$items   = null !== $this->preserved_cost_inputs && $refunds ? $this->get_items() : array();
 		foreach ( $refunds as $refund ) {
 			$refund_items = $refund->get_items();
 			foreach ( $refund_items as $refund_item ) {
 				if ( $refund_item->has_cogs() ) {
-					$refund_item->calculate_cogs_value();
+					if ( null === $this->preserved_cost_inputs ) {
+						$refund_item->calculate_cogs_value();
+					} else {
+						// Recalculating the sale can change its unit cost without updating older refund lines.
+						$line = $items[ $refund_item->get_meta( '_refunded_item_id', true, 'edit' ) ] ?? null;
+						if ( $line && $line->get_quantity() > 0 ) {
+							$value -= abs( $line->get_cogs_value() / $line->get_quantity() * $refund_item->get_quantity() );
+							continue;
+						}
+					}
 					$value -= abs( $refund_item->get_cogs_value() );
 				}
 			}

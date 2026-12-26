@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep recorded costs on completed orders when saving unchanged items, adding products or deleting refunds.

@@ -5,12 +5,15 @@
  * @package WooCommerce\Tests\Admin
  */
 
+use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareUnitTestSuiteTrait;
 
 /**
  * Class WC_Admin_Functions_Test
  */
 class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
+	use CogsAwareUnitTestSuiteTrait;
 
 	/**
 	 * Load up the importer classes since they aren't loaded by default.
@@ -530,6 +533,179 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		// Verify the _reduced_stock meta was updated.
 		$order_item = new WC_Order_Item_Product( $order_item_id );
 		$this->assertEquals( 4, $order_item->get_meta( '_reduced_stock', true ), 'Reduced stock meta should be updated to new quantity' );
+	}
+
+	/**
+	 * @testdox Updating an order preserves historical costs only when the completed sale is unchanged.
+	 *
+	 * @dataProvider order_cost_update_provider
+	 *
+	 * @param string $status   Stored order status.
+	 * @param string $quantity Submitted quantity.
+	 * @param float  $expected Expected cost after saving.
+	 */
+	public function test_order_cost_on_admin_update( string $status, string $quantity, float $expected ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( $status );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+
+		$product->set_cogs_value( 10 );
+		$product->save();
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'   => OrderInternalStatus::COMPLETED,
+				'order_item_id'  => array( $item_id ),
+				'order_item_qty' => array( $item_id => $quantity ),
+			)
+		);
+
+		$saved = new WC_Order( $order->get_id() );
+		$item  = new WC_Order_Item_Product( $item_id );
+		$this->assertSame( $expected, $saved->get_cogs_total_value() );
+		$this->assertSame( $expected, $item->get_cogs_value() );
+	}
+
+	/**
+	 * Order updates after the product cost changes from 8 to 10.
+	 *
+	 * @return array
+	 */
+	public static function order_cost_update_provider(): array {
+		return array(
+			'unchanged completed order'  => array( OrderStatus::COMPLETED, '5', 40.0 ),
+			'quantity changed'           => array( OrderStatus::COMPLETED, '3', 30.0 ),
+			'completing a pending order' => array( OrderStatus::PENDING, '5', 50.0 ),
+		);
+	}
+
+	/**
+	 * @testdox Order costs reflect the saved quantity even when an extension saves early or changes it during save.
+	 *
+	 * @testWith ["woocommerce_before_save_order_item", "3"]
+	 *           ["woocommerce_before_order_item_object_save", "5"]
+	 *           ["woocommerce_order_before_calculate_totals", "5"]
+	 *
+	 * @param string $hook     Extension hook.
+	 * @param string $quantity Submitted quantity.
+	 */
+	public function test_completed_order_cost_after_item_save_hook( string $hook, string $quantity ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_action(
+			$hook,
+			static function ( $item, $current_order = null ) use ( $hook, $item_id ) {
+				if ( 'woocommerce_order_before_calculate_totals' === $hook ) {
+					$item = $current_order->get_items()[ $item_id ];
+				}
+				if ( $item->get_id() !== $item_id ) {
+					return;
+				}
+				if ( 'woocommerce_before_save_order_item' === $hook ) {
+					$item->save();
+				} else {
+					$item->set_quantity( 3 );
+				}
+			},
+			10,
+			2
+		);
+
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'   => OrderInternalStatus::COMPLETED,
+				'order_item_id'  => array( $item_id ),
+				'order_item_qty' => array( $item_id => $quantity ),
+			)
+		);
+		$this->assertSame( 30.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox An extension can convert a formatted item field back to its stored value without repricing the sale.
+	 */
+	public function test_completed_order_cost_with_formatted_item_meta(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$meta_id = wc_add_order_item_meta( $item_id, 'extras', array( 'Mug', 'Box' ) );
+
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_action(
+			'woocommerce_before_save_order_item',
+			static function ( $item ) {
+				$item->update_meta_data( 'extras', explode( ', ', $item->get_meta( 'extras' ) ) );
+			}
+		);
+		// phpcs:disable WordPress.DB.SlowDBQuery -- Order editor fields.
+		$items = array(
+			'order_status'  => OrderInternalStatus::COMPLETED,
+			'order_item_id' => array( $item_id ),
+			'meta_key'      => array( $item_id => array( $meta_id => 'extras' ) ),
+			'meta_value'    => array( $item_id => array( $meta_id => 'Mug, Box' ) ),
+		);
+		// phpcs:enable WordPress.DB.SlowDBQuery
+		wc_save_order_items( $order->get_id(), $items );
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+
+		$items['meta_value'][ $item_id ][ $meta_id ] = 'Mug, Bag';
+		wc_save_order_items( $order->get_id(), $items );
+		$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Making a completed order editable does not reprice its items, but changing item metadata does.
+	 */
+	public function test_completed_order_update_with_editable_items(): void {
+		$this->enable_cogs_feature();
+		add_filter( 'wc_order_is_editable', '__return_true' );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 2 );
+		$order->add_product( $product, 3, array( 'total' => '30' ) );
+		$order->calculate_totals();
+		$meta_id = wc_add_order_item_meta( $item_id, 'engraving', "first\nsecond" );
+
+		$product->set_cogs_value( 10 );
+		$product->save();
+		// phpcs:disable WordPress.DB.SlowDBQuery -- These are order editor form fields.
+		$items = array(
+			'order_status'  => OrderInternalStatus::COMPLETED,
+			'order_item_id' => array( $item_id ),
+			'meta_key'      => array( $item_id => array( $meta_id => 'engraving' ) ),
+			'meta_value'    => array( $item_id => array( $meta_id => "first\r\nsecond" ) ),
+			'line_total'    => array( $item_id => '15' ),
+		);
+		// phpcs:enable WordPress.DB.SlowDBQuery
+		wc_save_order_items( $order->get_id(), $items );
+
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( 40.0, $saved->get_cogs_total_value() );
+		$this->assertEquals( 45, $saved->get_total() );
+
+		$items['meta_value'][ $item_id ][ $meta_id ] = 'new engraving';
+		wc_save_order_items( $order->get_id(), $items );
+		$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**

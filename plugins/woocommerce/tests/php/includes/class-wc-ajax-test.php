@@ -8,7 +8,9 @@
 declare( strict_types = 1 );
 
 use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentsController;
+use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareUnitTestSuiteTrait;
 use Automattic\WooCommerce\Internal\Orders\CouponsController;
 use Automattic\WooCommerce\Internal\Orders\TaxesController;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
@@ -17,6 +19,112 @@ use Automattic\WooCommerce\Proxies\LegacyProxy;
  * Class WC_AJAX_Test file.
  */
 class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
+	use CogsAwareUnitTestSuiteTrait;
+
+	/**
+	 * @testdox A completed order keeps the correct cost on Update after adding a product or deleting an item refund.
+	 *
+	 * @testWith ["add", 50]
+	 *           ["add_with_coupon", 50]
+	 *           ["add_with_edits", 50]
+	 *           ["add_bundle", 60]
+	 *           ["add_partial_batch", 50]
+	 *           ["delete_refund", 40]
+	 *           ["delete_one_refund", 40]
+	 *
+	 * @param string $action   Order editor action.
+	 * @param float  $expected Expected order cost.
+	 */
+	public function test_completed_order_cost_after_item_edit( string $action, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+
+		if ( 0 === strpos( $action, 'add' ) ) {
+			if ( 'add_with_coupon' === $action ) {
+				WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
+				$order->apply_coupon( 'discount' );
+			}
+			$product->set_cogs_value( 10 );
+			$product->save();
+			add_filter( 'wc_order_is_editable', '__return_true' );
+			$_POST['security'] = wp_create_nonce( 'order-item' );
+			$_POST['order_id'] = $order->get_id();
+			$_POST['data']     = array(
+				array(
+					'id'  => $product->get_id(),
+					'qty' => 1,
+				),
+			);
+			if ( 'add_with_edits' === $action ) {
+				$_POST['items'] = http_build_query( array( 'order_item_id' => array( $item_id ) ) );
+			} elseif ( 'add_bundle' === $action ) {
+				add_action(
+					'woocommerce_ajax_add_order_item_meta',
+					static function ( $placeholder_id, $item, $current_order ) use ( $product ) {
+						$current_order->add_product( $product, 2 );
+						$current_order->remove_item( $placeholder_id );
+						$current_order->save();
+					},
+					10,
+					3
+				);
+			} elseif ( 'add_partial_batch' === $action ) {
+				$_POST['data'][] = array(
+					'id'  => PHP_INT_MAX,
+					'qty' => 1,
+				);
+			}
+			$this->do_ajax( 'woocommerce_add_order_item' );
+		} else {
+			$refund_args = array(
+				'order_id'   => $order->get_id(),
+				'amount'     => 10,
+				'line_items' => array(
+					$item_id => array(
+						'qty'          => 1,
+						'refund_total' => 10,
+					),
+				),
+			);
+			$refund      = wc_create_refund( $refund_args );
+			$this->assertInstanceOf( WC_Order_Refund::class, $refund );
+			if ( 'delete_one_refund' === $action ) {
+				$product->set_cogs_value( 10 );
+				$product->save();
+				$refund = wc_create_refund( $refund_args );
+				$this->assertInstanceOf( WC_Order_Refund::class, $refund );
+			}
+			$this->assertSame( 'delete_one_refund' === $action ? 30.0 : 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			$product->set_cogs_value( 12 );
+			$product->save();
+			$_POST['security']  = wp_create_nonce( 'order-item' );
+			$_POST['refund_id'] = $refund->get_id();
+			$this->do_ajax( 'woocommerce_delete_refund' );
+		}
+
+		$order = new WC_Order( $order->get_id() );
+		$this->assertSame( $expected, $order->get_cogs_total_value() );
+		$this->assertSame( 'delete_one_refund' === $action ? 50.0 : 40.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		if ( 'add' === $action ) {
+			$_POST['items'] = http_build_query( array( 'order_item_id' => array_keys( $order->get_items() ) ) );
+			$this->do_ajax( 'woocommerce_save_order_items' );
+			$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'  => OrderInternalStatus::COMPLETED,
+				'order_item_id' => array_keys( $order->get_items() ),
+			)
+		);
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
 
 	/**
 	 * @testdox Refund errors expose the retained refund and warn that the gateway already returned the payment.

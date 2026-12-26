@@ -7,10 +7,12 @@
  */
 
 use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 use Automattic\WooCommerce\Internal\ProductAttributes\VisualAttributeTermMeta;
 use Automattic\WooCommerce\Internal\Orders\CouponsController;
 use Automattic\WooCommerce\Internal\Orders\TaxesController;
@@ -22,6 +24,7 @@ use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\StoreApi\Utilities\ValidationUtils;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
+use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Automattic\WooCommerce\Utilities\ShippingUtil;
@@ -1287,6 +1290,7 @@ class WC_AJAX {
 	 * @throws Exception When unable to add item.
 	 */
 	private static function maybe_add_order_item( $order_id, $items, $items_to_add, $tax_location = array() ) {
+		$adding_items = true;
 		try {
 			$order = wc_get_order( $order_id );
 
@@ -1301,12 +1305,16 @@ class WC_AJAX {
 				$save_items = array();
 				parse_str( $items, $save_items );
 				wc_get_container()->get( ItemQuantityLimits::class )->validate_posted_item_quantities( $order, $save_items );
-				wc_save_order_items( $order->get_id(), $save_items );
+				wc_save_order_items( $order->get_id(), $save_items, true );
 			}
 
 			// Add items to order.
-			$order_notes = array();
-			$added_items = array();
+			$order_notes    = array();
+			$added_items    = array();
+			$original_costs = null;
+			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
+				$original_costs = OrderItemCostInputs::capture_products( $order );
+			}
 
 			foreach ( $items_to_add as $item ) {
 				if ( ! isset( $item['id'], $item['qty'] ) || empty( $item['id'] ) ) {
@@ -1365,6 +1373,9 @@ class WC_AJAX {
 
 			$order = wc_get_order( $order_id );
 
+			$keep_costs   = null !== $original_costs && ! empty( $added_items ) && $order instanceof WC_Order;
+			$adding_items = false;
+
 			// Coupons already on the order were applied before these items existed, so apply them again to include the new items.
 			if ( ! empty( $added_items ) && $order instanceof WC_Order && $order->get_items( 'coupon' ) ) {
 				// recalculate_coupons() uses the saved address for discounts and taxes, so give it the address typed in the editor without saving it.
@@ -1382,11 +1393,17 @@ class WC_AJAX {
 					$order->calculate_taxes();
 				}
 
-				$order->recalculate_coupons();
+				if ( $keep_costs ) {
+					$order->recalculate_costs_after_item_edit( $original_costs, true );
+				} else {
+					$order->recalculate_coupons();
+				}
 
 				if ( $use_editor_tax_location ) {
 					remove_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX );
 				}
+			} elseif ( $keep_costs ) {
+				$order->recalculate_costs_after_item_edit( $original_costs );
 			}
 
 			// Get HTML to return.
@@ -1409,8 +1426,14 @@ class WC_AJAX {
 				'notes_html' => $notes_html,
 			);
 		} catch ( Exception $e ) {
+			// Each product is saved immediately, even if a later product fails validation.
+			if ( isset( $original_costs ) && $adding_items && ! empty( $added_items ) ) {
+				$order = wc_get_order( $order_id );
+				if ( $order instanceof WC_Order ) {
+					$order->recalculate_costs_after_item_edit( $original_costs );
+				}
+			}
 			throw $e;
-			// Forward exception to caller.
 		}
 	}
 
@@ -1864,7 +1887,7 @@ class WC_AJAX {
 			}
 
 			// Save order items.
-			wc_save_order_items( $order_id, $items );
+			wc_save_order_items( $order_id, $items, true );
 
 			// Return HTML items.
 			$order = wc_get_order( $order_id );
@@ -3113,13 +3136,27 @@ class WC_AJAX {
 			wp_die( -1 );
 		}
 
-		$refund_ids = array_map( 'absint', is_array( $_POST['refund_id'] ) ? wp_unslash( $_POST['refund_id'] ) : array( wp_unslash( $_POST['refund_id'] ) ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$refund_ids      = array_map( 'absint', is_array( $_POST['refund_id'] ) ? wp_unslash( $_POST['refund_id'] ) : array( wp_unslash( $_POST['refund_id'] ) ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$affected_orders = array();
 		foreach ( $refund_ids as $refund_id ) {
 			if ( $refund_id && 'shop_order_refund' === OrderUtil::get_order_type( $refund_id ) ) {
-				$refund   = wc_get_order( $refund_id );
+				$refund = wc_get_order( $refund_id );
+				if ( ! $refund instanceof WC_Order_Refund ) {
+					continue;
+				}
+
 				$order_id = $refund->get_parent_id();
+				if ( $order_id && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) && $refund->get_items() ) {
+					$affected_orders[ $order_id ] = true;
+				}
 				$refund->delete( true );
 				do_action( 'woocommerce_refund_deleted', $refund_id, $order_id );
+			}
+		}
+		foreach ( array_keys( $affected_orders ) as $order_id ) {
+			$order = wc_get_order( $order_id );
+			if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() ) {
+				$order->recalculate_costs_after_item_edit( OrderItemCostInputs::capture_products( $order ) );
 			}
 		}
 		wp_die();

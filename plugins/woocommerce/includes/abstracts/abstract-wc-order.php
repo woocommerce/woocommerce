@@ -17,6 +17,7 @@ use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Enums\TaxBasedOn;
 use Automattic\WooCommerce\Enums\TaxDisplayMode;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 use Automattic\WooCommerce\Internal\Customers\SearchService as CustomersSearchService;
 use Automattic\WooCommerce\Internal\Orders\PaymentInfo;
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
@@ -46,6 +47,21 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @var bool
 	 */
 	private $shares_split_line_taxes = false;
+
+	/**
+	 * Product details before the current admin edit, or null for a full cost recalculation.
+	 *
+	 * @var array|null
+	 */
+	private $original_cost_inputs = null;
+
+	/**
+	 * Product details to preserve only while automatically rebuilding the order cost.
+	 * Explicit cost calculations from totals hooks still use current product costs.
+	 *
+	 * @var array|null
+	 */
+	protected $preserved_cost_inputs = null;
 
 	/**
 	 * Clone mode. A clone of an order keeps the meta IDs, so a cached copy does not insert its meta again.
@@ -246,6 +262,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function __clone() {
 		parent::__clone();
+		$this->original_cost_inputs  = null;
+		$this->preserved_cost_inputs = null;
+
 		foreach ( $this->items as $group => $items ) {
 			foreach ( $items as $key => $item ) {
 				$mode = $item->get_clone_mode();
@@ -2900,6 +2919,47 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Recalculate totals after taxes have been updated, keeping the recorded costs.
+	 *
+	 * @since 11.5.0
+	 * @internal
+	 */
+	public function calculate_totals_preserving_costs(): void {
+		$previous                   = $this->original_cost_inputs;
+		$this->original_cost_inputs = OrderItemCostInputs::capture_products( $this );
+
+		try {
+			$this->calculate_totals( false );
+		} finally {
+			$this->original_cost_inputs = $previous;
+		}
+	}
+
+	/**
+	 * Rebuild the order cost after adding products or deleting a refund. Only new lines need a current cost.
+	 *
+	 * @since 11.5.0
+	 * @internal
+	 * @param array $original_cost_inputs Product details before the edit.
+	 * @param bool  $recalculate_coupons  Whether to reapply coupons to the new lines.
+	 */
+	public function recalculate_costs_after_item_edit( array $original_cost_inputs, bool $recalculate_coupons = false ): void {
+		$previous                   = $this->original_cost_inputs;
+		$this->original_cost_inputs = $original_cost_inputs;
+		try {
+			if ( $recalculate_coupons ) {
+				// Reapplying coupons already calculates and saves totals.
+				$this->recalculate_coupons();
+			} else {
+				$this->rebuild_costs_from_items();
+				$this->save();
+			}
+		} finally {
+			$this->original_cost_inputs = $previous;
+		}
+	}
+
+	/**
 	 * Calculate totals by looking at the contents of the order. Stores the totals and returns the orders final total.
 	 *
 	 * @since 2.2
@@ -2969,7 +3029,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->set_total( NumberUtil::round( $cart_total + $fees_total + (float) $this->get_shipping_total() + (float) $this->get_cart_tax() + (float) $this->get_shipping_tax(), $price_decimals ) );
 
 		if ( $this->has_cogs() && $this->cogs_is_enabled() ) {
-			$this->calculate_cogs_total_value();
+			if ( null === $this->original_cost_inputs ) {
+				$this->calculate_cogs_total_value();
+			} elseif ( OrderItemCostInputs::capture_products( $this ) !== $this->original_cost_inputs ) {
+				$this->rebuild_costs_from_items();
+			}
 		}
 
 		/**
@@ -3571,6 +3635,19 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Rebuild the order cost using the recorded costs of unchanged lines.
+	 */
+	private function rebuild_costs_from_items(): void {
+		$previous                    = $this->preserved_cost_inputs;
+		$this->preserved_cost_inputs = $this->original_cost_inputs;
+		try {
+			$this->calculate_cogs_total_value();
+		} finally {
+			$this->preserved_cost_inputs = $previous;
+		}
+	}
+
+	/**
 	 * Core method to calculate the Cost of Goods Sold value for this order:
 	 * it doesn't check if COGS is enabled at class or system level, doesn't fire hooks, and doesn't set the value as the current one for the order.
 	 *
@@ -3583,7 +3660,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$order_items = $this->get_items( $item_type );
 			foreach ( $order_items as $item ) {
 				if ( $item->has_cogs() ) {
-					$item->calculate_cogs_value();
+					if ( null === $this->preserved_cost_inputs || ( $item instanceof WC_Order_Item_Product
+						&& OrderItemCostInputs::capture( $item, array() ) !== ( $this->preserved_cost_inputs[ $item->get_id() ] ?? null ) ) ) {
+						$item->calculate_cogs_value();
+					}
 					$value += $item->get_cogs_value();
 				}
 			}

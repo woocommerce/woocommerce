@@ -6,9 +6,12 @@
  * @version  2.4.0
  */
 
+use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 use Automattic\WooCommerce\Internal\Orders\OrderNoteGroup;
 use Automattic\WooCommerce\Internal\Utilities\OrderItemMetaUtil;
+use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -323,10 +326,11 @@ function wc_maybe_adjust_line_item_product_stock( $item, $item_quantity = -1 ) {
  * Save order items. Uses the CRUD.
  *
  * @since 2.2
- * @param int   $order_id Order ID.
- * @param array $items Order items to save.
+ * @param int   $order_id   Order ID.
+ * @param array $items      Order items to save.
+ * @param bool  $items_only Whether the order editor is saving items without submitting a status.
  */
-function wc_save_order_items( $order_id, $items ) {
+function wc_save_order_items( $order_id, $items, $items_only = false ) {
 	// Allow other plugins to check change in order items before they are saved.
 	/* phpcs:disable WooCommerce.Commenting.CommentHooks.MissingHookComment */
 	do_action( 'woocommerce_before_save_order_items', $order_id, $items );
@@ -334,6 +338,9 @@ function wc_save_order_items( $order_id, $items ) {
 
 	$qty_change_order_notes = array();
 	$order                  = wc_get_order( $order_id );
+
+	$preserve_cogs = ( $items_only || OrderInternalStatus::COMPLETED === ( $items['order_status'] ?? null ) )
+		&& FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' );
 
 	// Line items and fees.
 	if ( isset( $items['order_item_id'] ) ) {
@@ -360,12 +367,18 @@ function wc_save_order_items( $order_id, $items ) {
 			}
 
 			if ( '0' === $item_data['order_item_qty'] ) {
+				$preserve_cogs = false;
 				$changed_stock = wc_maybe_adjust_line_item_product_stock( $item, 0 );
 				if ( $changed_stock && ! is_wp_error( $changed_stock ) ) {
 					$qty_change_order_notes[] = $item->get_name() . ' &ndash; ' . $changed_stock['from'] . '&rarr;' . $changed_stock['to'];
 				}
 				$item->delete();
 				continue;
+			}
+
+			if ( $preserve_cogs ) {
+				$meta_keys   = (array) ( $items['meta_key'][ $item_id ] ?? array() );
+				$cost_inputs = OrderItemCostInputs::capture( $item, $meta_keys );
 			}
 
 			$item->set_props(
@@ -400,11 +413,16 @@ function wc_save_order_items( $order_id, $items ) {
 
 					if ( '' === $meta_key && '' === $meta_value ) {
 						if ( ! strstr( $meta_id, 'new-' ) ) {
+							$preserve_cogs = false;
 							$item->delete_meta_data_by_mid( $meta_id );
 						}
 					} elseif ( strstr( $meta_id, 'new-' ) ) {
+						$preserve_cogs = false;
 						$item->add_meta_data( $meta_key, $meta_value, false );
 					} else {
+						if ( $preserve_cogs && ! isset( $cost_inputs['meta'][ $meta_id ] ) ) {
+							$preserve_cogs = false;
+						}
 						$item->update_meta_data( $meta_key, $meta_value, $meta_id );
 					}
 				}
@@ -416,6 +434,11 @@ function wc_save_order_items( $order_id, $items ) {
 			/* phpcs: enable */
 
 			$item->save();
+
+			// Extensions can save early (clearing pending changes) or transform fields during save.
+			if ( $preserve_cogs ) {
+				$preserve_cogs = OrderItemCostInputs::capture( $item, $meta_keys ) === $cost_inputs;
+			}
 
 			if ( in_array( $order->get_status(), array( OrderStatus::PROCESSING, OrderStatus::COMPLETED, OrderStatus::ON_HOLD ), true ) ) {
 				$changed_stock = wc_maybe_adjust_line_item_product_stock( $item );
@@ -516,7 +539,13 @@ function wc_save_order_items( $order_id, $items ) {
 	}
 
 	$order->update_taxes();
-	$order->calculate_totals( false );
+
+	// The items meta box runs before the status change, so also check the stored status.
+	if ( $preserve_cogs && $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) ) {
+		$order->calculate_totals_preserving_costs();
+	} else {
+		$order->calculate_totals( false );
+	}
 
 	// Inform other plugins that the items have been saved.
 	/* phpcs:disable WooCommerce.Commenting.CommentHooks.MissingHookComment */

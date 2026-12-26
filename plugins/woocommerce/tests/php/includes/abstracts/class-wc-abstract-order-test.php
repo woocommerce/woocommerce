@@ -1697,6 +1697,67 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Nested totals calculations preserve costs only on the original order and only until the calculation ends.
+	 */
+	public function test_preserving_costs_is_scoped_to_the_order_and_calculation(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->add_product( $product, 5 );
+		$order->calculate_totals();
+
+		$product->set_cogs_value( 10 );
+		$product->save();
+
+		$copy_cost = null;
+		add_action(
+			'woocommerce_order_before_calculate_totals',
+			function ( $and_taxes, $current_order ) use ( $order, &$copy_cost ) {
+				if ( $current_order === $order && null === $copy_cost ) {
+					$copy = clone $order;
+					$copy->calculate_totals( false );
+					$copy_cost = $copy->get_cogs_total_value();
+					$order->calculate_totals_preserving_costs();
+				}
+			},
+			10,
+			2
+		);
+
+		$order->calculate_totals_preserving_costs();
+		$this->assertSame( 40.0, $order->get_cogs_total_value() );
+		$this->assertSame( 50.0, $copy_cost );
+
+		$order->calculate_totals( false );
+		$this->assertSame( 50.0, $order->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox An explicit cost calculation inside a totals hook still uses current product costs.
+	 */
+	public function test_explicit_cost_calculation_during_preservation(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->add_product( $product, 5 );
+		$order->calculate_totals();
+
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_action(
+			'woocommerce_order_before_calculate_totals',
+			static function ( $and_taxes, $current_order ) {
+				$current_order->calculate_cogs_total_value();
+			},
+			10,
+			2
+		);
+
+		$order->calculate_totals_preserving_costs();
+		$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox The 'calculate_cogs_total_value_core' method can be overridden in derived classes.
 	 */
 	public function test_calculate_cogs_core_can_be_overridden() {
