@@ -307,3 +307,203 @@ a.suggestion-dismiss::before {
 		border-bottom: 1px solid $suggestions-pale-gray;
 	}
 }
+
+// Product tab test treatments (add_features, extensions). Control keeps the rules above.
+#woocommerce-product-data ul.wc-tabs li.marketplace-suggestions_tab.marketplace-suggestions-tab-test a::before {
+	content: "\f132";
+}
+
+#marketplace_suggestions.marketplace-suggestions-tab-test {
+	color: $gray-900;
+	font-size: 13px;
+
+	.marketplace-suggestions-tab-test__header {
+		display: flex;
+		align-items: center;
+		gap: 16px;
+		padding: 18px 16px;
+		border-bottom: 1px solid $suggestions-pale-gray;
+
+		h3 {
+			flex: 1 1 auto;
+			margin: 0;
+			font-size: 14px;
+			font-weight: 600;
+			line-height: 24px;
+		}
+	}
+
+	.marketplace-suggestions-tab-test__menu {
+		position: relative;
+	}
+
+	.marketplace-suggestions-tab-test__menu-toggle {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 24px;
+		height: 24px;
+		padding: 0;
+		border: 0;
+		border-radius: $radius-s;
+		background: none;
+		color: $gray-900;
+		cursor: pointer;
+
+		.dashicons {
+			transform: rotate(90deg);
+		}
+
+		&:focus {
+			outline: 2px solid var(--wp-admin-theme-color, #2271b1);
+			outline-offset: 0;
+		}
+	}
+
+	.marketplace-suggestions-tab-test__menu-items {
+		position: absolute;
+		inset-block-start: calc(100% + 8px);
+		inset-inline-end: 0;
+		z-index: 10;
+		box-sizing: border-box;
+		min-width: 160px;
+		max-width: 320px;
+		padding: 4px;
+		border: 1px solid $suggestions-pale-gray;
+		border-radius: $radius-s;
+		background: #fff;
+		box-shadow: 0 4px 8px rgba(0, 0, 0, 0.08);
+
+		&[hidden] {
+			display: none;
+		}
+
+		button,
+		a {
+			display: block;
+			box-sizing: border-box;
+			width: 100%;
+			padding: 8px 12px;
+			border: 0;
+			border-radius: $radius-s;
+			background: none;
+			color: $gray-900;
+			font-size: 13px;
+			line-height: 20px;
+			text-align: start;
+			text-decoration: none;
+			white-space: nowrap;
+			cursor: pointer;
+
+			&:hover,
+			&:focus {
+				background: $wp-admin-hover-gray;
+				box-shadow: none;
+				outline: 2px solid transparent;
+			}
+
+			&:focus-visible {
+				outline: 2px solid var(--wp-admin-theme-color, #2271b1);
+				outline-offset: -2px;
+			}
+		}
+	}
+
+	.marketplace-suggestions-container.showing-suggestion[data-marketplace-suggestions-context="product-edit-meta-tab-body"] {
+		border: 0;
+
+		.marketplace-suggestion-container {
+			flex-direction: row;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: 12px;
+			padding: 20px 16px;
+			border-bottom: 1px solid $suggestions-pale-gray;
+
+			img.marketplace-suggestion-icon {
+				flex: 0 0 32px;
+				width: 32px;
+				height: 32px;
+				margin: 0;
+				border-radius: 8px;
+			}
+
+			.marketplace-suggestion-container-content {
+				flex: 1 1 12em;
+				min-width: 0;
+
+				h4 {
+					margin: 0;
+					font-size: 13px;
+					line-height: 16px;
+				}
+
+				p {
+					overflow: hidden;
+					margin: 4px 0 0;
+					padding: 0;
+					color: $gray-900;
+					font-size: 13px;
+					line-height: 16px;
+					text-overflow: ellipsis;
+					white-space: nowrap;
+				}
+			}
+
+			.marketplace-suggestion-container-cta {
+				display: flex;
+				flex: 0 0 auto;
+				align-items: center;
+				min-width: 0;
+				margin-inline-start: auto;
+				padding-inline-start: 12px;
+
+				a.button {
+					min-width: 0;
+				}
+
+				.suggestion-dismiss {
+					position: static;
+					margin: 0;
+					margin-inline-start: 8px;
+				}
+			}
+		}
+	}
+
+	.marketplace-suggestions-tab-test__footer {
+		padding: 16px 24px;
+
+		a {
+			font-weight: 500;
+			text-decoration: none;
+		}
+	}
+
+	.marketplace-suggestions-metabox-nosuggestions-placeholder {
+		max-width: 400px;
+		padding: 0 16px;
+
+		img.marketplace-suggestion-icon {
+			display: block;
+			width: 48px;
+			height: 48px;
+			margin: 0 auto;
+		}
+
+		h4 {
+			font-size: 13px;
+		}
+
+		p {
+			padding: 0;
+			font-size: 13px;
+			line-height: 20px;
+		}
+
+		a.button {
+			display: inline-block;
+			margin-top: 1.5em;
+		}
+	}
+}
