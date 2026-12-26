@@ -61065,7 +61065,7 @@ parameters:
 		-
 			message: '#^Access to an undefined property object\:\:\$payload\.$#'
 			identifier: property.notFound
-			count: 2
+			count: 1
 			path: src/StoreApi/Utilities/JsonWebToken.php
 
 		-

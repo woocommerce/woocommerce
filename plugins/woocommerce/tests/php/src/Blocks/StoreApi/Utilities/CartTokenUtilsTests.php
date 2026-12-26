@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Utilities;
 
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
+use Automattic\WooCommerce\StoreApi\Utilities\JsonWebToken;
 use Yoast\PHPUnitPolyfills\TestCases\TestCase;
 
 /**
@@ -128,5 +129,62 @@ class CartTokenUtilsTests extends TestCase {
 		$this->assertSame( '', CartTokenUtils::get_cart_link_customer_id( $other ), 'Tokens from other issuers should be rejected.' );
 		$this->assertSame( '', CartTokenUtils::get_cart_link_customer_id( 'invalid.token.value' ), 'Malformed tokens should be rejected.' );
 		$this->assertFalse( CartTokenUtils::validate_cart_token( $other ), 'Tokens from other issuers should not validate as cart tokens.' );
+	}
+
+	/**
+	 * @testdox A token with a valid header and a payload that is not a JSON object is rejected.
+	 * @testWith ["[]"]
+	 *           ["1"]
+	 *           ["not json"]
+	 *
+	 * @param string $payload Raw payload, before base64url encoding.
+	 */
+	public function test_token_with_non_object_payload_is_rejected( string $payload ): void {
+		$token = $this->get_unsigned_token( $payload );
+
+		$this->assertFalse( JsonWebToken::shallow_validate( $token ), 'The token should fail the structure check.' );
+		$this->assertFalse( CartTokenUtils::validate_cart_token( $token ), 'The token should not validate as a cart token.' );
+		$this->assertSame( '', CartTokenUtils::get_cart_link_customer_id( $token ), 'The token should not name a session.' );
+	}
+
+	/**
+	 * @testdox A token whose expiry is not a number is rejected without a PHP warning.
+	 */
+	public function test_token_with_non_numeric_expiry_is_rejected(): void {
+		$token = $this->get_unsigned_token( '{"exp":{}}' );
+
+		$this->assertFalse( JsonWebToken::shallow_validate( $token ), 'The token should fail the structure check.' );
+		$this->assertFalse( CartTokenUtils::validate_cart_token( $token ), 'The token should not validate as a cart token.' );
+	}
+
+	/**
+	 * The warning exists only on PHP 8.5 and newer, where casting a float outside the integer range to int raises it.
+	 *
+	 * @testdox An unsigned token with a very large expiry is not accepted as a cart token and causes no PHP warning.
+	 * @testWith ["1e30"]
+	 *           ["1e400"]
+	 *           ["99999999999999999999"]
+	 *
+	 * @param string $expiry Raw JSON number for the `exp` claim.
+	 */
+	public function test_unsigned_token_with_very_large_expiry_is_rejected( string $expiry ): void {
+		$token = $this->get_unsigned_token( '{"exp":' . $expiry . '}' );
+
+		$this->assertTrue( JsonWebToken::shallow_validate( $token ), 'The token should pass the structure check because its expiry is in the future.' );
+		$this->assertFalse( CartTokenUtils::validate_cart_token( $token ), 'The token should not validate as a cart token because its signature is wrong.' );
+	}
+
+	/**
+	 * Build a token with a valid header, the given raw payload and a signature that does not match.
+	 *
+	 * @param string $payload Raw payload, before base64url encoding.
+	 * @return string
+	 */
+	private function get_unsigned_token( string $payload ): string {
+		$encode = static function ( string $value ): string {
+			return rtrim( strtr( base64_encode( $value ), '+/', '-_' ), '=' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Builds a JWT segment.
+		};
+
+		return $encode( '{"alg":"HS256","typ":"JWT"}' ) . '.' . $encode( $payload ) . '.signature';
 	}
 }
