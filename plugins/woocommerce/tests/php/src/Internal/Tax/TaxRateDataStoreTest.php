@@ -25,7 +25,7 @@ class TaxRateDataStoreTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox get_rate_objects_for_ids() deduplicates mixed int/string IDs, returns a map keyed by int tax_rate_id, and serves subsequent calls from the request-level cache.
+	 * @testdox get_rate_objects_for_ids() deduplicates mixed int/string IDs, returns a map keyed by int tax_rate_id, and serves subsequent calls from the cache.
 	 */
 	public function test_get_rate_objects_for_ids(): void {
 		// Arrange: two GB rates as seen on a cart with standard + reduced VAT.
@@ -65,6 +65,45 @@ class TaxRateDataStoreTest extends \WC_Unit_Test_Case {
 		$this->assertSame( array( '5.0000', '20.0000' ), array_column( $result, 'tax_rate' ) );
 
 		// Verify a third call (full cache hit) returns identical result.
-		$this->assertSame( $result, $this->sut->get_rate_objects_for_ids( $ids ) );
+		$this->assertEquals( $result, $this->sut->get_rate_objects_for_ids( $ids ) );
+	}
+
+	/**
+	 * @testdox get_rate_objects_for_ids() does not return a stale row after the tax rate is $_dataName.
+	 * @dataProvider provide_tax_rate_changes
+	 *
+	 * @param callable    $change        Changes the tax rate with the given ID.
+	 * @param string|null $expected_rate The rate expected afterwards, or null when the rate is gone.
+	 */
+	public function test_get_rate_objects_for_ids_reflects_tax_rate_changes( callable $change, ?string $expected_rate ): void {
+		$id = \WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country' => 'GB',
+				'tax_rate'         => '20.0000',
+				'tax_rate_name'    => 'VAT',
+			)
+		);
+		$this->sut->get_rate_objects_for_ids( array( $id ) );
+
+		$change( $id );
+		$result = $this->sut->get_rate_objects_for_ids( array( $id ) );
+
+		$this->assertSame( $expected_rate, isset( $result[ $id ] ) ? $result[ $id ]->tax_rate : null );
+	}
+
+	/**
+	 * @return array<string,array{callable,string|null}>
+	 */
+	public function provide_tax_rate_changes(): array {
+		return array(
+			'updated' => array(
+				static fn( int $id ) => \WC_Tax::_update_tax_rate( $id, array( 'tax_rate' => '5.0000' ) ),
+				'5.0000',
+			),
+			'deleted' => array(
+				static fn( int $id ) => \WC_Tax::_delete_tax_rate( $id ),
+				null,
+			),
+		);
 	}
 }
