@@ -30,6 +30,7 @@ class SubmissionHandlerRoutingTest extends WC_Unit_Test_Case {
 		// SubmissionHandler whose auto-init() registers both wp_ajax_* hooks.
 		WC()->maybe_init_order_reviews();
 		update_option( 'comment_moderation', '0' );
+		update_option( 'comment_previously_approved', '0' );
 		wp_set_current_user( 0 );
 	}
 
