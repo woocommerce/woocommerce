@@ -326,10 +326,11 @@ function wc_maybe_adjust_line_item_product_stock( $item, $item_quantity = -1 ) {
  * Save order items. Uses the CRUD.
  *
  * @since 2.2
- * @param int   $order_id Order ID.
- * @param array $items Order items to save.
+ * @param int   $order_id   Order ID.
+ * @param array $items      Order items to save.
+ * @param bool  $items_only Whether the order editor is saving items without submitting a status.
  */
-function wc_save_order_items( $order_id, $items ) {
+function wc_save_order_items( $order_id, $items, $items_only = false ) {
 	// Allow other plugins to check change in order items before they are saved.
 	/* phpcs:disable WooCommerce.Commenting.CommentHooks.MissingHookComment */
 	do_action( 'woocommerce_before_save_order_items', $order_id, $items );
@@ -338,7 +339,7 @@ function wc_save_order_items( $order_id, $items ) {
 	$qty_change_order_notes = array();
 	$order                  = wc_get_order( $order_id );
 
-	$preserve_cogs = OrderInternalStatus::COMPLETED === ( $items['order_status'] ?? null )
+	$preserve_cogs = ( $items_only || OrderInternalStatus::COMPLETED === ( $items['order_status'] ?? null ) )
 		&& FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' );
 
 	// Line items and fees.

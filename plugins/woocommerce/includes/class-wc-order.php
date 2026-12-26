@@ -2728,8 +2728,7 @@ class WC_Order extends WC_Abstract_Order {
 			$refund_items = $refund->get_items();
 			foreach ( $refund_items as $refund_item ) {
 				if ( $refund_item->has_cogs() ) {
-					$refund_item->calculate_cogs_value();
-					$value -= abs( $refund_item->get_cogs_value() );
+					$value -= abs( $this->get_item_cost_for_total( $refund_item ) );
 				}
 			}
 		}

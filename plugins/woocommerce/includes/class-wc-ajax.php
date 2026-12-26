@@ -7,6 +7,7 @@
  */
 
 use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Enums\ProductType;
@@ -22,6 +23,7 @@ use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\StoreApi\Utilities\ValidationUtils;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
+use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Automattic\WooCommerce\Utilities\ShippingUtil;
@@ -1301,7 +1303,7 @@ class WC_AJAX {
 				$save_items = array();
 				parse_str( $items, $save_items );
 				wc_get_container()->get( ItemQuantityLimits::class )->validate_posted_item_quantities( $order, $save_items );
-				wc_save_order_items( $order->get_id(), $save_items );
+				wc_save_order_items( $order->get_id(), $save_items, true );
 			}
 
 			// Add items to order.
@@ -1365,6 +1367,9 @@ class WC_AJAX {
 
 			$order = wc_get_order( $order_id );
 
+			$keep_costs = ! empty( $added_items ) && $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED )
+				&& $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' );
+
 			// Coupons already on the order were applied before these items existed, so apply them again to include the new items.
 			if ( ! empty( $added_items ) && $order instanceof WC_Order && $order->get_items( 'coupon' ) ) {
 				// recalculate_coupons() uses the saved address for discounts and taxes, so give it the address typed in the editor without saving it.
@@ -1382,11 +1387,17 @@ class WC_AJAX {
 					$order->calculate_taxes();
 				}
 
-				$order->recalculate_coupons();
+				if ( $keep_costs ) {
+					$order->recalculate_costs_after_item_edit( array_keys( $added_items ), true );
+				} else {
+					$order->recalculate_coupons();
+				}
 
 				if ( $use_editor_tax_location ) {
 					remove_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX );
 				}
+			} elseif ( $keep_costs ) {
+				$order->recalculate_costs_after_item_edit( array_keys( $added_items ) );
 			}
 
 			// Get HTML to return.
@@ -1864,7 +1875,7 @@ class WC_AJAX {
 			}
 
 			// Save order items.
-			wc_save_order_items( $order_id, $items );
+			wc_save_order_items( $order_id, $items, true );
 
 			// Return HTML items.
 			$order = wc_get_order( $order_id );
@@ -3113,13 +3124,27 @@ class WC_AJAX {
 			wp_die( -1 );
 		}
 
-		$refund_ids = array_map( 'absint', is_array( $_POST['refund_id'] ) ? wp_unslash( $_POST['refund_id'] ) : array( wp_unslash( $_POST['refund_id'] ) ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$refund_ids      = array_map( 'absint', is_array( $_POST['refund_id'] ) ? wp_unslash( $_POST['refund_id'] ) : array( wp_unslash( $_POST['refund_id'] ) ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$affected_orders = array();
 		foreach ( $refund_ids as $refund_id ) {
 			if ( $refund_id && 'shop_order_refund' === OrderUtil::get_order_type( $refund_id ) ) {
-				$refund   = wc_get_order( $refund_id );
+				$refund = wc_get_order( $refund_id );
+				if ( ! $refund instanceof WC_Order_Refund ) {
+					continue;
+				}
+
 				$order_id = $refund->get_parent_id();
+				if ( $order_id && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) && $refund->get_items() ) {
+					$affected_orders[ $order_id ] = true;
+				}
 				$refund->delete( true );
 				do_action( 'woocommerce_refund_deleted', $refund_id, $order_id );
+			}
+		}
+		foreach ( array_keys( $affected_orders ) as $order_id ) {
+			$order = wc_get_order( $order_id );
+			if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() ) {
+				$order->recalculate_costs_after_item_edit( array() );
 			}
 		}
 		wp_die();

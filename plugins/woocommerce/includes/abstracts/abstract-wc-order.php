@@ -48,11 +48,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	private $shares_split_line_taxes = false;
 
 	/**
-	 * Whether the current totals calculation should keep the recorded item and order costs.
+	 * Item IDs to reprice during an admin edit. Null recalculates all costs, an empty array keeps them all.
 	 *
-	 * @var bool
+	 * @var array<int, bool>|null
 	 */
-	private $preserve_cogs = false;
+	private $cogs_items_to_recalculate = null;
 
 	/**
 	 * Clone mode. A clone of an order keeps the meta IDs, so a cached copy does not insert its meta again.
@@ -253,7 +253,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function __clone() {
 		parent::__clone();
-		$this->preserve_cogs = false;
+		$this->cogs_items_to_recalculate = null;
 
 		foreach ( $this->items as $group => $items ) {
 			foreach ( $items as $key => $item ) {
@@ -2915,13 +2915,37 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @internal
 	 */
 	public function calculate_totals_preserving_costs(): void {
-		$previous            = $this->preserve_cogs;
-		$this->preserve_cogs = true;
+		$previous                        = $this->cogs_items_to_recalculate;
+		$this->cogs_items_to_recalculate = array();
 
 		try {
 			$this->calculate_totals( false );
 		} finally {
-			$this->preserve_cogs = $previous;
+			$this->cogs_items_to_recalculate = $previous;
+		}
+	}
+
+	/**
+	 * Rebuild the order cost after adding products or deleting a refund. Only new lines need a current cost.
+	 *
+	 * @since 11.5.0
+	 * @internal
+	 * @param int[] $added_item_ids      New product line IDs.
+	 * @param bool  $recalculate_coupons Whether to reapply coupons to the new lines.
+	 */
+	public function recalculate_costs_after_item_edit( array $added_item_ids, bool $recalculate_coupons = false ): void {
+		$previous                        = $this->cogs_items_to_recalculate;
+		$this->cogs_items_to_recalculate = array_fill_keys( $added_item_ids, true );
+		try {
+			if ( $recalculate_coupons ) {
+				// Reapplying coupons already calculates and saves totals.
+				$this->recalculate_coupons();
+			} else {
+				$this->calculate_cogs_total_value();
+				$this->save();
+			}
+		} finally {
+			$this->cogs_items_to_recalculate = $previous;
 		}
 	}
 
@@ -2994,7 +3018,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->set_discount_tax( wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax ) );
 		$this->set_total( NumberUtil::round( $cart_total + $fees_total + (float) $this->get_shipping_total() + (float) $this->get_cart_tax() + (float) $this->get_shipping_tax(), $price_decimals ) );
 
-		if ( $this->has_cogs() && $this->cogs_is_enabled() && ! $this->preserve_cogs ) {
+		if ( $this->has_cogs() && $this->cogs_is_enabled() && array() !== $this->cogs_items_to_recalculate ) {
 			$this->calculate_cogs_total_value();
 		}
 
@@ -3609,13 +3633,26 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$order_items = $this->get_items( $item_type );
 			foreach ( $order_items as $item ) {
 				if ( $item->has_cogs() ) {
-					$item->calculate_cogs_value();
-					$value += $item->get_cogs_value();
+					$value += $this->get_item_cost_for_total( $item );
 				}
 			}
 		}
 
 		return $value;
+	}
+
+	/**
+	 * Get the cost of a sale or refund line for the current calculation.
+	 *
+	 * @since 11.5.0
+	 * @param WC_Order_Item $item Order or refund item.
+	 * @return float
+	 */
+	protected function get_item_cost_for_total( $item ) {
+		if ( null === $this->cogs_items_to_recalculate || isset( $this->cogs_items_to_recalculate[ $item->get_id() ] ) ) {
+			$item->calculate_cogs_value();
+		}
+		return $item->get_cogs_value();
 	}
 
 	/**
