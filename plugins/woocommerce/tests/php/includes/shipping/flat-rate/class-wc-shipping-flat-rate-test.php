@@ -596,6 +596,7 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 	 *           ["10 + 1,000 * [qty]", ",", "enter 1,000 as 1000, or as 1.000 if it is a decimal."]
 	 *           ["1,234,567 * [qty]", ",", "enter 1,234,567 as 1234567."]
 	 *           ["[fee percent=\"10\" max_fee=\"1,000\"]", ",", "enter 1,000 as 1000, or as 1.000 if it is a decimal."]
+	 *           ["1,000.50 * [qty]", ",", "enter 1,000.50 as 1000.50."]
 	 *           ["[fee percent=\"10\" min_fee=\"2,500\"]", ",", "enter 2,500 as 2500, or as 2.500 if it is a decimal."]
 	 *           ["1,000 * [qty]", " ", "enter 1,000 as 1000, or as 1.000 if it is a decimal."]
 	 *           ["1,000 * [qty]", "", "enter 1,000 as 1000, or as 1.000 if it is a decimal."]
@@ -620,7 +621,7 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 	 *           ["2,50 * [qty]", ".", ",", 5]
 	 *           ["0,125 * [weight]", ".", ",", 0.125]
 	 *           ["[fee percent=\"10\" max_fee=\"1000\"]", ".", ",", 10]
-	 *           ["[fee percent=\"1\" min_fee=\"1,5\"]", ".", ",", 1.5]
+	 *           ["[fee percent=\"0.5\" min_fee=\"1,5\"]", ".", ",", 1.5]
 	 *           ["1,000 * [qty]", ",", ".", 2]
 	 *
 	 * @param string $value        Cost formula.

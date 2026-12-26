@@ -346,14 +346,16 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 		}
 
 		// A leading zero (0,125) or more than three leading digits (1234,567) can't be grouping, so those keep reading as decimals.
-		if ( ! preg_match( '/(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])/', $value, $matches ) ) {
+		$fraction = '(?<fraction>(?:\.|' . preg_quote( $decimal_separator, '/' ) . ')\d+)?';
+		if ( ! preg_match( '/(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])' . $fraction . '/', $value, $matches ) ) {
 			return;
 		}
 
 		$grouped   = $matches[0];
 		$ungrouped = str_replace( ',', '', $grouped );
 
-		if ( 1 === substr_count( $grouped, ',' ) ) {
+		// With a fraction (1,000.50) the comma can only be grouping, so offer one reading.
+		if ( 1 === substr_count( $grouped, ',' ) && empty( $matches['fraction'] ) ) {
 			throw new InvalidArgumentException(
 				sprintf(
 					/* translators: %1$s: Cost formula. %2$s: Number with a thousands separator, e.g. 1,500. %3$s: The number without it, e.g. 1500. %4$s: The number as a decimal, e.g. 1.500. */
