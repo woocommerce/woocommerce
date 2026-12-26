@@ -455,6 +455,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 	 *           ["flat_rate", "cost", ",", " ", "5 50"]
 	 *           ["local_pickup", "cost", ".", "'", "5'50"]
 	 *           ["free_shipping", "min_amount", ",", ".", "1.234.50"]
+	 *           ["flat_rate", "cost", ".", ",", "1,000 * [qty]"]
 	 *
 	 * @param string $method_id          Method to update.
 	 * @param string $field              Setting to change.

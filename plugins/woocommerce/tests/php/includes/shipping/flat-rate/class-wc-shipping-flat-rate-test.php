@@ -590,6 +590,63 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox sanitize_cost() rejects a comma-grouped number in a formula when the store's decimal separator isn't a comma.
+	 *
+	 * @testWith ["1,000 * [qty]", ",", "enter 1,000 as 1000, or as 1.000 if it is a decimal."]
+	 *           ["10 + 1,000 * [qty]", ",", "enter 1,000 as 1000, or as 1.000 if it is a decimal."]
+	 *           ["1,234,567 * [qty]", ",", "enter 1,234,567 as 1234567."]
+	 *           ["[fee percent=\"10\" max_fee=\"1,000\"]", ",", "enter 1,000 as 1000, or as 1.000 if it is a decimal."]
+	 *           ["[fee percent=\"10\" min_fee=\"2,500\"]", ",", "enter 2,500 as 2500, or as 2.500 if it is a decimal."]
+	 *           ["1,000 * [qty]", " ", "enter 1,000 as 1000, or as 1.000 if it is a decimal."]
+	 *           ["1,000 * [qty]", "", "enter 1,000 as 1000, or as 1.000 if it is a decimal."]
+	 *
+	 * @param string $value        Cost formula.
+	 * @param string $thousand_sep Thousand separator for the locale.
+	 * @param string $message      Expected end of the error message.
+	 */
+	public function test_sanitize_cost_rejects_comma_grouped_number_in_formula( string $value, string $thousand_sep, string $message ): void {
+		update_option( 'woocommerce_price_decimal_sep', '.' );
+		update_option( 'woocommerce_price_thousand_sep', $thousand_sep );
+
+		$this->expectException( InvalidArgumentException::class );
+		$this->expectExceptionMessage( $message );
+		$this->call_sanitize_cost->call( $this->sut, $value );
+	}
+
+	/**
+	 * @testdox sanitize_cost() keeps formulas whose commas can't be thousands separators, and they are charged as before.
+	 *
+	 * @testWith ["1000 * [qty]", ".", ",", 2000]
+	 *           ["2,50 * [qty]", ".", ",", 5]
+	 *           ["0,125 * [weight]", ".", ",", 0.125]
+	 *           ["[fee percent=\"10\" max_fee=\"1000\"]", ".", ",", 10]
+	 *           ["[fee percent=\"1\" min_fee=\"1,5\"]", ".", ",", 1.5]
+	 *           ["1,000 * [qty]", ",", ".", 2]
+	 *
+	 * @param string $value        Cost formula.
+	 * @param string $decimal_sep  Decimal separator for the locale.
+	 * @param string $thousand_sep Thousand separator for the locale.
+	 * @param float  $expected     Cost charged for 2 items costing 100 and weighing 1.
+	 */
+	public function test_sanitize_cost_keeps_formula_commas_that_are_not_thousands_separators( string $value, string $decimal_sep, string $thousand_sep, float $expected ): void {
+		update_option( 'woocommerce_price_decimal_sep', $decimal_sep );
+		update_option( 'woocommerce_price_thousand_sep', $thousand_sep );
+
+		$this->assertSame( $value, $this->call_sanitize_cost->call( $this->sut, $value ), 'The formula should be saved as entered.' );
+
+		$cost = $this->call_evaluate_cost->call(
+			$this->sut,
+			$value,
+			array(
+				'qty'    => 2,
+				'cost'   => 100,
+				'weight' => 1,
+			)
+		);
+		$this->assertEqualsWithDelta( $expected, (float) $cost, 0.0001, 'The formula should be charged as before.' );
+	}
+
+	/**
 	 * @testDox Per-item shipping tax does not fatal when the cart is not loaded.
 	 */
 	public function test_add_rate_per_item_tax_without_cart(): void {
