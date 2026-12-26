@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Enforce required custom shipping fields with no matching billing field when shipping to the billing address.

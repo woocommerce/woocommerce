@@ -652,6 +652,132 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox 'validate_posted_data' enforces a required shipping email with no billing twin when shipping to the billing address.
+	 *
+	 * @testWith ["", "<strong>Shipping Email Address</strong> is a required field.", ""]
+	 *           ["not-an-email", "", "<strong>Shipping Email Address</strong> is not a valid email address."]
+	 *           ["customer@example.com", "", ""]
+	 *
+	 * @param string $email             The posted shipping email.
+	 * @param string $expected_required Expected required-field error message, or empty when none is expected.
+	 * @param string $expected_invalid  Expected invalid-email error message, or empty when none is expected.
+	 */
+	public function test_validate_posted_data_enforces_shipping_email_without_billing_twin( $email, $expected_required, $expected_invalid ): void {
+		$this->register_extra_checkout_field(
+			'shipping',
+			'shipping_email',
+			array(
+				'label'    => 'Email Address',
+				'required' => true,
+				'validate' => array( 'email' ),
+			)
+		);
+		add_filter(
+			'woocommerce_checkout_fields',
+			function ( $fields ) {
+				unset( $fields['billing']['billing_email'] );
+
+				return $fields;
+			}
+		);
+		add_filter(
+			'woocommerce_cart_needs_shipping_address',
+			function () {
+				return true;
+			}
+		);
+
+		$data = array(
+			'ship_to_different_address' => false,
+			'shipping_email'            => $email,
+		);
+
+		$errors = new WP_Error();
+
+		$this->sut->validate_posted_data( $data, $errors );
+
+		$this->assertEquals(
+			$expected_required,
+			$errors->get_error_message( 'shipping_email_required' ),
+			'A required shipping field with no billing twin must block checkout when left blank, even when shipping to the billing address.'
+		);
+		$this->assertEquals(
+			$expected_invalid,
+			$errors->get_error_message( 'shipping_email_validation' ),
+			'A shipping field with no billing twin must still have its format validated when shipping to the billing address.'
+		);
+	}
+
+	/**
+	 * @testdox 'validate_posted_data' still skips a shipping field that mirrors a billing field when shipping to the billing address.
+	 */
+	public function test_validate_posted_data_skips_shipping_field_with_billing_twin(): void {
+		add_filter(
+			'woocommerce_cart_needs_shipping_address',
+			function () {
+				return true;
+			}
+		);
+
+		$data = array(
+			'ship_to_different_address' => false,
+			'shipping_first_name'       => '',
+		);
+
+		$errors = new WP_Error();
+
+		$this->sut->validate_posted_data( $data, $errors );
+
+		$this->assertEmpty(
+			$errors->get_error_message( 'shipping_first_name_required' ),
+			'A shipping field copied from its billing twin must not block checkout when shipping to the billing address.'
+		);
+	}
+
+	/**
+	 * @testdox 'get_posted_data' keeps the posted value of a shipping field with no billing twin when shipping to the billing address.
+	 */
+	public function test_get_posted_data_keeps_shipping_field_without_billing_twin(): void {
+		$this->register_extra_checkout_field(
+			'shipping',
+			'shipping_email',
+			array(
+				'label'    => 'Email Address',
+				'required' => true,
+				'validate' => array( 'email' ),
+			)
+		);
+		add_filter(
+			'woocommerce_checkout_fields',
+			function ( $fields ) {
+				unset( $fields['billing']['billing_email'] );
+
+				return $fields;
+			}
+		);
+		add_filter(
+			'woocommerce_cart_needs_shipping_address',
+			function () {
+				return true;
+			}
+		);
+
+		$original_post = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Preserve the test request.
+		$_POST         = array(
+			'shipping_email'     => 'customer@example.com',
+			'billing_first_name' => 'Jane',
+		);
+		try {
+			$posted_data = $this->sut->get_posted_data();
+		} finally {
+			$_POST = $original_post;
+		}
+
+		$this->assertSame( 'customer@example.com', $posted_data['shipping_email'], 'A shipping field with no billing twin must keep the value the customer entered instead of being overwritten with an empty billing copy.' );
+		$this->assertSame( 'Jane', $posted_data['shipping_first_name'], 'A shipping field with a billing twin is still copied from billing.' );
+	}
+
+	/**
 	 * @testdox 'validate_posted_data' reports a required field error, and doesn't throw, for an empty phone field in a fieldset without a country.
 	 *
 	 * @testWith ["order"]
