@@ -82,6 +82,79 @@ class WC_Customer_Data_Store extends WC_Data_Store_WP implements WC_Customer_Dat
 	protected $meta_type = 'user';
 
 	/**
+	 * Meta rows loaded ahead for customers that are about to be read, keyed by user ID.
+	 *
+	 * @var array<int, object[]>
+	 */
+	private static $preloaded_meta = array();
+
+	/**
+	 * Load the meta of several customers in one query, for the next read of each one.
+	 *
+	 * It is not a cache: each customer uses its rows once, so a later read queries the database again. Call it right
+	 * before the customers are read, and call it with an empty array afterwards to drop what was not used.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int[] $user_ids User IDs.
+	 * @return void
+	 */
+	public function preload_meta_for_next_read( $user_ids ) {
+		global $wpdb;
+
+		self::$preloaded_meta = array();
+		$user_ids             = array_unique( array_filter( array_map( 'absint', $user_ids ) ) );
+		if ( count( $user_ids ) < 2 ) {
+			return;
+		}
+
+		$db_info      = $this->get_db_info();
+		$placeholders = implode( ', ', array_fill( 0, count( $user_ids ), '%d' ) );
+		$rows         = $wpdb->get_results(
+			$wpdb->prepare(
+				// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Table and column names, and placeholders.
+				"SELECT {$db_info['object_id_field']} as object_id, {$db_info['meta_id_field']} as meta_id, meta_key, meta_value
+				FROM {$db_info['table']}
+				WHERE {$db_info['object_id_field']} IN ( $placeholders )
+				ORDER BY {$db_info['meta_id_field']}",
+				// phpcs:enable
+				$user_ids
+			)
+		);
+		if ( ! empty( $wpdb->last_error ) ) {
+			return;
+		}
+
+		self::$preloaded_meta = array_fill_keys( $user_ids, array() );
+		foreach ( $rows as $row ) {
+			$user_id = (int) $row->object_id;
+			unset( $row->object_id );
+			self::$preloaded_meta[ $user_id ][] = $row;
+		}
+	}
+
+	/**
+	 * Read the meta of a customer, from the rows that preload_meta_for_next_read() loaded when there are any.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Data $customer Customer object.
+	 * @return array
+	 */
+	public function read_meta( &$customer ) {
+		$user_id = $customer->get_id();
+		if ( ! isset( self::$preloaded_meta[ $user_id ] ) ) {
+			return parent::read_meta( $customer );
+		}
+
+		$rows = self::$preloaded_meta[ $user_id ];
+		unset( self::$preloaded_meta[ $user_id ] );
+		return $this->filter_raw_meta_data( $customer, $rows );
+	}
+
+	/**
 	 * Callback to remove unwanted meta data.
 	 *
 	 * @param object $meta Meta object.
