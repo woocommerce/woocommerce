@@ -1,0 +1,146 @@
+/**
+ * Rounding details for cart totals: a total that doesn't add up from the prices shown is a button with an info icon
+ * and the underlined amount. It opens a tooltip (see tooltip.ts). Used by the Cart, Checkout and Mini-Cart blocks.
+ */
+.wc-rounded-total-info {
+	white-space: nowrap;
+}
+
+.wc-rounded-total-info__button {
+	// 60% keeps the dotted underline at 3:1 or more against the page on light and dark themes (e.g. TT25 Midnight).
+	--wc-rounded-total-info-underline: color-mix(
+		in srgb,
+		currentcolor 60%,
+		transparent
+	);
+	all: unset;
+	display: inline-flex;
+	// Align on the amount's baseline so the total lines up with the text around it; the icon centres on that line.
+	align-items: baseline;
+	gap: 0.25em;
+	cursor: pointer;
+
+	&:focus-visible {
+		outline: 2px solid currentcolor;
+		outline-offset: 2px;
+		border-radius: 2px;
+	}
+
+	&:hover,
+	&[aria-expanded="true"] {
+		--wc-rounded-total-info-underline: currentcolor;
+
+		.wc-rounded-total-info__icon {
+			opacity: 1;
+		}
+	}
+}
+
+.wc-rounded-total-info__icon {
+	flex: none;
+	align-self: center;
+	inline-size: 1em;
+	block-size: 1em;
+	opacity: 0.7;
+	transition: motion-state(opacity);
+}
+
+// Underline the price itself. It can be inline-block (the Mini-Cart), which an underline on its parent doesn't reach.
+.wc-rounded-total-info__amount .wc-block-formatted-money-amount {
+	text-decoration: underline dotted;
+	text-decoration-color: var(--wc-rounded-total-info-underline);
+	text-decoration-thickness: 1.5px;
+	text-underline-offset: 0.25em;
+	transition: motion-state(text-decoration-color);
+}
+
+// The browser shows the popover in the top layer; the script sets its top and left.
+.wc-rounded-total-info__tooltip {
+	position: fixed;
+	inset: auto;
+	box-sizing: border-box;
+	max-inline-size: min(16rem, calc(100vw - 8px));
+	margin: 0;
+	padding: 0.5em 0.75em;
+	// The theme's text on the surface behind the total (the script copies it into the variable), tinted with the text
+	// colour like WooCommerce's tinted boxes. A tooltip floats over content, so the surface keeps it opaque. When the
+	// surface can't be copied (a gradient or image), the script switches to the system pair Canvas and CanvasText.
+	border: 1px solid color-mix(in srgb, currentcolor 20%, transparent);
+	border-radius: 4px;
+	background:
+		linear-gradient(
+			color-mix(in srgb, currentcolor 7%, transparent),
+			color-mix(in srgb, currentcolor 7%, transparent)
+		),
+		var(--wc-rounded-total-info-surface, Canvas);
+	color: var(--wc-rounded-total-info-text, inherit);
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+	font-size: 0.875rem;
+	font-weight: 400;
+	line-height: 1.4;
+	letter-spacing: normal;
+	text-align: start;
+	text-decoration: none;
+	text-transform: none;
+	// It sits inside the total in the page, so reset what it would inherit from it.
+	white-space: normal;
+	// Closed, and the exit: it fades and slides back 4px towards the total over `md`. `display` and `overlay` keep it in
+	// the top layer until the fade ends. Browsers without discrete transitions close it at once.
+	--wc-rounded-total-info-rise: 4px;
+	opacity: 0;
+	transition: motion-state(opacity), motion-hold(display, overlay);
+	// stylelint-disable-next-line woocommerce/motion-safe -- Keeps the fade-out with reduced motion; it moves nothing.
+	transition-behavior: allow-discrete;
+
+	@include motion-safe {
+		translate: 0 var(--wc-rounded-total-info-rise);
+		transition:
+			motion-move(translate, md),
+			motion-state(opacity),
+			motion-hold(display, overlay);
+		transition-behavior: allow-discrete;
+	}
+
+	// Placed below the button: come down from it instead.
+	&[data-placement="below"] {
+		--wc-rounded-total-info-rise: -4px;
+	}
+
+	// Open: it fades in and slides 4px into place over `lg`. It is new in the top layer each time it opens, so it starts
+	// from `@starting-style`.
+	&:popover-open {
+		opacity: 1;
+		@include motion-transition($state: opacity, $move: translate);
+
+		@starting-style {
+			opacity: 0;
+		}
+
+		@include motion-safe {
+			translate: none;
+
+			@starting-style {
+				translate: 0 var(--wc-rounded-total-info-rise);
+			}
+		}
+	}
+
+	// Opened from the keyboard: show and hide at once, as keyboard changes apply immediately.
+	&[data-instant],
+	&[data-instant]:popover-open {
+		transition: none;
+	}
+}
+
+// Without the Popover API, keep the note for screen readers and hide it visually.
+@supports not selector(:popover-open) {
+	.wc-rounded-total-info__tooltip {
+		position: absolute;
+		inline-size: 1px;
+		block-size: 1px;
+		padding: 0;
+		overflow: hidden;
+		clip-path: inset(50%);
+		border: 0;
+	}
+}
