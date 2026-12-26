@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Add to Cart + Options block: do not start with a combination of options that does not exist.
