@@ -826,7 +826,22 @@ final class ImportSession {
 			FulfillmentsCsvImporter::STATUS_SKIPPED => (int) ( $counts[ FulfillmentsCsvImporter::STATUS_SKIPPED ] ?? 0 ),
 			FulfillmentsCsvImporter::STATUS_FAILED  => (int) ( $counts[ FulfillmentsCsvImporter::STATUS_FAILED ] ?? 0 ),
 			'notified'                              => (int) ( $counts['notified'] ?? 0 ),
-		);
+		) + $this->skip_counts( $counts );
+	}
+
+	/**
+	 * The per-reason skip totals, as whole numbers and in a fixed key order.
+	 *
+	 * @param array<string, mixed> $counts Stored counts.
+	 * @return array<string, int>
+	 */
+	private function skip_counts( array $counts ): array {
+		$totals = array();
+		foreach ( FulfillmentsCsvImporter::SKIP_COUNT_KEYS as $key ) {
+			$totals[ $key ] = (int) ( $counts[ $key ] ?? 0 );
+		}
+
+		return $totals;
 	}
 
 	/**

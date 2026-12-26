@@ -7,7 +7,7 @@ export interface ImporterRowResult {
 	 * order the file referred to. The server sends it for every row.
 	 */
 	order_number?: string;
-	/** Stable failure code, present on failed rows only. */
+	/** Stable machine-readable reason, present on failed and skipped rows. */
 	code?: string;
 	order_id?: number;
 	/** HPOS-aware admin edit URL, present when the order was resolved. */
@@ -22,6 +22,10 @@ export interface ImporterSummary {
 	skipped: number;
 	failed: number;
 	notified: number;
+	/** Skipped rows per reason. Optional: the response guard checks only the five totals. */
+	skipped_duplicate?: number;
+	skipped_existing?: number;
+	skipped_unchanged?: number;
 	rows: ImporterRowResult[];
 }
 
@@ -76,6 +80,10 @@ export interface RunChunkCounts {
 	skipped: number;
 	failed: number;
 	notified: number;
+	/** Skipped rows per reason. Optional: the response guard checks only the five totals. */
+	skipped_duplicate?: number;
+	skipped_existing?: number;
+	skipped_unchanged?: number;
 }
 
 export interface RunChunkResponse {

@@ -167,6 +167,28 @@ class FulfillmentsCsvImporter {
 	public const CODE_ROW_FAILED              = 'row_failed';
 
 	/**
+	 * Codes of a skipped row. A merchant has to act on the first and not on the others,
+	 * so the summary counts them apart.
+	 *
+	 * @since 11.5.0
+	 */
+	public const CODE_DUPLICATE_IN_FILE = 'duplicate_in_file';
+	public const CODE_TRACKING_EXISTS   = 'tracking_exists';
+	public const CODE_UNCHANGED         = 'unchanged';
+
+	/**
+	 * Count key of each skip code. Flat keys, because a chunk's counts are summed key by
+	 * key into the session's running totals.
+	 *
+	 * @since 11.5.0
+	 */
+	public const SKIP_COUNT_KEYS = array(
+		self::CODE_DUPLICATE_IN_FILE => 'skipped_duplicate',
+		self::CODE_TRACKING_EXISTS   => 'skipped_existing',
+		self::CODE_UNCHANGED         => 'skipped_unchanged',
+	);
+
+	/**
 	 * Code of a row that was not imported because another import was changing its order,
 	 * or because the row's lock on the order was taken over or had less than FulfillmentOrderLock::HOLD_MARGIN seconds left before the write.
 	 *
@@ -568,7 +590,8 @@ class FulfillmentsCsvImporter {
 			) + $result;
 		}
 
-		$statuses = array_count_values( array_column( $rows, 'status' ) );
+		$statuses    = array_count_values( array_column( $rows, 'status' ) );
+		$skip_counts = self::count_skips_by_code( $rows );
 		return array(
 			'counts'              => array(
 				self::STATUS_CREATED => $statuses[ self::STATUS_CREATED ] ?? 0,
@@ -576,7 +599,7 @@ class FulfillmentsCsvImporter {
 				self::STATUS_SKIPPED => $statuses[ self::STATUS_SKIPPED ] ?? 0,
 				self::STATUS_FAILED  => $statuses[ self::STATUS_FAILED ] ?? 0,
 				'notified'           => count( array_filter( array_column( $rows, 'notified' ) ) ),
-			),
+			) + $skip_counts,
 			'rows'                => $rows,
 			'seen_tracking_pairs' => $seen,
 			'consumed'            => (int) ( $read['consumed'] ?? 0 ),
@@ -632,6 +655,7 @@ class FulfillmentsCsvImporter {
 		if ( isset( $seen[ $pair ] ) ) {
 			return array(
 				'status'   => self::STATUS_SKIPPED,
+				'code'     => self::CODE_DUPLICATE_IN_FILE,
 				'message'  => __( 'Duplicate order and tracking number in this file.', 'woocommerce' ),
 				'order_id' => $order_id,
 			);
@@ -692,6 +716,7 @@ class FulfillmentsCsvImporter {
 			if ( null !== $existing && ! $this->options['update_existing'] ) {
 				return array(
 					'status'         => self::STATUS_SKIPPED,
+					'code'           => self::CODE_TRACKING_EXISTS,
 					'message'        => __( 'Fulfillment with this tracking number already exists.', 'woocommerce' ),
 					'order_id'       => $order_id,
 					'fulfillment_id' => $existing->get_id(),
@@ -786,6 +811,7 @@ class FulfillmentsCsvImporter {
 		if ( null !== $existing && array() === $fulfillment->get_changes() ) {
 			return array(
 				'status'         => self::STATUS_SKIPPED,
+				'code'           => self::CODE_UNCHANGED,
 				'message'        => __( 'Fulfillment unchanged.', 'woocommerce' ),
 				'order_id'       => $order_id,
 				'fulfillment_id' => $existing->get_id(),
@@ -942,6 +968,28 @@ class FulfillmentsCsvImporter {
 	private static function restore_filter_stack( int $depth ): void {
 		global $wp_current_filter;
 		array_splice( $wp_current_filter, $depth );
+	}
+
+	/**
+	 * Count a chunk's skipped rows per skip code, as one flat key each.
+	 *
+	 * @param array<int, array<string, mixed>> $rows Row results of the chunk.
+	 * @return array<string, int> Count key => number of rows.
+	 */
+	private static function count_skips_by_code( array $rows ): array {
+		$counts = array_fill_keys( array_values( self::SKIP_COUNT_KEYS ), 0 );
+
+		foreach ( $rows as $row ) {
+			if ( self::STATUS_SKIPPED !== ( $row['status'] ?? '' ) ) {
+				continue;
+			}
+			$key = self::SKIP_COUNT_KEYS[ $row['code'] ?? '' ] ?? '';
+			if ( '' !== $key ) {
+				++$counts[ $key ];
+			}
+		}
+
+		return $counts;
 	}
 
 	/**
