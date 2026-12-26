@@ -55,7 +55,7 @@
 		"automattic/tracks-shared-utils": "^1.1",
 		"composer/installers": "^1.9",
 		"maxmind-db/reader": "^1.11",
-		"opis/json-schema": "*",
+		"opis/json-schema": "^2.3",
 		"woocommerce/action-scheduler": "4.2.0",
 		"woocommerce/blueprint": "*",
 		"woocommerce/email-editor": "*"
@@ -74,7 +74,7 @@
 		"szepeviktor/phpstan-wordpress": "^2.0",
 		"woocommerce/monorepo-plugin": "*",
 		"wordpress/abilities-api": "^0.4.0",
-		"yoast/phpunit-polyfills": "^2.0"
+		"yoast/phpunit-polyfills": "^4.0"
 	},
 	"config": {
 		"preferred-install": {
@@ -126,6 +126,12 @@
 		]
 	},
 	"scripts": {
+		"pre-install-cmd": [
+			"sh ./bin/pre-install.sh"
+		],
+		"pre-update-cmd": [
+			"sh ./bin/pre-install.sh"
+		],
 		"post-install-cmd": [
 			"sh ./bin/post-install.sh"
 		],
