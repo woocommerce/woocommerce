@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Validate coupons before saving REST order updates to prevent partial changes when pre-validation fails.

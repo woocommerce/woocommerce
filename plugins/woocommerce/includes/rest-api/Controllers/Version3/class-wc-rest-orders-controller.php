@@ -13,10 +13,12 @@ use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
 use Automattic\WooCommerce\Internal\RestApi\OrderLineItemValidationTrait;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Automattic\WooCommerce\Utilities\MetaDataUtil;
+use Automattic\WooCommerce\Utilities\NumberUtil;
 use Automattic\WooCommerce\Utilities\StringUtil;
 
 defined( 'ABSPATH' ) || exit;
@@ -39,21 +41,462 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 	protected $namespace = 'wc/v3';
 
 	/**
-	 * Calculate coupons.
+	 * Defer item saves and stock adjustments during preparation until the
+	 * prepared order has been validated (see validate_coupons()), so a
+	 * rejected update persists nothing.
 	 *
-	 * @throws WC_REST_Exception When fails to set any item.
-	 * @param WP_REST_Request $request Request object.
-	 * @param WC_Order        $order   Order data.
-	 * @return bool
+	 * @var bool
 	 */
-	protected function calculate_coupons( $request, $order ) {
+	protected $defer_item_persistence = true;
+
+	/**
+	 * Coupon codes validated by save_object() for the request currently being
+	 * saved, so calculate_coupons() does not validate them a second time.
+	 * Null while no request has been pre-validated. Request-local: reset at
+	 * the start of every save_object() call.
+	 *
+	 * @var string[]|null
+	 */
+	private $prepared_coupon_codes = null;
+
+	/**
+	 * Validate the coupons in a request against an order, without changing anything.
+	 *
+	 * Mirrors every rejection calculate_coupons() can produce, including the
+	 * ones that otherwise only surface from WC_Order::apply_coupon() after
+	 * earlier changes have been saved. Read-only: nothing is applied or saved.
+	 *
+	 * @throws WC_REST_Exception When a coupon in the request is invalid.
+	 * @param WP_REST_Request<array<string, mixed>> $request Request object.
+	 * @param WC_Order                              $order   Order data, in its proposed (unsaved) state.
+	 * @return string[] Validated coupon codes from the request, in request order.
+	 */
+	protected function validate_coupons( $request, $order ) {
 		if ( ! isset( $request['coupon_lines'] ) ) {
-			return false;
+			return array();
 		}
+
+		if ( ! $order->get_prices_include_tax() || ! wc_tax_enabled() ) {
+			return $this->validate_coupons_against_proposed_state( $request, $order );
+		}
+
+		// WC_Discounts::get_object_subtotal() judges tax-inclusive spend
+		// limits against the order's stored total tax, which still describes
+		// the persisted order, not the proposed one. Project the proposed
+		// tax onto the in-memory order for the duration of validation so
+		// the spend limits are judged on the proposed gross amount, and
+		// restore the stored values afterwards, whatever the outcome. The
+		// projection is computed purely (see get_projected_tax_totals()):
+		// nothing is calculated on, or saved through, the order itself, and
+		// WC_Order::apply_coupon() after the real calculate_totals() in
+		// save_object() remains the authoritative check.
+		// The snapshot uses the edit context: the view context applies the
+		// woocommerce_order_get_cart_tax / _shipping_tax filters, and
+		// restoring a filtered value would write it into the order's
+		// pending data, where a later save in the same request would
+		// persist a value that was never stored.
+		$previous_cart_tax     = $order->get_cart_tax( 'edit' );
+		$previous_shipping_tax = $order->get_shipping_tax( 'edit' );
+		$projected_taxes       = $this->get_projected_tax_totals( $order );
+
+		// The spend basis also reads the line subtotals, which for lines
+		// split from an entered price change with the proposed tax
+		// location, and WC_Discounts reads fee totals when a coupon is
+		// applied. Snapshot the stored amounts of every line the
+		// projection recalculated, and of every fee it capped, in the
+		// edit context and for the same reason as the tax snapshot
+		// above, so they can be put back exactly after validation.
+		$previous_split_amounts = array();
+
+		foreach ( $projected_taxes['split_amounts'] as $split_amount ) {
+			$split_item               = $split_amount['item'];
+			$split_taxes              = $split_item->get_taxes( 'edit' );
+			$previous_split_amounts[] = array(
+				'item'           => $split_item,
+				'subtotal'       => $split_item->get_subtotal( 'edit' ),
+				'total'          => $split_item->get_total( 'edit' ),
+				'subtotal_taxes' => (array) ( $split_taxes['subtotal'] ?? array() ),
+				'total_taxes'    => (array) ( $split_taxes['total'] ?? array() ),
+			);
+		}
+
+		$previous_fee_totals = array();
+
+		foreach ( $projected_taxes['capped_fee_totals'] as $capped_fee ) {
+			$previous_fee_totals[] = array(
+				'item'  => $capped_fee['item'],
+				'total' => $capped_fee['item']->get_total( 'edit' ),
+			);
+		}
+
+		try {
+			foreach ( $projected_taxes['split_amounts'] as $split_amount ) {
+				$split_amount['item']->set_split_amounts( $split_amount['subtotal'], $split_amount['subtotal_taxes'], $split_amount['total'], $split_amount['total_taxes'] );
+			}
+
+			foreach ( $projected_taxes['capped_fee_totals'] as $capped_fee ) {
+				$capped_fee['item']->set_total( $capped_fee['total'] );
+			}
+
+			$order->set_cart_tax( (string) $projected_taxes['cart_tax'] );
+			$order->set_shipping_tax( (string) $projected_taxes['shipping_tax'] );
+
+			return $this->validate_coupons_against_proposed_state( $request, $order );
+		} finally {
+			$order->set_cart_tax( (string) $previous_cart_tax );
+			$order->set_shipping_tax( (string) $previous_shipping_tax );
+
+			foreach ( $previous_fee_totals as $previous_fee ) {
+				$previous_fee['item']->set_total( $previous_fee['total'] );
+			}
+
+			foreach ( $previous_split_amounts as $previous_split ) {
+				$previous_split['item']->set_split_amounts( $previous_split['subtotal'], $previous_split['subtotal_taxes'], $previous_split['total'], $previous_split['total_taxes'] );
+			}
+		}
+	}
+
+	/**
+	 * Compute the tax totals the proposed order state would produce, without
+	 * persisting or firing anything.
+	 *
+	 * Mirrors WC_Abstract_Order::calculate_taxes() and update_taxes():
+	 * each proposed line and fee item is taxed with WC_Tax::calc_tax() at
+	 * the rates WC_Tax::find_rates() resolves for the order's tax location
+	 * and the item's tax class, shipping items use the shipping tax class
+	 * (inheriting the first line tax class when configured to), and the
+	 * per-rate amounts are aggregated with update_taxes()' rounding rules.
+	 * No order or item method that saves, sets item taxes, or fires order
+	 * actions is called; only the value filters inside WC_Tax run, exactly
+	 * as they do during a real recalculation.
+	 *
+	 * Lines split from an entered tax-inclusive price are projected by
+	 * running EnteredLinePrice's own split on a clone of the line (see
+	 * get_projected_item_taxes()), so the projection matches a real
+	 * recalculation for them. A line whose snapshot cannot be matched
+	 * (for example, when its order cannot be loaded) is projected from
+	 * its stored total as before. The authoritative apply-time
+	 * validation still decides accepted requests.
+	 *
+	 * @param WC_Order $order Order data, in its proposed (unsaved) state.
+	 * @return array{cart_tax: float, shipping_tax: float, split_amounts: array<int, array<string, mixed>>, capped_fee_totals: array<int, array<string, mixed>>} Projected tax totals, the split lines' projected amounts, and the fees whose projected total is capped.
+	 */
+	protected function get_projected_tax_totals( $order ) {
+		$calculate_tax_for = $order->get_taxable_location();
+
+		/**
+		 * This filter is documented in includes/abstracts/abstract-wc-order.php
+		 *
+		 * @since 3.3.0
+		 */
+		$is_vat_exempt = (bool) apply_filters( 'woocommerce_order_is_vat_exempt', 'yes' === $order->get_meta( 'is_vat_exempt' ), $order );
+
+		$shipping_tax_class = get_option( 'woocommerce_shipping_tax_class' );
+
+		if ( 'inherit' === $shipping_tax_class ) {
+			$found_classes      = array_intersect( array_merge( array( '' ), WC_Tax::get_tax_class_slugs() ), $order->get_items_tax_classes() );
+			$shipping_tax_class = count( $found_classes ) ? current( $found_classes ) : false;
+
+			if ( false === $shipping_tax_class && 0 === count( $order->get_items() ) ) {
+				$shipping_tax_class = '';
+			}
+		}
+
+		$round_at_subtotal = 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' );
+		$cart_taxes        = array();
+		$shipping_taxes    = array();
+		$split_amounts     = array();
+		$capped_fee_totals = array();
+
+		if ( ! $is_vat_exempt ) {
+			$projected_totals = array();
+
+			/**
+			 * Item being taxed.
+			 *
+			 * @var WC_Order_Item_Product $item
+			 */
+			foreach ( $order->get_items( 'line_item' ) as $item ) {
+				$split_amount = null;
+
+				foreach ( $this->get_projected_item_taxes( $item, $calculate_tax_for, $order, $is_vat_exempt, $round_at_subtotal, $split_amount ) as $tax_rate_id => $tax ) {
+					$tax_amount = (float) $tax;
+
+					if ( ! $round_at_subtotal ) {
+						$tax_amount = (float) wc_round_tax_total( $tax_amount );
+					}
+
+					$cart_taxes[ $tax_rate_id ] = isset( $cart_taxes[ $tax_rate_id ] ) ? (float) $cart_taxes[ $tax_rate_id ] + $tax_amount : $tax_amount;
+				}
+
+				if ( null !== $split_amount ) {
+					$split_amount['item']                       = $item;
+					$split_amounts[]                            = $split_amount;
+					$projected_totals[ spl_object_id( $item ) ] = (float) $split_amount['total'];
+				}
+			}
+
+			// A real recalculation caps negative fees against the totals
+			// the split lines recalculate to (see the second
+			// cap_negative_fees() call in
+			// WC_Abstract_Order::calculate_totals()), so the cap is
+			// projected from those totals, not the stored ones.
+			$effective_fee_totals = $this->get_projected_capped_fee_totals( $order, $projected_totals, $capped_fee_totals );
+
+			/**
+			 * Item being taxed.
+			 *
+			 * @var WC_Order_Item_Fee $item
+			 */
+			foreach ( $order->get_items( 'fee' ) as $item ) {
+				$fee_split_amount = null;
+
+				foreach ( $this->get_projected_item_taxes( $item, $calculate_tax_for, $order, $is_vat_exempt, $round_at_subtotal, $fee_split_amount, $projected_totals, $effective_fee_totals[ spl_object_id( $item ) ] ?? null ) as $tax_rate_id => $tax ) {
+					$tax_amount = (float) $tax;
+
+					if ( ! $round_at_subtotal ) {
+						$tax_amount = (float) wc_round_tax_total( $tax_amount );
+					}
+
+					$cart_taxes[ $tax_rate_id ] = isset( $cart_taxes[ $tax_rate_id ] ) ? (float) $cart_taxes[ $tax_rate_id ] + $tax_amount : $tax_amount;
+				}
+			}
+
+			foreach ( $order->get_shipping_methods() as $item ) {
+				if ( false === $shipping_tax_class || ! wc_tax_enabled() || 'taxable' !== $item->get_tax_status() ) {
+					continue;
+				}
+
+				$tax_rates = WC_Tax::find_shipping_rates( array_merge( $calculate_tax_for, array( 'tax_class' => $shipping_tax_class ) ) );
+				$taxes     = WC_Tax::calc_tax( (float) $item->get_total(), $tax_rates, false );
+
+				foreach ( $taxes as $tax_rate_id => $tax ) {
+					$tax_amount = (float) $tax;
+
+					if ( ! $round_at_subtotal ) {
+						$tax_amount = (float) wc_round_tax_total( $tax_amount );
+					}
+
+					$shipping_taxes[ $tax_rate_id ] = isset( $shipping_taxes[ $tax_rate_id ] ) ? (float) $shipping_taxes[ $tax_rate_id ] + $tax_amount : $tax_amount;
+				}
+			}
+		}
+
+		return array(
+			'cart_tax'          => array_sum( $cart_taxes ),
+			'shipping_tax'      => array_sum( $shipping_taxes ),
+			'split_amounts'     => $split_amounts,
+			'capped_fee_totals' => $capped_fee_totals,
+		);
+	}
+
+	/**
+	 * Project the cap WC_Abstract_Order::calculate_totals() applies to
+	 * negative fees, mirroring the private
+	 * WC_Abstract_Order::cap_negative_fees(): fees are considered in
+	 * order, and each negative fee is floored at the negative of the
+	 * items total plus the fees before it and the shipping total, all
+	 * rounded to the price decimals. The items total uses the split
+	 * lines' projected totals, as the authoritative second cap pass
+	 * runs on the recalculated totals.
+	 *
+	 * @param WC_Order                       $order            Order data, in its proposed (unsaved) state.
+	 * @param array<int,float>               $projected_totals Projected line totals keyed by spl_object_id(), for lines the projection recalculated.
+	 * @param array<int,array<string,mixed>> $capped_fee_totals Collected fees whose capped total differs from their proposed total.
+	 * @return array<int,float> Every fee's effective total after the cap, keyed by spl_object_id().
+	 */
+	protected function get_projected_capped_fee_totals( $order, $projected_totals, &$capped_fee_totals ) {
+		$price_decimals = wc_get_price_decimals();
+		$cart_total     = 0.0;
+
+		/**
+		 * Item contributing to the items total.
+		 *
+		 * @var WC_Order_Item_Product $item
+		 */
+		foreach ( $order->get_items( 'line_item' ) as $item ) {
+			$cart_total += $projected_totals[ spl_object_id( $item ) ] ?? (float) $item->get_total();
+		}
+
+		$cart_total = (float) NumberUtil::round( $cart_total, $price_decimals );
+
+		$shipping_total = 0.0;
+
+		foreach ( $order->get_shipping_methods() as $shipping ) {
+			$shipping_total += (float) NumberUtil::round( (float) $shipping->get_total(), $price_decimals );
+		}
+
+		$effective_totals = array();
+		$fees_total       = 0.0;
+
+		foreach ( $order->get_fees() as $fee ) {
+			$fee_total = (float) $fee->get_total();
+
+			if ( 0 > $fee_total ) {
+				$max_discount = (float) NumberUtil::round( $cart_total + $fees_total + $shipping_total, $price_decimals ) * -1;
+
+				if ( $fee_total < $max_discount && 0 > $max_discount ) {
+					$fee_total = $max_discount;
+				}
+			}
+
+			if ( $fee_total !== (float) $fee->get_total() ) {
+				$capped_fee_totals[] = array(
+					'item'  => $fee,
+					'total' => $fee_total,
+				);
+			}
+
+			$effective_totals[ spl_object_id( $fee ) ] = $fee_total;
+			$fees_total                               += $fee_total;
+		}
+
+		return $effective_totals;
+	}
+
+	/**
+	 * Compute one line or fee item's proposed taxes purely, mirroring
+	 * WC_Order_Item::calculate_taxes() (and the negative-fee apportionment
+	 * in WC_Order_Item_Fee::calculate_taxes()) without setting anything
+	 * on the item.
+	 *
+	 * @param WC_Order_Item_Product|WC_Order_Item_Fee $item Item to compute taxes for.
+	 * @param array                                   $calculate_tax_for Tax location data.
+	 * @param WC_Order                                $order             Order the item belongs to.
+	 * @param bool                                    $is_vat_exempt   Whether the customer is VAT exempt.
+	 * @param bool                                    $round_at_subtotal Whether tax is rounded at subtotal level.
+	 * @param array<string,mixed>|null                $split_amounts   Set to the line's projected split amounts when the line is split from its entered price.
+	 * @param array<int,float>                        $projected_totals Projected line totals keyed by spl_object_id(), for lines the projection recalculated.
+	 * @param float|null                              $effective_fee_total The fee's total after the projected negative-fee cap, for fee items.
+	 * @return array<int, float> Tax amounts keyed by tax rate ID.
+	 */
+	protected function get_projected_item_taxes( $item, $calculate_tax_for, $order, $is_vat_exempt = false, $round_at_subtotal = false, &$split_amounts = null, $projected_totals = array(), $effective_fee_total = null ) {
+		if ( ! wc_tax_enabled() ) {
+			return array();
+		}
+
+		// A line split from its entered tax-inclusive price is taxed from
+		// that entered price by EnteredLinePrice during a real
+		// recalculation, which can differ from a calculation on the
+		// stored line total by minor rounding units (for example a
+		// 9.99 line: split tax 11.66 on a stored net of 58.27, where
+		// WC_Tax::calc_tax() on the total gives 11.65). Run the same
+		// split on a clone of the item, exactly as
+		// WC_Abstract_Order::calculate_taxes() does, and read the
+		// clone's taxes; the clone is discarded, so nothing on the
+		// order changes. Lines without a snapshot, and lines whose
+		// snapshot no longer matches, fall through to the calculation
+		// below, as they do in a real recalculation.
+		if ( ! $round_at_subtotal && $item instanceof WC_Order_Item_Product && $item->meta_exists( EnteredLinePrice::META_KEY ) ) {
+			$clone = clone $item;
+
+			if ( wc_get_container()->get( EnteredLinePrice::class )->calculate_taxes( $clone, $calculate_tax_for, $is_vat_exempt ) ) {
+				$split_taxes   = array();
+				$clone_taxes   = $clone->get_taxes();
+				$split_amounts = array(
+					'subtotal'       => $clone->get_subtotal( 'edit' ),
+					'total'          => $clone->get_total( 'edit' ),
+					'subtotal_taxes' => (array) ( $clone_taxes['subtotal'] ?? array() ),
+					'total_taxes'    => (array) ( $clone_taxes['total'] ?? array() ),
+				);
+
+				foreach ( (array) ( $clone_taxes['total'] ?? array() ) as $tax_rate_id => $tax ) {
+					$split_taxes[ $tax_rate_id ] = (float) $tax;
+				}
+
+				return $split_taxes;
+			}
+		}
+
+		// Negative fees apportion their taxes across the order's tax
+		// classes, as WC_Order_Item_Fee::calculate_taxes() does, on the
+		// total a real recalculation would leave after capping the fee
+		// (see get_projected_capped_fee_totals()).
+		if ( $item instanceof WC_Order_Item_Fee && 0 > (float) $item->get_total() ) {
+			$fee_total       = null !== $effective_fee_total ? $effective_fee_total : (float) $item->get_total();
+			$tax_class_costs = $this->get_projected_tax_class_costs( $order, $projected_totals );
+			$total_costs     = array_sum( $tax_class_costs );
+			$discount_taxes  = array();
+
+			if ( $total_costs ) {
+				foreach ( $tax_class_costs as $tax_class => $tax_class_cost ) {
+					if ( 'non-taxable' === $tax_class ) {
+						continue;
+					}
+
+					$proportion                     = $tax_class_cost / $total_costs;
+					$calculate_tax_for['tax_class'] = $tax_class;
+					$tax_rates                      = WC_Tax::find_rates( $calculate_tax_for );
+					$discount_taxes                 = wc_array_merge_recursive_numeric( $discount_taxes, WC_Tax::calc_tax( $fee_total * $proportion, $tax_rates ) );
+				}
+			}
+
+			return $discount_taxes;
+		}
+
+		if ( '0' === $item->get_tax_class() || 'taxable' !== $item->get_tax_status() ) {
+			return array();
+		}
+
+		$calculate_tax_for['tax_class'] = $item->get_tax_class();
+		$tax_rates                      = WC_Tax::find_rates( $calculate_tax_for );
+
+		return WC_Tax::calc_tax( (float) $item->get_total(), $tax_rates, false );
+	}
+
+	/**
+	 * Costs per tax class for the negative-fee apportionment, mirroring
+	 * WC_Order_Item_Fee::get_tax_class_costs().
+	 *
+	 * @param WC_Order         $order            Order data.
+	 * @param array<int,float> $projected_totals Projected line totals keyed by spl_object_id(), for lines the projection recalculated.
+	 * @return array<string, float> Costs keyed by tax class.
+	 */
+	protected function get_projected_tax_class_costs( $order, $projected_totals = array() ) {
+		$order_item_tax_classes = $order->get_items_tax_classes();
+		$costs                  = array_fill_keys( $order_item_tax_classes, 0 );
+		$costs['non-taxable']   = 0;
+
+		/**
+		 * Item contributing to the class costs.
+		 *
+		 * @var WC_Order_Item_Product|WC_Order_Item_Fee|WC_Order_Item_Shipping $item
+		 */
+		foreach ( $order->get_items( array( 'line_item', 'fee', 'shipping' ) ) as $item ) {
+			$item_total = $projected_totals[ spl_object_id( $item ) ] ?? (float) $item->get_total();
+
+			if ( 0 > $item_total ) {
+				continue;
+			}
+
+			if ( 'taxable' !== $item->get_tax_status() ) {
+				$costs['non-taxable'] += $item_total;
+			} elseif ( 'inherit' === $item->get_tax_class() ) {
+				$inherit_class            = reset( $order_item_tax_classes );
+				$costs[ $inherit_class ] += $item_total;
+			} else {
+				$tax_class           = $item->get_tax_class();
+				$costs[ $tax_class ] = ( $costs[ $tax_class ] ?? 0 ) + $item_total;
+			}
+		}
+
+		return array_filter( $costs );
+	}
+
+	/**
+	 * Validate coupons against the proposed order state.
+	 *
+	 * @throws WC_REST_Exception When a coupon in the request is invalid.
+	 * @param WP_REST_Request<array<string, mixed>> $request Request object.
+	 * @param WC_Order                              $order   Order data, in its proposed (unsaved) state.
+	 * @return string[] Validated coupon codes from the request, in request order.
+	 */
+	protected function validate_coupons_against_proposed_state( $request, $order ) {
 
 		// Validate input and at the same time store the processed coupon codes to apply.
 
 		$coupon_codes = array();
+		$coupons      = array();
 		$discounts    = new WC_Discounts( $order );
 
 		$current_order_coupons      = array_values( $order->get_coupons() );
@@ -66,27 +509,184 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 
 		foreach ( $request['coupon_lines'] as $item ) {
 			if ( ! empty( $item['id'] ) ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- REST API JSON response, not HTML.
 				throw new WC_REST_Exception( 'woocommerce_rest_coupon_item_id_readonly', __( 'Coupon item ID is readonly.', 'woocommerce' ), 400 );
 			}
 
 			$coupon_code = ArrayUtil::get_value_or_default( $item, 'code' );
 			if ( StringUtil::is_null_or_whitespace( $coupon_code ) ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- REST API JSON response, not HTML.
 				throw new WC_REST_Exception( 'woocommerce_rest_invalid_coupon', __( 'Coupon code is required.', 'woocommerce' ), 400 );
 			}
 
 			$coupon_code = wc_format_coupon_code( wc_clean( $coupon_code ) );
 			$coupon      = new WC_Coupon( $coupon_code );
 
-			// Skip check if the coupon is already applied to the order, as this could wrongly throw an error for single-use coupons.
 			if ( ! in_array( wc_strtolower( $coupon_code ), $current_order_coupon_codes, true ) ) {
 				$check_result = $discounts->is_coupon_valid( $coupon );
 				if ( is_wp_error( $check_result ) ) {
+					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- REST API JSON response, not HTML.
+					throw new WC_REST_Exception( 'woocommerce_rest_' . $check_result->get_error_code(), $check_result->get_error_message(), 400 );
+				}
+			} elseif ( $coupon->get_id() ) {
+				// The coupon is already applied to the order. Its eligibility
+				// must still be checked against the proposed order state: the
+				// update may have removed the items, or changed the totals,
+				// that made it eligible. The order's own recorded use is
+				// released before the coupon is re-applied (see
+				// WC_Order::remove_coupon()), so the global usage limit is
+				// checked against the stored count minus that use; checking
+				// the stored count itself would wrongly throw an error for
+				// single-use coupons. The per-user limit is projected in the
+				// mirror loop below instead. The copy is validated in memory
+				// only and never saved.
+				$check_coupon = new WC_Coupon( $coupon->get_id() );
+				if ( $order->get_recorded_coupon_usage_counts() ) {
+					$check_coupon->set_usage_count( max( 0, $check_coupon->get_usage_count() - 1 ) );
+				}
+				$check_coupon->set_usage_limit_per_user( 0 );
+
+				$check_result = $discounts->is_coupon_valid( $check_coupon );
+				if ( is_wp_error( $check_result ) ) {
+					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- REST API JSON response, not HTML.
 					throw new WC_REST_Exception( 'woocommerce_rest_' . $check_result->get_error_code(), $check_result->get_error_message(), 400 );
 				}
 			}
 
 			$coupon_codes[] = $coupon_code;
+			$coupons[]      = $coupon;
 		}
+
+		// Mirror, in request order, the remaining checks that run when a coupon
+		// is applied, so that a request failing one of them is rejected here
+		// instead of after earlier coupons (and order changes) have been saved.
+		$seen_codes = array();
+
+		foreach ( $coupons as $index => $coupon ) {
+			$coupon_code = $coupon_codes[ $index ];
+
+			// WC_Order::apply_coupon() rejects a code that loads a different coupon.
+			if ( ! wc_is_same_coupon( $coupon->get_code(), $coupon_code ) ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- REST API JSON response, not HTML.
+				throw new WC_REST_Exception( 'woocommerce_rest_invalid_coupon', __( 'Invalid coupon code', 'woocommerce' ), 400 );
+			}
+
+			// WC_Order::apply_coupon() also rejects a coupon that is already
+			// applied. calculate_coupons() removes the order's coupon lines
+			// before applying, so within one request this can only be a code
+			// the request itself lists more than once.
+			if ( isset( $seen_codes[ wc_strtolower( $coupon_code ) ] ) ) {
+				throw new WC_REST_Exception(
+					'woocommerce_rest_invalid_coupon',
+					sprintf(
+						/* translators: %s: coupon code */
+						esc_html__( 'Coupon code "%s" already applied!', 'woocommerce' ),
+						esc_html( $coupon->get_code() )
+					),
+					400
+				);
+			}
+
+			$seen_codes[ wc_strtolower( $coupon_code ) ] = true;
+
+			// Usage limit per user. WC_Discounts::is_coupon_valid() checks it
+			// for registered customers, but not the guest check that
+			// WC_Order::apply_coupon() performs against the billing email;
+			// and for a coupon already applied to this order, the counted
+			// usage includes the order's own recorded use, which is released
+			// before the coupon is re-applied. Project that release here:
+			// when the coupon is already applied and its use was recorded
+			// under the identity being checked, subtract it from the counted
+			// usage. The recorded identity is read from the order; a coupon
+			// whose use was recorded always has one stored (both recording
+			// paths save it), so a coupon without one contributes no use.
+			$coupon_is_applied = in_array( wc_strtolower( $coupon->get_code() ), $current_order_coupon_codes, true );
+			$data_store        = $coupon->get_data_store();
+
+			if ( $data_store && 0 < $coupon->get_usage_limit_per_user() ) {
+				$customer_id = $order->get_customer_id();
+
+				if ( 0 < $customer_id ) {
+					/**
+					 * This filter is documented in includes/class-wc-discounts.php
+					 *
+					 * @since 11.5.0
+					 */
+					$validate_user_limit = apply_filters( 'woocommerce_coupon_validate_user_usage_limit', true, $customer_id, $coupon, $discounts );
+
+					// Registered customers: only coupons already applied need
+					// the projection; new coupons were checked above by
+					// WC_Discounts::is_coupon_valid().
+					if ( $coupon_is_applied && $validate_user_limit && is_callable( array( $data_store, 'get_usage_by_user_id' ) ) && is_callable( array( $data_store, 'get_tentative_usages_for_user' ) ) ) {
+						$usage_count = $data_store->get_usage_by_user_id( $coupon, $customer_id ) - self::projected_own_use( $order, $coupon, (string) $customer_id );
+
+						if ( $usage_count >= $coupon->get_usage_limit_per_user() ) {
+							$error_code = $data_store->get_tentative_usages_for_user( $coupon->get_id(), array( $customer_id ) ) > 0 ? WC_Coupon::E_WC_COUPON_USAGE_LIMIT_COUPON_STUCK : WC_Coupon::E_WC_COUPON_USAGE_LIMIT_REACHED;
+							// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- REST API JSON response, not HTML.
+							throw new WC_REST_Exception( 'woocommerce_rest_invalid_coupon', $coupon->get_coupon_error( $error_code ), 400 );
+						}
+					}
+				} elseif ( is_callable( array( $data_store, 'get_usage_by_email' ) ) ) {
+					$usage_count = $data_store->get_usage_by_email( $coupon, $order->get_billing_email() );
+
+					if ( $coupon_is_applied ) {
+						$usage_count -= self::projected_own_use( $order, $coupon, $order->get_billing_email() );
+					}
+
+					if ( $usage_count >= $coupon->get_usage_limit_per_user() ) {
+						// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- REST API JSON response, not HTML.
+						throw new WC_REST_Exception( 'woocommerce_rest_invalid_coupon', $coupon->get_coupon_error( 106 ), 400 );
+					}
+				}
+			}
+		}
+
+		return $coupon_codes;
+	}
+
+	/**
+	 * Whether the order's own recorded use of a coupon was recorded under a
+	 * given identity (a customer ID or a billing email), and is therefore
+	 * the use the update releases before re-applying the coupon.
+	 *
+	 * @param WC_Order  $order    Order data.
+	 * @param WC_Coupon $coupon   Coupon data.
+	 * @param string    $identity Customer ID or billing email being checked.
+	 * @return int 1 when the order's recorded use counts under the identity, else 0.
+	 */
+	protected static function projected_own_use( $order, $coupon, $identity ) {
+		if ( ! $order->get_recorded_coupon_usage_counts() ) {
+			return 0;
+		}
+
+		$identities = $order->get_meta( '_coupon_usage_identities' );
+
+		if ( is_array( $identities ) && array_key_exists( $coupon->get_id(), $identities ) ) {
+			return (string) $identities[ $coupon->get_id() ] === $identity ? 1 : 0;
+		}
+
+		return 0;
+	}
+
+	/**
+	 * Calculate coupons.
+	 *
+	 * @throws WC_REST_Exception When fails to set any item.
+	 * @param WP_REST_Request $request Request object.
+	 * @param WC_Order        $order   Order data.
+	 * @return bool
+	 */
+	protected function calculate_coupons( $request, $order ) {
+		if ( ! isset( $request['coupon_lines'] ) ) {
+			return false;
+		}
+
+		// Reuse the codes save_object() already validated for this request
+		// when available, so each coupon is validated once per request.
+		// WC_Order::apply_coupon() below remains the authoritative check.
+		$coupon_codes = null !== $this->prepared_coupon_codes
+			? $this->prepared_coupon_codes
+			: $this->validate_coupons( $request, $order );
 
 		// Remove all coupons first to ensure calculation is correct.
 		foreach ( $order->get_items( 'coupon' ) as $existing_coupon ) {
@@ -235,8 +835,18 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 		}
 
 		if ( 'line_items' === $item_type ) {
-			require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
-			wc_maybe_adjust_line_item_product_stock( $item, 0 );
+			if ( $this->defer_item_persistence ) {
+				// Restoring the item's stock is deferred until the request
+				// has been validated; see apply_deferred_stock_adjustments().
+				$this->deferred_stock_adjustments[] = array(
+					'item'     => $item,
+					'quantity' => 0,
+					'note'     => false,
+				);
+			} else {
+				require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+				wc_maybe_adjust_line_item_product_stock( $item, 0 );
+			}
 		}
 
 		/**
@@ -262,6 +872,19 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 	 */
 	protected function save_object( $request, $creating = false ) {
 		$object = null;
+
+		// Request-local state: never let one request (or one batch
+		// sub-request) inherit another request's validation or deferrals.
+		// The same controller instance can also be re-entered by a nested
+		// REST dispatch while an outer request is still being processed
+		// (for example when an extension hook performs its own update), so
+		// any state belonging to an outer call is saved here and restored
+		// when this call completes, whether it returns or throws.
+		$previous_prepared_coupon_codes      = $this->prepared_coupon_codes;
+		$previous_deferred_stock_adjustments = $this->deferred_stock_adjustments;
+		$this->prepared_coupon_codes         = null;
+		$this->deferred_stock_adjustments    = array();
+
 		try {
 			$object = $this->prepare_object_for_database( $request, $creating );
 
@@ -290,6 +913,19 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 				$object->save();
 				$object->calculate_totals();
 			} else {
+				// Validate coupons against the proposed order before anything
+				// is saved, so a request with an invalid coupon is rejected
+				// without persisting the other changes it carries.
+				if ( $object instanceof WC_Order ) {
+					$this->prepared_coupon_codes = $this->validate_coupons( $request, $object );
+				}
+
+				// Validation passed: apply the stock adjustments deferred
+				// during preparation, before totals are calculated and saved.
+				if ( $object instanceof WC_Order ) {
+					$this->apply_deferred_stock_adjustments( $object );
+				}
+
 				// If items have changed, recalculate order totals.
 				if ( isset( $request['billing'] ) || isset( $request['shipping'] ) || isset( $request['line_items'] ) || isset( $request['shipping_lines'] ) || isset( $request['fee_lines'] ) || isset( $request['coupon_lines'] ) ) {
 					$object->calculate_totals( true );
@@ -333,6 +969,10 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 			}
 
 			return new WP_Error( $e->getErrorCode(), $e->getMessage(), $data );
+		} finally {
+			// Restore any outer call's state saved on entry (see above).
+			$this->prepared_coupon_codes      = $previous_prepared_coupon_codes;
+			$this->deferred_stock_adjustments = $previous_deferred_stock_adjustments;
 		}
 	}
 
