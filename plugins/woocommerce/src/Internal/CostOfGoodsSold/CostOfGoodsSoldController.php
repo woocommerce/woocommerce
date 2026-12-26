@@ -20,46 +20,6 @@ class CostOfGoodsSoldController implements RegisterHooksInterface {
 	private FeaturesController $features_controller;
 
 	/**
-	 * The order being saved without repricing its items.
-	 *
-	 * @var \WC_Abstract_Order|null
-	 */
-	private ?\WC_Abstract_Order $order_to_preserve = null;
-
-	/**
-	 * Update admin totals without applying current product costs to a completed sale.
-	 *
-	 * @since 11.5.0
-	 *
-	 * @internal
-	 *
-	 * @param \WC_Abstract_Order $order Order with taxes already updated.
-	 */
-	public function calculate_totals_preserving_costs( \WC_Abstract_Order $order ): void {
-		$previous                = $this->order_to_preserve;
-		$this->order_to_preserve = $order;
-		try {
-			$order->calculate_totals( false );
-		} finally {
-			$this->order_to_preserve = $previous;
-		}
-	}
-
-	/**
-	 * Only preserve costs for this instance, since hooks can recalculate other orders.
-	 *
-	 * @since 11.5.0
-	 *
-	 * @internal
-	 *
-	 * @param \WC_Abstract_Order $order Order being recalculated.
-	 * @return bool
-	 */
-	public function should_preserve_costs( \WC_Abstract_Order $order ): bool {
-		return $this->order_to_preserve === $order;
-	}
-
-	/**
 	 * Register hooks.
 	 */
 	public function register() {

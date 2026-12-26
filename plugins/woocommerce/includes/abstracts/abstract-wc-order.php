@@ -17,7 +17,6 @@ use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Enums\TaxBasedOn;
 use Automattic\WooCommerce\Enums\TaxDisplayMode;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
-use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
 use Automattic\WooCommerce\Internal\Customers\SearchService as CustomersSearchService;
 use Automattic\WooCommerce\Internal\Orders\PaymentInfo;
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
@@ -47,6 +46,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @var bool
 	 */
 	private $shares_split_line_taxes = false;
+
+	/**
+	 * Whether the current totals calculation should keep the recorded item and order costs.
+	 *
+	 * @var bool
+	 */
+	private $preserve_cogs = false;
 
 	/**
 	 * Clone mode. A clone of an order keeps the meta IDs, so a cached copy does not insert its meta again.
@@ -247,6 +253,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function __clone() {
 		parent::__clone();
+		$this->preserve_cogs = false;
+
 		foreach ( $this->items as $group => $items ) {
 			foreach ( $items as $key => $item ) {
 				$mode = $item->get_clone_mode();
@@ -2901,6 +2909,23 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Recalculate totals after taxes have been updated, keeping the recorded costs.
+	 *
+	 * @since 11.5.0
+	 * @internal
+	 */
+	public function calculate_totals_preserving_costs(): void {
+		$previous            = $this->preserve_cogs;
+		$this->preserve_cogs = true;
+
+		try {
+			$this->calculate_totals( false );
+		} finally {
+			$this->preserve_cogs = $previous;
+		}
+	}
+
+	/**
 	 * Calculate totals by looking at the contents of the order. Stores the totals and returns the orders final total.
 	 *
 	 * @since 2.2
@@ -2969,7 +2994,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->set_discount_tax( wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax ) );
 		$this->set_total( NumberUtil::round( $cart_total + $fees_total + (float) $this->get_shipping_total() + (float) $this->get_cart_tax() + (float) $this->get_shipping_tax(), $price_decimals ) );
 
-		if ( $this->has_cogs() && $this->cogs_is_enabled() && ! wc_get_container()->get( CostOfGoodsSoldController::class )->should_preserve_costs( $this ) ) {
+		if ( $this->has_cogs() && $this->cogs_is_enabled() && ! $this->preserve_cogs ) {
 			$this->calculate_cogs_total_value();
 		}
 

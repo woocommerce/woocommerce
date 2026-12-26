@@ -8,9 +8,9 @@
 
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
 use Automattic\WooCommerce\Internal\Orders\OrderNoteGroup;
 use Automattic\WooCommerce\Internal\Utilities\OrderItemMetaUtil;
+use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -338,7 +338,7 @@ function wc_save_order_items( $order_id, $items ) {
 	$order                  = wc_get_order( $order_id );
 
 	$preserve_cogs = OrderInternalStatus::COMPLETED === ( $items['order_status'] ?? null )
-		&& wc_get_container()->get( CostOfGoodsSoldController::class )->feature_is_enabled();
+		&& FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' );
 
 	// Line items and fees.
 	if ( isset( $items['order_item_id'] ) ) {
@@ -541,7 +541,7 @@ function wc_save_order_items( $order_id, $items ) {
 
 	// The items meta box runs before the status change, so also check the stored status.
 	if ( $preserve_cogs && $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) ) {
-		wc_get_container()->get( CostOfGoodsSoldController::class )->calculate_totals_preserving_costs( $order );
+		$order->calculate_totals_preserving_costs();
 	} else {
 		$order->calculate_totals( false );
 	}
