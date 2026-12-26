@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Prevent removing an item from one order from deleting or restocking an item that belongs to a different order.
