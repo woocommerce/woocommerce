@@ -8,6 +8,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
+use Automattic\WooCommerce\Enums\ShippingClassCostBehavior;
 use Automattic\WooCommerce\Internal\Shipping\FlatRate\WeightPlaceholder;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 
@@ -54,6 +55,7 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 		);
 		$this->init();
 
+		add_filter( 'woocommerce_shipping_flat_rate_instance_settings_values', array( self::class, 'handle_class_cost_settings' ), 10, 2 );
 		add_action( 'woocommerce_update_options_shipping_' . $this->id, array( $this, 'process_admin_options' ) );
 	}
 
@@ -66,6 +68,130 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 		$this->tax_status           = $this->get_option( 'tax_status' );
 		$this->cost                 = $this->get_option( 'cost' );
 		$this->type                 = $this->get_option( 'type', 'class' );
+	}
+
+	/**
+	 * Get an option, deriving unset class behavior from its effective cost.
+	 *
+	 * @since 11.5.0
+	 * @param string $key Option key.
+	 * @param mixed  $empty_value Value to use when the option is empty.
+	 * @return mixed
+	 */
+	public function get_option( $key, $empty_value = null ) {
+		$value = parent::get_option( $key, $empty_value );
+		if ( '' !== $value || ( 'no_class_cost_behavior' !== $key && 0 !== strpos( $key, 'class_cost_behavior_' ) ) ) {
+			return $value;
+		}
+
+		$cost_key = 'no_class_cost_behavior' === $key ? 'no_class_cost' : str_replace( 'class_cost_behavior_', 'class_cost_', $key );
+		$fields   = $this->get_instance_form_fields();
+		// Resolve the legacy fallback before the option filter, as calculation does, then restore the stored
+		// value so that responses built from the instance settings keep reporting the stored blank cost.
+		if ( empty( $this->instance_settings ) ) {
+			$this->init_instance_settings();
+		}
+		$has_stored = array_key_exists( $cost_key, $this->instance_settings );
+		$stored     = $this->instance_settings[ $cost_key ] ?? null;
+		$cost       = $this->get_option( $cost_key, $fields[ $cost_key ]['default'] ?? '' );
+		if ( $has_stored ) {
+			$this->instance_settings[ $cost_key ] = $stored;
+		} else {
+			unset( $this->instance_settings[ $cost_key ] );
+		}
+
+		return '' === $cost ? ShippingClassCostBehavior::NONE : ShippingClassCostBehavior::ADD;
+	}
+
+	/**
+	 * Get the effective behavior of each shipping class setting, deriving unset choices from their costs.
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 * @return array<string, string> Behaviors keyed by setting key.
+	 */
+	public function get_class_cost_behaviors(): array {
+		$behaviors = array();
+		foreach ( array_keys( $this->get_instance_form_fields() ) as $key ) {
+			$key = (string) $key;
+			if ( 'no_class_cost_behavior' === $key || 0 === strpos( $key, 'class_cost_behavior_' ) ) {
+				$behaviors[ $key ] = $this->get_option( $key );
+			}
+		}
+
+		return $behaviors;
+	}
+
+	/**
+	 * Keep blank costs automatic so a later REST update or filter can supply a price.
+	 * An existing zero is a free rate and must survive an unchanged settings save.
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 * @param mixed $settings Submitted instance settings.
+	 * @param mixed $method   Shipping method being saved.
+	 * @return mixed
+	 */
+	public static function handle_class_cost_settings( $settings, $method ) {
+		if ( ! is_array( $settings ) || ! $method instanceof self ) {
+			return $settings;
+		}
+
+		$previous = get_option( $method->get_instance_option_key(), array() );
+		$fields   = $method->get_instance_form_fields();
+		foreach ( $settings as $key => $cost ) {
+			if ( 'no_class_cost' === $key ) {
+				$behavior_key = 'no_class_cost_behavior';
+			} elseif ( preg_match( '/^class_cost_([0-9]+)$/', (string) $key, $matches ) ) {
+				$behavior_key = 'class_cost_behavior_' . $matches[1];
+			} else {
+				continue;
+			}
+
+			$default  = $fields[ $key ]['default'] ?? '';
+			$old_cost = $previous[ $key ] ?? '';
+			$old_cost = '' === $old_cost ? $default : $old_cost;
+			$behavior = $settings[ $behavior_key ] ?? '';
+
+			if ( self::is_zero_cost( $cost ) && ! self::is_zero_cost( $old_cost ) ) {
+				$settings[ $key ] = '';
+			}
+
+			if ( '' !== $settings[ $key ] || ShippingClassCostBehavior::UNAVAILABLE === $behavior ) {
+				continue;
+			}
+
+			if ( ShippingClassCostBehavior::NONE === $behavior && ShippingClassCostBehavior::NONE === ( $previous[ $behavior_key ] ?? '' ) ) {
+				continue;
+			}
+
+			// A blank cost would otherwise fall back to the pre-2.5 slug price.
+			if ( '' !== $default && ( '' !== $cost || '' !== $behavior ) ) {
+				$settings[ $behavior_key ] = ShippingClassCostBehavior::NONE;
+			} else {
+				unset( $settings[ $behavior_key ] );
+			}
+		}
+
+		return $settings;
+	}
+
+	/**
+	 * Match a literal zero, excluding formulas that may evaluate to zero.
+	 *
+	 * REST writes are not delocalised, so a zero may still use the store's decimal separator.
+	 *
+	 * @param mixed $cost Class cost.
+	 * @return bool
+	 */
+	private static function is_zero_cost( $cost ): bool {
+		if ( ! is_string( $cost ) && ! is_numeric( $cost ) ) {
+			return false;
+		}
+
+		$cost = str_replace( array( wc_get_price_decimal_separator(), ',' ), '.', trim( (string) $cost ) );
+
+		return is_numeric( $cost ) && 0.0 === (float) $cost;
 	}
 
 	/**
@@ -224,8 +350,14 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 				// Also handles BW compatibility when slugs were used instead of ids.
 				$shipping_class_term = get_term_by( 'slug', $shipping_class, 'product_shipping_class' );
 				$class_cost_string   = $shipping_class_term && $shipping_class_term->term_id ? $this->get_option( 'class_cost_' . $shipping_class_term->term_id, $this->get_option( 'class_cost_' . $shipping_class, '' ) ) : $this->get_option( 'no_class_cost', '' );
+				$behavior_key        = $shipping_class_term && $shipping_class_term->term_id ? 'class_cost_behavior_' . $shipping_class_term->term_id : 'no_class_cost_behavior';
+				$behavior            = $this->get_option( $behavior_key );
 
-				if ( '' === $class_cost_string ) {
+				if ( ShippingClassCostBehavior::UNAVAILABLE === $behavior ) {
+					return;
+				}
+
+				if ( ShippingClassCostBehavior::NONE === $behavior || '' === $class_cost_string ) {
 					continue;
 				}
 
@@ -378,5 +510,17 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 		}
 
 		return $value;
+	}
+
+	/**
+	 * Validate the shipping class behavior selected in method settings.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param mixed $value Submitted behavior.
+	 * @return string
+	 */
+	public function sanitize_class_cost_behavior( $value ) {
+		return in_array( $value, array( ShippingClassCostBehavior::ADD, ShippingClassCostBehavior::NONE, ShippingClassCostBehavior::UNAVAILABLE ), true ) ? $value : ShippingClassCostBehavior::ADD;
 	}
 }

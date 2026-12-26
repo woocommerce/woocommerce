@@ -4,6 +4,9 @@ declare( strict_types = 1 );
 // phpcs:disable Squiz.Classes.ClassFileName.NoMatch, Squiz.Classes.ValidClassName.NotCamelCaps -- backcompat nomenclature.
 
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
+use Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZoneMethod\ShippingMethodSchema;
+use Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZones\ShippingZoneSchema;
+use Automattic\WooCommerce\Internal\Shipping\ShippingZoneMethodService;
 
 /**
  * Test for WC_Shipping_Flat_Rate class.
@@ -49,9 +52,14 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 	 * @return void
 	 */
 	public function tearDown(): void {
-		update_option( 'woocommerce_price_decimal_sep', '.' );
-		update_option( 'woocommerce_price_thousand_sep', ',' );
-		parent::tearDown();
+		try {
+			update_option( 'woocommerce_price_decimal_sep', '.' );
+			update_option( 'woocommerce_price_thousand_sep', ',' );
+			// The class terms these tests create are rolled back, so they must not stay memoized.
+			WC()->shipping()->shipping_classes = array();
+		} finally {
+			parent::tearDown();
+		}
 	}
 
 
@@ -638,5 +646,579 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 		$this->assertArrayHasKey( $tax_rate_id, $taxes, 'The order cost should be taxed at the standard tax class' );
 		$this->assertEqualsWithDelta( 0.5, $taxes[ $tax_rate_id ], 0.0001, 'The order cost of 5 should be taxed at 10 percent' );
 		$this->assertCount( 1, $taxes, 'The item cost has no cart item to read a tax class from, so it is skipped' );
+	}
+
+	/**
+	 * @testdox Explicit class restrictions suppress only the affected flat-rate package.
+	 *
+	 * @testWith ["class", ""]
+	 *           ["class", "5"]
+	 *           ["order", ""]
+	 *           ["order", "5"]
+	 * @param string $type Calculation type.
+	 * @param string $base Base shipping cost.
+	 */
+	public function test_restricted_class_suppresses_mixed_package( string $type, string $base ): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, $base, $type, 'unavailable' );
+
+		$this->sut->calculate_shipping( $package );
+		$this->assertSame( array(), $this->sut->rates, 'A restricted class must suppress the whole method, even with another class cost.' );
+
+		unset( $package['contents'][1] );
+		$this->sut->calculate_shipping( $package );
+		$this->assertCount( 1, $this->sut->rates, 'The same method must remain available for a package without the restricted class.' );
+	}
+
+	/**
+	 * @testdox Missing class behavior retains the existing mixed-cart shipping cost.
+	 */
+	public function test_legacy_blank_class_keeps_mixed_package_rate(): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class' );
+
+		$blank_package             = $package;
+		$blank_package['contents'] = array( $package['contents'][1] );
+		$this->sut->calculate_shipping( $blank_package );
+		$this->assertSame( array(), $this->sut->rates, 'A blank base and blank sole class do not offer a rate.' );
+
+		$this->sut->calculate_shipping( $package );
+		$this->assertSame( '10', current( $this->sut->rates )->get_cost(), 'A legacy blank class adds no surcharge to the other class.' );
+	}
+
+	/**
+	 * @testdox Disabling a class surcharge keeps its saved formula for later use.
+	 */
+	public function test_no_class_cost_ignores_saved_formula(): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '5', 'class', 'none', '3 * [qty]' );
+
+		$this->sut->calculate_shipping( $package );
+		$this->assertSame( '15', current( $this->sut->rates )->get_cost(), 'The disabled class formula must not contribute to the total.' );
+		$this->assertSame( '3 * [qty]', $this->sut->get_option( 'class_cost_' . $classes[1]->term_id ) );
+	}
+
+	/**
+	 * @testdox A virtual item in a restricted class does not suppress shipping.
+	 */
+	public function test_virtual_product_does_not_restrict_shipping(): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$package['contents'][1]['data']->set_virtual( true );
+		$this->configure_class_costs( $classes, '', 'class', 'unavailable' );
+
+		$this->sut->calculate_shipping( $package );
+		$this->assertSame( '10', current( $this->sut->rates )->get_cost() );
+	}
+
+	/**
+	 * @testdox Products without a shipping class can explicitly exclude a flat rate.
+	 */
+	public function test_unclassified_product_can_restrict_shipping(): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$package['contents'][1]['data']->set_shipping_class_id( 0 );
+		$this->configure_class_costs( $classes, '5', 'class' );
+		$this->sut->instance_settings['no_class_cost_behavior'] = 'unavailable';
+
+		$this->sut->calculate_shipping( $package );
+		$this->assertSame( array(), $this->sut->rates );
+	}
+
+	/**
+	 * @testdox New settings preserve legacy blank and zero rates without a migration.
+	 *
+	 * @testWith ["", "none", 0]
+	 *           ["0", "add", 1]
+	 * @param string $cost Existing class cost.
+	 * @param string $behavior Expected displayed behavior.
+	 * @param int    $rate_count Expected number of rates.
+	 */
+	public function test_class_behavior_defaults_preserve_saved_costs( string $cost, string $behavior, int $rate_count ): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class', null, $cost );
+		$package['contents'] = array( $package['contents'][1] );
+		$settings            = get_option( $this->sut->get_instance_option_key() );
+
+		$this->assertSame( $behavior, $this->sut->get_option( 'class_cost_behavior_' . $classes[1]->term_id ) );
+		$this->sut->calculate_shipping( $package );
+		$this->assertCount( $rate_count, $this->sut->rates );
+		$this->assertSame( $settings, get_option( $this->sut->get_instance_option_key() ), 'Reading the new defaults must not migrate stored options.' );
+
+		$this->save_current_method_settings();
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+		$this->sut->calculate_shipping( $package );
+		$this->assertCount( $rate_count, $this->sut->rates, 'Saving unchanged settings must preserve blank and zero availability.' );
+		$this->assertSame( $cost, $this->sut->get_option( 'class_cost_' . $classes[1]->term_id ) );
+	}
+
+	/**
+	 * @testdox Saving a blank class leaves its cost available to REST clients.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 * @param bool $unclassified Whether the product has no class.
+	 */
+	public function test_blank_cost_remains_automatic_after_save( bool $unclassified ): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '5', 'class' );
+		$package['contents'] = array( $package['contents'][1] );
+		if ( $unclassified ) {
+			$package['contents'][0]['data']->set_shipping_class_id( 0 );
+		}
+		$key = $unclassified ? 'no_class_cost' : 'class_cost_' . $classes[1]->term_id;
+		$this->save_current_method_settings();
+
+		$controller = new WC_REST_Shipping_Zone_Methods_Controller();
+		$request    = new WP_REST_Request( 'PUT' );
+		$request->set_param( 'settings', array( $key => '9' ) );
+		$controller->update_fields( 1, $this->sut, $request );
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+		$this->sut->calculate_shipping( $package );
+		$this->assertSame( '14', current( $this->sut->rates )->get_cost() );
+	}
+
+	/**
+	 * @testdox A checkout-only filter can still provide a price after saving blank settings.
+	 */
+	public function test_filtered_cost_after_blank_save(): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '5', 'class' );
+		$this->save_current_method_settings();
+		$cost_key = 'class_cost_' . $classes[1]->term_id;
+		add_filter(
+			'woocommerce_shipping_flat_rate_instance_option',
+			static function ( $value, $key ) use ( $cost_key ) {
+				return $key === $cost_key ? '9' : $value;
+			},
+			10,
+			2
+		);
+
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+		$this->sut->calculate_shipping( $package );
+		$this->assertSame( '24', current( $this->sut->rates )->get_cost() );
+	}
+
+	/**
+	 * @testdox A REST cost update preserves a merchant's explicit restriction.
+	 *
+	 * @testWith ["none", 1]
+	 *           ["unavailable", 0]
+	 * @param string $behavior Saved choice.
+	 * @param int    $count Expected number of rates.
+	 */
+	public function test_rest_update_preserves_explicit_behavior( string $behavior, int $count ): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '5', 'class', $behavior, '7' );
+		$key        = 'class_cost_' . $classes[1]->term_id;
+		$controller = new WC_REST_Shipping_Zone_Methods_Controller();
+		$request    = new WP_REST_Request( 'PUT' );
+		$request->set_param( 'settings', array( $key => '9' ) );
+		$controller->update_fields( 1, $this->sut, $request );
+
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+		$this->assertSame( '9', $this->sut->get_option( $key ) );
+		$this->assertSame( $behavior, $this->sut->get_option( 'class_cost_behavior_' . $classes[1]->term_id ) );
+		$this->sut->calculate_shipping( $package );
+		$this->assertCount( $count, $this->sut->rates );
+		if ( $count ) {
+			$this->assertSame( '15', current( $this->sut->rates )->get_cost() );
+		}
+	}
+
+	/**
+	 * @testdox REST exposes effective choices for legacy settings without writing defaults.
+	 */
+	public function test_rest_class_behavior_defaults(): void {
+		list( , $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class' );
+		$controller = new WC_REST_Shipping_Zone_Methods_Controller();
+		$settings   = $controller->get_settings( $this->sut );
+
+		$this->assertSame( 'add', $settings[ 'class_cost_behavior_' . $classes[0]->term_id ]['value'] );
+		$this->assertSame( 'none', $settings[ 'class_cost_behavior_' . $classes[1]->term_id ]['value'] );
+		$this->assertSame( 'none', $settings['no_class_cost_behavior']['value'] );
+		$this->assertArrayNotHasKey( 'no_class_cost_behavior', get_option( $this->sut->get_instance_option_key() ) );
+	}
+
+	/**
+	 * @testdox New literal zeros and blanks add no cost, while formulas can still offer free shipping.
+	 *
+	 * @testWith ["0", "none", 0]
+	 *           ["0.00", "none", 0]
+	 *           ["", "none", 0]
+	 *           ["0 * [qty]", "add", 1]
+	 * @param string $cost Submitted class cost.
+	 * @param string $behavior Expected selection on reload.
+	 * @param int    $count Expected number of rates.
+	 */
+	public function test_new_class_cost( string $cost, string $behavior, int $count ): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class', null, '7' );
+		$package['contents'] = array( $package['contents'][1] );
+		$key                 = 'class_cost_behavior_' . $classes[1]->term_id;
+		$this->sut->instance_settings[ 'class_cost_' . $classes[1]->term_id ] = $cost;
+		$this->sut->instance_settings[ $key ]                                 = 'add';
+		$this->save_current_method_settings();
+
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+		$this->assertSame( $behavior, $this->sut->get_option( $key ) );
+		$this->sut->calculate_shipping( $package );
+		$this->assertCount( $count, $this->sut->rates );
+	}
+
+	/**
+	 * @testdox A REST write treats a new literal zero as blank and keeps an existing zero.
+	 *
+	 * @testWith ["7", "0", "", "none", 0]
+	 *           ["0", "0", "0", "add", 1]
+	 *           ["7", "0,00", "", "none", 0]
+	 *           ["0,00", "0,00", "0,00", "add", 1]
+	 * @param string $saved Class cost stored before the request.
+	 * @param string $sent Class cost in the request, which REST does not delocalise.
+	 * @param string $stored Expected class cost after the request.
+	 * @param string $behavior Expected choice in effect.
+	 * @param int    $count Expected number of rates.
+	 */
+	public function test_rest_zero_class_cost( string $saved, string $sent, string $stored, string $behavior, int $count ): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class', null, $saved );
+		$package['contents'] = array( $package['contents'][1] );
+		$key                 = 'class_cost_' . $classes[1]->term_id;
+		$controller          = new WC_REST_Shipping_Zone_Methods_Controller();
+		$request             = new WP_REST_Request( 'PUT' );
+		$request->set_param( 'settings', array( $key => $sent ) );
+		$controller->update_fields( 1, $this->sut, $request );
+
+		$this->assertSame( $stored, $controller->get_settings( $this->sut )[ $key ]['value'], 'The response must report the cost that was stored.' );
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+		$this->assertSame( $behavior, $this->sut->get_option( 'class_cost_behavior_' . $classes[1]->term_id ) );
+		$this->sut->calculate_shipping( $package );
+		$this->assertCount( $count, $this->sut->rates );
+	}
+
+	/**
+	 * @testdox The v4 service and schema report the stored class cost and the choices in effect.
+	 */
+	public function test_v4_reports_stored_class_settings(): void {
+		list( , $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class', null, '7' );
+		$key = 'class_cost_' . $classes[1]->term_id;
+
+		$method = ( new ShippingZoneMethodService() )->update_shipping_method_settings( $this->sut, array( $key => '0' ) );
+
+		$this->assertSame( '', get_option( $this->sut->get_instance_option_key() )[ $key ], 'A new zero must be stored as a blank cost.' );
+		$request = new WP_REST_Request( 'GET' );
+		$request->set_param( 'zone_id', 0 );
+		$settings = ( new ShippingMethodSchema() )->get_item_response( $method, $request )['settings'];
+		$this->assertSame( '', $settings[ $key ], 'The response must not echo the zero that was replaced.' );
+		$this->assertSame( 'add', $settings[ 'class_cost_behavior_' . $classes[0]->term_id ] );
+		$this->assertSame( 'none', $settings[ 'class_cost_behavior_' . $classes[1]->term_id ] );
+		$this->assertSame( 'none', $settings['no_class_cost_behavior'] );
+	}
+
+	/**
+	 * @testdox A v4 zone response reports the class choices in effect for its flat rates.
+	 */
+	public function test_v4_zone_reports_class_behaviors(): void {
+		list( , $classes ) = $this->create_shipping_class_package();
+		$zone              = new WC_Shipping_Zone();
+		$zone->set_zone_name( 'Class behaviors' );
+		$zone->save();
+		$instance_id = $zone->add_shipping_method( 'flat_rate' );
+		update_option(
+			'woocommerce_flat_rate_' . $instance_id . '_settings',
+			array(
+				'cost'                               => '5',
+				'class_cost_' . $classes[0]->term_id => '10',
+				'class_cost_' . $classes[1]->term_id => '',
+			)
+		);
+
+		$response = ( new ShippingZoneSchema() )->get_item_response( $zone, new WP_REST_Request( 'GET' ) );
+		$settings = $response['methods'][0]['settings'];
+
+		$this->assertSame( $instance_id, $response['methods'][0]['instance_id'] );
+		$this->assertSame( '10', $settings[ 'class_cost_' . $classes[0]->term_id ] );
+		$this->assertSame( 'add', $settings[ 'class_cost_behavior_' . $classes[0]->term_id ] );
+		$this->assertSame( 'none', $settings[ 'class_cost_behavior_' . $classes[1]->term_id ] );
+		$this->assertSame( 'none', $settings['no_class_cost_behavior'] );
+	}
+
+	/**
+	 * @testdox Class settings, including the one for unclassified products, apply only while shipping classes exist.
+	 */
+	public function test_class_settings_need_a_shipping_class(): void {
+		update_option(
+			'woocommerce_flat_rate_1_settings',
+			array(
+				'cost'                   => '5',
+				'no_class_cost'          => '7',
+				'no_class_cost_behavior' => 'unavailable',
+			)
+		);
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+
+		$this->sut->calculate_shipping(
+			array(
+				'contents'      => array(
+					array(
+						'data'       => new WC_Product_Simple(),
+						'quantity'   => 1,
+						'line_total' => 20,
+					),
+				),
+				'contents_cost' => 20,
+			)
+		);
+
+		$this->assertSame( '5', current( $this->sut->rates )->get_cost() );
+	}
+
+	/**
+	 * @testdox Setting a new zero must not reactivate an older slug-based price.
+	 */
+	public function test_new_zero_replaces_legacy_slug_cost(): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class', null, '10' );
+		update_option( 'woocommerce_flat_rate_settings', array( 'class_cost_' . $classes[1]->slug => '7' ) );
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+
+		$this->sut->instance_settings[ 'class_cost_' . $classes[1]->term_id ] = '0';
+		$this->save_current_method_settings();
+
+		$this->sut           = new WC_Shipping_Flat_Rate( 1 );
+		$package['contents'] = array( $package['contents'][1] );
+		$this->sut->calculate_shipping( $package );
+		$this->assertCount( 0, $this->sut->rates );
+	}
+
+	/**
+	 * @testdox REST reports a stored blank cost even when its choice comes from a legacy slug cost.
+	 */
+	public function test_rest_reports_stored_blank_over_legacy_slug_cost(): void {
+		list( , $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class' );
+		update_option( 'woocommerce_flat_rate_settings', array( 'class_cost_' . $classes[1]->slug => '7' ) );
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+		$id        = $classes[1]->term_id;
+
+		$settings = ( new WC_REST_Shipping_Zone_Methods_Controller() )->get_settings( $this->sut );
+
+		$this->assertSame( 'add', $settings[ 'class_cost_behavior_' . $id ]['value'] );
+		$this->assertSame( '', $settings[ 'class_cost_' . $id ]['value'], 'The response must report the stored cost, not the legacy fallback.' );
+	}
+
+	/**
+	 * @testdox The reported choice follows a filter that blanks a cost falling back to a legacy slug cost.
+	 */
+	public function test_class_behavior_follows_filtered_legacy_cost(): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class' );
+		update_option( 'woocommerce_flat_rate_settings', array( 'class_cost_' . $classes[1]->slug => '7' ) );
+		$cost_key = 'class_cost_' . $classes[1]->term_id;
+		add_filter(
+			'woocommerce_shipping_flat_rate_instance_option',
+			static function ( $value, $key ) use ( $cost_key ) {
+				return $key === $cost_key ? '' : $value;
+			},
+			10,
+			2
+		);
+		$this->sut           = new WC_Shipping_Flat_Rate( 1 );
+		$package['contents'] = array( $package['contents'][1] );
+
+		$settings = ( new WC_REST_Shipping_Zone_Methods_Controller() )->get_settings( $this->sut );
+		$this->sut->calculate_shipping( $package );
+
+		$this->assertSame( 'none', $settings[ 'class_cost_behavior_' . $classes[1]->term_id ]['value'] );
+		$this->assertSame( '', $settings[ $cost_key ]['value'] );
+		$this->assertCount( 0, $this->sut->rates, 'Calculation must agree with the reported choice.' );
+	}
+
+	/**
+	 * @testdox Legacy slug costs remain active when the newer term-id cost is blank.
+	 */
+	public function test_class_behavior_preserves_legacy_slug_cost(): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class' );
+		update_option( 'woocommerce_flat_rate_settings', array( 'class_cost_' . $classes[1]->slug => '7' ) );
+		$this->sut           = new WC_Shipping_Flat_Rate( 1 );
+		$package['contents'] = array( $package['contents'][1] );
+
+		$this->sut->calculate_shipping( $package );
+		$this->assertCount( 1, $this->sut->rates );
+		$this->assertSame( '7', current( $this->sut->rates )->get_cost() );
+		$this->save_current_method_settings();
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+		$this->sut->calculate_shipping( $package );
+		$this->assertSame( '7', current( $this->sut->rates )->get_cost() );
+	}
+
+	/**
+	 * @testdox Unset class behavior preserves filtered costs before and after saving settings.
+	 *
+	 * @testWith [false, false]
+	 *           [true, false]
+	 *           [false, true]
+	 *           [true, true]
+	 * @param bool $unclassified Whether the product has no shipping class.
+	 * @param bool $disabled Whether the merchant explicitly disabled its class cost.
+	 */
+	public function test_class_behavior_preserves_filtered_cost( bool $unclassified, bool $disabled ): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class' );
+		$cost_key     = $unclassified ? 'no_class_cost' : 'class_cost_' . $classes[1]->term_id;
+		$behavior_key = $unclassified ? 'no_class_cost_behavior' : 'class_cost_behavior_' . $classes[1]->term_id;
+		if ( $unclassified ) {
+			$package['contents'][1]['data']->set_shipping_class_id( 0 );
+		}
+		$package['contents'] = array( $package['contents'][1] );
+		if ( $disabled ) {
+			$this->sut->instance_settings[ $behavior_key ] = 'none';
+		}
+		add_filter(
+			'woocommerce_shipping_flat_rate_instance_option',
+			static function ( $value, $key ) use ( $cost_key ) {
+				return $cost_key === $key ? '7' : $value;
+			},
+			10,
+			2
+		);
+
+		$this->assertSame( $disabled ? 'none' : 'add', $this->sut->get_option( $behavior_key ) );
+		$this->sut->calculate_shipping( $package );
+		$this->assertCount( $disabled ? 0 : 1, $this->sut->rates );
+		if ( ! $disabled ) {
+			$this->assertSame( '7', current( $this->sut->rates )->get_cost() );
+		}
+		$this->save_current_method_settings();
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
+		$this->sut->calculate_shipping( $package );
+		$this->assertCount( $disabled ? 0 : 1, $this->sut->rates );
+	}
+
+	/**
+	 * @testdox An explicit restriction also suppresses additional rates from the flat-rate action.
+	 */
+	public function test_restriction_skips_additional_rates_action(): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '', 'class', 'unavailable' );
+		$called = false;
+		add_action(
+			'woocommerce_flat_rate_shipping_add_rate',
+			static function () use ( &$called ) {
+				$called = true;
+			}
+		);
+
+		$this->sut->calculate_shipping( $package );
+		$this->assertFalse( $called, 'An extension must not add another rate for an explicitly excluded method.' );
+
+		$this->sut->instance_settings[ 'class_cost_behavior_' . $classes[1]->term_id ] = 'add';
+		$this->sut->calculate_shipping( $package );
+		$this->assertTrue( $called, 'The existing action must still run for an unrestricted method.' );
+	}
+
+	/**
+	 * @testdox Invalid class behaviors fall back to the existing cost calculation.
+	 *
+	 * @testWith ["invalid"]
+	 *           [null]
+	 *           [["unavailable"]]
+	 * @param mixed $behavior Submitted setting value.
+	 */
+	public function test_invalid_class_behavior_keeps_legacy_calculation( $behavior ): void {
+		list( $package, $classes ) = $this->create_shipping_class_package();
+		$this->configure_class_costs( $classes, '5', 'class', null, '3 * [qty]' );
+		$key                                  = 'class_cost_behavior_' . $classes[1]->term_id;
+		$this->sut->instance_settings[ $key ] = $this->sut->get_field_value(
+			$key,
+			$this->sut->get_instance_form_fields()[ $key ],
+			array( $this->sut->get_field_key( $key ) => $behavior )
+		);
+
+		$this->sut->calculate_shipping( $package );
+		$this->assertSame( '18', current( $this->sut->rates )->get_cost() );
+	}
+
+	/**
+	 * Save the values currently shown by the Settings API.
+	 */
+	private function save_current_method_settings(): void {
+		$post_data = array();
+		foreach ( $this->sut->get_instance_form_fields() as $key => $field ) {
+			if ( 'title' !== $field['type'] ) {
+				$post_data[ $this->sut->get_field_key( $key ) ] = $this->sut->get_option( $key );
+			}
+		}
+		$this->sut->set_post_data( $post_data );
+		$request                 = $_REQUEST; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Preserve the request around this settings test.
+		$_REQUEST['instance_id'] = 1;
+		try {
+			$this->sut->process_admin_options();
+		} finally {
+			$_REQUEST = $request;
+		}
+	}
+
+	/**
+	 * Create two physical products in distinct shipping classes.
+	 *
+	 * @return array Package and class terms.
+	 */
+	private function create_shipping_class_package(): array {
+		$classes = array();
+		$items   = array();
+		foreach ( array( 'local', 'regional' ) as $name ) {
+			$term = wp_insert_term( $name, 'product_shipping_class' );
+			if ( is_wp_error( $term ) ) {
+				throw new RuntimeException( esc_html( $term->get_error_message() ) );
+			}
+			$classes[] = get_term( $term['term_id'], 'product_shipping_class' );
+			$product   = new WC_Product_Simple();
+			$product->set_shipping_class_id( $term['term_id'] );
+			$items[] = array(
+				'data'       => $product,
+				'quantity'   => 1,
+				'line_total' => 20,
+			);
+		}
+		add_filter(
+			'woocommerce_get_shipping_classes',
+			static function () use ( $classes ) {
+				return $classes;
+			}
+		);
+
+		return array(
+			array(
+				'contents'      => $items,
+				'contents_cost' => 40,
+			),
+			$classes,
+		);
+	}
+
+	/**
+	 * Configure an instance with a priced first class and a configurable second class.
+	 *
+	 * @param array       $classes Shipping class terms.
+	 * @param string      $base Base cost.
+	 * @param string      $type Calculation type.
+	 * @param string|null $behavior Optional second-class behavior.
+	 * @param string      $cost Second-class cost.
+	 */
+	private function configure_class_costs( array $classes, string $base, string $type, ?string $behavior = null, string $cost = '' ): void {
+		$settings = array(
+			'cost'                               => $base,
+			'type'                               => $type,
+			'class_cost_' . $classes[0]->term_id => '10',
+			'class_cost_' . $classes[1]->term_id => $cost,
+		);
+		if ( null !== $behavior ) {
+			$settings[ 'class_cost_behavior_' . $classes[1]->term_id ] = $behavior;
+		}
+		update_option( 'woocommerce_flat_rate_1_settings', $settings );
+		$this->sut = new WC_Shipping_Flat_Rate( 1 );
 	}
 }
