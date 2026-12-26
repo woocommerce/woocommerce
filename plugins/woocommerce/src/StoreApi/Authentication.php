@@ -11,11 +11,26 @@ use Automattic\WooCommerce\Utilities\FeaturesUtil;
  */
 class Authentication {
 	/**
+	 * Whether apply_rate_limiting() sends RateLimit headers.
+	 *
+	 * @var bool
+	 */
+	private $send_rate_limit_headers = true;
+
+	/**
+	 * Whether apply_rate_limiting() may use the cached counter instead of reading it from the database.
+	 *
+	 * @var bool
+	 */
+	private $use_cached_rate_limit = true;
+
+	/**
 	 * Hook into WP lifecycle events. This is hooked by the StoreAPI class on `rest_api_init`.
 	 */
 	public function init() {
 		// Core's /batch/v1 also reaches Store API routes, so this runs for every REST request.
 		add_filter( 'rest_request_before_callbacks', array( $this, 'sanitize_batch_request' ), 10, 3 );
+		add_filter( 'rest_request_before_callbacks', array( $this, 'rate_limit_checkout_request' ), 10, 3 );
 
 		// UCP routes get rate limiting only: the other filters below assume a browser client with a nonce.
 		if ( 0 === stripos( $GLOBALS['wp']->query_vars['rest_route'] ?? '', '/wc/ucp/' ) ) {
@@ -267,7 +282,7 @@ class Authentication {
 		$route = $GLOBALS['wp']->query_vars['rest_route'] ?? '';
 
 		// Of the UCP checkout routes only complete places an order, so only it is matched.
-		$is_checkout = ( $this->is_request_to_store_api() && preg_match( '#/wc/store(?:/v\d+)?/checkout#i', $route ) )
+		$is_checkout = $this->is_store_api_checkout_route( $route )
 			|| preg_match( '#^/wc/ucp/v\d+/checkout-sessions/[^/]+/complete/?$#i', $route );
 
 		if (
@@ -275,20 +290,94 @@ class Authentication {
 			&& $is_checkout
 			&& $this->is_only_post_request()
 		) {
-			add_filter(
-				'woocommerce_store_api_rate_limit_options',
-				function ( $options ) {
-					$options['enabled'] = true;
-					$options['limit']   = 3;
-					$options['seconds'] = 60;
-					return $options;
-				},
-				1,
-				1
-			);
+			add_filter( 'woocommerce_store_api_rate_limit_options', array( $this, 'get_checkout_rate_limit_options' ), 1, 1 );
 		}
 		return $result;
 	}
+
+	/**
+	 * Set the rate limit options used for requests that place an order.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 * @param array|mixed $options Rate limit options.
+	 * @return array
+	 */
+	public function get_checkout_rate_limit_options( $options ) {
+		$options            = is_array( $options ) ? $options : array();
+		$options['enabled'] = true;
+		$options['limit']   = 3;
+		$options['seconds'] = 60;
+
+		return $options;
+	}
+
+	/**
+	 * Apply the checkout rate limit to a checkout request that opt_in_checkout_endpoint() did not see.
+	 *
+	 * That method reads the requested URL, which for a batch is the batch route, so checkout requests inside a batch
+	 * were never counted. Each one now counts against the same limit as a checkout request sent on its own.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 * @param mixed            $result  Response to replace the requested version with.
+	 * @param array            $handler Route handler used for the request.
+	 * @param \WP_REST_Request $request Request used to generate the response.
+	 * @phpstan-param mixed            $handler
+	 * @phpstan-param mixed            $request
+	 * @return mixed
+	 */
+	public function rate_limit_checkout_request( $result, $handler, $request ) {
+		$options_callback = array( $this, 'get_checkout_rate_limit_options' );
+
+		if (
+			! $request instanceof \WP_REST_Request
+			|| 'POST' !== $request->get_method()
+			|| ! $this->is_request_to_store_api()
+			|| ! $this->is_store_api_checkout_route( $request->get_route() )
+			|| ! FeaturesUtil::feature_is_enabled( 'rate_limit_checkout' )
+			|| current_user_can( 'edit_posts' )
+			// Already on means opt_in_checkout_endpoint() matched the URL, so the request was already counted.
+			|| $this->is_checkout_rate_limit_on()
+		) {
+			return $result;
+		}
+
+		add_filter( 'woocommerce_store_api_rate_limit_options', $options_callback, 1, 1 );
+		// Inside a batch the headers would land on the batch response, so send them only when the URL is the checkout route.
+		$this->send_rate_limit_headers = $this->is_store_api_checkout_route( $GLOBALS['wp']->query_vars['rest_route'] ?? '' );
+		// Other requests may have used the limit since this process cached the counter, for example during a slow batch.
+		$this->use_cached_rate_limit = false;
+		try {
+			return $this->apply_rate_limiting( $result );
+		} finally {
+			$this->send_rate_limit_headers = true;
+			$this->use_cached_rate_limit   = true;
+			remove_filter( 'woocommerce_store_api_rate_limit_options', $options_callback, 1 );
+		}
+	}
+
+	/**
+	 * Check if a REST route is a Store API checkout route.
+	 *
+	 * @param string|mixed $route REST route.
+	 * @return bool
+	 */
+	private function is_store_api_checkout_route( $route ): bool {
+		return is_string( $route ) && 0 === stripos( $route, '/wc/store/' ) && 1 === preg_match( '#/wc/store(?:/v\d+)?/checkout#i', $route );
+	}
+
+	/**
+	 * Check if the checkout rate limit options are applied to the request being rate limited.
+	 *
+	 * @return bool
+	 */
+	private function is_checkout_rate_limit_on(): bool {
+		return false !== has_filter( 'woocommerce_store_api_rate_limit_options', array( $this, 'get_checkout_rate_limit_options' ) );
+	}
+
 	/**
 	 * Applies Rate Limiting to the request, and passes through any errors from other authentication methods used before this one.
 	 *
@@ -299,16 +388,26 @@ class Authentication {
 		$rate_limiting_options = RateLimits::get_options();
 
 		if ( $rate_limiting_options->enabled ) {
-			$action_id = 'store_api_request_' . self::get_rate_limiting_id( $rate_limiting_options->proxy_support );
+			// The checkout limit has its own counter. In a shared one, whichever limit started the window would apply to both.
+			$action_id  = $this->is_checkout_rate_limit_on() ? 'store_api_checkout_' : 'store_api_request_';
+			$action_id .= self::get_rate_limiting_id( $rate_limiting_options->proxy_support );
+
+			if ( ! $this->use_cached_rate_limit ) {
+				RateLimits::delete_cached( $action_id );
+			}
 
 			$retry  = RateLimits::is_exceeded_retry_after( $action_id );
 			$server = rest_get_server();
-			$server->send_header( 'RateLimit-Limit', $rate_limiting_options->limit );
+			if ( $this->send_rate_limit_headers ) {
+				$server->send_header( 'RateLimit-Limit', $rate_limiting_options->limit );
+			}
 
 			if ( false !== $retry ) {
-				$server->send_header( 'RateLimit-Remaining', 0 );
-				$server->send_header( 'RateLimit-Retry-After', $retry );
-				$server->send_header( 'RateLimit-Reset', time() + $retry );
+				if ( $this->send_rate_limit_headers ) {
+					$server->send_header( 'RateLimit-Remaining', 0 );
+					$server->send_header( 'RateLimit-Retry-After', $retry );
+					$server->send_header( 'RateLimit-Reset', time() + $retry );
+				}
 
 				/**
 				 * Fires when the rate limit is exceeded.
@@ -336,8 +435,10 @@ class Authentication {
 			}
 
 			$rate_limit = RateLimits::update_rate_limit( $action_id );
-			$server->send_header( 'RateLimit-Remaining', $rate_limit->remaining );
-			$server->send_header( 'RateLimit-Reset', $rate_limit->reset );
+			if ( $this->send_rate_limit_headers ) {
+				$server->send_header( 'RateLimit-Remaining', $rate_limit->remaining );
+				$server->send_header( 'RateLimit-Reset', $rate_limit->reset );
+			}
 		}
 
 		return $result;

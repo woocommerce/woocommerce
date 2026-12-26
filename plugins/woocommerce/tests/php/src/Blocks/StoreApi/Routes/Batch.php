@@ -5,6 +5,8 @@
 
 namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Routes;
 
+use Automattic\WooCommerce\StoreApi\Authentication;
+use Automattic\WooCommerce\StoreApi\StoreApi;
 use Automattic\WooCommerce\Tests\Blocks\StoreApi\Routes\ControllerTestCase;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 
@@ -526,5 +528,232 @@ class Batch extends ControllerTestCase {
 
 		$this->assertSame( 207, $response->get_status() );
 		$this->assertSame( 200, $response->get_data()['responses'][0]['status'] );
+	}
+
+	/**
+	 * @testdox Should apply the checkout rate limit to each request in a batch that places an order, and across batches.
+	 * @testWith ["/wc/store/v1/checkout"]
+	 *           ["/wc/store/v1/Checkout"]
+	 *           ["/wc/store/v1/checkout/123"]
+	 *
+	 * @param string $path Path of the sub-requests.
+	 */
+	public function test_batch_checkout_requests_are_rate_limited( string $path ): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+
+		$first_batch  = $this->get_batched_statuses( 'POST', $path, 5 );
+		$second_batch = $this->get_batched_statuses( 'POST', $path, 2 );
+
+		$this->assertNotContains( 429, array_slice( $first_batch, 0, 3 ), 'The first three checkout requests should be allowed.' );
+		$this->assertSame( array( 429, 429 ), array_slice( $first_batch, 3 ), 'Checkout requests over the limit should be refused.' );
+		$this->assertSame( array( 429, 429 ), $second_batch, 'A later batch should share the same limit.' );
+	}
+
+	/**
+	 * @testdox Should refuse a batched checkout request when another process used up the limit while the batch was running.
+	 */
+	public function test_batch_checkout_requests_count_checkouts_from_other_processes(): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+		$updated_rows = array();
+		add_filter(
+			'rest_request_after_callbacks',
+			function ( $response, $handler, $request ) use ( &$updated_rows ) {
+				global $wpdb;
+
+				// Write the row directly, as another process would, so the counter cached by this process stays the same.
+				if ( '/wc/store/v1/checkout' === $request->get_route() && ! $updated_rows ) {
+					$updated_rows[] = $wpdb->query( "UPDATE {$wpdb->prefix}wc_rate_limits SET rate_limit_remaining = 0 WHERE rate_limit_key LIKE 'store\\_api\\_checkout\\_%'" );
+				}
+
+				return $response;
+			},
+			10,
+			3
+		);
+
+		$statuses = $this->get_batched_statuses( 'POST', '/wc/store/v1/checkout', 2 );
+
+		$this->assertSame( array( 1 ), $updated_rows, 'The first checkout request should have stored one counter.' );
+		$this->assertNotSame( 429, $statuses[0], 'The first checkout request should be allowed.' );
+		$this->assertSame( 429, $statuses[1], 'The next checkout request should use the counter from the database.' );
+	}
+
+	/**
+	 * @testdox Should not rate limit batched requests when the checkout limit does not apply.
+	 * @testWith ["no", "POST", "/wc/store/v1/checkout", false]
+	 *           ["yes", "PUT", "/wc/store/v1/checkout", false]
+	 *           ["yes", "POST", "/wc/store/v1/checkout", true]
+	 *           ["yes", "POST", "/wc/store/v1/cart/add-item", false]
+	 *
+	 * @param string $feature_enabled Value of the checkout rate limit feature option.
+	 * @param string $method          Method of the sub-requests.
+	 * @param string $path            Path of the sub-requests.
+	 * @param bool   $as_admin        Whether the requests are sent by an administrator.
+	 */
+	public function test_batch_requests_are_not_rate_limited( string $feature_enabled, string $method, string $path, bool $as_admin ): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', $feature_enabled );
+		if ( $as_admin ) {
+			wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		}
+
+		$this->assertNotContains( 429, $this->get_batched_statuses( $method, $path, 5 ) );
+	}
+
+	/**
+	 * @testdox Should keep the checkout limit for batched checkout requests when the general rate limit is also on.
+	 */
+	public function test_batch_checkout_requests_are_rate_limited_with_general_limit_on(): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+		add_filter(
+			'woocommerce_store_api_rate_limit_options',
+			function ( $options ) {
+				return array_merge( (array) $options, array( 'enabled' => true ) );
+			}
+		);
+
+		// The batch request itself is counted against the general limit before its sub-requests run.
+		StoreApi::container()->get( Authentication::class )->check_authentication( null );
+		$statuses = $this->get_batched_statuses( 'POST', '/wc/store/v1/checkout', 5 );
+
+		$this->assertNotContains( 429, array_slice( $statuses, 0, 3 ), 'The first three checkout requests should be allowed.' );
+		$this->assertSame( array( 429, 429 ), array_slice( $statuses, 3 ), 'Checkout requests over the limit should be refused.' );
+	}
+
+	/**
+	 * @testdox Should not send the checkout rate limit headers on the batch response.
+	 */
+	public function test_batch_checkout_requests_do_not_send_rate_limit_headers(): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+
+		$statuses = $this->get_batched_statuses( 'POST', '/wc/store/v1/checkout', 5 );
+
+		$this->assertSame( array( 429, 429 ), array_slice( $statuses, 3 ), 'Checkout requests over the limit should be refused.' );
+		/** @var \Spy_REST_Server $server */
+		$server             = rest_get_server();
+		$rate_limit_headers = array();
+		foreach ( array_keys( $server->sent_headers ) as $name ) {
+			if ( 0 === stripos( $name, 'RateLimit-' ) ) {
+				$rate_limit_headers[] = $name;
+			}
+		}
+		$this->assertSame( array(), $rate_limit_headers, 'The batch response should not send rate limit headers, but sent: ' . implode( ', ', $rate_limit_headers ) );
+	}
+
+	/**
+	 * @testdox Should count a checkout request sent to the checkout URL once, when it is authenticated and when it is dispatched.
+	 */
+	public function test_direct_checkout_request_is_not_rate_limited_twice(): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+
+		$statuses = $this->get_direct_checkout_statuses( 'POST', 5, true );
+
+		$this->assertNotContains( 429, array_slice( $statuses, 0, 3 ), 'The first three checkout requests should be allowed.' );
+		$this->assertSame( array( 429, 429 ), array_slice( $statuses, 3 ), 'Checkout requests over the limit should be refused.' );
+	}
+
+	/**
+	 * @testdox Should rate limit a checkout request that is sent with another method and changed to POST by a method override.
+	 */
+	public function test_checkout_request_with_method_override_is_rate_limited(): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+
+		$statuses = $this->get_direct_checkout_statuses( 'GET', 5 );
+
+		$this->assertNotContains( 429, array_slice( $statuses, 0, 3 ), 'The first three checkout requests should be allowed.' );
+		$this->assertSame( array( 429, 429 ), array_slice( $statuses, 3 ), 'Checkout requests over the limit should be refused.' );
+		/** @var \Spy_REST_Server $server */
+		$server = rest_get_server();
+		$this->assertSame( 3, $server->sent_headers['RateLimit-Limit'] ?? null, 'A checkout request sent to the checkout URL should get the rate limit headers.' );
+	}
+
+	/**
+	 * @testdox Should not rate limit a checkout request that PHP code dispatches outside a Store API request.
+	 */
+	public function test_internal_checkout_request_is_not_rate_limited(): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+
+		$this->assertNotContains( 429, $this->get_checkout_statuses( 5 ) );
+	}
+
+	/**
+	 * Dispatch checkout requests as a request to the checkout URL would, and return the status of each one.
+	 *
+	 * @param string $sent_method   Method the client sent. The dispatched requests are always POST.
+	 * @param int    $count         Number of checkout requests.
+	 * @param bool   $authenticate  Whether to run the authentication check, which applies the rate limit, before each dispatch.
+	 * @return int[]
+	 */
+	private function get_direct_checkout_statuses( string $sent_method, int $count, bool $authenticate = false ): array {
+		$original_server                         = $_SERVER;
+		$GLOBALS['wp']->query_vars['rest_route'] = '/wc/store/v1/checkout';
+		$_SERVER['REQUEST_METHOD']               = $sent_method;
+
+		try {
+			$authentication = StoreApi::container()->get( Authentication::class );
+			$authentication->opt_in_checkout_endpoint( null );
+
+			if ( ! $authenticate ) {
+				return $this->get_checkout_statuses( $count );
+			}
+
+			$statuses = array();
+			for ( $i = 0; $i < $count; $i++ ) {
+				$result     = $authentication->check_authentication( null );
+				$statuses[] = is_wp_error( $result ) ? $result->get_error_data()['status'] : $this->get_checkout_statuses( 1 )[0];
+			}
+
+			return $statuses;
+		} finally {
+			unset( $GLOBALS['wp']->query_vars['rest_route'] );
+			$_SERVER = $original_server;
+		}
+	}
+
+	/**
+	 * Dispatch checkout requests one by one and return the status of each one.
+	 *
+	 * @param int $count Number of checkout requests.
+	 * @return int[]
+	 */
+	private function get_checkout_statuses( int $count ): array {
+		$statuses = array();
+		for ( $i = 0; $i < $count; $i++ ) {
+			$statuses[] = rest_get_server()->dispatch( new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' ) )->get_status();
+		}
+
+		return $statuses;
+	}
+
+	/**
+	 * Send a batch of identical requests, as a request to the batch URL would, and return the status of each one.
+	 *
+	 * @param string $method Method of the sub-requests.
+	 * @param string $path   Path of the sub-requests.
+	 * @param int    $count  Number of sub-requests.
+	 * @return int[]
+	 */
+	private function get_batched_statuses( string $method, string $path, int $count ): array {
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/batch' );
+		$request->set_body_params(
+			array(
+				'requests' => array_fill(
+					0,
+					$count,
+					array(
+						'method' => $method,
+						'path'   => $path,
+					)
+				),
+			)
+		);
+
+		$GLOBALS['wp']->query_vars['rest_route'] = '/wc/store/v1/batch';
+		try {
+			$response = rest_get_server()->dispatch( $request );
+		} finally {
+			unset( $GLOBALS['wp']->query_vars['rest_route'] );
+		}
+
+		return array_column( $response->get_data()['responses'], 'status' );
 	}
 }

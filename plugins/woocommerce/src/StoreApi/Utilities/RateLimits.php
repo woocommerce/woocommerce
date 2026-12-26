@@ -181,6 +181,19 @@ class RateLimits extends WC_Rate_Limiter {
 	}
 
 	/**
+	 * Delete a cached rate limit, so that the next check reads the database.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 * @param string $action_id Identifier of the action.
+	 * @return bool
+	 */
+	public static function delete_cached( string $action_id ): bool {
+		return wp_cache_delete( self::get_cache_key( $action_id ), self::CACHE_GROUP );
+	}
+
+	/**
 	 * Cache a rate limit.
 	 *
 	 * @param string $action_id Identifier of the action.

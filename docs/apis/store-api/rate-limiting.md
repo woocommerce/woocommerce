@@ -23,6 +23,8 @@ You can enable rate limiting for Checkout place order and `POST /checkout` endpo
 
 When enabled via the UI, the rate limiting will only be applied to the `POST /checkout` and Place Order flow for Checkout block. The limit will be a maximum of 3 requests per 60 seconds.
 
+The checkout limit has its own counter, separate from the general limit described below, so both can be enabled at the same time. Checkout requests sent inside a `POST /batch` request are counted too, one by one.
+
 ## Limit information
 
 A default maximum of 25 requests can be made within a 10-second time frame. These can be changed through an [options filter](#rate-limiting-options-filter).
@@ -30,6 +32,8 @@ A default maximum of 25 requests can be made within a 10-second time frame. Thes
 ## Methods restricted by Rate Limiting
 
 Only `POST` requests are rate limited. Requests using the `X-HTTP-Method-Override` header (such as `PUT`, `PATCH` requests sent via `wp.apiFetch`) are excluded from rate limiting.
+
+When checkout rate limiting is enabled, a checkout request sent with another method and changed to `POST` with `?_method=POST` or the `X-HTTP-Method-Override` header is rate limited like a `POST` request.
 
 ## Rate Limiting options filter
 
@@ -43,8 +47,10 @@ add_filter( 'woocommerce_store_api_rate_limit_options', function() {
 		'limit' => 25, // limit of request per timeframe. Default: 25
 		'seconds' => 10, // timeframe in seconds. Default: 10
 	];
-} );
+}, 0 );
 ```
+
+The checkout limit is set on the same filter at priority `1`, so the example uses priority `0` to leave it in place. A callback that runs later should return the received `$options` with only its own changes merged in: any `enabled`, `limit` or `seconds` value it sets also replaces the checkout limit.
 
 ## Proxy standard support
 
@@ -80,6 +86,8 @@ Current limit information can be observed via custom response headers:
 * `RateLimit-Reset` _Unix timestamp of next time frame reset._
 * `RateLimit-Retry-After` _Seconds until requests are unblocked again. Only shown when the limit is reached._
 
+Checkout requests sent inside a `POST /batch` request do not add the checkout limit's headers to the batch response. The batch response carries only the general limit's headers, when that limit is enabled.
+
 ### Response headers example
 
 ```http
@@ -93,6 +101,7 @@ RateLimit-Retry-After: 28
 
 This uses a modified wc_rate_limit table with an additional remaining column for tracking the request count in any given request window.
 A custom action `woocommerce_store_api_rate_limit_exceeded` was implemented for extendability in tracking such abuses.
+For checkout requests the `$action_id` passed to it starts with `store_api_checkout_`. For other requests it starts with `store_api_request_`.
 
 ### Custom tracking usage example
 
