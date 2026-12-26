@@ -120,4 +120,24 @@ class ConflictException extends UnexpectedValueException implements HttpAwareExc
  */
 class InvalidStateException extends RuntimeException {}
 
+
+/**
+ * USE: When the block template an email is rendered with does not exist.
+ * API: 500 Server Error (not HTTP-aware)
+ */
+class TemplateNotFoundException extends RuntimeException {
+  /** @var string */
+  private $template_slug = '';
+
+  /** @return static */
+  public function withTemplateSlug(string $template_slug) {
+    $this->template_slug = $template_slug;
+    return $this;
+  }
+
+  public function getTemplateSlug(): string {
+    return $this->template_slug;
+  }
+}
+
 class NewsletterProcessingException extends Exception {}
