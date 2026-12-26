@@ -106,8 +106,9 @@ class Button extends Abstract_Block_Renderer {
 		$wrapper_styles = $this->get_wrapper_styles( $block_attributes, $rendering_context );
 		$link_styles    = $this->get_link_styles( $block_attributes, $rendering_context );
 
+		$has_width   = $block_attributes['width'] || ! empty( $block_attributes['style']['dimensions']['width'] );
 		$table_attrs = array(
-			'style' => 'width:' . ( $block_attributes['width'] ? '100%' : 'auto' ) . ';',
+			'style' => 'width:' . ( $has_width ? '100%' : 'auto' ) . ';',
 		);
 
 		$cell_attrs = array(
