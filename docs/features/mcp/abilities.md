@@ -100,6 +100,15 @@ The product term abilities accept categories, tags, brands, shipping classes and
 | `woocommerce/settings-query` | Reads settings in one group that have been opted into ability reads. | Read |
 | `woocommerce/settings-update` | Updates settings in one group that have been opted into ability writes. | Write |
 
+## Webhooks
+
+| Ability ID | What it does | Effect |
+| --- | --- | --- |
+| `woocommerce/webhooks-query` | Lists webhooks with their status and failed deliveries. | Read |
+| `woocommerce/webhook-create` | Creates a webhook that sends store data to an HTTPS URL. | Write |
+| `woocommerce/webhook-update` | Changes, pauses, or reactivates a webhook. | Write |
+| `woocommerce/webhook-delete` | Permanently deletes a webhook. | Write |
+
 ## System status and maintenance
 
 | Ability ID | What it does | Effect |
