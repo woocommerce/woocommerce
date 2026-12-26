@@ -17,6 +17,7 @@ use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Enums\TaxBasedOn;
 use Automattic\WooCommerce\Enums\TaxDisplayMode;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 use Automattic\WooCommerce\Internal\Customers\SearchService as CustomersSearchService;
 use Automattic\WooCommerce\Internal\Orders\PaymentInfo;
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
@@ -48,11 +49,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	private $shares_split_line_taxes = false;
 
 	/**
-	 * Item IDs to reprice during an admin edit. Null recalculates all costs, an empty array keeps them all.
+	 * Product details before the current admin edit, or null for a full cost recalculation.
 	 *
-	 * @var array<int, bool>|null
+	 * @var array|null
 	 */
-	private $cogs_items_to_recalculate = null;
+	protected $original_cost_inputs = null;
 
 	/**
 	 * Clone mode. A clone of an order keeps the meta IDs, so a cached copy does not insert its meta again.
@@ -253,7 +254,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function __clone() {
 		parent::__clone();
-		$this->cogs_items_to_recalculate = null;
+		$this->original_cost_inputs = null;
 
 		foreach ( $this->items as $group => $items ) {
 			foreach ( $items as $key => $item ) {
@@ -2915,13 +2916,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @internal
 	 */
 	public function calculate_totals_preserving_costs(): void {
-		$previous                        = $this->cogs_items_to_recalculate;
-		$this->cogs_items_to_recalculate = array();
+		$previous                   = $this->original_cost_inputs;
+		$this->original_cost_inputs = OrderItemCostInputs::capture_products( $this );
 
 		try {
 			$this->calculate_totals( false );
 		} finally {
-			$this->cogs_items_to_recalculate = $previous;
+			$this->original_cost_inputs = $previous;
 		}
 	}
 
@@ -2930,12 +2931,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 *
 	 * @since 11.5.0
 	 * @internal
-	 * @param int[] $added_item_ids      New product line IDs.
-	 * @param bool  $recalculate_coupons Whether to reapply coupons to the new lines.
+	 * @param array $original_cost_inputs Product details before the edit.
+	 * @param bool  $recalculate_coupons  Whether to reapply coupons to the new lines.
 	 */
-	public function recalculate_costs_after_item_edit( array $added_item_ids, bool $recalculate_coupons = false ): void {
-		$previous                        = $this->cogs_items_to_recalculate;
-		$this->cogs_items_to_recalculate = array_fill_keys( $added_item_ids, true );
+	public function recalculate_costs_after_item_edit( array $original_cost_inputs, bool $recalculate_coupons = false ): void {
+		$previous                   = $this->original_cost_inputs;
+		$this->original_cost_inputs = $original_cost_inputs;
 		try {
 			if ( $recalculate_coupons ) {
 				// Reapplying coupons already calculates and saves totals.
@@ -2945,7 +2946,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$this->save();
 			}
 		} finally {
-			$this->cogs_items_to_recalculate = $previous;
+			$this->original_cost_inputs = $previous;
 		}
 	}
 
@@ -3018,7 +3019,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->set_discount_tax( wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax ) );
 		$this->set_total( NumberUtil::round( $cart_total + $fees_total + (float) $this->get_shipping_total() + (float) $this->get_cart_tax() + (float) $this->get_shipping_tax(), $price_decimals ) );
 
-		if ( $this->has_cogs() && $this->cogs_is_enabled() && array() !== $this->cogs_items_to_recalculate ) {
+		if ( $this->has_cogs() && $this->cogs_is_enabled()
+			&& ( null === $this->original_cost_inputs || OrderItemCostInputs::capture_products( $this ) !== $this->original_cost_inputs ) ) {
 			$this->calculate_cogs_total_value();
 		}
 
@@ -3633,26 +3635,16 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$order_items = $this->get_items( $item_type );
 			foreach ( $order_items as $item ) {
 				if ( $item->has_cogs() ) {
-					$value += $this->get_item_cost_for_total( $item );
+					if ( null === $this->original_cost_inputs || ( $item instanceof WC_Order_Item_Product
+						&& OrderItemCostInputs::capture( $item, array() ) !== ( $this->original_cost_inputs[ $item->get_id() ] ?? null ) ) ) {
+						$item->calculate_cogs_value();
+					}
+					$value += $item->get_cogs_value();
 				}
 			}
 		}
 
 		return $value;
-	}
-
-	/**
-	 * Get the cost of a sale or refund line for the current calculation.
-	 *
-	 * @since 11.5.0
-	 * @param WC_Order_Item $item Order or refund item.
-	 * @return float
-	 */
-	protected function get_item_cost_for_total( $item ) {
-		if ( null === $this->cogs_items_to_recalculate || isset( $this->cogs_items_to_recalculate[ $item->get_id() ] ) ) {
-			$item->calculate_cogs_value();
-		}
-		return $item->get_cogs_value();
 	}
 
 	/**

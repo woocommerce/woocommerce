@@ -588,6 +588,7 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	 *
 	 * @testWith ["woocommerce_before_save_order_item", "3"]
 	 *           ["woocommerce_before_order_item_object_save", "5"]
+	 *           ["woocommerce_order_before_calculate_totals", "5"]
 	 *
 	 * @param string $hook     Extension hook.
 	 * @param string $quantity Submitted quantity.
@@ -605,7 +606,10 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$product->save();
 		add_action(
 			$hook,
-			static function ( $item ) use ( $hook, $item_id ) {
+			static function ( $item, $current_order = null ) use ( $hook, $item_id ) {
+				if ( 'woocommerce_order_before_calculate_totals' === $hook ) {
+					$item = $current_order->get_items()[ $item_id ];
+				}
 				if ( $item->get_id() !== $item_id ) {
 					return;
 				}
@@ -614,7 +618,9 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 				} else {
 					$item->set_quantity( 3 );
 				}
-			}
+			},
+			10,
+			2
 		);
 
 		wc_save_order_items(

@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\CostOfGoodsSold;
 
+use WC_Abstract_Order;
 use WC_Order_Item;
 use WC_Order_Item_Product;
 
@@ -13,6 +14,20 @@ use WC_Order_Item_Product;
  * @since 11.5.0
  */
 final class OrderItemCostInputs {
+
+	/**
+	 * Capture the product details by line ID before the editor or an extension adds or changes items.
+	 *
+	 * @param WC_Abstract_Order $order Order being edited.
+	 * @return array
+	 */
+	public static function capture_products( WC_Abstract_Order $order ): array {
+		$products = array();
+		foreach ( $order->get_items() as $id => $item ) {
+			$products[ $id ] = self::capture( $item, array() );
+		}
+		return $products;
+	}
 	/**
 	 * Capture the product details and submitted custom fields before or after save hooks run.
 	 *

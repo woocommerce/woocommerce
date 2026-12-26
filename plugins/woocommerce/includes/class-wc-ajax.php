@@ -12,6 +12,7 @@ use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 use Automattic\WooCommerce\Internal\ProductAttributes\VisualAttributeTermMeta;
 use Automattic\WooCommerce\Internal\Orders\CouponsController;
 use Automattic\WooCommerce\Internal\Orders\TaxesController;
@@ -1289,6 +1290,7 @@ class WC_AJAX {
 	 * @throws Exception When unable to add item.
 	 */
 	private static function maybe_add_order_item( $order_id, $items, $items_to_add, $tax_location = array() ) {
+		$adding_items = true;
 		try {
 			$order = wc_get_order( $order_id );
 
@@ -1307,8 +1309,12 @@ class WC_AJAX {
 			}
 
 			// Add items to order.
-			$order_notes = array();
-			$added_items = array();
+			$order_notes    = array();
+			$added_items    = array();
+			$original_costs = null;
+			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
+				$original_costs = OrderItemCostInputs::capture_products( $order );
+			}
 
 			foreach ( $items_to_add as $item ) {
 				if ( ! isset( $item['id'], $item['qty'] ) || empty( $item['id'] ) ) {
@@ -1367,8 +1373,8 @@ class WC_AJAX {
 
 			$order = wc_get_order( $order_id );
 
-			$keep_costs = ! empty( $added_items ) && $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED )
-				&& $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' );
+			$keep_costs   = null !== $original_costs && ! empty( $added_items ) && $order instanceof WC_Order;
+			$adding_items = false;
 
 			// Coupons already on the order were applied before these items existed, so apply them again to include the new items.
 			if ( ! empty( $added_items ) && $order instanceof WC_Order && $order->get_items( 'coupon' ) ) {
@@ -1388,7 +1394,7 @@ class WC_AJAX {
 				}
 
 				if ( $keep_costs ) {
-					$order->recalculate_costs_after_item_edit( array_keys( $added_items ), true );
+					$order->recalculate_costs_after_item_edit( $original_costs, true );
 				} else {
 					$order->recalculate_coupons();
 				}
@@ -1397,7 +1403,7 @@ class WC_AJAX {
 					remove_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX );
 				}
 			} elseif ( $keep_costs ) {
-				$order->recalculate_costs_after_item_edit( array_keys( $added_items ) );
+				$order->recalculate_costs_after_item_edit( $original_costs );
 			}
 
 			// Get HTML to return.
@@ -1420,8 +1426,14 @@ class WC_AJAX {
 				'notes_html' => $notes_html,
 			);
 		} catch ( Exception $e ) {
+			// Each product is saved immediately, even if a later product fails validation.
+			if ( isset( $original_costs ) && $adding_items && ! empty( $added_items ) ) {
+				$order = wc_get_order( $order_id );
+				if ( $order instanceof WC_Order ) {
+					$order->recalculate_costs_after_item_edit( $original_costs );
+				}
+			}
 			throw $e;
-			// Forward exception to caller.
 		}
 	}
 
@@ -3144,7 +3156,7 @@ class WC_AJAX {
 		foreach ( array_keys( $affected_orders ) as $order_id ) {
 			$order = wc_get_order( $order_id );
 			if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() ) {
-				$order->recalculate_costs_after_item_edit( array() );
+				$order->recalculate_costs_after_item_edit( OrderItemCostInputs::capture_products( $order ) );
 			}
 		}
 		wp_die();

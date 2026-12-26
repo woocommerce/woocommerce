@@ -27,8 +27,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testWith ["add", 50]
 	 *           ["add_with_coupon", 50]
 	 *           ["add_with_edits", 50]
+	 *           ["add_bundle", 60]
+	 *           ["add_partial_batch", 50]
 	 *           ["delete_refund", 40]
-	 *           ["delete_one_refund", 32]
+	 *           ["delete_one_refund", 40]
 	 *
 	 * @param string $action   Order editor action.
 	 * @param float  $expected Expected order cost.
@@ -43,7 +45,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$item_id = $order->add_product( $product, 5 );
 		$order->calculate_totals();
 
-		if ( 'add' === $action || 'add_with_coupon' === $action || 'add_with_edits' === $action ) {
+		if ( 0 === strpos( $action, 'add' ) ) {
 			if ( 'add_with_coupon' === $action ) {
 				WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
 				$order->apply_coupon( 'discount' );
@@ -61,6 +63,22 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			);
 			if ( 'add_with_edits' === $action ) {
 				$_POST['items'] = http_build_query( array( 'order_item_id' => array( $item_id ) ) );
+			} elseif ( 'add_bundle' === $action ) {
+				add_action(
+					'woocommerce_ajax_add_order_item_meta',
+					static function ( $placeholder_id, $item, $current_order ) use ( $product ) {
+						$current_order->add_product( $product, 2 );
+						$current_order->remove_item( $placeholder_id );
+						$current_order->save();
+					},
+					10,
+					3
+				);
+			} elseif ( 'add_partial_batch' === $action ) {
+				$_POST['data'][] = array(
+					'id'  => PHP_INT_MAX,
+					'qty' => 1,
+				);
 			}
 			$this->do_ajax( 'woocommerce_add_order_item' );
 		} else {
@@ -77,10 +95,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$refund      = wc_create_refund( $refund_args );
 			$this->assertInstanceOf( WC_Order_Refund::class, $refund );
 			if ( 'delete_one_refund' === $action ) {
-				wc_create_refund( $refund_args );
+				$product->set_cogs_value( 10 );
+				$product->save();
+				$refund = wc_create_refund( $refund_args );
+				$this->assertInstanceOf( WC_Order_Refund::class, $refund );
 			}
-			$this->assertSame( $expected - 8, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
-			$product->set_cogs_value( 10 );
+			$this->assertSame( 'delete_one_refund' === $action ? 30.0 : 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			$product->set_cogs_value( 12 );
 			$product->save();
 			$_POST['security']  = wp_create_nonce( 'order-item' );
 			$_POST['refund_id'] = $refund->get_id();
@@ -89,7 +110,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 		$order = new WC_Order( $order->get_id() );
 		$this->assertSame( $expected, $order->get_cogs_total_value() );
-		$this->assertSame( 40.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( 'delete_one_refund' === $action ? 50.0 : 40.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
 		if ( 'add' === $action ) {
 			$_POST['items'] = http_build_query( array( 'order_item_id' => array_keys( $order->get_items() ) ) );
 			$this->do_ajax( 'woocommerce_save_order_items' );
