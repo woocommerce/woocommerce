@@ -405,7 +405,7 @@ $on_duplicate_clause
 			return '"' . $param . '"';
 		}
 		// Split the search phrase into words so that we can add operators when needed.
-		$words           = explode( ' ', $param );
+		$words           = array_filter( explode( ' ', $param ), static fn( string $word ): bool => '' !== $word );
 		$token_limits    = count( $words ) > 1 ? $this->get_fts_token_size_limits() : false;
 		$sanitized_words = array();
 		foreach ( $words as $word ) {
@@ -435,7 +435,8 @@ $on_duplicate_clause
 				'SELECT @@innodb_ft_min_token_size AS min_token_size, @@innodb_ft_max_token_size AS max_token_size,
 					@@innodb_ft_enable_stopword AS enable_stopword, @@innodb_ft_server_stopword_table AS server_stopword_table,
 					@@innodb_ft_user_stopword_table AS user_stopword_table,
-					( SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ( %s, %s ) AND ENGINE = %s ) AS innodb_tables',
+					( SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND TABLE_NAME IN ( %s, %s ) AND ENGINE = %s ) AS innodb_tables',
+				$wpdb->dbname,
 				$wpdb->prefix . 'wc_order_addresses',
 				$wpdb->prefix . 'woocommerce_order_items',
 				'InnoDB'
@@ -460,7 +461,7 @@ $on_duplicate_clause
 
 	/**
 	 * Check whether a search word can be required in a boolean FTS search without hiding rows that contain it.
-	 * Words the index skips (too short, too long, or stopwords) would never match when required, so they stay optional.
+	 * Words the index may skip or split (too short, too long, stopwords, symbols, or 4-byte characters) would not match when required, so they stay optional.
 	 *
 	 * @param string $word         Search word.
 	 * @param int[]  $token_limits Min and max InnoDB full-text token size.
@@ -468,13 +469,18 @@ $on_duplicate_clause
 	 * @return bool True if the word can be prefixed with `+`.
 	 */
 	private function is_word_required_in_fts_search( string $word, array $token_limits ): bool {
+		// InnoDB splits words on 4-byte characters, and `_` is escaped by the LIKE escaping applied to the search term.
+		if ( ! preg_match( '/^[\p{L}\p{N}\p{M}]+$/u', $word ) || preg_match( '/[\x{10000}-\x{10FFFF}]/u', $word ) ) {
+			return false;
+		}
+
 		$length = mb_strlen( $word );
 		if ( $length < $token_limits[0] || $length > $token_limits[1] ) {
 			return false;
 		}
 
-		// A prefix of a stopword, like `wil`, would not match the unindexed stopword `will`.
-		$word = strtolower( $word );
+		// A prefix of a stopword, like `wil`, would not match the unindexed stopword `will`. Accents are folded as the index collation may ignore them.
+		$word = wc_strtolower( remove_accents( $word ) );
 		foreach ( self::FTS_DEFAULT_STOPWORDS as $stopword ) {
 			if ( 0 === strpos( $stopword, $word ) ) {
 				return false;

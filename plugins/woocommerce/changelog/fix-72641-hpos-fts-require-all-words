@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Show only orders that match every word of a multi-word search when HPOS full-text search indexes are enabled.
+Fix HPOS full-text order search matching any word of a multi-word search; indexed words must now all appear in the same address or order item.

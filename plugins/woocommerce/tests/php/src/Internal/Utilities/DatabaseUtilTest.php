@@ -153,7 +153,9 @@ class DatabaseUtilTest extends \WC_Unit_Test_Case {
 			'"abc" def'       => '"abc def"',
 			'abc*'            => '"abc*"',
 			// Some edge cases.
-			''                => '*',
+			''                => '',
+			'John '           => 'John*',
+			' abc def '       => '+abc* +def*',
 			'"'               => '""',
 		);
 
@@ -170,6 +172,9 @@ class DatabaseUtilTest extends \WC_Unit_Test_Case {
 	 *           ["THE Theater", {}, "THE* +Theater*"]
 	 *           ["Wil Smith", {}, "Wil* +Smith*"]
 	 *           ["Él Øst ヤマダ 山田", {}, "Él* +Øst* +ヤマダ* 山田*"]
+	 *           ["WİLL Wíll Smith", {}, "WİLL* Wíll* +Smith*"]
+	 *           ["acme_corp London", {}, "acme_corp* +London*"]
+	 *           ["𠮷野家 Tokyo", {}, "𠮷野家* +Tokyo*"]
 	 *           ["Ann Smith", {"min_token_size": 4}, "Ann* +Smith*"]
 	 *           ["Ti Nguyen", {"min_token_size": 2}, "+Ti* +Nguyen*"]
 	 *           ["Nguyen Smith", {"max_token_size": 5}, "Nguyen* +Smith*"]
@@ -209,15 +214,14 @@ class DatabaseUtilTest extends \WC_Unit_Test_Case {
 				return $sql;
 			}
 		);
-		$sut = new DatabaseUtil();
+		$sut = $this->get_sut_with_fts_settings( array() );
 
-		$sut->sanitise_boolean_fts_search_term( 'John' );
+		$this->assertSame( 'John*', $sut->sanitise_boolean_fts_search_term( 'John' ) );
 		$this->assertSame( 0, $detections, 'A single word should not need the full-text settings.' );
 
-		$first  = $sut->sanitise_boolean_fts_search_term( 'John Smith' );
-		$second = $sut->sanitise_boolean_fts_search_term( 'Anna Smith' );
+		$this->assertSame( '+John* +Smith*', $sut->sanitise_boolean_fts_search_term( 'John Smith' ) );
+		$this->assertSame( '+Anna* +Smith*', $sut->sanitise_boolean_fts_search_term( 'Anna Smith' ) );
 		$this->assertSame( 1, $detections, 'The full-text settings should be detected once.' );
-		$this->assertSame( strpos( $first, '+' ), strpos( $second, '+' ), 'Both searches should use the same detected settings.' );
 	}
 
 	/**

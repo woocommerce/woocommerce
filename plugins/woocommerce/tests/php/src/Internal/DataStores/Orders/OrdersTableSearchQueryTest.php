@@ -5,10 +5,10 @@ namespace Automattic\WooCommerce\Tests\Internal\DataStores\Orders;
 
 use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
 use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableQuery;
+use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseUtil;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper;
 use Automattic\WooCommerce\RestApi\UnitTests\HPOSToggleTrait;
-use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Order;
 use WC_Order_Item_Product;
 
@@ -19,14 +19,16 @@ class OrdersTableSearchQueryTest extends \WC_Unit_Test_Case {
 	use HPOSToggleTrait;
 
 	/**
-	 * Billing names and item names of the orders searched by the tests.
+	 * Billing first name, last name, company, city and item name of the orders searched by the tests.
 	 */
 	private const ORDERS = array(
-		'John Smith' => 'Logitech G502 Mouse',
-		'John Brown' => 'Logitech Keyboard',
-		'Anna Smith' => 'Razer G502 Clone',
-		'Ti Nguyen'  => 'Hoodie with Logo',
-		'Will Jones' => 'Beanie',
+		'John Smith'   => array( 'John', 'Smith', '', '', 'Logitech G502 Mouse' ),
+		'John Brown'   => array( 'John', 'Brown', '', '', 'Logitech Keyboard' ),
+		'Anna Smith'   => array( 'Anna', 'Smith', '', '', 'Razer G502 Clone' ),
+		'Ti Nguyen'    => array( 'Ti', 'Nguyen', '', '', 'Hoodie with Logo' ),
+		'Will Jones'   => array( 'Will', 'Jones', '', '', 'Beanie' ),
+		'Carla Mendes' => array( 'Carla', 'Mendes', 'acme_corp', 'London', 'Desk Lamp' ),
+		'Hanako Sato'  => array( 'Hanako', 'Sato', '𠮷野家', 'Tokyo', 'Bento Box' ),
 	);
 
 	/**
@@ -51,11 +53,11 @@ class OrdersTableSearchQueryTest extends \WC_Unit_Test_Case {
 	private static $created_item_index = false;
 
 	/**
-	 * Whether HPOS was enabled before this class ran.
+	 * Raw values of the HPOS feature and usage options before this class ran, keyed by option name.
 	 *
-	 * @var bool
+	 * @var array
 	 */
-	private static $cot_state = false;
+	private static $hpos_options = array();
 
 	/**
 	 * Create the indexes and orders outside the test transaction, since InnoDB full-text search only sees committed rows.
@@ -73,16 +75,23 @@ class OrdersTableSearchQueryTest extends \WC_Unit_Test_Case {
 			$db_util->create_fts_index_order_item_table();
 		}
 
-		self::$cot_state = OrderUtil::custom_orders_table_usage_is_enabled();
+		$option_names = array(
+			wc_get_container()->get( FeaturesController::class )->feature_enable_option_name( 'custom_order_tables' ),
+			CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION,
+		);
+		foreach ( $option_names as $option_name ) {
+			self::$hpos_options[ $option_name ] = get_option( $option_name );
+		}
+
 		add_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
 		OrderHelper::toggle_cot_feature_and_usage( true );
 
-		foreach ( self::ORDERS as $name => $item_name ) {
-			list( $first_name, $last_name ) = explode( ' ', $name );
-
+		foreach ( self::ORDERS as $name => list( $first_name, $last_name, $company, $city, $item_name ) ) {
 			$order = new WC_Order();
 			$order->set_billing_first_name( $first_name );
 			$order->set_billing_last_name( $last_name );
+			$order->set_billing_company( $company );
+			$order->set_billing_city( $city );
 			$item = new WC_Order_Item_Product();
 			$item->set_name( $item_name );
 			$order->add_item( $item );
@@ -91,7 +100,7 @@ class OrdersTableSearchQueryTest extends \WC_Unit_Test_Case {
 			self::$order_ids[ $name ] = $order->get_id();
 		}
 
-		OrderHelper::toggle_cot_feature_and_usage( self::$cot_state );
+		self::restore_hpos_options();
 		remove_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
 	}
 
@@ -110,7 +119,7 @@ class OrdersTableSearchQueryTest extends \WC_Unit_Test_Case {
 			}
 		}
 		self::$order_ids = array();
-		OrderHelper::toggle_cot_feature_and_usage( self::$cot_state );
+		self::restore_hpos_options();
 		remove_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
 
 		if ( self::$created_address_index ) {
@@ -122,13 +131,25 @@ class OrdersTableSearchQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Put the HPOS feature and usage options back to their values before this class ran.
+	 */
+	private static function restore_hpos_options(): void {
+		foreach ( self::$hpos_options as $option_name => $value ) {
+			if ( false === $value ) {
+				delete_option( $option_name );
+			} else {
+				update_option( $option_name, $value );
+			}
+		}
+		wp_cache_flush();
+	}
+
+	/**
 	 * Enable HPOS and its full-text search for each test.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 		add_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
-		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
-		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
 		$this->toggle_cot_feature_and_usage( true );
 
 		// The full-text index always includes phone, which the address search only adds from database version 9.4.0.
@@ -142,7 +163,7 @@ class OrdersTableSearchQueryTest extends \WC_Unit_Test_Case {
 	 * Restore the original HPOS state.
 	 */
 	public function tearDown(): void {
-		$this->toggle_cot_feature_and_usage( self::$cot_state );
+		self::restore_hpos_options();
 		parent::tearDown();
 	}
 
@@ -156,6 +177,8 @@ class OrdersTableSearchQueryTest extends \WC_Unit_Test_Case {
 	 *           ["Ti Nguyen", ["Ti Nguyen"]]
 	 *           ["Hoodie with Logo", ["Ti Nguyen"]]
 	 *           ["Wil Jones", ["Will Jones"]]
+	 *           ["acme_corp London", ["Carla Mendes"]]
+	 *           ["𠮷野家 Tokyo", ["Hanako Sato"]]
 	 *           ["John Logitech", []]
 	 *
 	 * @param string   $search         Search term.
@@ -175,6 +198,7 @@ class OrdersTableSearchQueryTest extends \WC_Unit_Test_Case {
 		$this->assertSame( '', $wpdb->last_error, 'The search query should not produce a database error.' );
 		$this->assertStringContainsString( 'AS fts_addresses ON', $query->request, 'The search should use the full-text index.' );
 		$expected_ids = array_map( static fn( string $name ): int => self::$order_ids[ $name ], $expected_names );
-		$this->assertEqualsCanonicalizing( $expected_ids, array_map( 'intval', $query->orders ), "Unexpected orders for the search \"$search\"." );
+		$found_ids    = array_intersect( array_map( 'intval', $query->orders ), self::$order_ids );
+		$this->assertEqualsCanonicalizing( $expected_ids, array_values( $found_ids ), "Unexpected orders for the search \"$search\"." );
 	}
 }
