@@ -1,7 +1,7 @@
 /* global document, window */
 /**
- * Progressive enhancement for the Review Order page. Without this script the
- * native radios + form post still work; server validates per row.
+ * Validates and submits the Review Order form. The form is saved with AJAX, so
+ * the page needs this script; the server validates each row again.
  */
 ( function () {
 	'use strict';
@@ -348,6 +348,35 @@
 	}
 
 	/**
+	 * Link a row's textarea to its status message while review text is missing,
+	 * and clear both once it isn't.
+	 *
+	 * @param {HTMLElement} row     `.woocommerce-review-order__item`
+	 * @param {boolean}     missing Whether the text is missing.
+	 * @return {?HTMLElement} The textarea, or null.
+	 */
+	function setRowTextError( row, missing ) {
+		var textarea = row.querySelector(
+			'.woocommerce-review-order__item-review-textarea'
+		);
+		if ( ! textarea ) {
+			return null;
+		}
+
+		var region = rowRegion( row, STATUS_CLASS, 'status' );
+		if ( missing ) {
+			textarea.setAttribute( 'aria-invalid', 'true' );
+			toggleToken( textarea, 'aria-describedby', idOf( region ), true );
+		} else if ( textarea.hasAttribute( 'aria-invalid' ) ) {
+			textarea.removeAttribute( 'aria-invalid' );
+			toggleToken( textarea, 'aria-describedby', region.id, false );
+			region.classList.remove( STATUS_CLASS + '--error' );
+			region.textContent = '';
+		}
+		return textarea;
+	}
+
+	/**
 	 * Focus a group's first star in reading order, which the reversed markup
 	 * puts last in DOM order.
 	 *
@@ -431,6 +460,9 @@
 				}
 			} );
 			row.addEventListener( 'input', function () {
+				if ( currentText( row ).length > 0 ) {
+					setRowTextError( row, false );
+				}
 				if (
 					currentText( row ).length === 0 ||
 					currentRating( row ) > 0
@@ -544,6 +576,7 @@
 					var results = payload.data.results || {};
 					var anySaved = false;
 					var anyFailed = false;
+					var missingText = null;
 					Object.keys( results ).forEach( function ( key ) {
 						var entry = results[ key ];
 						var row = form.querySelector(
@@ -552,7 +585,12 @@
 								'"]'
 						);
 						if ( row && entry && entry.status ) {
-							renderRowStatus( row, entry.status );
+							var needsText = entry.error === 'text_required';
+							var textarea = setRowTextError( row, needsText );
+							renderRowStatus( row, entry.status, entry.message );
+							if ( needsText && ! missingText ) {
+								missingText = textarea;
+							}
 						}
 						if ( ! entry || ! entry.status ) {
 							anyFailed = true;
@@ -567,6 +605,10 @@
 							anyFailed = true;
 						}
 					} );
+
+					if ( missingText ) {
+						missingText.focus();
+					}
 
 					if ( anySaved && ! anyFailed ) {
 						var wrapper = form.closest(
