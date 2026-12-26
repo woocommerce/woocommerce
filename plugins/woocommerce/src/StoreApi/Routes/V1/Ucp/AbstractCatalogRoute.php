@@ -117,6 +117,9 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 
 		$bounds = array();
 
+		// Versions after Utils::VERSION cap an amount at 2^53 - 1; before them the limit is what the integer cast below can hold.
+		$limit = Utils::VERSION === Utils::negotiated_version() ? (float) PHP_INT_MAX : 9007199254740992.0;
+
 		foreach ( array( 'min', 'max' ) as $bound ) {
 			if ( ! isset( $filters['price'][ $bound ] ) ) {
 				continue;
@@ -125,7 +128,7 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 			$value = $filters['price'][ $bound ];
 
 			// A fractional or out-of-range bound would be changed by the integer cast below.
-			if ( ! is_numeric( $value ) || (float) $value < 0 || (float) $value >= PHP_INT_MAX || floor( (float) $value ) !== (float) $value ) {
+			if ( ! is_numeric( $value ) || (float) $value < 0 || (float) $value >= $limit || floor( (float) $value ) !== (float) $value ) {
 				return $this->ucp_error(
 					'VALIDATION_ERROR',
 					sprintf(
