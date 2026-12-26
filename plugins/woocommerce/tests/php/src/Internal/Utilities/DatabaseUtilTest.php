@@ -141,9 +141,9 @@ class DatabaseUtilTest extends \WC_Unit_Test_Case {
 	 */
 	public function test_sanitise_boolean_fts_search_term(): void {
 		$terms_sanitized_mapping = array(
-			// Normal terms are suffixed with wildcard.
-			'abc'             => 'abc*',
-			'abc def'         => 'abc* def*',
+			// Normal terms are required and suffixed with wildcard.
+			'abc'             => '+abc*',
+			'abc def'         => '+abc* +def*',
 			// Terms containing operators are quoted.
 			'+abc -def'       => '"+abc -def"',
 			'++abc-def'       => '"++abc-def"',
@@ -158,6 +158,22 @@ class DatabaseUtilTest extends \WC_Unit_Test_Case {
 		foreach ( $terms_sanitized_mapping as $term => $expected ) {
 			$this->assertEquals( $expected, $this->sut->sanitise_boolean_fts_search_term( $term ) );
 		}
+	}
+
+	/**
+	 * @testdox sanitise_boolean_fts_search_term() leaves words that the full-text index skips optional.
+	 *
+	 * @testWith ["Ti Nguyen", "Ti* +Nguyen*"]
+	 *           ["Hoodie with Logo", "+Hoodie* with* +Logo*"]
+	 *           ["THE Theater", "THE* +Theater*"]
+	 *           ["Wil Smith", "Wil* +Smith*"]
+	 *           ["Él Øst ヤマダ 山田", "Él* +Øst* +ヤマダ* 山田*"]
+	 *
+	 * @param string $term     Search term.
+	 * @param string $expected Expected boolean search term.
+	 */
+	public function test_sanitise_boolean_fts_search_term_keeps_unindexed_words_optional( string $term, string $expected ): void {
+		$this->assertSame( $expected, $this->sut->sanitise_boolean_fts_search_term( $term ) );
 	}
 
 	/**

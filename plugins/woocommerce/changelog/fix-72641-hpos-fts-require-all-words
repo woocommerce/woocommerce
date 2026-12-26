@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show only orders that match every word of a multi-word search when HPOS full-text search indexes are enabled.

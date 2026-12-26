@@ -15,6 +15,17 @@ use Vtiful\Kernel\Format;
 class DatabaseUtil {
 
 	/**
+	 * Default InnoDB full-text token size limits (innodb_ft_min_token_size and innodb_ft_max_token_size).
+	 */
+	private const FTS_MIN_TOKEN_SIZE = 3;
+	private const FTS_MAX_TOKEN_SIZE = 84;
+
+	/**
+	 * Default InnoDB full-text stopwords (INFORMATION_SCHEMA.INNODB_FT_DEFAULT_STOPWORD).
+	 */
+	private const FTS_DEFAULT_STOPWORDS = array( 'a', 'about', 'an', 'are', 'as', 'at', 'be', 'by', 'com', 'de', 'en', 'for', 'from', 'how', 'i', 'in', 'is', 'it', 'la', 'of', 'on', 'or', 'that', 'the', 'this', 'to', 'und', 'was', 'what', 'when', 'where', 'who', 'will', 'with', 'www' );
+
+	/**
 	 * Wrapper for the WordPress dbDelta function, allows to execute a series of SQL queries.
 	 *
 	 * @param string $queries The SQL queries to execute.
@@ -376,6 +387,7 @@ $on_duplicate_clause
 
 	/**
 	 * Sanitize FTS Search params to remove relevancy operators for performance, and add partial matches. Useful when the sorting is already happening based on some other conditions, so relevancy calculation is not needed.
+	 * Every word that the index can match is required, so a multi-word search only returns rows containing all of them.
 	 *
 	 * @since 9.4.0
 	 *
@@ -396,10 +408,35 @@ $on_duplicate_clause
 		$sanitized_words = array();
 		foreach ( $words as $word ) {
 			// Add `*` as suffix to every term so that partial matches happens.
-			$word              = $word . '*';
-			$sanitized_words[] = $word;
+			$prefix            = $this->is_word_required_in_fts_search( $word ) ? '+' : '';
+			$sanitized_words[] = $prefix . $word . '*';
 		}
 		return implode( ' ', $sanitized_words );
+	}
+
+	/**
+	 * Check whether a search word can be required in a boolean FTS search without hiding rows that contain it.
+	 * Words the index skips (too short, too long, or stopwords) would never match when required, so they stay optional.
+	 *
+	 * @param string $word Search word.
+	 *
+	 * @return bool True if the word can be prefixed with `+`.
+	 */
+	private function is_word_required_in_fts_search( string $word ): bool {
+		$length = mb_strlen( $word );
+		if ( $length < self::FTS_MIN_TOKEN_SIZE || $length > self::FTS_MAX_TOKEN_SIZE ) {
+			return false;
+		}
+
+		// A prefix of a stopword, like `wil`, would not match the unindexed stopword `will`.
+		$word = strtolower( $word );
+		foreach ( self::FTS_DEFAULT_STOPWORDS as $stopword ) {
+			if ( 0 === strpos( $stopword, $word ) ) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/**
