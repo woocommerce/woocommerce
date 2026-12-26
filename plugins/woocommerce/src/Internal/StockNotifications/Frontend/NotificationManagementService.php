@@ -38,12 +38,22 @@ class NotificationManagementService {
 	public const RESEND_RATE_LIMIT_SECONDS = 60;
 
 	/**
+	 * Meta key tracking verification email resends for a notification, stored as `<window start>:<count>`.
+	 */
+	public const RESEND_COUNT_META = '_verify_email_resend_count';
+
+	/**
+	 * Most verification emails that can be resent for one notification within a day.
+	 */
+	public const RESEND_LIMIT = 3;
+
+	/**
 	 * Error code returned by {@see self::resend_verification_email()} when the notification is no longer pending.
 	 */
 	public const RESEND_ERROR_NOT_PENDING = 'wc_bis_resend_not_pending';
 
 	/**
-	 * Error code returned by {@see self::resend_verification_email()} when a send happened too recently.
+	 * Error code returned by {@see self::resend_verification_email()} when a send happened too recently or the daily limit is reached.
 	 */
 	public const RESEND_ERROR_RATE_LIMITED = 'wc_bis_resend_rate_limited';
 
@@ -123,10 +133,10 @@ class NotificationManagementService {
 			return;
 		}
 
-		// Only the owner may resend a customer-linked notification. Bail silently on a
+		// Only the signed-in owner may resend a customer-linked notification. Bail silently on a
 		// mismatch so the response doesn't confirm that the id exists.
 		$owner_id = (int) $notification->get_user_id();
-		if ( $owner_id > 0 && is_user_logged_in() && get_current_user_id() !== $owner_id ) {
+		if ( $owner_id > 0 && get_current_user_id() !== $owner_id ) {
 			return;
 		}
 
@@ -175,14 +185,23 @@ class NotificationManagementService {
 			return new \WP_Error( self::RESEND_ERROR_NOT_PENDING, __( 'This notification is already verified or cancelled.', 'woocommerce' ) );
 		}
 
+		list( $window_start, $resend_count ) = array_map( 'intval', explode( ':', (string) $notification->get_meta( self::RESEND_COUNT_META ) ) + array( 0, 0 ) );
+
+		// Start a new window once the last one is a day old.
+		if ( time() - $window_start >= DAY_IN_SECONDS ) {
+			$window_start = time();
+			$resend_count = 0;
+		}
+
 		$last_sent_at = (int) $notification->get_meta( self::LAST_VERIFY_EMAIL_SENT_META );
-		if ( $last_sent_at > 0 && ( time() - $last_sent_at ) < self::RESEND_RATE_LIMIT_SECONDS ) {
+		if ( $resend_count >= self::RESEND_LIMIT || ( $last_sent_at > 0 && ( time() - $last_sent_at ) < self::RESEND_RATE_LIMIT_SECONDS ) ) {
 			return new \WP_Error( self::RESEND_ERROR_RATE_LIMITED, __( 'Please wait a moment before requesting another verification email.', 'woocommerce' ) );
 		}
 
-		// Persist the rate-limit timestamp before dispatching the email so two near-simultaneous
-		// requests can't both pass the rate-limit check and trigger duplicate sends.
+		// Save the counters before sending. These limits are best-effort: they hold for requests
+		// that arrive one after another, not for simultaneous ones.
 		$notification->update_meta_data( self::LAST_VERIFY_EMAIL_SENT_META, (string) time() );
+		$notification->update_meta_data( self::RESEND_COUNT_META, $window_start . ':' . ( $resend_count + 1 ) );
 		$notification->save();
 
 		$this->email_manager->send_verify_email( $notification );
