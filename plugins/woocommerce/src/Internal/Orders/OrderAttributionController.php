@@ -159,8 +159,11 @@ class OrderAttributionController implements RegisterHooksInterface {
 		add_action(
 			'woocommerce_checkout_order_created',
 			function ( $order ) {
+			if ( ! $this->is_tracking_allowed() ) {
+					return;
+				}
 
-				// Check if this order already has any attribution data to prevent duplicates attribution data.
+			// Check if this order already has any attribution data to prevent duplicates attribution data.
 				if ( $this->has_attribution( $order ) ) {
 					return;
 				}
@@ -317,14 +320,7 @@ class OrderAttributionController implements RegisterHooksInterface {
 		 */
 		$use_base64_cookies = apply_filters( 'wc_order_attribution_use_base64_cookies', false );
 
-		/**
-		 * Filter to allow tracking.
-		 *
-		 * @since 8.5.0
-		 *
-		 * @param bool $allow_tracking True to allow tracking, false to disable.
-		 */
-		$allow_tracking = wc_bool_to_string( apply_filters( 'wc_order_attribution_allow_tracking', true ) );
+		$allow_tracking = wc_bool_to_string( $this->is_tracking_allowed() );
 
 		$default_cookie_fields = array_values( $this->fields );
 
@@ -361,6 +357,32 @@ class OrderAttributionController implements RegisterHooksInterface {
 		);
 
 		wp_localize_script( 'wc-order-attribution', 'wc_order_attribution', $namespace );
+	}
+
+	/**
+	 * Whether order attribution tracking is currently allowed.
+	 *
+	 * Rechecked when attribution is about to be saved, so consent withdrawn
+	 * after the tracking script was enqueued (for example in another tab)
+	 * is respected.
+	 *
+	 * @since x.x.x
+	 *
+	 * @return bool True if tracking is allowed.
+	 */
+	public function is_tracking_allowed(): bool {
+		/**
+		 * Filter to allow tracking.
+		 *
+		 * @since 8.5.0
+		 *
+		 * @param bool $allow_tracking True to allow tracking, false to disable.
+		 */
+		$allow_tracking = apply_filters( 'wc_order_attribution_allow_tracking', true );
+
+		// Normalize string values such as 'no'/'false' returned by consent
+		// plugins; a plain (bool) cast would treat them as true.
+		return is_string( $allow_tracking ) ? wc_string_to_bool( $allow_tracking ) : (bool) $allow_tracking;
 	}
 
 	/**
@@ -470,6 +492,10 @@ class OrderAttributionController implements RegisterHooksInterface {
 	 * @return void
 	 */
 	private function set_customer_source_data( WC_Customer $customer ) {
+		if ( ! $this->is_tracking_allowed() ) {
+			return;
+		}
+
 		// Nonce check is handled before user_register hook.
 		// phpcs:ignore WordPress.Security.NonceVerification
 		foreach ( $this->get_source_values( $this->get_unprefixed_field_values( $_POST ) ) as $key => $value ) {
