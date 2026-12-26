@@ -1313,7 +1313,7 @@ class WC_AJAX {
 			$added_items    = array();
 			$original_costs = null;
 			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
-				$original_costs = OrderItemCostInputs::capture_products( $order );
+				$original_costs = OrderItemCostInputs::capture_order( $order );
 			}
 
 			foreach ( $items_to_add as $item ) {
@@ -1394,7 +1394,9 @@ class WC_AJAX {
 					}
 
 					if ( $keep_costs ) {
-						$order->recalculate_costs_after_item_edit( $original_costs, true );
+						if ( ! $order->recalculate_costs_after_item_edit( $original_costs, true ) ) {
+							throw new Exception( __( 'Products were added, but the order totals could not be saved. Reload the order and check the discounts and costs.', 'woocommerce' ) );
+						}
 					} else {
 						$order->recalculate_coupons();
 					}
@@ -1404,13 +1406,10 @@ class WC_AJAX {
 					}
 				}
 			} elseif ( $keep_costs ) {
-				$order->recalculate_costs_after_item_edit( $original_costs );
+				$adding_items = false;
+				self::save_added_item_costs( $order, $original_costs );
 			}
-
 			$adding_items = false;
-			if ( $keep_costs && $order->get_last_save_error() ) {
-				throw new Exception( __( 'Products were added, but the order cost could not be saved. Reload the order before making more changes.', 'woocommerce' ) );
-			}
 
 			// Get HTML to return.
 			ob_start();
@@ -1435,11 +1434,24 @@ class WC_AJAX {
 			// Each product is saved immediately, even if a later product fails validation.
 			if ( isset( $original_costs ) && $adding_items ) {
 				$order = wc_get_order( $order_id );
-				if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && OrderItemCostInputs::capture_products( $order ) !== $original_costs ) {
-					$order->recalculate_costs_after_item_edit( $original_costs );
+				if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && OrderItemCostInputs::capture_order( $order ) !== $original_costs ) {
+					self::save_added_item_costs( $order, $original_costs );
 				}
 			}
 			throw $e;
+		}
+	}
+
+	/**
+	 * Report a failed cost save even when a previous error interrupted the add request.
+	 *
+	 * @param WC_Order $order          Completed order.
+	 * @param array    $original_costs Sale before the add request.
+	 * @throws Exception When the new cost could not be saved.
+	 */
+	private static function save_added_item_costs( WC_Order $order, array $original_costs ): void {
+		if ( ! $order->recalculate_costs_after_item_edit( $original_costs ) ) {
+			throw new Exception( esc_html__( 'Products were added, but the order cost could not be saved. Reload the order before making more changes.', 'woocommerce' ) );
 		}
 	}
 
@@ -3155,7 +3167,7 @@ class WC_AJAX {
 				if ( $order_id && ! isset( $affected_orders[ $order_id ] ) && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) && $refund->get_items() ) {
 					$order = wc_get_order( $order_id );
 					if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() ) {
-						$affected_orders[ $order_id ] = OrderItemCostInputs::capture_products( $order );
+						$affected_orders[ $order_id ] = OrderItemCostInputs::capture_order( $order );
 					}
 				}
 				$refund->delete( true );
@@ -3166,8 +3178,7 @@ class WC_AJAX {
 		foreach ( $affected_orders as $order_id => $original_costs ) {
 			$order = wc_get_order( $order_id );
 			if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() ) {
-				$order->recalculate_costs_after_item_edit( $original_costs );
-				if ( $order->get_last_save_error() ) {
+				if ( ! $order->recalculate_costs_after_item_edit( $original_costs ) ) {
 					$save_failed = true;
 				}
 			}

@@ -585,8 +585,13 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox An extension can reprice one line on Update without repricing the other lines.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $via_meta Whether the extension changes a hidden cost input.
 	 */
-	public function test_completed_order_with_recalculated_line_cost(): void {
+	public function test_completed_order_with_recalculated_line_cost( bool $via_meta ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = new WC_Order();
@@ -598,10 +603,23 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 
 		$product->set_cogs_value( 10 );
 		$product->save();
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $value, $item ) {
+				return $value + (float) $item->get_meta( '_handling' );
+			},
+			10,
+			2
+		);
 		add_action(
 			'woocommerce_before_save_order_item',
-			static function ( $item ) use ( $item_id ) {
-				if ( $item->get_id() === $item_id ) {
+			static function ( $item ) use ( $item_id, $via_meta ) {
+				if ( $item->get_id() !== $item_id ) {
+					return;
+				}
+				if ( $via_meta ) {
+					$item->update_meta_data( '_handling', '3' );
+				} else {
 					$item->calculate_cogs_value();
 				}
 			}
@@ -613,8 +631,8 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 				'order_item_id' => array_keys( $order->get_items() ),
 			)
 		);
-		$this->assertSame( 50.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
-		$this->assertSame( 58.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( $via_meta ? 53.0 : 50.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( $via_meta ? 61.0 : 58.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**

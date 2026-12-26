@@ -337,7 +337,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 		&& FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
 		$before = wc_get_order( $order_id );
 		if ( $before instanceof WC_Order && $before->has_status( OrderStatus::COMPLETED ) ) {
-			$original_cost_inputs = OrderItemCostInputs::capture_products( $before );
+			$original_cost_inputs = OrderItemCostInputs::capture_order( $before );
 		}
 	}
 

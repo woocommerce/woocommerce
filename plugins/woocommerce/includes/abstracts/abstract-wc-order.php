@@ -2927,7 +2927,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function calculate_totals_preserving_costs( ?array $original_cost_inputs = null ): void {
 		$previous                   = $this->original_cost_inputs;
-		$this->original_cost_inputs = $original_cost_inputs ?? OrderItemCostInputs::capture_products( $this );
+		$this->original_cost_inputs = $original_cost_inputs ?? OrderItemCostInputs::capture_order( $this );
 
 		try {
 			$this->calculate_totals( false );
@@ -2943,8 +2943,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @internal
 	 * @param array $original_cost_inputs Product details before the edit.
 	 * @param bool  $recalculate_coupons  Whether to reapply coupons to the new lines.
+	 * @return bool Whether the recalculated cost was saved.
 	 */
-	public function recalculate_costs_after_item_edit( array $original_cost_inputs, bool $recalculate_coupons = false ): void {
+	public function recalculate_costs_after_item_edit( array $original_cost_inputs, bool $recalculate_coupons = false ): bool {
 		$previous                   = $this->original_cost_inputs;
 		$this->original_cost_inputs = $original_cost_inputs;
 		try {
@@ -2955,9 +2956,34 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$this->rebuild_costs_from_items();
 				$this->save();
 			}
+			if ( ! $this->get_last_save_error() ) {
+				return true;
+			}
+		} catch ( Exception $e ) {
+			$this->handle_exception( $e, 'Could not rebuild order costs.' );
 		} finally {
 			$this->original_cost_inputs = $previous;
 		}
+
+		// add_product() already persisted these lines. Keep their calculated cost so Update can
+		// recover the total without confusing an interrupted save with a historical zero cost.
+		try {
+			foreach ( $this->get_items() as $item ) {
+				if ( ! $item->get_id() || isset( $original_cost_inputs['products'][ $item->get_id() ] ) || ! isset( $item->get_changes()['cogs_value'] ) ) {
+					continue;
+				}
+
+				// Do not commit discounts or taxes left over from an interrupted coupon calculation.
+				$saved_item = WC_Order_Factory::get_order_item( $item->get_id() );
+				if ( $saved_item instanceof WC_Order_Item_Product && $saved_item->get_order_id() === $this->get_id() ) {
+					$saved_item->set_cogs_value( $item->get_cogs_value( 'edit' ) );
+					$saved_item->save();
+				}
+			}
+		} catch ( Exception $e ) {
+			$this->handle_exception( $e, 'Could not save added item costs.' );
+		}
+		return false;
 	}
 
 	/**
@@ -3032,7 +3058,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		if ( $this->has_cogs() && $this->cogs_is_enabled() ) {
 			if ( null === $this->original_cost_inputs ) {
 				$this->calculate_cogs_total_value();
-			} elseif ( OrderItemCostInputs::capture_products( $this ) !== $this->original_cost_inputs ) {
+			} else {
 				$this->rebuild_costs_from_items();
 			}
 		}
@@ -3662,7 +3688,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			foreach ( $order_items as $item ) {
 				if ( $item->has_cogs() ) {
 					if ( null === $this->preserved_cost_inputs || ! $item instanceof WC_Order_Item_Product
-						|| OrderItemCostInputs::capture( $item, array() ) !== ( $this->preserved_cost_inputs[ $item->get_id() ]['inputs'] ?? null ) ) {
+						|| OrderItemCostInputs::capture_product( $item ) !== ( $this->preserved_cost_inputs['products'][ $item->get_id() ] ?? null ) ) {
 						$item->calculate_cogs_value();
 					}
 					$value += $item->get_cogs_value();

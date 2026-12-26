@@ -241,17 +241,52 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				),
 			);
 		}
-		add_action(
-			'woocommerce_before_order_object_save',
-			static function ( $saving ) use ( $order ) {
-				if ( $saving->get_id() === $order->get_id() ) {
-					throw new Exception( 'Cannot save cost.' );
-				}
+		$failure = static function ( $saving ) use ( $order ) {
+			if ( $saving->get_id() === $order->get_id() ) {
+				throw new Exception( 'Cannot save cost.' );
 			}
-		);
+		};
+		add_action( 'woocommerce_before_order_object_save', $failure );
 		$response = $this->do_ajax( 'woocommerce_' . $action );
+		remove_action( 'woocommerce_before_order_object_save', $failure );
 		$this->assertFalse( $response['success'] ?? null );
-		$this->assertNotEmpty( $response['data']['error'] );
+		$this->assertStringContainsString( 'order cost', $response['data']['error'] );
+
+		$product->set_cogs_value( 12 );
+		$product->save();
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( 'delete_refund' === $action ? 40.0 : 48.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Replacing a product on a sale does not transfer its new cost to the old product's refund.
+	 */
+	public function test_refund_cost_after_replacing_product(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product     = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$replacement = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 20 ) );
+		$order       = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$this->refund_one_unit( $order, $item_id );
+		$item = new WC_Order_Item_Product( $item_id );
+		$item->set_product( $replacement );
+		$item->calculate_cogs_value();
+		$item->save();
+
+		$this->add_items_to_order(
+			$order->get_id(),
+			array(
+				array(
+					'id'  => $product->get_id(),
+					'qty' => 1,
+				),
+			)
+		);
+		$this->assertSame( 100.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
@@ -275,14 +310,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->save();
 		$item_id = $order->add_product( $product, 5 );
 		$order->calculate_totals();
-		add_filter(
-			'woocommerce_calculated_order_item_cogs_value',
-			static function ( $value, $item ) use ( $custom_cost ) {
-				return null !== $custom_cost && $item->get_meta( '_refunded_item_id' ) ? $custom_cost : $value;
-			},
-			10,
-			2
-		);
+		$adjust_cost = static function ( $value, $item ) use ( $custom_cost ) {
+			return null !== $custom_cost && $item->get_meta( '_refunded_item_id' ) ? $custom_cost : $value;
+		};
+		add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust_cost, 10, 2 );
 		$this->refund_one_unit( $order, $item_id );
 		$product->set_cogs_value( 10 );
 		$product->save();
@@ -292,6 +323,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$product->set_cogs_value( 12 );
 		$product->save();
 
+		remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust_cost );
 		if ( null === $custom_cost ) {
 			add_filter( 'woocommerce_order_get_items', 'array_values' );
 		}

@@ -3,7 +3,9 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\CostOfGoodsSold;
 
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use WC_Abstract_Order;
+use WC_Order;
 use WC_Order_Item;
 use WC_Order_Item_Product;
 
@@ -16,25 +18,55 @@ use WC_Order_Item_Product;
 final class OrderItemCostInputs {
 
 	/**
-	 * Capture the product details by line ID before the editor or an extension adds or changes items.
+	 * Capture the sale before the editor or an extension changes its items or refunds.
 	 *
 	 * @since 11.5.0
 	 * @param WC_Abstract_Order $order Order being edited.
 	 * @return array
 	 */
-	public static function capture_products( WC_Abstract_Order $order ): array {
+	public static function capture_order( WC_Abstract_Order $order ): array {
 		$products = array();
-		foreach ( $order->get_items() as $key => $item ) {
-			$id = $item->get_id();
-
-			// Filters can renumber the collection. Only unsaved items need a temporary key.
-			// A callback can change only the recorded cost. Re-sum it without pricing the line again.
-			$products[ $id ? $id : 'new-' . $key ] = array(
-				'inputs' => self::capture( $item, array() ),
-				'cost'   => $item->get_cogs_value( 'edit' ),
-			);
+		$total    = 0.0;
+		foreach ( $order->get_items() as $item ) {
+			// Filters can renumber the collection. Unsaved items still need their first calculation.
+			if ( $item->get_id() ) {
+				$products[ $item->get_id() ] = self::capture_product( $item );
+				$total                      += $item->get_cogs_value( 'edit' );
+			}
 		}
-		return $products;
+
+		$refunds = $order instanceof WC_Order ? $order->get_refunds() : array();
+		foreach ( $refunds as $refund ) {
+			foreach ( $refund->get_items() as $item ) {
+				$total -= abs( $item->get_cogs_value( 'edit' ) );
+			}
+		}
+
+		// A saved refund may include a custom adjustment. Trust it when it explains the recorded total,
+		// even if the extension that calculated it is no longer active.
+		return array(
+			'products'          => $products,
+			'keep_refund_costs' => $refunds && abs( $total - $order->get_cogs_total_value() ) < 0.000001,
+		);
+	}
+
+	/**
+	 * Include extension fields when a cost filter can use them, excluding WooCommerce bookkeeping.
+	 *
+	 * @since 11.5.0
+	 * @param WC_Order_Item $item Product line.
+	 * @return array
+	 */
+	public static function capture_product( WC_Order_Item $item ): array {
+		$keys = array();
+		if ( has_filter( 'woocommerce_calculated_order_item_cogs_value' ) ) {
+			foreach ( $item->get_meta_data() as $meta ) {
+				if ( ! in_array( $meta->key, array( '_reduced_stock', '_restock_refunded_items', EnteredLinePrice::META_KEY ), true ) ) {
+					$keys[ $meta->id ] = true;
+				}
+			}
+		}
+		return self::capture( $item, $keys );
 	}
 
 	/**

@@ -2757,32 +2757,14 @@ class WC_Order extends WC_Abstract_Order {
 	 */
 	private function get_recorded_refund_cost( WC_Order_Item $refund_item, ?WC_Order_Item $line ): float {
 		$saved = $refund_item->get_cogs_value();
-		if ( ! $line || $line->get_quantity() <= 0 || WC_Order_Item_Product::class !== get_class( $refund_item ) || WC_Order_Item_Product::class !== get_class( $line ) ) {
+		if ( ! empty( $this->preserved_cost_inputs['keep_refund_costs'] ) || ! $line
+			|| WC_Order_Item_Product::class !== get_class( $refund_item ) || WC_Order_Item_Product::class !== get_class( $line )
+			|| $line->get_quantity( 'edit' ) <= 0
+			|| $line->get_product_id( 'edit' ) !== $refund_item->get_product_id( 'edit' )
+			|| $line->get_variation_id( 'edit' ) !== $refund_item->get_variation_id( 'edit' ) ) {
 			return $saved;
 		}
 
-		$sale_cost = $line->get_cogs_value( 'edit' );
-		$cost      = $sale_cost / $line->get_quantity() * $refund_item->get_quantity();
-		if ( $cost === $saved || ! has_filter( 'woocommerce_calculated_order_item_cogs_value' ) ) {
-			return $cost;
-		}
-
-		// A sale-only adjustment, such as a handling fee, need not apply to a refund.
-		foreach ( array( array( $line, $sale_cost ), array( $refund_item, $cost ) ) as list( $item, $value ) ) {
-			/**
-			 * Detect custom sale or refund costs before prorating a historical sale.
-			 *
-			 * @since 9.5.0
-			 * @since 11.5.0 Also used with recorded sale costs when rebuilding a completed order.
-			 *
-			 * @param float         $value Recorded sale cost or the prorated refund cost.
-			 * @param WC_Order_Item $item  Sale or refund item.
-			 */
-			$filtered = apply_filters( 'woocommerce_calculated_order_item_cogs_value', $value, $item );
-			if ( ! is_numeric( $filtered ) || (float) $filtered !== $value ) {
-				return $saved;
-			}
-		}
-		return $cost;
+		return $line->get_cogs_value( 'edit' ) / $line->get_quantity( 'edit' ) * $refund_item->get_quantity( 'edit' );
 	}
 }
