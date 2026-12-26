@@ -166,6 +166,8 @@ class ProductWalkerTest extends \WC_Unit_Test_Case {
 					function ( $args ) use ( &$loaded_page, $batch_size, $add_args_filter, $parent_exclude ) {
 						// Each batch resumes after the last product ID of the previous one.
 						$this->assertSame( $loaded_page * $batch_size, $args['wc_product_feed_after_id'] );
+						// Only the first batch counts the remaining products.
+						$this->assertSame( 0 === $loaded_page, $args['paginate'] );
 						++$loaded_page;
 						$this->assertEquals( $batch_size, $args['limit'] );
 						$this->assertSame( 'ID', $args['orderby'] );
@@ -186,8 +188,9 @@ class ProductWalkerTest extends \WC_Unit_Test_Case {
 				)
 			)
 			->willReturnCallback(
-				function () use ( &$loader_results ) {
-					return array_shift( $loader_results );
+				function ( $args ) use ( &$loader_results ) {
+					$result = array_shift( $loader_results );
+					return $args['paginate'] ? $result : $result->products;
 				}
 			);
 
@@ -311,6 +314,10 @@ class ProductWalkerTest extends \WC_Unit_Test_Case {
 					fn( $id ) => $this->create_in_memory_product( $id ),
 					range( $after_id + 1, min( $total, $after_id + $batch_size ) )
 				) : array();
+
+				if ( ! $args['paginate'] ) {
+					return $products;
+				}
 
 				return (object) array(
 					'products'      => $products,
