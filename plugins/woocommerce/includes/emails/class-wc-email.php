@@ -397,7 +397,7 @@ class WC_Email extends WC_Settings_API {
 		if ( 'multipart' === $this->get_email_type() ) {
 			$alt_body = $this->is_block_email
 				? Html2Text::convert( $mailer->Body, array( 'ignore_errors' => true ) ) // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
-				: wordwrap( $this->apply_plain_text_rules( wp_strip_all_tags( $this->get_content_plain() ) ) );
+				: $this->wrap_plain_text( $this->apply_plain_text_rules( wp_strip_all_tags( $this->get_content_plain() ) ), 75 );
 		}
 		$mailer->AltBody = $alt_body; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
 
@@ -938,12 +938,43 @@ class WC_Email extends WC_Settings_API {
 		}
 
 		if ( 'plain' === $this->get_email_type() ) {
-			$email_content = wordwrap( $this->apply_plain_text_rules( wp_strip_all_tags( $this->get_content_plain() ) ), 70 );
+			$email_content = $this->wrap_plain_text( $this->apply_plain_text_rules( wp_strip_all_tags( $this->get_content_plain() ) ), 70 );
 		} else {
 			$email_content = $this->get_content_html();
 		}
 
 		return $email_content;
+	}
+
+	/**
+	 * Wrap plain-text email content at the filtered line width.
+	 *
+	 * @param string $text          Plain text.
+	 * @param int    $default_width Line width in bytes.
+	 * @return string
+	 */
+	private function wrap_plain_text( string $text, int $default_width ): string {
+		/**
+		 * Filters the line width that plain-text email content is wrapped at.
+		 *
+		 * Applies to plain-text emails and the text part of multipart emails built from the classic templates, not to block emails.
+		 * Return 0 or less to turn wrapping off. A fractional width is rounded up, and a value that is not a finite
+		 * number falls back to the default width.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param int      $width Line width in bytes: 70 for plain-text emails, 75 for the text part of multipart emails.
+		 * @param WC_Email $email Email being sent.
+		 */
+		$width = apply_filters( 'woocommerce_email_plain_text_wrap_width', $default_width, $this );
+		$width = is_numeric( $width ) && is_finite( (float) $width ) ? ceil( (float) $width ) : (float) $default_width;
+
+		// No line is longer than the text, so a width of that size or more changes nothing. It may also be too large for an integer.
+		if ( $width <= 0 || $width >= strlen( $text ) ) {
+			return $text;
+		}
+
+		return wordwrap( $text, (int) $width );
 	}
 
 	/**
