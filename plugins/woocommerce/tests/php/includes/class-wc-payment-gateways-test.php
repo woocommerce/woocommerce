@@ -628,7 +628,7 @@ class WC_Payment_Gateways_Test extends WC_Unit_Test_Case {
 
 		$this->assertSame( array( WC_Gateway_Cheque::ID, WC_Gateway_COD::ID, WC_Gateway_BACS::ID ), array_slice( $second, 0, 3 ), 'The second init should apply the new order.' );
 		$this->assertEqualsCanonicalizing( $first, $second, 'The second init should list the same gateways.' );
-		$this->assertSame( count( array_unique( $second ) ), count( $second ), 'No gateway should be listed twice.' );
+		$this->assertCount( count( array_unique( $second ) ), $second, 'No gateway should be listed twice.' );
 	}
 
 	/**
@@ -689,7 +689,7 @@ class WC_Payment_Gateways_Test extends WC_Unit_Test_Case {
 			array_slice( $gateway_ids, 0, 3 ),
 			'All gateways should be kept, in load order.'
 		);
-		$this->assertSame( count( array_unique( $gateway_ids ) ), count( $gateway_ids ), 'No gateway should be listed twice.' );
+		$this->assertCount( count( array_unique( $gateway_ids ) ), $gateway_ids, 'No gateway should be listed twice.' );
 	}
 
 	/**

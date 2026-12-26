@@ -40,7 +40,7 @@ class WC_Tests_Order_Item_Meta extends WC_Unit_Test_Case {
 
 		$result = $meta->get_formatted();
 
-		$this->assertEquals( 3, count( $result ) );
+		$this->assertCount( 3, $result );
 		$this->assertEquals( $expected, $result );
 	}
 

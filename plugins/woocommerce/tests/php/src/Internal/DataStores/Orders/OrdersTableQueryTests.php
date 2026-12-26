@@ -153,7 +153,7 @@ class OrdersTableQueryTests extends \WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertEquals( 2, count( $queried_orders ) );
+		$this->assertCount( 2, $queried_orders );
 		$this->assertContains( $orders[0]->get_id(), $queried_orders );
 		$this->assertContains( $orders[1]->get_id(), $queried_orders );
 	}
@@ -191,7 +191,7 @@ class OrdersTableQueryTests extends \WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertEquals( 1, count( $queried_orders ) );
+		$this->assertCount( 1, $queried_orders );
 		$this->assertContains( $orders[1]->get_id(), $queried_orders );
 	}
 

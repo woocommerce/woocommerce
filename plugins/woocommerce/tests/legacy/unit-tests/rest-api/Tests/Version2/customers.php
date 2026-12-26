@@ -59,7 +59,7 @@ class Customers_V2 extends WC_REST_Unit_Test_Case {
 		$customers = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $customers ) );
+		$this->assertCount( 2, $customers );
 
 		$matching_customer_data = current(
 			array_filter(
@@ -533,7 +533,7 @@ class Customers_V2 extends WC_REST_Unit_Test_Case {
 		$response = $this->server->dispatch( $request );
 		$data     = $response->get_data();
 
-		$this->assertEquals( 3, count( $data ) );
+		$this->assertCount( 3, $data );
 	}
 
 	/**
@@ -548,7 +548,7 @@ class Customers_V2 extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 18, count( $properties ) );
+		$this->assertCount( 18, $properties );
 		$this->assertArrayHasKey( 'id', $properties );
 		$this->assertArrayHasKey( 'date_created', $properties );
 		$this->assertArrayHasKey( 'date_created_gmt', $properties );

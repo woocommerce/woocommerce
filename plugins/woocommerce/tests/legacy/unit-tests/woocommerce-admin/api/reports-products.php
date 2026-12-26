@@ -77,7 +77,7 @@ class WC_Admin_Tests_API_Reports_Products extends WC_REST_Unit_Test_Case {
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 
 		$product_report = reset( $reports );
 
@@ -125,7 +125,7 @@ class WC_Admin_Tests_API_Reports_Products extends WC_REST_Unit_Test_Case {
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $reports ) );
+		$this->assertCount( 2, $reports );
 
 		$product_report = reset( $reports );
 
@@ -164,7 +164,7 @@ class WC_Admin_Tests_API_Reports_Products extends WC_REST_Unit_Test_Case {
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $reports ) );
+		$this->assertCount( 2, $reports );
 
 		$reports_by_id = array_column( $reports, null, 'product_id' );
 
@@ -352,7 +352,7 @@ class WC_Admin_Tests_API_Reports_Products extends WC_REST_Unit_Test_Case {
 
 		$reports = $this->dispatch_report( array( 'search' => 'KINGSTON-1' ) )->get_data();
 
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 		$this->assertEquals( $match->get_id(), $reports[0]['product_id'] );
 	}
 
@@ -376,7 +376,7 @@ class WC_Admin_Tests_API_Reports_Products extends WC_REST_Unit_Test_Case {
 
 		$reports = $this->dispatch_report( array( 'search' => 'Blue Widget' ) )->get_data();
 
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 		$this->assertEquals( $match->get_id(), $reports[0]['product_id'] );
 	}
 
@@ -550,7 +550,7 @@ class WC_Admin_Tests_API_Reports_Products extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 5, count( $properties ) );
+		$this->assertCount( 5, $properties );
 		$this->assertArrayHasKey( 'product_id', $properties );
 		$this->assertArrayHasKey( 'items_sold', $properties );
 		$this->assertArrayHasKey( 'net_revenue', $properties );

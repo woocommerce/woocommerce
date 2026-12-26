@@ -118,12 +118,12 @@ class WC_Tests_Notes_Run_Db_Update extends WC_Unit_Test_Case {
 		\WC_Install::update_db_version();
 
 		// No notes initially.
-		$this->assertEquals( 0, count( self::get_db_update_notes() ), 'There should be no db update notes initially.' );
+		$this->assertCount( 0, self::get_db_update_notes(), 'There should be no db update notes initially.' );
 
 		WC_Notes_Run_Db_Update::show_reminder();
 
 		// No notice should be created.
-		$this->assertEquals( 0, count( self::get_db_update_notes() ), 'There should be no db update notes created if db is up to date.' );
+		$this->assertCount( 0, self::get_db_update_notes(), 'There should be no db update notes created if db is up to date.' );
 	}
 
 
@@ -132,7 +132,7 @@ class WC_Tests_Notes_Run_Db_Update extends WC_Unit_Test_Case {
 	 */
 	public function test_create_db_update_note() {
 		// No notes initially.
-		$this->assertEquals( 0, count( self::get_db_update_notes() ), 'There should be no db update notes initially.' );
+		$this->assertCount( 0, self::get_db_update_notes(), 'There should be no db update notes initially.' );
 
 		// Make it appear as if db version is lower than WC version, i.e. db update is required.
 		update_option( 'woocommerce_db_version', '3.9.0' );
@@ -140,7 +140,7 @@ class WC_Tests_Notes_Run_Db_Update extends WC_Unit_Test_Case {
 		WC_Notes_Run_Db_Update::show_reminder();
 
 		// A notice should be created.
-		$this->assertEquals( 1, count( self::get_db_update_notes() ), 'A db update note should be created if db is NOT up to date.' );
+		$this->assertCount( 1, self::get_db_update_notes(), 'A db update note should be created if db is NOT up to date.' );
 
 		// Update the db option back.
 		\WC_Install::update_db_version();
@@ -151,17 +151,17 @@ class WC_Tests_Notes_Run_Db_Update extends WC_Unit_Test_Case {
 	 */
 	public function test_clean_up_multiple_db_update_notes() {
 		// No notes initially.
-		$this->assertEquals( 0, count( self::get_db_update_notes() ), 'There should be no db update notes initially.' );
+		$this->assertCount( 0, self::get_db_update_notes(), 'There should be no db update notes initially.' );
 
 		$note_1 = self::create_db_update_note();
 		$note_2 = self::create_db_update_note();
 
-		$this->assertEquals( 2, count( self::get_db_update_notes() ), 'There should be 2 db update notes after I created 2.' );
+		$this->assertCount( 2, self::get_db_update_notes(), 'There should be 2 db update notes after I created 2.' );
 
 		WC_Notes_Run_Db_Update::show_reminder();
 
 		// Only one notice should remain, in case 2 were created under some weird circumstances.
-		$this->assertEquals( 1, count( self::get_db_update_notes() ), 'A db update note should be created if db is NOT up to date.' );
+		$this->assertCount( 1, self::get_db_update_notes(), 'A db update note should be created if db is NOT up to date.' );
 
 	}
 
@@ -178,7 +178,7 @@ class WC_Tests_Notes_Run_Db_Update extends WC_Unit_Test_Case {
 		WC_Notes_Run_Db_Update::add_notice();
 
 		$note_ids = self::get_db_update_notes();
-		$this->assertEquals( 1, count( $note_ids ), 'A db update note should be created.' );
+		$this->assertCount( 1, $note_ids, 'A db update note should be created.' );
 
 		// Soft-delete the note (simulates user clicking X to dismiss).
 		$note = new Note( $note_ids[0] );
@@ -210,7 +210,7 @@ class WC_Tests_Notes_Run_Db_Update extends WC_Unit_Test_Case {
 	 */
 	public function test_db_update_note_to_thanks_note() {
 		// No notes initially.
-		$this->assertEquals( 0, count( self::get_db_update_notes() ), 'There should be no db update notes initially.' );
+		$this->assertCount( 0, self::get_db_update_notes(), 'There should be no db update notes initially.' );
 
 		// Make it appear as if db version is lower than WC version, i.e. db update is required.
 		update_option( 'woocommerce_db_version', '3.9.0' );
@@ -220,7 +220,7 @@ class WC_Tests_Notes_Run_Db_Update extends WC_Unit_Test_Case {
 
 		$note_ids = self::get_db_update_notes();
 		// An 'update required' notice should be created.
-		$this->assertEquals( 1, count( $note_ids ), 'A db update note should be created if db is NOT up to date.' );
+		$this->assertCount( 1, $note_ids, 'A db update note should be created if db is NOT up to date.' );
 
 		$note = new Note( $note_ids[0] );
 		$actions = $note->get_actions();

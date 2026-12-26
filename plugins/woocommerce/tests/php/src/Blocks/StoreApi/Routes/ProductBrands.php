@@ -69,7 +69,7 @@ class ProductBrands extends ControllerTestCase {
 
 		// Assert correct response format.
 		$this->assertSame( 200, $response->get_status(), 'Unexpected status code.' );
-		$this->assertSame( 2, count( $data ), 'Unexpected item count.' );
+		$this->assertCount( 2, $data, 'Unexpected item count.' );
 
 		// Assert response items contain the correct properties.
 		$this->assertArrayHasKey( 'id', $data[0] );
@@ -90,7 +90,7 @@ class ProductBrands extends ControllerTestCase {
 		$data     = $response->get_data();
 
 		$this->assertSame( 200, $response->get_status(), 'Unexpected status code.' );
-		$this->assertSame( 1, count( $data ), 'Expected only top-level brands.' );
+		$this->assertCount( 1, $data, 'Expected only top-level brands.' );
 		$this->assertSame( 'Test Brand 1', $data[0]['name'] );
 		$this->assertSame( 0, $data[0]['parent'] );
 	}
@@ -105,7 +105,7 @@ class ProductBrands extends ControllerTestCase {
 		$data     = $response->get_data();
 
 		$this->assertSame( 200, $response->get_status(), 'Unexpected status code.' );
-		$this->assertSame( 1, count( $data ), 'Expected only child brands of specified parent.' );
+		$this->assertCount( 1, $data, 'Expected only child brands of specified parent.' );
 		$this->assertSame( 'Child Brand', $data[0]['name'] );
 		$this->assertSame( $this->product_brand['term_id'], $data[0]['parent'] );
 	}
@@ -120,7 +120,7 @@ class ProductBrands extends ControllerTestCase {
 		$data     = $response->get_data();
 
 		$this->assertSame( 200, $response->get_status(), 'Unexpected status code.' );
-		$this->assertSame( 0, count( $data ), 'Expected no brands for non-existent parent.' );
+		$this->assertCount( 0, $data, 'Expected no brands for non-existent parent.' );
 	}
 
 	/**

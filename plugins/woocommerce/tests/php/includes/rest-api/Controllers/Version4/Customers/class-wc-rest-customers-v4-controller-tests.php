@@ -767,7 +767,7 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$response_data = $response->get_data();
 
 		// Should return default per_page (10), not 0.
-		$this->assertEquals( 10, count( $response_data ), 'number=0 should fall back to default (10)' );
+		$this->assertCount( 10, $response_data, 'number=0 should fall back to default (10)' );
 
 		// Remove filter for next test.
 		remove_all_filters( 'woocommerce_customer_query_args' );
@@ -788,7 +788,7 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$response_data = $response->get_data();
 
 		// Should return default per_page (10), not 0.
-		$this->assertEquals( 10, count( $response_data ), 'number=-5 should fall back to default (10)' );
+		$this->assertCount( 10, $response_data, 'number=-5 should fall back to default (10)' );
 	}
 
 	/**
@@ -1414,7 +1414,7 @@ class WC_REST_Customers_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$response_data = $response->get_data();
 
-		$this->assertEquals( 2, count( $response_data ) );
+		$this->assertCount( 2, $response_data );
 		// Customer1 should come first (1 hour ago), then customer2 (30 minutes ago).
 		$this->assertEquals( $response_data[0]['id'], $customer1->get_id() );
 		$this->assertEquals( $response_data[1]['id'], $customer2->get_id() );

@@ -589,7 +589,7 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 		$responses[ 'POST ' . $search ] = array( 200, '<html>Checking your browser</html>' );
 		$this->serve( $responses );
 		$this->assertFalse( $this->results()['ucp_endpoints_live'], 'A challenge page is not the endpoint' );
-		$this->assertSame( 2, count( array_keys( $this->requested, 'POST ' . $search, true ) ), 'A failed search is asked once more' );
+		$this->assertCount( 2, array_keys( $this->requested, 'POST ' . $search, true ), 'A failed search is asked once more' );
 
 		$this->serve( $responses );
 		$answers = array( array( 403, '<html>Blocked</html>' ), array( 200, '{"ucp":{"status":"success"},"products":[]}' ) );

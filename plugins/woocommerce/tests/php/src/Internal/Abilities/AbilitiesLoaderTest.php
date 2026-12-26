@@ -5172,7 +5172,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$this->assertNotWPError( $result );
 		$this->assertSame( 'variation', $result['products'][0]['type'] );
 		$this->assertSame( $variation->get_parent_id(), $result['products'][0]['parent_id'] );
-		$this->assertSame( count( $variation->get_attributes() ), count( $result['products'][0]['attributes'] ) );
+		$this->assertCount( count( $variation->get_attributes() ), $result['products'][0]['attributes'] );
 	}
 
 	/**
@@ -6190,13 +6190,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_order_status_unchanged', $result->get_error_code() );
 		$this->assertStringContainsString( 'woocommerce/order-add-note', $result->get_error_message() );
-		$this->assertSame(
+		$this->assertCount(
 			$note_count_before,
-			count(
-				wc_get_order_notes(
-					array(
-						'order_id' => $order->get_id(),
-					)
+			wc_get_order_notes(
+				array(
+					'order_id' => $order->get_id(),
 				)
 			)
 		);

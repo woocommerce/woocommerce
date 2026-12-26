@@ -729,7 +729,7 @@ class WooPaymentsRestControllerIntegrationTest extends WC_Unit_Test_Case {
 		// Assert.
 		$this->assertSame( \WP_Http::BAD_REQUEST, $response->get_status() );
 
-		$this->assertSame( false, get_option( WooPaymentsService::NOX_PROFILE_OPTION_KEY ) );
+		$this->assertFalse( get_option( WooPaymentsService::NOX_PROFILE_OPTION_KEY ) );
 	}
 
 	/**

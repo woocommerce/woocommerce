@@ -62,7 +62,7 @@ class WC_Admin_Tests_API_Variations extends WC_REST_Unit_Test_Case {
 		$variations = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $variations ) );
+		$this->assertCount( 1, $variations );
 		$this->assertEquals( $variation_1->get_id(), $variations[0]['id'] );
 
 		// Test searching for the "local" flavor attribute.
@@ -72,7 +72,7 @@ class WC_Admin_Tests_API_Variations extends WC_REST_Unit_Test_Case {
 		$variations = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $variations ) );
+		$this->assertCount( 1, $variations );
 		$this->assertEquals( $variation_2->get_id(), $variations[0]['id'] );
 	}
 }

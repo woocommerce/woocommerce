@@ -548,7 +548,7 @@ class FulfillmentsRefundTest extends \WC_Unit_Test_Case {
 
 		// Check fulfillments after refund.
 		$all_fulfillments = $this->data_store->read_fulfillments( WC_Order::class, (string) $order->get_id() );
-		$this->assertEquals( 1, count( $all_fulfillments ), 'Should have 1 fulfillment left after refund.' );
+		$this->assertCount( 1, $all_fulfillments, 'Should have 1 fulfillment left after refund.' );
 		$remaining_fulfillment = $all_fulfillments[0];
 		$remaining_items       = $remaining_fulfillment->get_items();
 		$this->assertEquals( 7, $remaining_items[0]['qty'], 'Remaining fulfillment should have 7 items after refund.' );

@@ -143,13 +143,13 @@ class WC_Admin_Tests_API_Onboarding_Tasks extends WC_REST_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 
 		$this->assertArrayHasKey( 'failed', $data );
-		$this->assertEquals( 0, count( $data['failed'] ) );
+		$this->assertCount( 0, $data['failed'] );
 		$this->assertArrayHasKey( 'imported', $data );
 		$this->assertCount( 2, $data['imported'] );
 		$this->assertArrayHasKey( 'skipped', $data );
 		$this->assertCount( 0, $data['skipped'] );
 		$this->assertArrayHasKey( 'updated', $data );
-		$this->assertEquals( 0, count( $data['updated'] ) );
+		$this->assertCount( 0, $data['updated'] );
 	}
 
 	/**

@@ -921,7 +921,7 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 				++$calls;
 			} while ( ! $result['eof'] && $calls < 50 );
 
-			$this->assertSame( $parsed['total'], count( $rows ), "Chunk size {$chunk} must return exactly the prepare total" );
+			$this->assertCount( $parsed['total'], $rows, "Chunk size {$chunk} must return exactly the prepare total" );
 			$this->assertSame( $whole['rows'], $rows, "Chunk size {$chunk} must return the same rows and row numbers as one read" );
 		}
 	}

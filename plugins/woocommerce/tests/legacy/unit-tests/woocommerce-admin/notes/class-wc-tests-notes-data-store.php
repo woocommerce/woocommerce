@@ -116,26 +116,26 @@ class WC_Admin_Tests_Notes_Data_Store extends WC_Unit_Test_Case {
 		}
 
 		// Make sure that we know that the notes were added properly.
-		$this->assertEquals(
+		$this->assertCount(
 			3,
-			count( $data_store->get_notes_with_name( $note_name_to_delete ) )
+			$data_store->get_notes_with_name( $note_name_to_delete )
 		);
-		$this->assertEquals(
+		$this->assertCount(
 			3,
-			count( $data_store->get_notes_with_name( $note_name_to_keep ) )
+			$data_store->get_notes_with_name( $note_name_to_keep )
 		);
 
 		// Delete the notes.
 		Notes::delete_notes_with_name( $note_name_to_delete );
 
 		// Make sure the notes were deleted.
-		$this->assertEquals(
+		$this->assertCount(
 			0,
-			count( $data_store->get_notes_with_name( $note_name_to_delete ) )
+			$data_store->get_notes_with_name( $note_name_to_delete )
 		);
-		$this->assertEquals(
+		$this->assertCount(
 			3,
-			count( $data_store->get_notes_with_name( $note_name_to_keep ) )
+			$data_store->get_notes_with_name( $note_name_to_keep )
 		);
 	}
 
@@ -168,17 +168,17 @@ class WC_Admin_Tests_Notes_Data_Store extends WC_Unit_Test_Case {
 		}
 
 		// Make sure that we know that the notes were added properly.
-		$this->assertEquals(
+		$this->assertCount(
 			3,
-			count( $data_store->get_notes_with_name( $note_name_to_delete_1 ) )
+			$data_store->get_notes_with_name( $note_name_to_delete_1 )
 		);
-		$this->assertEquals(
+		$this->assertCount(
 			3,
-			count( $data_store->get_notes_with_name( $note_name_to_delete_2 ) )
+			$data_store->get_notes_with_name( $note_name_to_delete_2 )
 		);
-		$this->assertEquals(
+		$this->assertCount(
 			3,
-			count( $data_store->get_notes_with_name( $note_name_to_keep ) )
+			$data_store->get_notes_with_name( $note_name_to_keep )
 		);
 
 		// Delete the notes.
@@ -190,17 +190,17 @@ class WC_Admin_Tests_Notes_Data_Store extends WC_Unit_Test_Case {
 		);
 
 		// Make sure the notes were deleted.
-		$this->assertEquals(
+		$this->assertCount(
 			0,
-			count( $data_store->get_notes_with_name( $note_name_to_delete_1 ) )
+			$data_store->get_notes_with_name( $note_name_to_delete_1 )
 		);
-		$this->assertEquals(
+		$this->assertCount(
 			0,
-			count( $data_store->get_notes_with_name( $note_name_to_delete_2 ) )
+			$data_store->get_notes_with_name( $note_name_to_delete_2 )
 		);
-		$this->assertEquals(
+		$this->assertCount(
 			3,
-			count( $data_store->get_notes_with_name( $note_name_to_keep ) )
+			$data_store->get_notes_with_name( $note_name_to_keep )
 		);
 	}
 
@@ -486,7 +486,7 @@ class WC_Admin_Tests_Notes_Data_Store extends WC_Unit_Test_Case {
 		$test_context_get_notes = $data_store->get_notes( array( 'type' => array( Note::E_WC_ADMIN_NOTE_INFORMATIONAL ) ), $test_context );
 
 		// There should only be one note in the context result set.
-		$this->assertEquals( 1, count( $test_context_get_notes ) );
+		$this->assertCount( 1, $test_context_get_notes );
 
 		// There should be more than one note in the no-context result set.
 		$this->assertGreaterThan( 1, count( $no_context_get_notes ) );

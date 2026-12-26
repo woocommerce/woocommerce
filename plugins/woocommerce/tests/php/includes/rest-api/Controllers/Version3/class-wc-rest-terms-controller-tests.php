@@ -161,7 +161,7 @@ class WC_REST_Terms_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$response       = $this->do_rest_request( $route, 'GET', null, array( 'include' => array( $term_id ) ) );
 		$collection_ids = wp_list_pluck( $response->get_data(), 'id' );
 		$this->assertSame( 200, $response->get_status(), 'Retrieving the product-term collection should return HTTP 200.' );
-		$this->assertSame( 1, count( array_keys( $collection_ids, $term_id, true ) ), 'The product-term collection should contain the created ID exactly once.' );
+		$this->assertCount( 1, array_keys( $collection_ids, $term_id, true ), 'The product-term collection should contain the created ID exactly once.' );
 
 		$response = $this->do_rest_request(
 			$route . '/' . $term_id,

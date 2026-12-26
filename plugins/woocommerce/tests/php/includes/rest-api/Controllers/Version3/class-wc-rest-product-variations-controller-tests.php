@@ -515,7 +515,7 @@ class WC_REST_Product_Variations_Controller_Tests extends WC_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$response_products = $response->get_data();
 
-		$this->assertEquals( 1, count( $response_products ) );
+		$this->assertCount( 1, $response_products );
 		$this->assertEquals( $response_products[0]['id'], $variation->get_id() );
 	}
 
@@ -1167,9 +1167,9 @@ class WC_REST_Product_Variations_Controller_Tests extends WC_Unit_Test_Case {
 		$this->assertEqualsCanonicalizing( $expected_deleted_ids, array_unique( $deleted_ids ) );
 
 		foreach ( $expected_deleted_ids as $expected_deleted_id ) {
-			$this->assertSame(
+			$this->assertCount(
 				1,
-				count( array_keys( $deleted_ids, $expected_deleted_id, true ) ),
+				array_keys( $deleted_ids, $expected_deleted_id, true ),
 				'Each affected product should have product transients deleted once per batch.'
 			);
 		}
@@ -1416,7 +1416,7 @@ class WC_REST_Product_Variations_Controller_Tests extends WC_Unit_Test_Case {
 		// The admin variations list (WC_AJAX::load_variations) breaks menu_order ties by ID DESC.
 		$admin_order_ids = $product->get_children();
 		rsort( $admin_order_ids );
-		$this->assertSame( count( $collected_ids ), count( array_unique( $collected_ids ) ), 'No variation should appear on more than one page.' );
+		$this->assertCount( count( $collected_ids ), array_unique( $collected_ids ), 'No variation should appear on more than one page.' );
 		$this->assertSame( $admin_order_ids, $collected_ids, 'The pages together should contain every variation, in the admin variations list order.' );
 	}
 

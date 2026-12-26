@@ -176,7 +176,7 @@ class OrderCreateEmailsTest extends WC_Unit_Test_Case {
 			$this->assertSame( array(), $this->mails, 'A deferred email should not be sent in the request.' );
 			$this->assertSame( array( 'woocommerce_order_status_pending_to_processing' ), $this->get_queued_emails() );
 		} else {
-			$this->assertSame( 1, count( array_keys( $this->mails, self::CUSTOMER_EMAIL, true ) ), 'The customer should get one email.' );
+			$this->assertCount( 1, array_keys( $this->mails, self::CUSTOMER_EMAIL, true ), 'The customer should get one email.' );
 			$this->assertSame( array(), $this->get_queued_emails() );
 		}
 	}
@@ -206,7 +206,7 @@ class OrderCreateEmailsTest extends WC_Unit_Test_Case {
 
 		$this->assertWPError( $result, 'The response should fail.' );
 		$this->assertCount( count( $before ) + 1, $this->get_order_ids(), 'The order should stay saved.' );
-		$this->assertSame( 1, count( array_keys( $this->mails, self::CUSTOMER_EMAIL, true ) ), 'The customer should get the email of the saved order.' );
+		$this->assertCount( 1, array_keys( $this->mails, self::CUSTOMER_EMAIL, true ), 'The customer should get the email of the saved order.' );
 	}
 
 	/**
@@ -234,7 +234,7 @@ class OrderCreateEmailsTest extends WC_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertCount( count( $before ) + 1, $this->get_order_ids(), 'The order should stay saved.' );
-		$this->assertSame( 1, count( array_keys( $this->mails, self::CUSTOMER_EMAIL, true ) ), 'The customer should get the email of the saved order.' );
+		$this->assertCount( 1, array_keys( $this->mails, self::CUSTOMER_EMAIL, true ), 'The customer should get the email of the saved order.' );
 	}
 
 	/**
@@ -260,7 +260,7 @@ class OrderCreateEmailsTest extends WC_Unit_Test_Case {
 		$this->assertWPError( $result, 'The call should fail.' );
 
 		$this->assertCount( count( $before ) + 1, $this->get_order_ids(), 'Without a transaction the order stays saved.' );
-		$this->assertSame( 1, count( array_keys( $this->mails, self::CUSTOMER_EMAIL, true ) ), 'The customer should get the email of the saved order.' );
+		$this->assertCount( 1, array_keys( $this->mails, self::CUSTOMER_EMAIL, true ), 'The customer should get the email of the saved order.' );
 	}
 
 	/**

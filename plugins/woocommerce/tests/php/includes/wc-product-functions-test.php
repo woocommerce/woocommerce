@@ -572,9 +572,9 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 			$starting,
 			'One ended row is enough to exclude, however many other rows sit beside it.'
 		);
-		$this->assertSame(
+		$this->assertCount(
 			1,
-			count( array_keys( $starting, (string) $both_open->get_id(), true ) ),
+			array_keys( $starting, (string) $both_open->get_id(), true ),
 			'Two open rows must not multiply the product into the result set.'
 		);
 	}

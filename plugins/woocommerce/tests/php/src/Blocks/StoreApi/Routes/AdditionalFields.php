@@ -456,7 +456,7 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 		);
 
 		// Ensures the field didn't register.
-		$this->assertEquals( \count( $this->controller->get_additional_fields() ), count( $this->fields ), \sprintf( 'An unexpected field is registered' ) );
+		$this->assertCount( \count( $this->controller->get_additional_fields() ), $this->fields, \sprintf( 'An unexpected field is registered' ) );
 	}
 
 	/**
@@ -2725,7 +2725,7 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 		remove_action( 'doing_it_wrong_run', array( $doing_it_wrong_mocker, 'doing_it_wrong_run' ), 10, 2 );
 
 		// Ensures the field didn't register.
-		$this->assertEquals( \count( $this->controller->get_additional_fields() ), count( $this->fields ), \sprintf( 'An unexpected field is registered' ) );
+		$this->assertCount( \count( $this->controller->get_additional_fields() ), $this->fields, \sprintf( 'An unexpected field is registered' ) );
 	}
 
 	/**
@@ -2761,7 +2761,7 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 		remove_action( 'doing_it_wrong_run', array( $doing_it_wrong_mocker, 'doing_it_wrong_run' ), 10, 2 );
 
 		// Ensures the field didn't register.
-		$this->assertEquals( \count( $this->controller->get_additional_fields() ), count( $this->fields ), \sprintf( 'An unexpected field is registered' ) );
+		$this->assertCount( \count( $this->controller->get_additional_fields() ), $this->fields, \sprintf( 'An unexpected field is registered' ) );
 	}
 
 	/**
@@ -2784,7 +2784,7 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 			)
 		);
 		remove_action( 'doing_it_wrong_run', array( $doing_it_wrong_mocker, 'doing_it_wrong_run' ), 10, 2 );
-		$this->assertNotEquals( \count( $this->controller->get_additional_fields() ), count( $this->fields ) );
+		$this->assertNotCount( \count( $this->controller->get_additional_fields() ), $this->fields );
 	}
 
 	/**
@@ -2804,7 +2804,7 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 		remove_action( 'doing_it_wrong_run', array( $doing_it_wrong_mocker, 'doing_it_wrong_run' ), 10, 2 );
 
 		// Ensures the field didn't register.
-		$this->assertEquals( \count( $this->controller->get_additional_fields() ), count( $this->fields ), \sprintf( 'An unexpected field is registered' ) );
+		$this->assertCount( \count( $this->controller->get_additional_fields() ), $this->fields, \sprintf( 'An unexpected field is registered' ) );
 	}
 
 	/**
@@ -2837,7 +2837,7 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 			)
 		);
 		remove_action( 'doing_it_wrong_run', array( $doing_it_wrong_mocker, 'doing_it_wrong_run' ), 10, 2 );
-		$this->assertNotEquals( \count( $this->controller->get_additional_fields() ), count( $this->fields ) );
+		$this->assertNotCount( \count( $this->controller->get_additional_fields() ), $this->fields );
 	}
 
 	/**
