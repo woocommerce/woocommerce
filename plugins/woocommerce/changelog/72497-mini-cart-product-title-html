@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Mini-Cart block: Show HTML in product titles instead of printing the tags, like the Cart and Checkout blocks do.
