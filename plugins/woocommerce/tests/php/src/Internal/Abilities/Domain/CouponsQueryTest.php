@@ -71,6 +71,31 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should load the meta of the listed coupons with one query.
+	 */
+	public function test_loads_coupon_meta_in_one_query(): void {
+		wp_set_current_user( self::$acting_user_id );
+		foreach ( array( 'meta-one', 'meta-two', 'meta-three' ) as $code ) {
+			$coupon = new \WC_Coupon();
+			$coupon->set_code( $code );
+			$coupon->save();
+		}
+
+		wp_cache_flush();
+		$meta_queries = 0;
+		$count        = static function ( $query ) use ( &$meta_queries ) {
+			$meta_queries += preg_match( '/^\s*SELECT .*\bmeta_id\b.*, meta_key/s', $query );
+			return $query;
+		};
+		add_filter( 'query', $count );
+		$result = CouponsQuery::execute( array() );
+		remove_filter( 'query', $count );
+
+		$this->assertSame( 3, $result['total'] );
+		$this->assertSame( 1, $meta_queries );
+	}
+
+	/**
 	 * @testdox Should create and update a coupon while preserving its usage count.
 	 */
 	public function test_writes_preserve_usage(): void {
