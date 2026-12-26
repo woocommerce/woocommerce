@@ -344,14 +344,13 @@ class WC_REST_Authentication {
 	 *
 	 * This is required so API credentials cannot be sniffed or intercepted when making API requests over plain HTTP.
 	 *
-	 * This follows the spec for simple OAuth 1.0a authentication (RFC 5849) as closely as possible, with two exceptions:
+	 * This follows the spec for simple OAuth 1.0a authentication (RFC 5849) as closely as possible, with one exception:
+	 * there is no token associated with request/responses, only consumer keys/secrets are used.
 	 *
-	 * 1) There is no token associated with request/responses, only consumer keys/secrets are used.
+	 * OAuth parameters are read from the Authorization header, the request query string or the request body,
+	 * as RFC 5849 section 3.5 allows.
 	 *
-	 * 2) The OAuth parameters are included as part of the request query string instead of part of the Authorization header,
-	 *    This is because there is no cross-OS function within PHP to get the raw Authorization header.
-	 *
-	 * @link http://tools.ietf.org/html/rfc5849 for the full spec.
+	 * @link https://www.rfc-editor.org/rfc/rfc5849 for the full spec.
 	 *
 	 * @return int|bool
 	 */

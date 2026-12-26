@@ -1,4 +1,3 @@
 Significance: patch
-Type: tweak
-
-Remove an obsolete OAuth reference from REST API authentication documentation.
+Type: dev
+Comment: Correct the REST API OAuth 1.0a docblock and remove a dead link; no production change.
