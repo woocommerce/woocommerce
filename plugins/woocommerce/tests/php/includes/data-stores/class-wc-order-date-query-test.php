@@ -191,4 +191,35 @@ class WC_Order_Date_Query_Test extends WC_Unit_Test_Case {
 			"Wrong result for 'date_paid' => '{$date_paid_query}' on an order paid at 2026-07-20 21:00 local time"
 		);
 	}
+
+	/**
+	 * @testdox Querying orders by a date string raises no deprecation on either storage backend.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $use_hpos Whether orders are stored in the HPOS tables.
+	 */
+	public function test_date_string_query_raises_no_deprecation( bool $use_hpos ): void {
+		OrderHelper::toggle_cot_feature_and_usage( $use_hpos );
+
+		$deprecations = array();
+		// The test bootstrap hides deprecations, and PHP 8.6 deprecates is_a() with a string unless $allow_string is true.
+		set_error_handler( // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler
+			static function ( int $severity, string $message ) use ( &$deprecations ): bool {
+				unset( $severity ); // Avoid parameter not used PHPCS errors.
+				$deprecations[] = $message;
+				return true;
+			},
+			E_DEPRECATED
+		);
+
+		try {
+			wc_get_orders( array( 'date_paid' => '2026-07-20' ) );
+		} finally {
+			restore_error_handler();
+		}
+
+		$this->assertSame( array(), $deprecations );
+	}
 }

@@ -375,7 +375,7 @@ class WC_Data_Store_WP {
 
 		try {
 			// Specific time query with a WC_DateTime.
-			if ( is_a( $query_var, 'WC_DateTime' ) ) {
+			if ( $query_var instanceof WC_DateTime ) {
 				$dates[] = $query_var;
 			} elseif ( is_numeric( $query_var ) ) { // Specific time query with a timestamp.
 				$dates[] = new WC_DateTime( "@{$query_var}", new DateTimeZone( 'UTC' ) );

@@ -479,4 +479,35 @@ class WC_Product_CSV_Exporter_Test extends \WC_Unit_Test_Case {
 		$this->assertSame( 'US', $rows[ $variation->get_id() ]['customs_country_of_origin'], 'A variation origin override should export its own value.' );
 		$this->assertNull( $rows[ $variation->get_id() ]['customs_description'], 'An inherited description must export as an empty override.' );
 	}
+
+	/**
+	 * @testdox Exporting a variation, whose attributes are strings, raises no deprecation.
+	 */
+	public function test_variation_export_raises_no_deprecation(): void {
+		$product   = WC_Helper_Product::create_variation_product();
+		$variation = wc_get_product( $product->get_children()[0] );
+
+		$generate_row_data = new ReflectionMethod( WC_Product_CSV_Exporter::class, 'generate_row_data' );
+		$generate_row_data->setAccessible( true );
+
+		$deprecations = array();
+		// The test bootstrap hides deprecations, and PHP 8.6 deprecates is_a() with a string unless $allow_string is true.
+		set_error_handler( // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler
+			static function ( int $severity, string $message ) use ( &$deprecations ): bool {
+				unset( $severity ); // Avoid parameter not used PHPCS errors.
+				$deprecations[] = $message;
+				return true;
+			},
+			E_DEPRECATED
+		);
+
+		try {
+			$row = $generate_row_data->invoke( new WC_Product_CSV_Exporter(), $variation );
+		} finally {
+			restore_error_handler();
+		}
+
+		$this->assertSame( 'small', $row['attributes:value1'] );
+		$this->assertSame( array(), $deprecations );
+	}
 }

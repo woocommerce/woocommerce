@@ -375,4 +375,29 @@ class WC_Formatting_Functions_Test extends \WC_Unit_Test_Case {
 
 		wp_clear_scheduled_hook( 'woocommerce_cancel_unpaid_orders' );
 	}
+
+	/**
+	 * @testdox wc_format_datetime() returns an empty string for a date string, without raising a deprecation.
+	 */
+	public function test_wc_format_datetime_with_string_raises_no_deprecation(): void {
+		$deprecations = array();
+		// The test bootstrap hides deprecations, and PHP 8.6 deprecates is_a() with a string unless $allow_string is true.
+		set_error_handler( // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler
+			static function ( int $severity, string $message ) use ( &$deprecations ): bool {
+				unset( $severity ); // Avoid parameter not used PHPCS errors.
+				$deprecations[] = $message;
+				return true;
+			},
+			E_DEPRECATED
+		);
+
+		try {
+			$formatted = wc_format_datetime( '2026-07-20' );
+		} finally {
+			restore_error_handler();
+		}
+
+		$this->assertSame( '', $formatted );
+		$this->assertSame( array(), $deprecations );
+	}
 }

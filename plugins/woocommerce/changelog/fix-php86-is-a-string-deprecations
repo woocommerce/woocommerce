@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix PHP 8.6 deprecations when a coupon is applied to an order by its code, orders are queried by a date string, or product variations are exported.
