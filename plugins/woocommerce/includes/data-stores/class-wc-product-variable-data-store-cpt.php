@@ -950,7 +950,8 @@ class WC_Product_Variable_Data_Store_CPT extends WC_Product_Data_Store_CPT imple
 				);
 				// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 
-				$children_to_sync = array_unique( array_merge( $children_to_sync, $children_to_backfill ) );
+				$hidden_children  = ProductStockStatus::OUT_OF_STOCK === $status ? array() : $this->get_parent_managed_children_with_out_of_stock_term( $child_ids );
+				$children_to_sync = array_unique( array_merge( $children_to_sync, $children_to_backfill, $hidden_children ) );
 				if ( ! empty( $children_to_sync ) ) {
 					$invalidator = wc_get_container()->get( ProductVersionStringInvalidator::class );
 
@@ -960,12 +961,73 @@ class WC_Product_Variable_Data_Store_CPT extends WC_Product_Data_Store_CPT imple
 						$invalidator->invalidate( $child_id );
 					}
 
+					if ( ! empty( $hidden_children ) ) {
+						$this->remove_out_of_stock_term( $hidden_children );
+					}
+
 					$children = $this->read_children( $product, true );
 					$product->set_children( $children['all'] );
 					$product->set_visible_children( $children['visible'] );
+					if ( ! empty( $hidden_children ) ) {
+						// Prices stored or cached so far do not include the variations that are visible again.
+						// Clear the caches first, as sync_price() fires a hook whose callbacks can read prices.
+						wc_delete_product_transients( $product->get_id() );
+						$this->prices_array = array();
+						$this->sync_price( $product );
+					}
 					$invalidator->invalidate( $product->get_id() );
 				}
 			}
+		}
+	}
+
+	/**
+	 * Find variations that follow the parent's stock and still have the out of stock visibility term.
+	 *
+	 * A variation saved while its parent is sold out gets this term, which hides the variation and its price
+	 * when out of stock items are hidden.
+	 *
+	 * @param int[] $child_ids Variation IDs.
+	 * @return int[]
+	 */
+	private function get_parent_managed_children_with_out_of_stock_term( array $child_ids ): array {
+		$terms = wp_get_object_terms(
+			$child_ids,
+			'product_visibility',
+			array(
+				'fields' => 'all_with_object_id',
+				'name'   => ProductStockStatus::OUT_OF_STOCK,
+			)
+		);
+		if ( ! is_array( $terms ) || empty( $terms ) ) {
+			return array();
+		}
+
+		$hidden_child_ids = array_map( 'intval', wp_list_pluck( $terms, 'object_id' ) );
+		// Prime caches to reduce future queries.
+		update_meta_cache( 'post', $hidden_child_ids );
+
+		return array_filter(
+			$hidden_child_ids,
+			static fn( $child_id ) => ! wc_string_to_bool( get_post_meta( $child_id, '_manage_stock', true ) )
+		);
+	}
+
+	/**
+	 * Remove the out of stock visibility term from variations.
+	 *
+	 * @param int[] $child_ids Variation IDs.
+	 */
+	private function remove_out_of_stock_term( array $child_ids ): void {
+		// Performance note: each removal counts all products with the term again, which is slow in stores with many sold out products.
+		$already_deferred = wp_defer_term_counting();
+		wp_defer_term_counting( true );
+		try {
+			foreach ( $child_ids as $child_id ) {
+				wp_remove_object_terms( $child_id, ProductStockStatus::OUT_OF_STOCK, 'product_visibility' );
+			}
+		} finally {
+			wp_defer_term_counting( $already_deferred );
 		}
 	}
 
