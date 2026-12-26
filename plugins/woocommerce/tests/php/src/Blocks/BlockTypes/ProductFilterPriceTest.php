@@ -70,6 +70,27 @@ class ProductFilterPriceTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep a URL price that matches no range as a hidden selected item, so "All" isn't selected.
+	 */
+	public function test_keeps_url_price_without_range_selected(): void {
+		$_SERVER['REQUEST_URI'] = '/shop/?min_price=15&max_price=30';
+
+		$output  = $this->render_price_filter( array( 10, 25 ) );
+		$context = $this->get_price_context( $output );
+		$item    = array_values( array_filter( $context['items'], fn( $item ) => '15|30' === $item['value'] ) );
+
+		$this->assertCount( 1, $item );
+		$this->assertTrue( $item[0]['selected'] );
+		$this->assertTrue( $item[0]['hidden'] );
+		$this->assertSame( '$15 - $30', $item[0]['label'] );
+
+		$processor = new WP_HTML_Tag_Processor( $output );
+		$processor->next_tag( array( 'class_name' => 'wc-block-product-filter-checkbox-list__input' ) );
+		$this->assertSame( '', $processor->get_attribute( 'value' ), 'The first option is "All".' );
+		$this->assertNull( $processor->get_attribute( 'checked' ) );
+	}
+
+	/**
 	 * Render a Product Filters block holding a Price filter.
 	 *
 	 * @param array $price_ranges Prices where each range ends.

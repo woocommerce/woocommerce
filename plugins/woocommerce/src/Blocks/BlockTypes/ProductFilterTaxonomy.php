@@ -13,6 +13,7 @@ use WP_Block;
  * Product Filter: Taxonomy Block.
  */
 final class ProductFilterTaxonomy extends AbstractBlock {
+	use ProductFilterSelectedItemsTrait;
 
 	/**
 	 * Block name.
@@ -66,8 +67,9 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 		}
 
 		foreach ( $terms as $term ) {
+			// The query matches every slug in every taxonomy, so keep only the slugs asked for in this taxonomy.
 			$taxonomy_object = get_taxonomy( $term->taxonomy );
-			if ( $taxonomy_object ) {
+			if ( $taxonomy_object && in_array( $term->slug, $active_taxonomies[ $term->taxonomy ], true ) ) {
 				$term_name = wp_specialchars_decode( $term->name, ENT_QUOTES );
 				$items[]   = array(
 					'type'        => 'taxonomy/' . $term->taxonomy,
@@ -221,6 +223,7 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 			'groupLabel'     => $taxonomy_object->labels->singular_name,
 		);
 		$taxonomy_counts = $this->get_taxonomy_term_counts( $block, $taxonomy );
+		$filter_params   = $block->context['filterParams'] ?? array();
 
 		if ( ! empty( $taxonomy_counts ) ) {
 			$hide_empty     = $block_attributes['hideEmpty'] ?? true;
@@ -233,7 +236,6 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 			}
 
 			// Get selected terms from filter params.
-			$filter_params  = $block->context['filterParams'] ?? array();
 			$selected_terms = array();
 			$param_key      = $taxonomy_params[ $taxonomy ];
 
@@ -281,6 +283,9 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 			$filter_context['items'] = array_values( $taxonomy_options );
 		}//end if
 
+		$is_empty                = empty( $filter_context['items'] );
+		$filter_context['items'] = $this->add_missing_selected_items( $filter_context['items'], $filter_params, 'taxonomy/' . $taxonomy );
+
 		$wrapper_attributes = array(
 			'data-wp-interactive' => 'woocommerce/product-filters',
 			'data-wp-key'         => wp_unique_prefixed_id( $this->get_full_block_name() ),
@@ -294,7 +299,6 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 			),
 		);
 
-		$is_empty            = empty( $filter_context['items'] );
 		$product_filters_key = $block->context['productFiltersKey'] ?? '';
 		if ( is_string( $product_filters_key ) && '' !== $product_filters_key ) {
 			$state = wp_interactivity_state( 'woocommerce/product-filters' );

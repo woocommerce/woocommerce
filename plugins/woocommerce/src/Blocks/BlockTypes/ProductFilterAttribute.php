@@ -13,6 +13,7 @@ use WP_Block;
  * Product Filter: Attribute Block.
  */
 final class ProductFilterAttribute extends AbstractBlock {
+	use ProductFilterSelectedItemsTrait;
 
 	/**
 	 * Block name.
@@ -89,9 +90,9 @@ final class ProductFilterAttribute extends AbstractBlock {
 				continue;
 			}
 
-			// Filter out empty slugs and trim whitespace.
+			// Filter out empty slugs and match the stored term slugs.
 			$term_slugs = array_filter(
-				array_map( 'trim', explode( ',', $params[ $param_key ] ) ),
+				array_map( 'sanitize_title', explode( ',', $params[ $param_key ] ) ),
 			);
 
 			if ( empty( $term_slugs ) ) {
@@ -120,6 +121,11 @@ final class ProductFilterAttribute extends AbstractBlock {
 		}
 
 		foreach ( $attribute_terms as $term_object ) {
+			// The query matches every slug in every attribute, so keep only the slugs asked for in this attribute.
+			if ( ! in_array( $term_object->slug, $active_attributes[ $term_object->taxonomy ], true ) ) {
+				continue;
+			}
+
 			$attribute_name = str_replace( 'pa_', '', $term_object->taxonomy );
 			$term_name      = wp_specialchars_decode( $term_object->name, ENT_QUOTES );
 			$items[]        = array(
@@ -182,6 +188,7 @@ final class ProductFilterAttribute extends AbstractBlock {
 			$attribute_terms = array();
 		}
 
+		$filter_type      = 'attribute/' . str_replace( 'pa_', '', $product_attribute->slug );
 		$filter_param_key = 'filter_' . str_replace( 'pa_', '', $product_attribute->slug );
 		$filter_params    = $block->context['filterParams'] ?? array();
 		$selected_terms   = array();
@@ -207,19 +214,18 @@ final class ProductFilterAttribute extends AbstractBlock {
 			}
 
 			$attribute_options = array_map(
-				function ( $term ) use ( $block_attributes, $attribute_counts, $selected_terms, $product_attribute, $show_counts, $is_visual_attribute, $visual_values ) {
+				function ( $term ) use ( $block_attributes, $attribute_counts, $selected_terms, $filter_type, $show_counts, $is_visual_attribute, $visual_values ) {
 					$term          = (array) $term;
 					$term['count'] = $attribute_counts[ $term['term_id'] ] ?? 0;
 
 					$term_name = wp_specialchars_decode( $term['name'], ENT_QUOTES );
-					$type      = 'attribute/' . str_replace( 'pa_', '', $product_attribute->slug );
 					$item      = array(
-						'id'                 => $type . '-' . $term['slug'],
+						'id'                 => $filter_type . '-' . $term['slug'],
 						'label'              => $term_name,
 						'ariaLabel'          => $term_name,
 						'value'              => $term['slug'],
 						'selected'           => in_array( $term['slug'], $selected_terms, true ),
-						'type'               => $type,
+						'type'               => $filter_type,
 						'attributeQueryType' => $block_attributes['queryType'],
 					);
 
@@ -239,13 +245,16 @@ final class ProductFilterAttribute extends AbstractBlock {
 			$filter_context['items'] = array_values( $attribute_options );
 		}//end if
 
+		$is_empty                = empty( $filter_context['items'] );
+		$filter_context['items'] = $this->add_missing_selected_items( $filter_context['items'], $filter_params, $filter_type );
+
 		$wrapper_attributes = array(
 			'data-wp-interactive' => 'woocommerce/product-filters',
 			'data-wp-key'         => wp_unique_prefixed_id( $this->get_full_block_name() ),
 			'data-wp-context'     => wp_json_encode(
 				array(
 					'activeLabelTemplate' => "$product_attribute->name: {{label}}",
-					'filterType'          => 'attribute/' . str_replace( 'pa_', '', $product_attribute->slug ),
+					'filterType'          => $filter_type,
 					'items'               => $filter_context['items'],
 					'selectionMode'       => $filter_context['selectionMode'],
 				),
@@ -253,7 +262,6 @@ final class ProductFilterAttribute extends AbstractBlock {
 			),
 		);
 
-		$is_empty            = empty( $filter_context['items'] );
 		$product_filters_key = $block->context['productFiltersKey'] ?? '';
 		if ( is_string( $product_filters_key ) && '' !== $product_filters_key ) {
 			$state = wp_interactivity_state( 'woocommerce/product-filters' );

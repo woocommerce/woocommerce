@@ -11,6 +11,7 @@ use WP_Block;
  * Product Filter: Status Block.
  */
 final class ProductFilterStatus extends AbstractBlock {
+	use ProductFilterSelectedItemsTrait;
 
 	/**
 	 * Block name.
@@ -133,7 +134,7 @@ final class ProductFilterStatus extends AbstractBlock {
 		);
 
 		$filter_context = array(
-			'items'          => array_values( $filter_options ),
+			'items'          => $this->add_missing_selected_items( array_values( $filter_options ), $filter_params, 'status' ),
 			'selectionMode'  => 'multiple',
 			'storeNamespace' => 'woocommerce/product-filters',
 			'groupLabel'     => __( 'Availability', 'woocommerce' ),

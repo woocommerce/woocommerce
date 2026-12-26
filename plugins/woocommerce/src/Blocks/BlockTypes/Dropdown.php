@@ -224,20 +224,7 @@ final class Dropdown extends AbstractBlock {
 					return wp_interactivity_get_context()['items'];
 				},
 				'selectionSummary'   => function () {
-					$context = wp_interactivity_get_context();
-					$parent  = wp_interactivity_get_context( $context['storeNamespace'] );
-					$items   = $context['items'];
-					if ( isset( $parent['activeFilters'], $parent['filterType'] ) ) {
-						$labels = array_column( $items, 'label', 'value' );
-						$items = array_map(
-							static fn( $item ) => array(
-								'label'    => $item['label'] ?? $labels[ $item['value'] ] ?? $item['activeLabel'],
-								'selected' => true,
-							),
-							array_filter( $parent['activeFilters'], static fn( $item ) => $item['type'] === $parent['filterType'] )
-						);
-					}
-					return $this->get_selection_summary( $items );
+					return $this->get_selection_summary( wp_interactivity_get_context()['items'] );
 				},
 				'colorSwatchStyle'   => static function () {
 					return VisualAttributeTermMeta::get_swatch_style( wp_interactivity_get_context()['item']['visual'] ?? array() );
