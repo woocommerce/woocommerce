@@ -358,6 +358,7 @@ class CustomersQuery extends AbstractDomainAbility implements AbilityDefinition 
 			'properties'           => array(
 				'include'   => $ids + array(
 					'description' => __( 'Return only these customer IDs, up to 100. Without per_page, they come back in one page.', 'woocommerce' ),
+					'minItems'    => 1,
 					'maxItems'    => 100,
 				),
 				'exclude'   => $ids + array( 'description' => __( 'Leave out these customer IDs.', 'woocommerce' ) ),

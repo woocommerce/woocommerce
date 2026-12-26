@@ -5797,6 +5797,65 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return only the included notes of the order from order-notes-query, with their total.
+	 */
+	public function test_order_notes_query_filters_by_include(): void {
+		$order       = wc_create_order();
+		$other_order = wc_create_order();
+		$kept_id     = $order->add_order_note( 'Kept note.' );
+		$order->add_order_note( 'Left out note.' );
+		$other_id = $other_order->add_order_note( 'Note of another order.' );
+
+		$ability  = wp_get_ability( 'woocommerce/order-notes-query' );
+		$filtered = $ability->execute(
+			array(
+				'id'      => $order->get_id(),
+				'include' => array( $kept_id, $other_id ),
+			)
+		);
+		$all      = $ability->execute( array( 'id' => $order->get_id() ) );
+
+		$this->assertNotWPError( $filtered );
+		$this->assertSame( array( $kept_id ), array_column( $filtered['notes'], 'id' ), 'A note of another order should stay out.' );
+		$this->assertSame( 1, $filtered['total'] );
+		$this->assertNotWPError( $all );
+		$this->assertSame( 2, $all['total'], 'Without include, every note of the order should come back.' );
+	}
+
+	/**
+	 * Queries that refuse an empty include, with the other input each requires.
+	 *
+	 * @return array<string, array{0: string, 1: array<string, mixed>}>
+	 */
+	public function queries_with_include(): array {
+		return array(
+			'products'            => array( 'woocommerce/products-query', array() ),
+			'payment gateways'    => array( 'woocommerce/payment-gateways-query', array() ),
+			'order notes'         => array( 'woocommerce/order-notes-query', array( 'id' => 1 ) ),
+			'customers'           => array( 'woocommerce/customers-query', array() ),
+			'settings'            => array( 'woocommerce/settings-query', array( 'group' => 'general' ) ),
+			'settings groups'     => array( 'woocommerce/settings-groups-query', array() ),
+			'shipping zones'      => array( 'woocommerce/shipping-zones-query', array() ),
+			'system status tools' => array( 'woocommerce/system-status-tools-query', array() ),
+			'setup tasks'         => array( 'woocommerce/setup-tasks-query', array() ),
+		);
+	}
+
+	/**
+	 * @testdox Should refuse an empty include in $ability_name instead of returning every item.
+	 *
+	 * @dataProvider queries_with_include
+	 * @param string               $ability_name Ability name.
+	 * @param array<string, mixed> $input        Other input the ability requires.
+	 */
+	public function test_query_refuses_an_empty_include( string $ability_name, array $input ): void {
+		$result = wp_get_ability( $ability_name )->execute( $input + array( 'include' => array() ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_input', $result->get_error_code() );
+	}
+
+	/**
 	 * @testdox Should return a not-found error when order-notes-query receives an unknown order ID.
 	 */
 	public function test_order_notes_query_returns_not_found_for_unknown_id(): void {

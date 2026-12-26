@@ -255,6 +255,34 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse a fractional quantity that the store would round, and keep it when the store sells fractional quantities.
+	 */
+	public function test_takes_fractional_quantities_only_when_the_store_keeps_them(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$input   = array(
+			'line_items' => array(
+				array(
+					'product_id' => $product->get_id(),
+					'quantity'   => 1.5,
+				),
+			),
+		);
+
+		$this->assertSame( array( 'woocommerce_order_line_item_quantity_invalid' ), $this->execute_error( $input )->get_error_codes() );
+
+		remove_filter( 'woocommerce_stock_amount', 'intval' );
+		add_filter( 'woocommerce_stock_amount', 'floatval' );
+		try {
+			$result = $this->execute( $input );
+		} finally {
+			remove_filter( 'woocommerce_stock_amount', 'floatval' );
+			add_filter( 'woocommerce_stock_amount', 'intval' );
+		}
+
+		$this->assertSame( 1.5, $result['order']['line_items'][0]['quantity'] );
+	}
+
+	/**
 	 * @testdox Should create a pending order with the payment method and its title from an enabled gateway.
 	 *
 	 * @dataProvider feature_states

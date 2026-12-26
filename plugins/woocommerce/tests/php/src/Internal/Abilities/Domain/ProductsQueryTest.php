@@ -310,6 +310,70 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return only the included products and variations, in one page, and refuse include next to id.
+	 */
+	public function test_filters_by_include(): void {
+		$include = array(
+			WC_Helper_Product::create_simple_product()->get_id(),
+			WC_Helper_Product::create_simple_product()->get_id(),
+			WC_Helper_Product::create_simple_product()->get_id(),
+			WC_Helper_Product::create_variation_product()->get_children()[0],
+		);
+
+		$result = ProductsQuery::execute( array( 'include' => array_slice( $include, 1 ) ) );
+
+		$this->assertEqualsCanonicalizing( array_slice( $include, 1 ), array_column( $result['products'], 'id' ), 'A variation should be found by its ID.' );
+		$this->assertSame( 3, $result['total'] );
+		$this->assertSame( 1, $result['total_pages'], 'Without per_page, the included products should come back in one page.' );
+
+		$conflict = ProductsQuery::execute(
+			array(
+				'id'      => $include[0],
+				'include' => array( $include[1] ),
+			)
+		);
+		$this->assertWPError( $conflict );
+		$this->assertSame( 400, $conflict->get_error_data()['status'] );
+	}
+
+	/**
+	 * @testdox Should leave out an included product that an extension filter excludes.
+	 */
+	public function test_include_keeps_extension_exclusions(): void {
+		$kept     = WC_Helper_Product::create_simple_product()->get_id();
+		$excluded = WC_Helper_Product::create_simple_product()->get_id();
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_query_filter(
+					array(
+						'resource'  => 'product',
+						'namespace' => 'test-ext',
+						'filter'    => 'not',
+						'schema'    => array(
+							'type'  => 'array',
+							'items' => array( 'type' => 'integer' ),
+						),
+						'callback'  => static fn( array $ids ) => array( 'exclude_ids' => $ids ),
+					)
+				);
+			}
+		);
+
+		$query = static fn( array $ids ): array => array_column(
+			ProductsQuery::execute(
+				array(
+					'include' => $ids,
+					'filters' => array( 'extensions' => array( 'test-ext' => array( 'not' => array( $excluded ) ) ) ),
+				)
+			)['products'],
+			'id'
+		);
+
+		$this->assertSame( array( $kept ), $query( array( $kept, $excluded ) ) );
+		$this->assertSame( array(), $query( array( $excluded ) ) );
+	}
+
+	/**
 	 * @testdox Should return the exact total of matching products on partial, empty and out-of-range pages.
 	 */
 	public function test_returns_total_across_pages(): void {

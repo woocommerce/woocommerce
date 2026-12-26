@@ -72,7 +72,7 @@ class SettingsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		$option_names = array();
 		foreach ( $fields as $setting ) {
 			$id = $setting['id'];
-			if ( ! empty( $input['include'] ) && ! in_array( $id, $input['include'], true ) ) {
+			if ( isset( $input['include'] ) && ! in_array( $id, $input['include'], true ) ) {
 				continue;
 			}
 			$matched[] = $id;
@@ -248,6 +248,7 @@ class SettingsQuery extends AbstractDomainAbility implements AbilityDefinition {
 						'type'      => 'string',
 						'minLength' => 1,
 					),
+					'minItems' => 1,
 					'maxItems' => 100,
 				),
 				'page'     => array(

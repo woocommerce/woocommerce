@@ -118,6 +118,14 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			);
 		}
 
+		if ( ! empty( $input['id'] ) && ! empty( $input['include'] ) ) {
+			return new \WP_Error(
+				'woocommerce_ability_include_with_id',
+				__( 'Send either an id or include, not both.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
+		}
+
 		if ( ! empty( $input['id'] ) ) {
 			$product = self::get_product_from_input( $input );
 
@@ -140,7 +148,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		}
 
 		$page     = $input['page'] ?? 1;
-		$per_page = $input['per_page'] ?? 10;
+		$per_page = $input['per_page'] ?? ( empty( $input['include'] ) ? 10 : count( array_unique( $input['include'] ) ) );
 		$args     = array(
 			'limit'    => $per_page,
 			'page'     => $page,
@@ -181,7 +189,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			$args['type']   = $args['type'] ?? ProductType::VARIATION;
 		}
 
-		if ( ! empty( $args['global_unique_id'] ) && ! isset( $args['type'] ) ) {
+		if ( ( ! empty( $args['global_unique_id'] ) || ! empty( $input['include'] ) ) && ! isset( $args['type'] ) ) {
 			$args['type'] = array_merge( array_keys( wc_get_product_types() ), array( ProductType::VARIATION ) );
 		}
 
@@ -208,6 +216,17 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 				$extension_args[ $query_var ] = $extension_args[ $key ];
 				unset( $extension_args[ $key ] );
 			}
+		}
+
+		$include = empty( $input['include'] ) ? $extension_args['post__in'] ?? null : $input['include'];
+		if ( ! empty( $input['include'] ) && isset( $extension_args['post__in'] ) ) {
+			$include = array_intersect( $include, $extension_args['post__in'] );
+		}
+		if ( null !== $include ) {
+			// WP_Query ignores post__not_in next to post__in, and an empty post__in does not filter.
+			$include                    = array_values( array_diff( $include, $extension_args['post__not_in'] ?? array() ) );
+			$extension_args['post__in'] = empty( $include ) ? array( 0 ) : $include;
+			unset( $extension_args['post__not_in'] );
 		}
 
 		foreach ( self::TERM_FILTERS as $field => $taxonomy ) {
@@ -474,6 +493,16 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 					'description' => __( 'Look up one product by ID. Omit id to list or scan products.', 'woocommerce' ),
 					'minimum'     => 1,
 				),
+				'include'          => array(
+					'type'        => 'array',
+					'description' => __( 'Return only these product or variation IDs, up to 100. Without per_page, they come back in one page.', 'woocommerce' ),
+					'minItems'    => 1,
+					'maxItems'    => 100,
+					'items'       => array(
+						'type'    => 'integer',
+						'minimum' => 1,
+					),
+				),
 				'search'           => array( 'type' => 'string' ),
 				'sku'              => array(
 					'type'        => 'string',
@@ -527,8 +556,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 				),
 				'per_page'         => array(
 					'type'        => 'integer',
-					'description' => __( 'Maximum number of products to return in this batch. You can change the batch size when continuing with a cursor.', 'woocommerce' ),
-					'default'     => 10,
+					'description' => __( 'Maximum number of products to return in this batch, 10 by default. You can change the batch size when continuing with a cursor.', 'woocommerce' ),
 					'minimum'     => 1,
 					'maximum'     => 100,
 				),

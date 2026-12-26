@@ -71,9 +71,21 @@ class ReportAbility implements AbilityDefinition {
 		$readiness = wc_get_container()->get( AgentReadiness::class );
 		$scan      = wc_get_container()->get( ScheduledScan::class );
 		$pending   = $scan->is_pending();
+		$report    = $readiness->get_served_report();
+		foreach ( is_array( $report['store_checks'] ?? null ) ? $report['store_checks'] : array() as $index => $check ) {
+			if ( ! isset( $check['seen_at'] ) ) {
+				continue;
+			}
+			$url = esc_url_raw( (string) $check['seen_at'], array( 'http', 'https' ) );
+			if ( '' === $url ) {
+				unset( $report['store_checks'][ $index ]['seen_at'] );
+			} else {
+				$report['store_checks'][ $index ]['seen_at'] = $url;
+			}
+		}
 		return self::without_nulls(
 			array(
-				'report'       => $readiness->get_served_report(),
+				'report'       => $report,
 				'scan_pending' => $pending,
 				'scan_stalled' => $pending && $scan->is_stalled(),
 			)
@@ -168,7 +180,8 @@ class ReportAbility implements AbilityDefinition {
 									),
 									'seen_at'    => array(
 										'type'        => 'string',
-										'description' => __( 'On a likely conflict: the address where it was seen. On a broken llms.txt link: that link. On a UCP endpoint check that didn\'t pass: the catalog search address that answered.', 'woocommerce' ),
+										'format'      => 'uri',
+										'description' => __( 'On a likely conflict: the address where it was seen. On a broken llms.txt link: that link. On a UCP endpoint check that didn\'t pass: the catalog search address that answered. Otherwise left out.', 'woocommerce' ),
 									),
 									'source'     => array(
 										'type'        => 'string',
