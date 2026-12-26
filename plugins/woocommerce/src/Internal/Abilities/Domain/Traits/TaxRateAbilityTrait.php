@@ -303,7 +303,7 @@ trait TaxRateAbilityTrait {
 			),
 			'class'     => array(
 				'type'        => 'string',
-				'description' => __( 'Tax class slug; standard for the standard rates.', 'woocommerce' ),
+				'description' => __( 'Slug from tax-classes-query, or standard.', 'woocommerce' ),
 			),
 		);
 	}
