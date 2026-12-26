@@ -100,6 +100,7 @@ final class OrderWithdrawalController implements RegisterHooksInterface {
 
 		add_filter( 'woocommerce_get_query_vars', array( $this, 'add_query_var' ), 10, 1 );
 		add_filter( 'woocommerce_endpoint_' . OrderWithdrawalEndpoint::ENDPOINT_KEY . '_title', array( $this, 'get_endpoint_title' ), 10, 1 );
+		add_action( 'parse_request', array( $this, 'handle_parse_request' ), 1 );
 		add_filter( 'woocommerce_settings_pages', array( $this, 'add_endpoint_setting' ), 10, 1 );
 		add_action( 'woocommerce_account_' . OrderWithdrawalEndpoint::ENDPOINT_KEY . '_endpoint', array( $this, 'render_view' ) );
 
@@ -126,6 +127,54 @@ final class OrderWithdrawalController implements RegisterHooksInterface {
 		return $this->is_enabled()
 			&& isset( $wp->query_vars[ OrderWithdrawalEndpoint::ENDPOINT_KEY ] )
 			&& OrderWithdrawalEndpoint::ENDPOINT_KEY === WC()->query->get_current_endpoint();
+	}
+
+	/**
+	 * Only accept the withdrawal endpoint without a trailing value.
+	 *
+	 * @internal
+	 *
+	 * @param \WP $wp Current WordPress environment.
+	 *
+	 * @since 11.5.0
+	 */
+	public function handle_parse_request( $wp ): void {
+		if ( ! $wp instanceof \WP || is_admin() ) {
+			return;
+		}
+
+		$query = WC()->query;
+		if ( ! $query instanceof \WC_Query ) {
+			return;
+		}
+
+		$query_vars = $query->get_query_vars();
+		$slug       = is_array( $query_vars ) ? ( $query_vars[ OrderWithdrawalEndpoint::ENDPOINT_KEY ] ?? null ) : null;
+		if ( ! is_string( $slug ) || '' === $slug ) {
+			return;
+		}
+
+		// Request parameters can hide a trailing path in the parsed query vars.
+		parse_str( $wp->matched_query, $matched_query_vars );
+		foreach ( array_unique( array( OrderWithdrawalEndpoint::ENDPOINT_KEY, $slug ) ) as $var ) {
+			// phpcs:disable WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Read-only route validation must inspect raw values before sanitization discards invalid input.
+			$values = array(
+				$matched_query_vars[ $var ] ?? '',
+				$wp->query_vars[ $var ] ?? '',
+				wp_unslash( $_GET[ $var ] ?? '' ),
+				wp_unslash( $_POST[ $var ] ?? '' ),
+			);
+			// phpcs:enable WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+
+			foreach ( $values as $value ) {
+				if ( '' !== $value ) {
+					// Clear page and endpoint vars so neither dispatch nor canonical redirects can recover the host page.
+					$wp->query_vars = array( 'error' => '404' );
+					add_filter( 'do_redirect_guess_404_permalink', '__return_false' );
+					return;
+				}
+			}
+		}
 	}
 
 	/**
