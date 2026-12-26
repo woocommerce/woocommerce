@@ -20,6 +20,11 @@ class DatabaseUtil {
 	private const FTS_DEFAULT_STOPWORDS = array( 'a', 'about', 'an', 'are', 'as', 'at', 'be', 'by', 'com', 'de', 'en', 'for', 'from', 'how', 'i', 'in', 'is', 'it', 'la', 'of', 'on', 'or', 'that', 'the', 'this', 'to', 'und', 'was', 'what', 'when', 'where', 'who', 'will', 'with', 'www' );
 
 	/**
+	 * Characters InnoDB's full-text parser reliably treats as word characters: ASCII digits and letters of long-established Latin, Greek, Cyrillic, Hebrew, Arabic, kana, Hangul and CJK ranges.
+	 */
+	private const FTS_WORD_CHARACTERS = '0-9A-Za-z\x{00C0}-\x{00D6}\x{00D8}-\x{00F6}\x{00F8}-\x{024F}\x{1E00}-\x{1E9B}\x{1EA0}-\x{1EF9}\x{0386}-\x{03CE}\x{0400}-\x{0481}\x{048A}-\x{0513}\x{05D0}-\x{05EA}\x{0621}-\x{063A}\x{0641}-\x{064A}\x{3041}-\x{3096}\x{30A1}-\x{30FC}\x{4E00}-\x{9FBB}\x{AC00}-\x{D7A3}';
+
+	/**
 	 * InnoDB full-text token size limits as `array( min, max )`, false when words can't be safely required, or null before detection.
 	 *
 	 * @var int[]|false|null
@@ -469,8 +474,8 @@ $on_duplicate_clause
 	 * @return bool True if the word can be prefixed with `+`.
 	 */
 	private function is_word_required_in_fts_search( string $word, array $token_limits ): bool {
-		// InnoDB splits words on 4-byte characters, and `_` is escaped by the LIKE escaping applied to the search term.
-		if ( ! preg_match( '/^[\p{L}\p{N}\p{M}]+$/u', $word ) || preg_match( '/[\x{10000}-\x{10FFFF}]/u', $word ) ) {
+		// InnoDB splits words on characters outside its (older) Unicode data, such as ẞ or 4-byte characters, and `_` is escaped by the LIKE escaping applied to the search term.
+		if ( ! preg_match( '/^[' . self::FTS_WORD_CHARACTERS . ']+$/u', $word ) ) {
 			return false;
 		}
 
