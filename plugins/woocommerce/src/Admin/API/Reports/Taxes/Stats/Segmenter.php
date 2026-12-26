@@ -85,13 +85,6 @@ class Segmenter extends ReportsSegmenter {
 	 */
 	protected function get_order_related_intervals_segments( $segmenting_select, $segmenting_from, $segmenting_where, $segmenting_groupby, $table_name, $intervals_query ) {
 		global $wpdb;
-		$segmenting_limit = '';
-		$limit_parts      = explode( ',', $intervals_query['limit'] );
-		if ( 2 === count( $limit_parts ) ) {
-			$orig_rowcount    = intval( $limit_parts[1] );
-			$segmenting_limit = $limit_parts[0] . ',' . $orig_rowcount * count( $this->get_all_segments() );
-		}
-
 		// Note: datetime_anchor is discarded before segments reach the response (see
 		// ReportsSegmenter::reformat_intervals_segments), so it still anchors on
 		// wc_order_tax_lookup.date_created while the rest of the report buckets by the
@@ -112,8 +105,7 @@ class Segmenter extends ReportsSegmenter {
 						{$intervals_query['where_clause']}
 						$segmenting_where
 					GROUP BY
-						time_interval, $segmenting_groupby
-					$segmenting_limit",
+						time_interval, $segmenting_groupby",
 			ARRAY_A
 		); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Report results are cached by the containing data store; direct aggregate SQL is intentional.
 

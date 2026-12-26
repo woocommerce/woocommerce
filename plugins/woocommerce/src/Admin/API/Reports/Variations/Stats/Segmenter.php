@@ -98,13 +98,6 @@ class Segmenter extends ReportsSegmenter {
 
 		$product_segmenting_table = $wpdb->prefix . 'wc_order_product_lookup';
 
-		// LIMIT offset, rowcount needs to be updated to a multiple of the number of segments.
-		preg_match( '/LIMIT (\d+)\s?,\s?(\d+)/', $intervals_query['limit'], $limit_parts );
-		$segment_count    = count( $this->get_all_segments() );
-		$orig_offset      = intval( $limit_parts[1] );
-		$orig_rowcount    = intval( $limit_parts[2] );
-		$segmenting_limit = $wpdb->prepare( 'LIMIT %d, %d', $orig_offset * $segment_count, $orig_rowcount * $segment_count );
-
 		// Can't get all the numbers from one query, so split it into one query for product-level numbers and one for order-level numbers (which first need to have orders uniqued).
 		// Product-level numbers.
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -123,8 +116,7 @@ class Segmenter extends ReportsSegmenter {
 						{$intervals_query['where_clause']}
 						$segmenting_where
 					GROUP BY
-						time_interval, $segmenting_groupby
-					$segmenting_limit",
+						time_interval, $segmenting_groupby",
 				// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			ARRAY_A
 		);

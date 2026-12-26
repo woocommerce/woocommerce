@@ -247,9 +247,8 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 			'from_clause'       => $this->interval_query->get_sql_clause( 'join' ),
 			'where_time_clause' => $this->interval_query->get_sql_clause( 'where_time' ),
 			'where_clause'      => $this->interval_query->get_sql_clause( 'where' ),
-			// The segmenter reads this key on every store. This one never calls
-			// get_limit_sql_params(), unlike the sibling stats stores, so the clause is empty and
-			// the segment queries go unlimited, as they always have.
+			// The segmenters no longer read this key. It stays for code that extends them. This store
+			// never calls get_limit_sql_params(), unlike the sibling stats stores, so the clause is empty.
 			'limit'             => $this->get_sql_clause( 'limit' ),
 		);
 		$segmenter             = new Segmenter( $query_args, $this->report_columns );
@@ -287,6 +286,7 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		} else {
 			$this->update_interval_boundary_dates( $query_args['after'], $query_args['before'], $query_args['interval'], $data->intervals );
 		}
+		$intervals_query['where_time_clause'] .= $this->get_intervals_where_clause( $data->intervals, $intervals_query['select_clause'] );
 		$segmenter->add_intervals_segments( $data, $intervals_query, $table_name );
 		return $data;
 	}
