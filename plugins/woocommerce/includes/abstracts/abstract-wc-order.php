@@ -3508,7 +3508,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function has_free_item() {
 		foreach ( $this->get_items() as $item ) {
-			if ( ! $item->get_total() ) {
+			$total = $item->get_total();
+			if ( ! $total || ( is_numeric( $total ) && 0.0 === (float) $total ) ) {
 				return true;
 			}
 		}

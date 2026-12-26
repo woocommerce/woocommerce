@@ -7,10 +7,215 @@
 
 declare( strict_types = 1 );
 
+use Automattic\WooCommerce\Enums\TaxBasedOn;
+
 /**
  * Tests for the order items meta box view.
  */
 class WC_Admin_Meta_Box_Order_Items_View_Test extends WC_Unit_Test_Case {
+
+	/**
+	 * @testdox Editable price formatting pads currency decimals without rounding stored amounts.
+	 *
+	 * @testWith ["3.7", 2, ".", "3.70"]
+	 *           ["3.7", 2, ",", "3,70"]
+	 *           ["3.7001", 2, ".", "3.7001"]
+	 *           ["-3.7", 2, ".", "-3.70"]
+	 *           ["0", 2, ".", "0.00"]
+	 *           ["", 2, ".", ""]
+	 *           ["3", 0, ".", "3"]
+	 *           ["3.7", 0, ".", "3.7"]
+	 *           ["3.7", 3, ".", "3.700"]
+	 *           ["1.0E-5", 6, ".", "0.000010"]
+	 *           ["-1.0e-7", 2, ",", "-0,00000010"]
+	 *           ["1.234567890123456789e-5", 2, ".", "0.00001234567890123456789"]
+	 *           ["1.2300e+0", 2, ".", "1.2300"]
+	 *           ["1.234e+2", 2, ".", "123.40"]
+	 *           ["1e+3", 0, ".", "1000"]
+	 *           [".5e-2", 2, ".", "0.005"]
+	 *           ["0e-5", 2, ".", "0.00000"]
+	 *           ["1.5e3", 2, ".", "1500.00"]
+	 *           [".5e1", 2, ".", "5.00"]
+	 *           ["+1.5e1", 2, ",", "+15,00"]
+	 *           ["1e1001", 2, ".", "1e1001"]
+	 *
+	 * @param string $value     Stored amount.
+	 * @param int    $decimals  Currency decimals.
+	 * @param string $separator Decimal separator.
+	 * @param string $expected  Formatted amount.
+	 */
+	public function test_format_price_for_editing( string $value, int $decimals, string $separator, string $expected ): void {
+		update_option( 'woocommerce_price_num_decimals', $decimals );
+		update_option( 'woocommerce_price_decimal_sep', $separator );
+
+		$this->assertSame( $expected, WC_Meta_Box_Order_Items::format_price_for_editing( $value ) );
+	}
+
+	/**
+	 * @testdox A null total from an extension renders an empty price input.
+	 */
+	public function test_null_filtered_total_renders_empty_input(): void {
+		$order   = wc_create_order();
+		$item_id = $order->add_product( WC_Helper_Product::create_simple_product(), 1 );
+		add_filter( 'woocommerce_order_item_get_total', '__return_null' );
+
+		ob_start();
+		include WC_ABSPATH . 'includes/admin/meta-boxes/views/html-order-items.php';
+		$xpath = $this->get_xpath_for_html( ob_get_clean() );
+		$input = $xpath->query( "//input[@name='line_total[$item_id]']" )->item( 0 );
+		$this->assertSame( '', $input->getAttribute( 'value' ) );
+	}
+
+	/**
+	 * @testdox A null localized price leaves the price input empty.
+	 */
+	public function test_null_localized_price(): void {
+		add_filter( 'woocommerce_format_localized_price', '__return_null' );
+		$this->assertSame( '', WC_Meta_Box_Order_Items::format_price_for_editing( '17.6' ) );
+	}
+
+	/**
+	 * @testdox Filtered small numeric amounts render without losing precision.
+	 *
+	 * @testWith ["0.00001", 6, 2, ".", "0.000010"]
+	 *           ["0.0000001", 6, 6, ".", "0.00000010"]
+	 *           ["-0.0000001", 6, 2, ",", "-0,00000010"]
+	 *
+	 * @param string $amount    Stored amount.
+	 * @param int    $decimals  Currency decimals.
+	 * @param int    $precision Internal rounding precision.
+	 * @param string $separator Decimal separator.
+	 * @param string $expected  Formatted amount.
+	 */
+	public function test_editable_prices_expand_filtered_floats( string $amount, int $decimals, int $precision, string $separator, string $expected ): void {
+		update_option( 'woocommerce_price_num_decimals', $decimals );
+		update_option( 'woocommerce_price_decimal_sep', $separator );
+		add_filter( 'woocommerce_internal_rounding_precision', static fn() => $precision );
+		$order = wc_create_order();
+		$item  = new WC_Order_Item_Product();
+		$item->set_name( 'Sample item' );
+		$item->set_subtotal( $amount );
+		$item->set_total( $amount );
+		$order->add_item( $item );
+		$order->save();
+		$product_item_id = $item->get_id();
+		add_filter( 'woocommerce_order_item_get_total', 'floatval' );
+		add_filter( 'woocommerce_order_item_get_subtotal', 'floatval' );
+
+		ob_start();
+		include WC_ABSPATH . 'includes/admin/meta-boxes/views/html-order-items.php';
+		$xpath = $this->get_xpath_for_html( ob_get_clean() );
+
+		foreach ( array( 'line_total', 'line_subtotal' ) as $field ) {
+			$input = $xpath->query( "//input[@name='{$field}[{$product_item_id}]']" )->item( 0 );
+			$this->assertSame( $expected, $input->getAttribute( 'value' ), "$field should expand the filtered float without rounding." );
+		}
+	}
+
+	/**
+	 * @testdox Editable order prices retain currency decimals when internal rounding precision is reduced.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $filter_numeric_values Whether item filters return floats instead of decimal strings.
+	 */
+	public function test_editable_prices_retain_currency_decimals( bool $filter_numeric_values ): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_tax_based_on', TaxBasedOn::BASE );
+		update_option( 'woocommerce_price_num_decimals', 2 );
+		add_filter( 'woocommerce_internal_rounding_precision', static fn() => 2 );
+		$rate_id         = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate_state'    => '',
+				'tax_rate'          => '21.0000',
+				'tax_rate_name'     => 'Tax',
+				'tax_rate_priority' => 1,
+				'tax_rate_compound' => 0,
+				'tax_rate_shipping' => 1,
+				'tax_rate_class'    => '',
+			)
+		);
+		$product         = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'price'         => '21.30',
+				'regular_price' => '21.30',
+			)
+		);
+		$order           = wc_create_order();
+		$product_item_id = $order->add_product( $product, 1 );
+		$fee             = new WC_Order_Item_Fee();
+		$fee->set_name( 'Fee' );
+		$fee->set_amount( '10' );
+		$fee->set_total( '10' );
+		$order->add_item( $fee );
+		$shipping = new WC_Order_Item_Shipping();
+		$shipping->set_method_id( 'flat_rate' );
+		$shipping->set_total( '10' );
+		$order->add_item( $shipping );
+		$order->calculate_totals();
+		$order->save();
+		$fee_id       = $fee->get_id();
+		$shipping_id  = $shipping->get_id();
+		$product_item = $order->get_item( $product_item_id );
+		$stored_total = $product_item->get_total( 'edit' );
+		$stored_taxes = $product_item->get_taxes( 'edit' );
+		$fee_taxes    = ( new WC_Order_Item_Fee( $fee_id ) )->get_taxes( 'edit' );
+		$ship_taxes   = ( new WC_Order_Item_Shipping( $shipping_id ) )->get_taxes( 'edit' );
+		$this->assertNotSame( '2.10', $fee_taxes['total'][ $rate_id ], 'The fee tax should be stored without padding.' );
+		$this->assertNotSame( '2.10', $ship_taxes['total'][ $rate_id ], 'The shipping tax should be stored without padding.' );
+		if ( $filter_numeric_values ) {
+			add_filter( 'woocommerce_order_item_get_total', 'floatval' );
+			add_filter( 'woocommerce_order_item_get_subtotal', 'floatval' );
+		}
+
+		ob_start();
+		include WC_ABSPATH . 'includes/admin/meta-boxes/views/html-order-items.php';
+		$xpath = $this->get_xpath_for_html( ob_get_clean() );
+
+		$fields = array();
+		foreach (
+			array(
+				"line_subtotal[$product_item_id]"        => '17.60',
+				"line_total[$product_item_id]"           => '17.60',
+				"line_subtotal_tax[$product_item_id][$rate_id]" => '3.70',
+				"line_tax[$product_item_id][$rate_id]"   => '3.70',
+				"line_total[$fee_id]"                    => '10.00',
+				"line_tax[$fee_id][$rate_id]"            => '2.10',
+				"shipping_cost[$shipping_id]"            => '10.00',
+				"shipping_taxes[$shipping_id][$rate_id]" => '2.10',
+			) as $name => $expected
+		) {
+			$inputs = $xpath->query( "//input[@name='$name']" );
+			$this->assertSame( 1, $inputs->length, "Expected the $name input." );
+			$fields[ $name ] = $inputs->item( 0 )->getAttribute( 'value' );
+			$this->assertSame( $expected, $fields[ $name ], "$name should retain currency decimals." );
+		}
+
+		$this->assertSame( $stored_total, $product_item->get_total( 'edit' ), 'Formatting must not change the stored item total.' );
+		$this->assertSame( $stored_taxes, $product_item->get_taxes( 'edit' ), 'Formatting must not change stored taxes.' );
+
+		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+		parse_str( http_build_query( $fields ), $posted );
+		$posted['order_item_id']      = array( $product_item_id, $fee_id );
+		$posted['shipping_method_id'] = array( $shipping_id );
+		$posted['shipping_method']    = array( $shipping_id => 'flat_rate' );
+		wc_save_order_items( $order->get_id(), $posted );
+
+		$saved = new WC_Order_Item_Product( $product_item_id );
+		$this->assertSame( $stored_total, $saved->get_total( 'edit' ) );
+		$this->assertSame( $stored_total, $saved->get_subtotal( 'edit' ) );
+		$this->assertSame( $stored_taxes, $saved->get_taxes( 'edit' ) );
+		$saved_fee      = new WC_Order_Item_Fee( $fee_id );
+		$saved_shipping = new WC_Order_Item_Shipping( $shipping_id );
+		$this->assertSame( '10', $saved_fee->get_total( 'edit' ) );
+		$this->assertSame( $fee_taxes, $saved_fee->get_taxes( 'edit' ), 'An unchanged save must not pad the stored fee tax.' );
+		$this->assertSame( '10', $saved_shipping->get_total( 'edit' ) );
+		$this->assertSame( $ship_taxes, $saved_shipping->get_taxes( 'edit' ), 'An unchanged save must not pad the stored shipping tax.' );
+	}
 
 	/**
 	 * @testdox Order item totals pass discount and refund amounts to wc_price as negative amounts.
