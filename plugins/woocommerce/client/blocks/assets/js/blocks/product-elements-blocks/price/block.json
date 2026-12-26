@@ -4,8 +4,7 @@
 	"description": "Display the price of a product.",
 	"category": "woocommerce-product-elements",
 	"attributes": {
-		"productId": { "type": "number", "default": 0 },
-		"textAlign": { "type": "string", "default": "" }
+		"productId": { "type": "number", "default": 0 }
 	},
 	"usesContext": [ "query", "queryId", "postId" ],
 	"keywords": [ "WooCommerce" ],
@@ -23,6 +22,7 @@
 		"typography": {
 			"fontSize": true,
 			"lineHeight": true,
+			"textAlign": true,
 			"__experimentalFontFamily": true,
 			"__experimentalFontWeight": true,
 			"__experimentalFontStyle": true,

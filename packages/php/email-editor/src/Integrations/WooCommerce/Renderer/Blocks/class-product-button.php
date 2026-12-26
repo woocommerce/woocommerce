@@ -88,7 +88,7 @@ class Product_Button extends Abstract_Product_Block_Renderer {
 			}
 		}
 
-		$block_attributes              = array_replace_recursive(
+		$block_attributes = array_replace_recursive(
 			array(
 				'textColor'       => '#ffffff',
 				'backgroundColor' => '#000000',
@@ -109,7 +109,13 @@ class Product_Button extends Abstract_Product_Block_Renderer {
 			),
 			$parsed_block['attrs'] ?? array()
 		);
-		$block_attributes['textAlign'] = $rendering_context->resolve_text_align( $block_attributes['textAlign'] ?? null );
+		// The button's position is the layout's justification. Blocks saved before that keep their own textAlign attribute.
+		$justify_content = $parsed_block['attrs']['layout']['justifyContent'] ?? $block_attributes['textAlign'] ?? null;
+		if ( 'stretch' === $justify_content ) {
+			$block_attributes['width'] = 100;
+			$justify_content           = 'center';
+		}
+		$block_attributes['textAlign'] = $rendering_context->resolve_text_align( $justify_content );
 
 		$wrapper_styles = $this->get_wrapper_styles( $block_attributes, $rendering_context );
 		$button_styles  = $this->get_button_styles( $block_attributes, $rendering_context );

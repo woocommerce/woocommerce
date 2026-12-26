@@ -71,10 +71,10 @@ export const GROUPED_PRODUCT_ITEM_TEMPLATE: TemplateArray = [
 								'woocommerce/product-price',
 								{
 									fontSize: 'medium',
-									textAlign: 'right',
 									style: {
 										typography: {
 											fontWeight: 400,
+											textAlign: 'right',
 										},
 									},
 								},
