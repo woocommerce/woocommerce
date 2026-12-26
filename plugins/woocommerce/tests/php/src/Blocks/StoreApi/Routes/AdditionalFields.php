@@ -2985,4 +2985,309 @@ class AdditionalFields extends \WP_Test_REST_TestCase {
 		\__internal_woocommerce_blocks_deregister_checkout_field( $id );
 		$this->assertFalse( $this->controller->is_field( $id ), sprintf( '%s is still registered', $id ) );
 	}
+
+	/**
+	 * @testdox Fields hidden by a conditional rule are not saved to the order, whatever their location.
+	 */
+	public function test_hidden_fields_are_not_saved_to_order(): void {
+		$this->unregister_fields();
+
+		foreach ( array( 'address', 'contact', 'order' ) as $location ) {
+			\woocommerce_register_additional_checkout_field(
+				array(
+					'id'       => "plugin-namespace/hidden-$location",
+					'label'    => "Hidden $location field",
+					'location' => $location,
+					'type'     => 'checkbox',
+					'hidden'   => $this->get_property_rule( 'cart', 'prefers_collection', array( 'const' => false ) ),
+				)
+			);
+			\woocommerce_register_additional_checkout_field(
+				array(
+					'id'       => "plugin-namespace/visible-$location",
+					'label'    => "Visible $location field",
+					'location' => $location,
+					'type'     => 'checkbox',
+				)
+			);
+		}
+
+		$order = $this->place_order(
+			array(
+				'plugin-namespace/hidden-address'  => false,
+				'plugin-namespace/visible-address' => false,
+			),
+			array(
+				'plugin-namespace/hidden-contact'  => false,
+				'plugin-namespace/visible-contact' => false,
+				'plugin-namespace/hidden-order'    => false,
+				'plugin-namespace/visible-order'   => false,
+			)
+		);
+
+		foreach ( array( '_wc_billing/%s-address', '_wc_shipping/%s-address', '_wc_other/%s-contact', '_wc_other/%s-order' ) as $meta_key ) {
+			$this->assertFalse( $order->meta_exists( sprintf( $meta_key, 'plugin-namespace/hidden' ) ), "$meta_key should not be saved when hidden." );
+			$this->assertSame( '0', $order->get_meta( sprintf( $meta_key, 'plugin-namespace/visible' ) ), "$meta_key should be saved when visible." );
+		}
+	}
+
+	/**
+	 * @testdox Fields that are visible because of a saved value stay on the order when the request omits additional fields, as express payments do.
+	 */
+	public function test_visible_fields_saved_in_session_are_kept_when_request_omits_them(): void {
+		$this->unregister_fields();
+
+		\woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'plugin-namespace/gift',
+				'label'    => 'Is this a gift?',
+				'location' => 'order',
+				'type'     => 'checkbox',
+			)
+		);
+		\woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'plugin-namespace/gift-message',
+				'label'    => 'Gift message',
+				'location' => 'order',
+				'type'     => 'text',
+				'hidden'   => $this->get_property_rule( 'checkout', 'additional_fields', $this->get_property_rule( 'plugin-namespace/gift', null, array( 'const' => false ) ) ),
+			)
+		);
+
+		$request = new \WP_REST_Request( 'PUT', '/wc/store/v1/checkout' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params(
+			array(
+				'additional_fields' => array(
+					'plugin-namespace/gift'         => true,
+					'plugin-namespace/gift-message' => 'Happy birthday',
+				),
+			)
+		);
+		$response = rest_get_server()->dispatch( $request );
+		$this->assertEquals( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+
+		$order = $this->place_order();
+
+		$this->assertSame( '1', $order->get_meta( '_wc_other/plugin-namespace/gift' ) );
+		$this->assertSame( 'Happy birthday', $order->get_meta( '_wc_other/plugin-namespace/gift-message' ) );
+	}
+
+	/**
+	 * @testdox A field that depends on another field's submitted value stays on the order when that other field is hidden.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $experimental_blocks Whether the experimental-blocks feature is enabled, which clears hidden fields earlier.
+	 */
+	public function test_visible_field_is_kept_when_the_field_it_depends_on_is_hidden( bool $experimental_blocks ): void {
+		$this->unregister_fields();
+
+		$set_feature = function ( $features ) use ( $experimental_blocks ) {
+			$features = array_diff( $features, array( 'experimental-blocks' ) );
+			return $experimental_blocks ? array_merge( $features, array( 'experimental-blocks' ) ) : $features;
+		};
+		add_filter( 'woocommerce_admin_features', $set_feature );
+
+		\woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'plugin-namespace/source',
+				'label'    => 'Source',
+				'location' => 'order',
+				'type'     => 'text',
+				'hidden'   => $this->get_property_rule( 'cart', 'prefers_collection', array( 'const' => false ) ),
+			)
+		);
+		\woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'plugin-namespace/dependent',
+				'label'    => 'Dependent',
+				'location' => 'order',
+				'type'     => 'text',
+				'hidden'   => $this->get_property_rule( 'checkout', 'additional_fields', $this->get_property_rule( 'plugin-namespace/source', null, array( 'const' => '' ) ) ),
+			)
+		);
+
+		$order = $this->place_order(
+			array(),
+			array(
+				'plugin-namespace/source'    => 'old answer',
+				'plugin-namespace/dependent' => 'keep me',
+			)
+		);
+		remove_filter( 'woocommerce_admin_features', $set_feature );
+
+		$this->assertFalse( $order->meta_exists( '_wc_other/plugin-namespace/source' ) );
+		$this->assertSame( 'keep me', $order->get_meta( '_wc_other/plugin-namespace/dependent' ) );
+	}
+
+	/**
+	 * @testdox Address rules use the billing address for shipping when the store only ships to the billing address.
+	 */
+	public function test_hidden_shipping_fields_follow_the_billing_address_when_shipping_to_billing_only(): void {
+		$this->unregister_fields();
+		update_option( 'woocommerce_ship_to_destination', 'billing_only' );
+
+		foreach ( array( 'AE', 'GB' ) as $country ) {
+			\woocommerce_register_additional_checkout_field(
+				array(
+					'id'       => 'plugin-namespace/hidden-in-' . strtolower( $country ),
+					'label'    => "Hidden in $country",
+					'location' => 'address',
+					'type'     => 'checkbox',
+					'hidden'   => $this->get_property_rule( 'customer', 'address', $this->get_property_rule( 'country', null, array( 'const' => $country ) ) ),
+				)
+			);
+		}
+
+		$order = $this->place_order(
+			array(
+				'plugin-namespace/hidden-in-ae' => true,
+				'plugin-namespace/hidden-in-gb' => true,
+			),
+			null,
+			'AE'
+		);
+
+		$this->assertSame( 'GB', $order->get_shipping_country() );
+		foreach ( array( '_wc_billing/', '_wc_shipping/' ) as $prefix ) {
+			$this->assertSame( '1', $order->get_meta( $prefix . 'plugin-namespace/hidden-in-ae' ) );
+			$this->assertFalse( $order->meta_exists( $prefix . 'plugin-namespace/hidden-in-gb' ) );
+		}
+	}
+
+	/**
+	 * @testdox Address rules compare the saved value, not the value formatted for display.
+	 */
+	public function test_address_rules_use_unformatted_values(): void {
+		$this->unregister_fields();
+
+		$company_type = "Smith's \"shop\"";
+
+		\woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'plugin-namespace/company-type',
+				'label'    => 'Company type',
+				'location' => 'address',
+				'type'     => 'text',
+			)
+		);
+		foreach ( array(
+			'hidden'  => array( 'const' => $company_type ),
+			'visible' => array( 'not' => array( 'const' => $company_type ) ),
+		) as $name => $rule ) {
+			\woocommerce_register_additional_checkout_field(
+				array(
+					'id'       => "plugin-namespace/$name",
+					'label'    => $name,
+					'location' => 'address',
+					'type'     => 'checkbox',
+					'hidden'   => $this->get_property_rule( 'customer', 'address', $this->get_property_rule( 'plugin-namespace/company-type', null, $rule ) ),
+				)
+			);
+		}
+
+		$order = $this->place_order(
+			array(
+				'plugin-namespace/company-type' => $company_type,
+				'plugin-namespace/hidden'       => true,
+				'plugin-namespace/visible'      => true,
+			)
+		);
+
+		foreach ( array( '_wc_billing/', '_wc_shipping/' ) as $prefix ) {
+			$this->assertSame( $company_type, $order->get_meta( $prefix . 'plugin-namespace/company-type' ) );
+			$this->assertFalse( $order->meta_exists( $prefix . 'plugin-namespace/hidden' ), "$prefix hidden field should not be saved." );
+			$this->assertSame( '1', $order->get_meta( $prefix . 'plugin-namespace/visible' ), "$prefix visible field should be saved." );
+		}
+	}
+	/**
+	 * @testdox Plugins can filter the address an order returns, which must not affect the rules.
+	 */
+	public function test_address_rules_ignore_order_address_filters(): void {
+		$this->unregister_fields();
+
+		\woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'plugin-namespace/visible',
+				'label'    => 'Visible',
+				'location' => 'address',
+				'type'     => 'checkbox',
+				'hidden'   => $this->get_property_rule( 'customer', 'address', $this->get_property_rule( 'city', null, array( 'const' => 'Filtered' ) ) ),
+			)
+		);
+
+		$filter_city    = fn() => 'Filtered';
+		$filter_address = fn( $address ) => array_merge( $address, array( 'city' => 'Filtered' ) );
+		add_filter( 'woocommerce_order_get_billing_city', $filter_city );
+		add_filter( 'woocommerce_order_get_shipping_city', $filter_city );
+		add_filter( 'woocommerce_get_order_address', $filter_address );
+
+		$order = $this->place_order( array( 'plugin-namespace/visible' => true ) );
+
+		remove_filter( 'woocommerce_order_get_billing_city', $filter_city );
+		remove_filter( 'woocommerce_order_get_shipping_city', $filter_city );
+		remove_filter( 'woocommerce_get_order_address', $filter_address );
+
+		$this->assertSame( '1', $order->get_meta( '_wc_billing/plugin-namespace/visible' ) );
+		$this->assertSame( '1', $order->get_meta( '_wc_shipping/plugin-namespace/visible' ) );
+	}
+
+
+	/**
+	 * Get a JSON Schema rule for a property, optionally nested in a parent property.
+	 *
+	 * @param string      $parent_or_property Parent property, or the property itself when $property is null.
+	 * @param string|null $property           Nested property.
+	 * @param array       $rule               Rule the property has to match.
+	 * @return array
+	 */
+	private function get_property_rule( string $parent_or_property, ?string $property, array $rule ): array {
+		return array(
+			'properties' => array(
+				$parent_or_property => null === $property ? $rule : $this->get_property_rule( $property, null, $rule ),
+			),
+		);
+	}
+
+	/**
+	 * Place an order through the checkout endpoint.
+	 *
+	 * @param array      $address_fields    Additional fields to send with both addresses.
+	 * @param array|null $additional_fields Contact and order fields to send, or null to leave them out of the request.
+	 * @param string     $shipping_country  Country of the shipping address.
+	 * @return \WC_Order
+	 */
+	private function place_order( array $address_fields = array(), ?array $additional_fields = null, string $shipping_country = 'GB' ): \WC_Order {
+		$address = array_merge(
+			array(
+				'first_name' => 'test',
+				'last_name'  => 'test',
+				'address_1'  => 'test',
+				'city'       => 'test',
+				'state'      => '',
+				'postcode'   => 'cb241ab',
+				'country'    => 'GB',
+			),
+			$address_fields
+		);
+		$params  = array(
+			'billing_address'  => (object) array_merge( $address, array( 'email' => 'testaccount@test.com' ) ),
+			'shipping_address' => (object) array_merge( $address, array( 'country' => $shipping_country ) ),
+			'payment_method'   => WC_Gateway_BACS::ID,
+		);
+		if ( null !== $additional_fields ) {
+			$params['additional_fields'] = $additional_fields;
+		}
+
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params( $params );
+		$response = rest_get_server()->dispatch( $request );
+		$this->assertEquals( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+
+		return wc_get_order( $response->get_data()['order_id'] );
+	}
 }

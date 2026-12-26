@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace Automattic\WooCommerce\StoreApi\Utilities;
 
+use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\StoreApi\Payments\PaymentResult;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\Checkout\Helpers\ReserveStockException;
@@ -225,6 +226,7 @@ trait ProcessCheckoutTrait {
 		// Order save-point: 1.
 		wc_log_order_step( '[Store API #4] Created/Updated draft order', array( 'order_object' => $this->order ) );
 		$this->update_order_from_request( $request, false );
+		$this->remove_hidden_additional_fields_from_order( $request );
 		wc_log_order_step( '[Store API #5] Updated order with posted data', array( 'order_object' => $this->order ) );
 		$this->process_customer( $request );
 		// Customer save-point: 2 (db-stored; optional, guest -> customer transition or customer data has changed).
@@ -497,6 +499,57 @@ trait ProcessCheckoutTrait {
 		wc_log_order_step( '[Store API #4::create_or_update_draft_order] Set order draft id', array( 'order_object' => $this->order ) );
 
 		$this->validate_order_was_saved();
+	}
+
+	/**
+	 * Removes additional fields hidden by a conditional rule from the order.
+	 *
+	 * @param \WP_REST_Request $request Full details about the request.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @phpstan-assert \WC_Order $this->order
+	 */
+	private function remove_hidden_additional_fields_from_order( \WP_REST_Request $request ): void {
+		$order        = $this->get_order_or_throw();
+		$field_values = [];
+
+		foreach ( array_keys( $this->additional_fields_controller->get_all_fields_from_object( $order ) ) as $key ) {
+			$field_values[ $key ] = $this->additional_fields_controller->get_field_from_object( $key, $order, 'other', false );
+		}
+
+		// Express payments leave these fields out of the request, so fall back to the values saved on the order.
+		$rules_request = clone $request;
+		$rules_request->set_param( 'additional_fields', array_merge( $field_values, (array) ( $request['additional_fields'] ?? [] ) ) );
+		// The posted addresses can differ from the ones on the order, e.g. when the store only ships to the billing address.
+		foreach ( [ 'billing', 'shipping' ] as $group ) {
+			$address = [];
+			// Read each value with the edit context, because plugins can filter what get_address() returns.
+			foreach ( array_keys( $order->get_base_data()[ $group ] ) as $key ) {
+				$address[ $key ] = $order->{"get_{$group}_{$key}"}( 'edit' );
+			}
+			foreach ( array_keys( $this->additional_fields_controller->get_all_fields_from_object( $order, $group ) ) as $key ) {
+				$address[ $key ] = $this->additional_fields_controller->get_field_from_object( $key, $order, $group, false );
+			}
+			$rules_request->set_param( $group . '_address', $address );
+		}
+		$document_object = $this->get_document_object_from_rest_request( $rules_request );
+
+		$contexts = [
+			'shipping_address' => [ 'shipping', 'address' ],
+			'billing_address'  => [ 'billing', 'address' ],
+			'contact'          => [ 'other', 'contact' ],
+			'order'            => [ 'other', 'order' ],
+		];
+
+		foreach ( $contexts as $context => list( $group, $location ) ) {
+			$document_object->set_context( $context );
+
+			foreach ( array_keys( $this->additional_fields_controller->get_fields_for_location( $location ) ) as $key ) {
+				if ( $this->additional_fields_controller->is_hidden_field( $key, $document_object ) ) {
+					$order->delete_meta_data( CheckoutFields::get_group_key( $group ) . $key );
+				}
+			}
+		}
 	}
 
 	/**
