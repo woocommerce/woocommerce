@@ -54,6 +54,14 @@ class WC_Helper_API_Backoff {
 	const REQUEST_TYPE_SUBSCRIPTIONS = 'subscriptions';
 
 	/**
+	 * Request type: the WooCommerce.com Marketplace search endpoint.
+	 *
+	 * @since 11.5.0
+	 * @var string
+	 */
+	const REQUEST_TYPE_MARKETPLACE_SEARCH = 'marketplace-search';
+
+	/**
 	 * Backoff bounds per request type, in seconds.
 	 *
 	 * `default` is the window applied only when the response carries no usable
@@ -66,13 +74,17 @@ class WC_Helper_API_Backoff {
 	 */
 	private static function get_all_bounds(): array {
 		return array(
-			self::REQUEST_TYPE_UPDATE_CHECK  => array(
+			self::REQUEST_TYPE_UPDATE_CHECK       => array(
 				'default' => HOUR_IN_SECONDS,
 				'max'     => HOUR_IN_SECONDS * 3,
 			),
-			self::REQUEST_TYPE_SUBSCRIPTIONS => array(
+			self::REQUEST_TYPE_SUBSCRIPTIONS      => array(
 				'default' => 15 * MINUTE_IN_SECONDS,
 				'max'     => HOUR_IN_SECONDS * 3,
+			),
+			self::REQUEST_TYPE_MARKETPLACE_SEARCH => array(
+				'default' => 5 * MINUTE_IN_SECONDS,
+				'max'     => HOUR_IN_SECONDS,
 			),
 		);
 	}
