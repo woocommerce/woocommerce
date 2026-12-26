@@ -2756,22 +2756,33 @@ class WC_Order extends WC_Abstract_Order {
 	 * @param WC_Order_Item|null $line        Original sale line, if still available.
 	 */
 	private function get_recorded_refund_cost( WC_Order_Item $refund_item, ?WC_Order_Item $line ): float {
-		if ( ! $line || $line->get_quantity() <= 0 || WC_Order_Item_Product::class !== get_class( $refund_item ) ) {
-			return $refund_item->get_cogs_value();
+		$saved = $refund_item->get_cogs_value();
+		if ( ! $line || $line->get_quantity() <= 0 || WC_Order_Item_Product::class !== get_class( $refund_item ) || WC_Order_Item_Product::class !== get_class( $line ) ) {
+			return $saved;
 		}
 
-		$cost = $line->get_cogs_value() / $line->get_quantity() * $refund_item->get_quantity();
+		$sale_cost = $line->get_cogs_value( 'edit' );
+		$cost      = $sale_cost / $line->get_quantity() * $refund_item->get_quantity();
+		if ( $cost === $saved || ! has_filter( 'woocommerce_calculated_order_item_cogs_value' ) ) {
+			return $cost;
+		}
 
-		/**
-		 * Detect whether an extension overrides the standard refund cost. Keep its saved result if so.
-		 *
-		 * @since 9.5.0
-		 * @since 11.5.0 Also used with the recorded sale cost when rebuilding a completed order.
-		 *
-		 * @param float         $cost        Refund quantity times the recorded unit cost.
-		 * @param WC_Order_Item $refund_item Refunded item.
-		 */
-		$filtered = apply_filters( 'woocommerce_calculated_order_item_cogs_value', $cost, $refund_item );
-		return is_numeric( $filtered ) && (float) $filtered === $cost ? $cost : $refund_item->get_cogs_value();
+		// A sale-only adjustment, such as a handling fee, need not apply to a refund.
+		foreach ( array( array( $line, $sale_cost ), array( $refund_item, $cost ) ) as list( $item, $value ) ) {
+			/**
+			 * Detect custom sale or refund costs before prorating a historical sale.
+			 *
+			 * @since 9.5.0
+			 * @since 11.5.0 Also used with recorded sale costs when rebuilding a completed order.
+			 *
+			 * @param float         $value Recorded sale cost or the prorated refund cost.
+			 * @param WC_Order_Item $item  Sale or refund item.
+			 */
+			$filtered = apply_filters( 'woocommerce_calculated_order_item_cogs_value', $value, $item );
+			if ( ! is_numeric( $filtered ) || (float) $filtered !== $value ) {
+				return $saved;
+			}
+		}
+		return $cost;
 	}
 }

@@ -1200,7 +1200,10 @@ jQuery( function ( $ ) {
 						url:     woocommerce_admin_meta_boxes.ajax_url,
 						data:    data,
 						type:    'POST',
-						success: function() {
+						success: function( response ) {
+							if ( response && response.success === false && response.data && response.data.error ) {
+								window.alert( response.data.error );
+							}
 							wc_meta_boxes_order_items.reload_items();
 						}
 					});

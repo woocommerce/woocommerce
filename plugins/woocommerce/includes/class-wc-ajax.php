@@ -1373,8 +1373,7 @@ class WC_AJAX {
 
 			$order = wc_get_order( $order_id );
 
-			$keep_costs   = null !== $original_costs && ! empty( $added_items ) && $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED );
-			$adding_items = false;
+			$keep_costs = null !== $original_costs && ! empty( $added_items ) && $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED );
 
 			// Coupons already on the order were applied before these items existed, so apply them again to include the new items.
 			if ( ! empty( $added_items ) && $order instanceof WC_Order && $order->get_items( 'coupon' ) ) {
@@ -1388,22 +1387,29 @@ class WC_AJAX {
 					add_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX, 2 );
 				}
 
-				// When prices include tax, the discount is taken from the price with tax, so the new items need their tax first.
-				if ( $order->get_prices_include_tax() ) {
-					$order->calculate_taxes();
-				}
+				try {
+					// When prices include tax, the discount is taken from the price with tax, so the new items need their tax first.
+					if ( $order->get_prices_include_tax() ) {
+						$order->calculate_taxes();
+					}
 
-				if ( $keep_costs ) {
-					$order->recalculate_costs_after_item_edit( $original_costs, true );
-				} else {
-					$order->recalculate_coupons();
-				}
-
-				if ( $use_editor_tax_location ) {
-					remove_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX );
+					if ( $keep_costs ) {
+						$order->recalculate_costs_after_item_edit( $original_costs, true );
+					} else {
+						$order->recalculate_coupons();
+					}
+				} finally {
+					if ( $use_editor_tax_location ) {
+						remove_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX );
+					}
 				}
 			} elseif ( $keep_costs ) {
 				$order->recalculate_costs_after_item_edit( $original_costs );
+			}
+
+			$adding_items = false;
+			if ( $keep_costs && $order->get_last_save_error() ) {
+				throw new Exception( __( 'Products were added, but the order cost could not be saved. Reload the order before making more changes.', 'woocommerce' ) );
 			}
 
 			// Get HTML to return.
@@ -3146,18 +3152,28 @@ class WC_AJAX {
 				}
 
 				$order_id = $refund->get_parent_id();
-				if ( $order_id && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) && $refund->get_items() ) {
-					$affected_orders[ $order_id ] = true;
+				if ( $order_id && ! isset( $affected_orders[ $order_id ] ) && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) && $refund->get_items() ) {
+					$order = wc_get_order( $order_id );
+					if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() ) {
+						$affected_orders[ $order_id ] = OrderItemCostInputs::capture_products( $order );
+					}
 				}
 				$refund->delete( true );
 				do_action( 'woocommerce_refund_deleted', $refund_id, $order_id );
 			}
 		}
-		foreach ( array_keys( $affected_orders ) as $order_id ) {
+		$save_failed = false;
+		foreach ( $affected_orders as $order_id => $original_costs ) {
 			$order = wc_get_order( $order_id );
 			if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() ) {
-				$order->recalculate_costs_after_item_edit( OrderItemCostInputs::capture_products( $order ) );
+				$order->recalculate_costs_after_item_edit( $original_costs );
+				if ( $order->get_last_save_error() ) {
+					$save_failed = true;
+				}
 			}
+		}
+		if ( $save_failed ) {
+			wp_send_json_error( array( 'error' => __( 'The refund was deleted, but the order cost could not be saved. Check the order cost before making more changes.', 'woocommerce' ) ) );
 		}
 		wp_die();
 	}
