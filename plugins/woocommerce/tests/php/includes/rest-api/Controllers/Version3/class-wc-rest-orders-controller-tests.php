@@ -1701,6 +1701,203 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox PUT /orders that removes a line item and is rejected for a later invalid item leaves the stock unchanged.
+	 */
+	public function test_order_remove_line_item_rejected_by_later_invalid_item_keeps_product_stock(): void {
+		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'manage_stock'   => true,
+				'stock_quantity' => 10,
+			)
+		);
+
+		// Initial qty of 4.
+		$order = WC_Helper_Order::create_order( 1, $product, array( 'status' => OrderStatus::ON_HOLD ) );
+		$items = $order->get_items();
+		$item  = reset( $items );
+		wc_maybe_adjust_line_item_product_stock( $item );
+		$this->assertSame( 6, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The order should hold 4 units of stock.' );
+
+		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'line_items' => array(
+						array(
+							'id'       => $item->get_id(),
+							'quantity' => 0,
+						),
+						array(
+							'id'       => $item->get_id() + 1000,
+							'quantity' => 2,
+						),
+					),
+				)
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 400, $response->get_status(), 'The request should be rejected.' );
+		$this->assertSame( 'woocommerce_rest_invalid_item_id', $response->get_data()['code'], 'The error should name the invalid item.' );
+		$this->assertCount( 1, wc_get_order( $order->get_id() )->get_items(), 'The order should keep its line item.' );
+		$this->assertSame( 6, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The stock should not change.' );
+	}
+
+	/**
+	 * @testdox PUT /orders that removes a line item and is rejected for an invalid customer ID leaves the stock unchanged.
+	 */
+	public function test_order_remove_line_item_rejected_by_invalid_customer_keeps_product_stock(): void {
+		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'manage_stock'   => true,
+				'stock_quantity' => 10,
+			)
+		);
+
+		// Initial qty of 4.
+		$order = WC_Helper_Order::create_order( 1, $product, array( 'status' => OrderStatus::ON_HOLD ) );
+		$items = $order->get_items();
+		$item  = reset( $items );
+		wc_maybe_adjust_line_item_product_stock( $item );
+		$this->assertSame( 6, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The order should hold 4 units of stock.' );
+
+		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'line_items'  => array(
+						array(
+							'id'       => $item->get_id(),
+							'quantity' => 0,
+						),
+					),
+					'customer_id' => 999999,
+				)
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 400, $response->get_status(), 'The request should be rejected.' );
+		$this->assertSame( 'woocommerce_rest_invalid_customer_id', $response->get_data()['code'], 'The error should name the invalid customer.' );
+		$this->assertCount( 1, wc_get_order( $order->get_id() )->get_items(), 'The order should keep its line item.' );
+		$this->assertSame( 6, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The stock should not change.' );
+	}
+
+	/**
+	 * @testdox PUT /orders that lists the same line item twice with quantity 0 restores its stock once.
+	 */
+	public function test_order_remove_same_line_item_twice_restores_product_stock_once(): void {
+		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'manage_stock'   => true,
+				'stock_quantity' => 10,
+			)
+		);
+
+		// Initial qty of 4.
+		$order = WC_Helper_Order::create_order( 1, $product, array( 'status' => OrderStatus::ON_HOLD ) );
+		$items = $order->get_items();
+		$item  = reset( $items );
+		wc_maybe_adjust_line_item_product_stock( $item );
+		$this->assertSame( 6, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The order should hold 4 units of stock.' );
+
+		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'line_items' => array(
+						array(
+							'id'       => $item->get_id(),
+							'quantity' => 0,
+						),
+						array(
+							'id'       => $item->get_id(),
+							'quantity' => 0,
+						),
+					),
+				)
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status(), 'The request should succeed.' );
+		$this->assertEmpty( wc_get_order( $order->get_id() )->get_items(), 'The line item should be removed.' );
+		$this->assertSame( 10, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The stock should be restored once.' );
+	}
+
+	/**
+	 * @testdox POST /orders/batch doesn't restore stock for a line removed by a failed update when a later update succeeds.
+	 */
+	public function test_batch_failed_update_removing_line_item_keeps_product_stock(): void {
+		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'manage_stock'   => true,
+				'stock_quantity' => 10,
+			)
+		);
+
+		// Initial qty of 4.
+		$order_a = WC_Helper_Order::create_order( 1, $product, array( 'status' => OrderStatus::ON_HOLD ) );
+		$items   = $order_a->get_items();
+		$item    = reset( $items );
+		wc_maybe_adjust_line_item_product_stock( $item );
+		$this->assertSame( 6, wc_get_product( $product->get_id() )->get_stock_quantity(), 'Order A should hold 4 units of stock.' );
+
+		$order_b = WC_Helper_Order::create_order();
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/orders/batch' );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'update' => array(
+						array(
+							'id'         => $order_a->get_id(),
+							'line_items' => array(
+								array(
+									'id'       => $item->get_id(),
+									'quantity' => 0,
+								),
+								array(
+									'id'       => $item->get_id() + 1000,
+									'quantity' => 2,
+								),
+							),
+						),
+						array(
+							'id'            => $order_b->get_id(),
+							'customer_note' => 'Leave at the door.',
+						),
+					),
+				)
+			)
+		);
+		$response = $this->server->dispatch( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_invalid_item_id', $data['update'][0]['error']['code'], 'The first update should fail for the invalid item.' );
+		$this->assertArrayNotHasKey( 'error', $data['update'][1], 'The second update should succeed.' );
+		$this->assertCount( 1, wc_get_order( $order_a->get_id() )->get_items(), 'Order A should keep its line item.' );
+		$this->assertSame( 6, wc_get_product( $product->get_id() )->get_stock_quantity(), 'Order A stock should not change.' );
+	}
+
+	/**
 	 * @testdox The retrieved order data doesn't include Cost of Goods Sold information if the feature is disabled.
 	 */
 	public function test_retrieved_order_does_not_include_cogs_info_if_feature_is_disabled() {
