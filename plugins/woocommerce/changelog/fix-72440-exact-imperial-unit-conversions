@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Convert directly between pounds and ounces, and between yards and inches, so the result is exact, and accept the unit to convert from in any letter case.

@@ -109,7 +109,7 @@ class WC_Tests_Formatting_Functions extends WC_Unit_Test_Case {
 	public function test_wc_get_dimension() {
 		// in (default unit).
 		$this->assertEquals(
-			array( 25.4, 10, 0.2777777782, 254, 0.254 ),
+			array( 25.4, 10, 10 / 36, 254, 0.254 ),
 			array(
 				wc_get_dimension( 10, 'cm' ),
 				wc_get_dimension( 10, 'in' ),
@@ -161,7 +161,7 @@ class WC_Tests_Formatting_Functions extends WC_Unit_Test_Case {
 		// yd.
 		update_option( 'woocommerce_dimension_unit', 'yd' );
 		$this->assertEquals(
-			array( 914.4, 359.99928, 10, 9144, 9.144 ),
+			array( 914.4, 360, 10, 9144, 9.144 ),
 			array(
 				wc_get_dimension( 10, 'cm' ),
 				wc_get_dimension( 10, 'in' ),
@@ -196,7 +196,7 @@ class WC_Tests_Formatting_Functions extends WC_Unit_Test_Case {
 		$this->assertEquals( 4.53592, wc_get_weight( 10, 'kg' ) );
 		$this->assertEquals( 4535.92, wc_get_weight( 10, 'g' ) );
 		$this->assertEquals( 10, wc_get_weight( 10, 'lbs' ) );
-		$this->assertFloatEquals( 160.00004208, wc_get_weight( 10, 'oz' ) );
+		$this->assertEquals( 160, wc_get_weight( 10, 'oz' ) );
 
 		// kg.
 		update_option( 'woocommerce_weight_unit', 'kg' );
@@ -216,7 +216,7 @@ class WC_Tests_Formatting_Functions extends WC_Unit_Test_Case {
 		update_option( 'woocommerce_weight_unit', 'oz' );
 		$this->assertEquals( 0.283495, wc_get_weight( 10, 'kg' ) );
 		$this->assertEquals( 283.495, wc_get_weight( 10, 'g' ) );
-		$this->assertFloatEquals( 0.6249987469, wc_get_weight( 10, 'lbs' ) );
+		$this->assertEquals( 0.625, wc_get_weight( 10, 'lbs' ) );
 		$this->assertEquals( 10, wc_get_weight( 10, 'oz' ) );
 
 		// Custom from unit.
