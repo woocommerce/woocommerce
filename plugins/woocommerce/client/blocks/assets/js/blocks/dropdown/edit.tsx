@@ -170,20 +170,6 @@ const Edit = ( props: EditProps ) => {
 												}
 												disabled={ !! item.disabled }
 											/>
-											<svg
-												viewBox="0 0 10 8"
-												fill="none"
-												className="wc-block-product-filter-checkbox-list__mark"
-												aria-hidden="true"
-											>
-												<path
-													d="M9.25 1.19922L3.75 6.69922L1 3.94922"
-													stroke="currentColor"
-													strokeWidth="1.5"
-													strokeLinecap="round"
-													strokeLinejoin="round"
-												/>
-											</svg>
 										</span>
 										<span className="wc-block-product-filter-checkbox-list__text-wrapper">
 											{ item.visual !== undefined && (

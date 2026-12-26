@@ -68,12 +68,3 @@
 		margin-block-start: 0.5em;
 	}
 }
-
-.wc-block-dropdown__panel input[type="checkbox"].wc-block-product-filter-checkbox-list__input {
-	border-color: currentColor;
-
-	&:focus-visible {
-		outline: 2px solid currentColor;
-		outline-offset: 2px;
-	}
-}
