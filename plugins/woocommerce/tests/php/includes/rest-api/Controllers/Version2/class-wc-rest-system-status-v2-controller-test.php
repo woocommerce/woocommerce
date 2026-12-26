@@ -1,6 +1,8 @@
 <?php
 declare( strict_types = 1 );
 
+use Automattic\Jetpack\Constants;
+use Automattic\Jetpack\Status\Cache as StatusCache;
 use Automattic\WooCommerce\Enums\{ DefaultCustomerAddress, TaxBasedOn, TaxDisplayMode };
 use Automattic\WooCommerce\Internal\Utilities\ActionSchedulerUtil;
 
@@ -52,6 +54,7 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 		$this->sut = new WC_REST_System_Status_V2_Controller();
 		delete_transient( 'wc_system_status_theme_info' );
 		ActionSchedulerUtil::reset_cache();
+		StatusCache::clear();
 	}
 
 	/**
@@ -61,6 +64,7 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 		try {
 			delete_transient( 'wc_system_status_theme_info' );
 			ActionSchedulerUtil::reset_cache();
+			StatusCache::clear();
 			$this->reset_legacy_proxy_mocks();
 
 			if ( null !== $this->fake_action_scheduler_file ) {
@@ -267,6 +271,49 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 		$environment = $this->sut->get_environment_info_per_fields( array() );
 
 		$this->assertSame( $expected, $environment['wp_memory_limit'] );
+	}
+
+	/**
+	 * @testdox Should name the host the site runs on, and report an empty name when it is unknown.
+	 *
+	 * @testWith [{"ATOMIC_SITE_ID": 1, "ATOMIC_CLIENT_ID": 2, "WPCOMSH__PLUGIN_FILE": "wpcomsh.php"}, "WordPress.com"]
+	 *           [{"IS_WPCOM": true}, "WordPress.com"]
+	 *           [{"ATOMIC_SITE_ID": 1, "ATOMIC_CLIENT_ID": 3}, "WP Cloud"]
+	 *           [{"WPCOM_IS_VIP_ENV": true}, "WordPress VIP"]
+	 *           [{"WPCOM_IS_VIP_ENV": true, "NEWSPACK_PLUGIN_FILE": "newspack.php"}, "WordPress VIP"]
+	 *           [{"IS_WPCOM": true, "NEWSPACK_PLUGIN_FILE": "newspack.php"}, "WordPress.com"]
+	 *           [{}, ""]
+	 *
+	 * @param array  $constants Constants the host defines.
+	 * @param string $expected  The expected name.
+	 */
+	public function test_get_environment_info_reports_the_hosting_environment( array $constants, string $expected ): void {
+		foreach ( $constants as $name => $value ) {
+			Constants::set_constant( $name, $value );
+		}
+
+		$environment = $this->sut->get_environment_info_per_fields( array() );
+
+		$this->assertSame( $expected, $environment['hosting_environment'] );
+	}
+
+	/**
+	 * @testdox Should let a host name itself, and ignore a filtered value that is not a string.
+	 *
+	 * @testWith ["Example Host", "Example Host"]
+	 *           ["", ""]
+	 *           [["Example Host"], "WordPress VIP"]
+	 *
+	 * @param mixed  $filtered The value a filter callback returns.
+	 * @param string $expected The expected name.
+	 */
+	public function test_hosting_environment_can_be_filtered( $filtered, string $expected ): void {
+		Constants::set_constant( 'WPCOM_IS_VIP_ENV', true );
+		add_filter( 'woocommerce_system_status_hosting_environment', fn() => $filtered );
+
+		$environment = $this->sut->get_environment_info_per_fields( array() );
+
+		$this->assertSame( $expected, $environment['hosting_environment'] );
 	}
 
 	/**

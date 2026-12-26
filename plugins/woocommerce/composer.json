@@ -52,6 +52,7 @@
 		"automattic/jetpack-config": "4.0.1",
 		"automattic/jetpack-connection": "^9.13.0",
 		"automattic/jetpack-constants": "^4.0.1",
+		"automattic/jetpack-status": "^7.1.1",
 		"automattic/tracks-shared-utils": "^1.1",
 		"composer/installers": "^1.9",
 		"maxmind-db/reader": "^1.11",
