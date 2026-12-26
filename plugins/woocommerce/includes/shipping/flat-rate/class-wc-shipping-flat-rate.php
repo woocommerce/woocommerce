@@ -346,7 +346,7 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 		}
 
 		// Check what evaluate_cost() reads: no whitespace, and only [fee] attributes are numbers (other shortcodes may hold lists like ids="1,2").
-		$formula = (string) preg_replace( '/\s+/', '', (string) preg_replace( '/\[(?!fee\b)[^\]]*\]/', '#', $value ) );
+		$formula = (string) preg_replace( '/\s+/', '', (string) preg_replace( '/\[(?!fee(?![\w-]))[^\]]*\]/', '#', $value ) );
 
 		// Two or more commas (1,00,000 or 1,000,00) can never be a decimal, and evaluate to 0.
 		if ( preg_match( '/(?<![\d.,])\d+(?:,\d+){2,}(?![\d,])/', $formula, $matches ) && ! preg_match( '/^[1-9]\d{0,2}(?:,\d{3})+$/', $matches[0] ) ) {

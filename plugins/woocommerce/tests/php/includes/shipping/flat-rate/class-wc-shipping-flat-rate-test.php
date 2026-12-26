@@ -652,15 +652,20 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox sanitize_cost() keeps comma lists in other shortcodes' attributes.
+	 *
+	 * @testWith ["wc_test_ids"]
+	 *           ["fee-table"]
+	 *
+	 * @param string $tag Shortcode name.
 	 */
-	public function test_sanitize_cost_ignores_commas_in_other_shortcodes(): void {
+	public function test_sanitize_cost_ignores_commas_in_other_shortcodes( string $tag ): void {
 		update_option( 'woocommerce_price_decimal_sep', '.' );
 		update_option( 'woocommerce_price_thousand_sep', ',' );
-		add_shortcode( 'wc_test_ids', fn() => '5' );
+		add_shortcode( $tag, fn() => '5' );
 
-		$value = '[wc_test_ids ids="123,456"] + [qty]';
+		$value = '[' . $tag . ' ids="123,456"] + [qty]';
 		$saved = $this->call_sanitize_cost->call( $this->sut, $value );
-		remove_shortcode( 'wc_test_ids' );
+		remove_shortcode( $tag );
 
 		$this->assertSame( $value, $saved, 'A comma list in another shortcode is not a thousands separator.' );
 	}
