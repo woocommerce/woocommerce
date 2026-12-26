@@ -292,9 +292,13 @@ class ComingSoonRequestHandler {
 				if ( isset( $parent_theme_json_data['settings']['typography']['fontFamilies'] ) ) {
 					$parent_fonts = $parent_theme_json_data['settings']['typography']['fontFamilies'];
 
+					// A child preset wins over a parent preset with the same slug, as when WordPress merges the themes.
+					// A second preset with the child's slug would override the child's CSS variable.
+					$child_slugs = array_column( $font_data, 'slug' );
+
 					// Merge parent theme fonts with existing fonts.
 					foreach ( $parent_fonts as $parent_font ) {
-						$found = false;
+						$found = isset( $parent_font['slug'] ) && in_array( $parent_font['slug'], $child_slugs, true );
 						foreach ( $font_data as $existing_font ) {
 							if ( isset( $parent_font['name'] ) && isset( $existing_font['name'] ) &&
 							$parent_font['name'] === $existing_font['name'] ) {

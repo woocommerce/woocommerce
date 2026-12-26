@@ -867,6 +867,118 @@ class ComingSoonRequestHandlerTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Keeps the child theme preset when the parent theme has one with the same slug, and still adds the parent presets the child does not define.
+	 * @dataProvider provider_child_and_parent_theme_fonts
+	 *
+	 * @param array<int, array<string, mixed>> $child_fonts    Child theme font presets.
+	 * @param array<int, array<string, mixed>> $parent_fonts   Parent theme font presets.
+	 * @param string[]                         $expected_fonts Expected "slug:name" pairs after the Coming Soon fonts are added.
+	 */
+	public function test_experimental_filter_theme_json_theme_prefers_child_theme_fonts_over_parent_slugs( array $child_fonts, array $parent_fonts, array $expected_fonts ): void {
+		$root   = get_theme_root();
+		$parent = 'wc-coming-soon-parent-' . wp_generate_uuid4();
+		$child  = 'wc-coming-soon-child-' . wp_generate_uuid4();
+		$files  = array(
+			$parent => array(
+				'style.css'  => "/*\nTheme Name: Parent\n*/",
+				'theme.json' => wp_json_encode( array( 'version' => 3, 'settings' => array( 'typography' => array( 'fontFamilies' => $parent_fonts ) ) ) ), // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+			),
+			$child  => array(
+				'style.css'  => "/*\nTheme Name: Child\nTemplate: {$parent}\n*/",
+				'theme.json' => wp_json_encode( array( 'version' => 3, 'settings' => array( 'typography' => array( 'fontFamilies' => $child_fonts ) ) ) ), // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+			),
+		);
+
+		$use_child  = function () use ( $child ) {
+			return $child;
+		};
+		$use_parent = function () use ( $parent ) {
+			return $parent;
+		};
+
+		// Start the cleanup scope before creating anything, so a failed setup step still removes what was created.
+		try {
+			foreach ( $files as $theme => $theme_files ) {
+				$this->assertTrue( wp_mkdir_p( "{$root}/{$theme}" ) );
+				foreach ( $theme_files as $file => $contents ) {
+					// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Write only a fresh task-owned theme file fixture.
+					$this->assertNotFalse( file_put_contents( "{$root}/{$theme}/{$file}", $contents ) );
+				}
+			}
+
+			add_filter( 'stylesheet', $use_child );
+			add_filter( 'template', $use_parent );
+			wp_clean_themes_cache();
+
+			$this->assertNotFalse( wp_get_theme()->parent(), 'The fixture child theme should have a parent theme.' );
+			$fonts = $this->filter_theme_fonts( $child_fonts );
+		} finally {
+			remove_filter( 'stylesheet', $use_child );
+			remove_filter( 'template', $use_parent );
+			wp_clean_themes_cache();
+			foreach ( array( $parent, $child ) as $theme ) {
+				// The names are unique to this run, so this only removes what this test created.
+				if ( is_dir( "{$root}/{$theme}" ) ) {
+					$this->remove_fixture_tree( "{$root}/{$theme}" );
+				}
+			}
+		}
+
+		$this->assertSame(
+			$expected_fonts,
+			array_map(
+				function ( $font ) {
+					return ( $font['slug'] ?? '' ) . ':' . ( $font['name'] ?? '' );
+				},
+				$fonts
+			)
+		);
+	}
+
+	/**
+	 * Child and parent theme font presets, and the "slug:name" pairs expected after the Coming Soon fonts are added.
+	 *
+	 * @return array<string, array>
+	 */
+	public function provider_child_and_parent_theme_fonts(): array {
+		$font = function ( string $slug, string $name ): array {
+			return array(
+				'fontFamily' => '"' . $name . '", sans-serif',
+				'name'       => $name,
+				'slug'       => $slug,
+			);
+		};
+
+		return array(
+			'child redefines parent slugs under other names' => array(
+				array( $font( 'headings', 'Urbanist' ), $font( 'base', 'Inter Child' ) ),
+				array( $font( 'headings', 'Gilda Display' ), $font( 'base', 'Nunito Sans' ) ),
+				array( 'headings:Urbanist', 'base:Inter Child', 'inter:Inter', 'cardo:Cardo' ),
+			),
+			'child defines none of the parent slugs'     => array(
+				array( $font( 'alt', 'Bestermind' ) ),
+				array( $font( 'headings', 'Gilda Display' ), $font( 'base', 'Nunito Sans' ) ),
+				array( 'alt:Bestermind', 'headings:Gilda Display', 'base:Nunito Sans', 'inter:Inter', 'cardo:Cardo' ),
+			),
+			'child defines only one of the parent slugs' => array(
+				array( $font( 'base', 'Inter Child' ) ),
+				array( $font( 'headings', 'Gilda Display' ), $font( 'base', 'Nunito Sans' ) ),
+				array( 'base:Inter Child', 'headings:Gilda Display', 'inter:Inter', 'cardo:Cardo' ),
+			),
+			'child has the parent font name under another slug' => array(
+				array( $font( 'display', 'Gilda Display' ) ),
+				array( $font( 'headings', 'Gilda Display' ) ),
+				array( 'display:Gilda Display', 'inter:Inter', 'cardo:Cardo' ),
+			),
+			'parent repeats a slug the child does not define' => array(
+				array( $font( 'alt', 'Bestermind' ) ),
+				array( $font( 'base', 'One' ), $font( 'base', 'Two' ) ),
+				array( 'alt:Bestermind', 'base:One', 'base:Two', 'inter:Inter', 'cardo:Cardo' ),
+			),
+		);
+	}
+
+	/**
 	 * Filters the supplied theme fonts through the Coming Soon theme JSON handler.
 	 *
 	 * @param array<int, array<string, mixed>> $font_data Theme font definitions.
