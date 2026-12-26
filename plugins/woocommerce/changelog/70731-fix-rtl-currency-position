@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show right-to-left currency symbols, such as the Iranian toman, on the same side of the price as before 11.2 on RTL stores.
