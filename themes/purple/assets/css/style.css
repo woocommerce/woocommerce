@@ -15,6 +15,13 @@
 	--wc-form-border-radius: 0;
 }
 
+/* Native checkboxes and radios, such as the Product Filters options, use the
+ * theme's contrast color instead of the browser's blue. */
+input[type="checkbox"],
+input[type="radio"] {
+	accent-color: var(--wp--preset--color--theme-2);
+}
+
 @supports (appearance: base-select) {
 	select:not([multiple], [size]) {
 		appearance: base-select;
