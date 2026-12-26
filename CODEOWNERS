@@ -96,7 +96,6 @@
 /plugins/woocommerce/client/legacy/js/frontend/cart.js @woocommerce/rubik
 /plugins/woocommerce/client/legacy/js/frontend/cart-fragments.js @woocommerce/rubik
 /plugins/woocommerce/client/legacy/js/frontend/checkout.js @woocommerce/rubik
-/plugins/woocommerce/client/legacy/js/frontend/order-review.js @woocommerce/rubik
 /plugins/woocommerce/src/Internal/Checkout/ @woocommerce/rubik
 /plugins/woocommerce/src/Blocks/Domain/Services/CheckoutLink.php @woocommerce/rubik
 /plugins/woocommerce/templates/cart/ @woocommerce/rubik
@@ -261,9 +260,26 @@
 /plugins/woocommerce/client/admin/client/task-lists/fills/shipping/ @woocommerce/escargot
 /plugins/woocommerce/client/admin/client/task-lists/fills/shipping-recommendation/ @woocommerce/escargot
 
-# Fulfillment CSV imports
-/plugins/woocommerce/src/Admin/Features/Fulfillments/Importer/ @woocommerce/escargot
+# Review Order page and review request email
+/plugins/woocommerce/src/Internal/OrderReviews/ @woocommerce/escargot
+/plugins/woocommerce/templates/order/customer-review-order*.php @woocommerce/escargot
+/plugins/woocommerce/client/legacy/js/frontend/order-review.js @woocommerce/escargot
+/plugins/woocommerce/client/legacy/css/order-review.scss @woocommerce/escargot
+/plugins/woocommerce/includes/emails/class-wc-email-customer-review-request.php @woocommerce/escargot
+/plugins/woocommerce/templates/emails/customer-review-request.php @woocommerce/escargot
+/plugins/woocommerce/templates/emails/block/customer-review-request.php @woocommerce/escargot
+/plugins/woocommerce/templates/emails/plain/customer-review-request.php @woocommerce/escargot
+
+# Order fulfillments
+/plugins/woocommerce/src/Admin/Features/Fulfillments/ @woocommerce/escargot
+/plugins/woocommerce/client/admin/client/wp-admin-scripts/fulfillments/ @woocommerce/escargot
 /plugins/woocommerce/client/admin/client/wp-admin-scripts/fulfillments-importer/ @woocommerce/escargot
+/plugins/woocommerce/includes/emails/class-wc-email-customer-fulfillment-*.php @woocommerce/escargot
+/plugins/woocommerce/templates/emails/*fulfillment*.php @woocommerce/escargot
+/plugins/woocommerce/templates/emails/block/*fulfillment*.php @woocommerce/escargot
+/plugins/woocommerce/templates/emails/plain/*fulfillment*.php @woocommerce/escargot
+/plugins/woocommerce/templates/order/order-details-fulfillment*.php @woocommerce/escargot
+/plugins/woocommerce/src/Internal/RestApi/Routes/V4/Fulfillments/ @woocommerce/escargot
 
 # Tax calculation
 /plugins/woocommerce/includes/class-wc-tax.php @woocommerce/escargot
