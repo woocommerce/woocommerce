@@ -374,6 +374,47 @@ class ItemEligibilityTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A product the product form would refuse is skipped, and leaves nothing to email about.
+	 * @testWith [{"post_status": "draft"}]
+	 *           [{"post_status": "private"}]
+	 *           [{"post_password": "secret"}]
+	 *
+	 * @param array $change Post fields that stop the product taking reviews.
+	 */
+	public function test_products_that_do_not_take_reviews_are_skipped( array $change ): void {
+		$built = $this->make_order();
+		wp_update_post( array_merge( array( 'ID' => $built['product_id'] ), $change ) );
+
+		$this->assertSame( ItemEligibility::STATUS_SKIP, ItemEligibility::decide( $built['item'], $built['order'] )['status'] );
+		$this->assertFalse( ItemEligibility::has_actionable_items( $built['order'] ) );
+	}
+
+	/**
+	 * @testdox An order whose items are all refunded has nothing left to review.
+	 */
+	public function test_has_actionable_items_false_when_every_item_is_refunded(): void {
+		$built = $this->make_order();
+		add_filter( 'woocommerce_review_order_eligible_items', array( ItemEligibility::class, 'exclude_fully_refunded_items' ), 10, 2 );
+		wc_create_refund(
+			array(
+				'order_id'   => $built['order']->get_id(),
+				'amount'     => 0,
+				'line_items' => array(
+					$built['item']->get_id() => array(
+						'qty'          => 1,
+						'refund_total' => 0,
+					),
+				),
+			)
+		);
+
+		$order = wc_get_order( $built['order']->get_id() );
+
+		$this->assertSame( OrderStatus::COMPLETED, $order->get_status() );
+		$this->assertFalse( ItemEligibility::has_actionable_items( $order ) );
+	}
+
+	/**
 	 * @testdox decide() scopes the existing-review lookup by variation id.
 	 *
 	 * Two variation rows of the same parent product on the same order: a

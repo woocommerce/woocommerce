@@ -802,6 +802,10 @@ class Endpoint {
 			return false;
 		}
 
+		if ( ! is_email( $order->get_billing_email() ) ) {
+			return false;
+		}
+
 		/**
 		 * Filter the order statuses that are eligible to access the Review Order page.
 		 *
