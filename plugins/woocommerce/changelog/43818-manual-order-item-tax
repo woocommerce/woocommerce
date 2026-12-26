@@ -1,0 +1,4 @@
+Significance: patch
+Type: enhancement
+
+Calculate tax and update the order total when a product is added to a manual order, without clicking Recalculate.

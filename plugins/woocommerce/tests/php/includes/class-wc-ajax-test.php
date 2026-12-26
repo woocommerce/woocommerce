@@ -497,6 +497,105 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Should calculate tax for an added product and update the order totals without changing existing lines.
+	 */
+	public function test_add_item_calculates_tax_for_added_item_only(): void {
+		$rate_id   = $this->set_up_tax_rate_for_added_items();
+		$product_a = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 10 ) );
+		$product_b = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 20 ) );
+		$order     = wc_create_order();
+		$edited_id = $order->add_product( $product_a, 1 );
+		$item      = $order->get_item( $edited_id, false );
+		$item->set_total( 5 );
+		$item->set_taxes(
+			array(
+				'total'    => array( $rate_id => '3' ),
+				'subtotal' => array( $rate_id => '3' ),
+			)
+		);
+		$order->update_taxes();
+		$order->calculate_totals( false );
+
+		$this->add_items_to_order(
+			$order->get_id(),
+			array(
+				array(
+					'id'  => $product_b->get_id(),
+					'qty' => 2,
+				),
+			),
+			array(
+				'country'  => 'NL',
+				'state'    => '',
+				'postcode' => '',
+				'city'     => '',
+			)
+		);
+
+		$order       = wc_get_order( $order->get_id() );
+		$edited_item = $order->get_item( $edited_id );
+		$added_items = array_diff_key( $order->get_items(), array( $edited_id => true ) );
+		$added_item  = current( $added_items );
+
+		$this->assertEquals( 5, $edited_item->get_total(), 'The edited line total should not change' );
+		$this->assertEquals( 3, $edited_item->get_total_tax(), 'The edited line tax should not change' );
+		$this->assertEquals( 40, $added_item->get_total(), 'The added line should keep its price' );
+		$this->assertEquals( 4, $added_item->get_total_tax(), 'The added line should be taxed at the editor location' );
+		$this->assertEquals( 7, $order->get_total_tax(), 'The order tax should include both lines' );
+		$this->assertEquals( 52, $order->get_total(), 'The order total should include both lines and their taxes' );
+		$this->assertSame( '', $order->get_billing_country(), 'The unsaved billing country must not be persisted' );
+	}
+
+	/**
+	 * @testdox Should not calculate tax for a product added to a VAT exempt order.
+	 */
+	public function test_add_item_to_vat_exempt_order_has_no_tax(): void {
+		$this->set_up_tax_rate_for_added_items();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 10 ) );
+		$order   = wc_create_order();
+		$order->set_billing_country( 'NL' );
+		$order->update_meta_data( 'is_vat_exempt', 'yes' );
+		$order->save();
+
+		$this->add_items_to_order(
+			$order->get_id(),
+			array(
+				array(
+					'id'  => $product->get_id(),
+					'qty' => 1,
+				),
+			)
+		);
+
+		$order = wc_get_order( $order->get_id() );
+
+		$this->assertEquals( 0, $order->get_total_tax(), 'A VAT exempt order should have no tax' );
+		$this->assertEquals( 10, $order->get_total(), 'The order total should include the added product' );
+	}
+
+	/**
+	 * Enable taxes based on the billing address, with a 10% rate for NL only.
+	 *
+	 * @return int Tax rate ID.
+	 */
+	private function set_up_tax_rate_for_added_items(): int {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'no' );
+		update_option( 'woocommerce_default_country', 'BE' );
+		update_option( 'woocommerce_tax_based_on', 'billing' );
+
+		return WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => 'NL',
+				'tax_rate'          => '10.0000',
+				'tax_rate_name'     => 'Dutch VAT',
+				'tax_rate_priority' => 1,
+				'tax_rate_class'    => '',
+			)
+		);
+	}
+
+	/**
 	 * Creating an API Key with too long of a description should report failure.
 	 */
 	public function test_create_api_key_long_description_failure() {
@@ -3376,7 +3475,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$stored_order = wc_get_order( $order->get_id() );
 		$this->assertCount( 1, $stored_order->get_items(), 'The product should appear on the order.' );
 		$item = current( $stored_order->get_items() );
-		$this->assertEqualsWithDelta( 24 / 1.09, (float) $item->get_total(), 0.0001, 'The line price should exclude the editor location tax rate.' );
+		$this->assertEqualsWithDelta( 22.02, (float) $item->get_total(), 0.0001, 'The line price should exclude the editor location tax rate.' );
+		$this->assertEqualsWithDelta( 1.98, (float) $item->get_total_tax(), 0.0001, 'The line should be taxed at the editor location rate.' );
+		$this->assertEqualsWithDelta( 24, (float) $stored_order->get_total(), 0.0001, 'The order total should match the price including tax.' );
 		$this->assertSame( '', $stored_order->get_billing_country(), 'The unsaved billing country must not be persisted.' );
 		$this->assertSame( '', $stored_order->get_shipping_country(), 'The unsaved shipping country must not be persisted.' );
 	}
