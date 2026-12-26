@@ -119,7 +119,8 @@ class URL {
 			);
 		}
 
-		$this->components = array_merge( $this->components, $parsed_components );
+		// The path defaults to an empty string because a URL may have none, such as https://example.com.
+		$this->components = array_merge( $this->components, array( 'path' => '' ), $parsed_components );
 
 		// File URLs cannot have a host. However, the initial path segment *or* the Windows drive letter
 		// (if present) may be incorrectly be interpreted as the host name.
