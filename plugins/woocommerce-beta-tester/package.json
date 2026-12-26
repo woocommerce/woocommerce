@@ -111,17 +111,5 @@
 	},
 	"engines": {
 		"node": "^24.15.0"
-	},
-	"lint-staged": {
-		"*.php": [
-			"php -d display_errors=1 -l",
-			"composer run-script phpcs-pre-commit"
-		],
-		"*.(t|j)s?(x)": [
-			"npm run lint:js:fix"
-		],
-		"*.scss": [
-			"npm run lint:css:fix"
-		]
 	}
 }

@@ -35,15 +35,6 @@
 		"watch:build:project:bundle": "webpack --watch",
 		"watch:build:project:feature-config": "WC_ADMIN_PHASE=development php ../../bin/generate-feature-config.php"
 	},
-	"lint-staged": {
-		"*.scss": [
-			"pnpm lint:css-fix"
-		],
-		"client/**/*.(t|j)s?(x)": [
-			"pnpm lint:js-pre-commit",
-			"pnpm test-staged"
-		]
-	},
 	"dependencies": {
 		"@automattic/components": "~2.2.1",
 		"@automattic/interpolate-components": "^1.2.1",
@@ -179,7 +170,6 @@
 		"md5": "^2.3.0",
 		"mini-css-extract-plugin": "catalog:tooling",
 		"moment": "^2.29.4",
-		"moment-timezone": "^0.5.43",
 		"node-watch": "^0.7.4",
 		"postcss": "catalog:tooling",
 		"postcss-loader": "catalog:tooling",

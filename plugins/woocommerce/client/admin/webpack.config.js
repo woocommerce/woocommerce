@@ -272,10 +272,6 @@ const jsConfig = {
 			new WooCommerceDependencyExtractionWebpackPlugin( {
 				requestToExternal( request ) {
 					switch ( request ) {
-						case 'moment-timezone':
-							// Use WordPress core's window.moment (which includes moment-timezone)
-							// instead of bundling a stripped copy.
-							return 'moment';
 						case 'react/jsx-runtime':
 						case 'react/jsx-dev-runtime':
 							// @wordpress/dependency-extraction-webpack-plugin version bump related, which added 'react-jsx-runtime' dependency.
@@ -326,9 +322,6 @@ const jsConfig = {
 					}
 				},
 				requestToHandle( request ) {
-					if ( request === 'moment-timezone' ) {
-						return 'moment';
-					}
 					if ( request === 'react-dom/client' ) {
 						return 'react-dom';
 					}

@@ -76,11 +76,6 @@
 		"watch:build:project:bundle": "NODE_ENV=development webpack --watch",
 		"watch:build:project:esm": "node build.mjs --watch"
 	},
-	"lint-staged": {
-		"*.{js,jsx,json,ts,tsx,yml,yaml,scss}": "pnpm run format",
-		"*.{scss,css}": "pnpm run lint:lang:style",
-		"*.{js,jsx,ts,tsx}": "pnpm run lint:lang:js"
-	},
 	"dependencies": {
 		"@wordpress/api-fetch": "catalog:wp-min",
 		"@wordpress/base-styles": "catalog:wp-bundled",
