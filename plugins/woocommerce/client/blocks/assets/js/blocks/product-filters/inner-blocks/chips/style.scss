@@ -40,7 +40,8 @@
 	}
 }
 
-.wc-block-product-filter-chips__item[aria-checked="true"] {
+// The Button colors style selected and hovered chips. Without them, those chips swap text and background.
+@mixin selected-chip {
 	background: var(
 		--wc-product-filter-chips-selected-background,
 		var(--wc-product-filter-chips-text, CanvasText)
@@ -53,15 +54,16 @@
 		--wc-product-filter-chips-selected-border,
 		var(--wc-product-filter-chips-text, CanvasText)
 	);
+}
 
-	.has-selected-chip-text-color & {
-		color: var(--wc-product-filter-chips-selected-text);
-	}
-	.has-selected-chip-background-color & {
-		background: var(--wc-product-filter-chips-selected-background);
-	}
-	.has-selected-chip-border-color & {
-		border-color: var(--wc-product-filter-chips-selected-border);
+.wc-block-product-filter-chips__item[aria-checked="true"] {
+	@include selected-chip;
+}
+
+// Only on devices that can hover, so a tapped chip doesn't stay highlighted on touch screens.
+@media (hover: hover) {
+	.wc-block-product-filter-chips__item:not(:disabled):hover {
+		@include selected-chip;
 	}
 }
 
@@ -127,6 +129,8 @@
 		color: inherit;
 
 		&:hover {
+			background: transparent;
+			color: inherit;
 			border-color: color-mix(in srgb, currentColor 40%, transparent);
 		}
 
