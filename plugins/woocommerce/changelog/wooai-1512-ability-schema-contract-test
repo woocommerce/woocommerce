@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Add a schema contract test over the Core abilities; tests only, no production change.
+
