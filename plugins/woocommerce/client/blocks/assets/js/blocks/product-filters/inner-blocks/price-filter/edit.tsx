@@ -26,7 +26,7 @@ import {
 	MAX_PRICE_RANGES,
 } from './utils';
 import { InitialDisabled } from '../../components/initial-disabled';
-import { Inspector } from './inspector';
+import { Inspector, SLIDER_DISPLAY_STYLE } from './inspector';
 import type { EditProps } from './types';
 import type { FilterItemFields } from '../../types';
 
@@ -44,10 +44,11 @@ const Edit = ( props: EditProps ) => {
 
 	// Count the products in each range, to show in the editor preview.
 	useEffect( () => {
-		// Only the List shows counts, so the other styles need no requests.
+		// The slider shows no counts, so it needs no requests.
 		if (
 			! showCounts ||
-			displayStyle !== 'woocommerce/product-filter-checkbox-list'
+			! displayStyle ||
+			displayStyle === SLIDER_DISPLAY_STYLE
 		) {
 			return;
 		}
