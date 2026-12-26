@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix product weights imported from Shopify being saved with the wrong value when pounds are involved in the unit conversion.
