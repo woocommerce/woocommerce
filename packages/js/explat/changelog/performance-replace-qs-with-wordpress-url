@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+
+Load less JavaScript by using @wordpress/url instead of qs for query strings.
