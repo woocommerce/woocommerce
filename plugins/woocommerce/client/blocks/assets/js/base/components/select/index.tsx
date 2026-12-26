@@ -37,6 +37,7 @@ export type SelectProps = Omit<
 export const Select = ( props: SelectProps ) => {
 	const {
 		onChange,
+		onBlur,
 		options,
 		label,
 		value = '',
@@ -79,8 +80,17 @@ export const Select = ( props: SelectProps ) => {
 		return [ emptyOption ].concat( options );
 	}, [ emptyOption, options ] );
 
-	const { setValidationErrors, clearValidationError } =
+	const { setValidationErrors, clearValidationError, showValidationError } =
 		useDispatch( validationStore );
+	const selectOnBlur = useCallback(
+		( event: React.FocusEvent< HTMLSelectElement > ) => {
+			if ( required && ! value ) {
+				void showValidationError( errorId );
+			}
+			onBlur?.( event );
+		},
+		[ errorId, onBlur, required, showValidationError, value ]
+	);
 
 	const { error, validationErrorId } = useSelect(
 		( select ) => {
@@ -147,6 +157,7 @@ export const Select = ( props: SelectProps ) => {
 						id={ inputId }
 						size={ size !== undefined ? size : 1 }
 						onChange={ selectOnChange }
+						onBlur={ selectOnBlur }
 						value={ value }
 						aria-invalid={
 							error?.message && ! error?.hidden ? true : false

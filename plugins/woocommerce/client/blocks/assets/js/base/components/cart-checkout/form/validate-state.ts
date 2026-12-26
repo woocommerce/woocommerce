@@ -7,27 +7,10 @@ import { validationStore } from '@woocommerce/block-data';
 import { __, sprintf } from '@wordpress/i18n';
 import isShallowEqual from '@wordpress/is-shallow-equal';
 
-function previousAddress( initialValue?: ShippingAddress ) {
-	let lastValue = initialValue;
-
-	function track( value: ShippingAddress ) {
-		const currentValue = lastValue;
-
-		lastValue = value;
-
-		// Return the previous value
-		return currentValue;
-	}
-
-	return track;
-}
-
-const lastShippingAddress = previousAddress();
-const lastBillingAddress = previousAddress();
-
 export const validateState = (
 	addressType: string,
 	values: ShippingAddress,
+	previousValues: ShippingAddress | undefined,
 	stateField: KeyedFormFields[ number ]
 ) => {
 	const validationErrorId = `${ addressType }_state`;
@@ -35,13 +18,9 @@ export const validateState = (
 		select( validationStore ).getValidationError( validationErrorId );
 	const isRequired = stateField.required;
 
-	const lastAddress =
-		addressType === 'shipping'
-			? lastShippingAddress( values )
-			: lastBillingAddress( values );
-
 	const addressChanged =
-		!! lastAddress && ! isShallowEqual( lastAddress, values );
+		previousValues !== undefined &&
+		! isShallowEqual( previousValues, values );
 
 	if ( hasValidationError ) {
 		if ( ! isRequired || values.state ) {
@@ -49,7 +28,7 @@ export const validateState = (
 			void dispatch( validationStore ).clearValidationError(
 				validationErrorId
 			);
-		} else if ( ! addressChanged ) {
+		} else if ( previousValues !== undefined && ! addressChanged ) {
 			// Validation error has been set, there has not been an address change so show the error.
 			void dispatch( validationStore ).showValidationError(
 				validationErrorId
