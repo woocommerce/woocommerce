@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix HPOS full-text order search matching any word of a multi-word search; indexed words must now all appear in the same address or order item.

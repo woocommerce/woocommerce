@@ -15,6 +15,23 @@ use Vtiful\Kernel\Format;
 class DatabaseUtil {
 
 	/**
+	 * Default InnoDB full-text stopwords (INFORMATION_SCHEMA.INNODB_FT_DEFAULT_STOPWORD).
+	 */
+	private const FTS_DEFAULT_STOPWORDS = array( 'a', 'about', 'an', 'are', 'as', 'at', 'be', 'by', 'com', 'de', 'en', 'for', 'from', 'how', 'i', 'in', 'is', 'it', 'la', 'of', 'on', 'or', 'that', 'the', 'this', 'to', 'und', 'was', 'what', 'when', 'where', 'who', 'will', 'with', 'www' );
+
+	/**
+	 * Characters InnoDB's full-text parser reliably treats as word characters: ASCII digits and letters of long-established Latin, Greek, Cyrillic, Hebrew, Arabic, kana, Hangul and CJK ranges.
+	 */
+	private const FTS_WORD_CHARACTERS = '0-9A-Za-z\x{00C0}-\x{00D6}\x{00D8}-\x{00F6}\x{00F8}-\x{024F}\x{1E00}-\x{1E9B}\x{1EA0}-\x{1EF9}\x{0386}-\x{03CE}\x{0400}-\x{0481}\x{048A}-\x{0513}\x{05D0}-\x{05EA}\x{0621}-\x{063A}\x{0641}-\x{064A}\x{3041}-\x{3096}\x{30A1}-\x{30FC}\x{4E00}-\x{9FBB}\x{AC00}-\x{D7A3}';
+
+	/**
+	 * InnoDB full-text token size limits as `array( min, max )`, false when words can't be safely required, or null before detection.
+	 *
+	 * @var int[]|false|null
+	 */
+	private $fts_token_size_limits = null;
+
+	/**
 	 * Wrapper for the WordPress dbDelta function, allows to execute a series of SQL queries.
 	 *
 	 * @param string $queries The SQL queries to execute.
@@ -376,6 +393,7 @@ $on_duplicate_clause
 
 	/**
 	 * Sanitize FTS Search params to remove relevancy operators for performance, and add partial matches. Useful when the sorting is already happening based on some other conditions, so relevancy calculation is not needed.
+	 * On InnoDB with default stopwords, every word the index can match is required, so a multi-word search only returns rows containing all of them.
 	 *
 	 * @since 9.4.0
 	 *
@@ -392,14 +410,89 @@ $on_duplicate_clause
 			return '"' . $param . '"';
 		}
 		// Split the search phrase into words so that we can add operators when needed.
-		$words           = explode( ' ', $param );
+		$words           = array_filter( explode( ' ', $param ), static fn( string $word ): bool => '' !== $word );
+		$token_limits    = count( $words ) > 1 ? $this->get_fts_token_size_limits() : false;
 		$sanitized_words = array();
 		foreach ( $words as $word ) {
 			// Add `*` as suffix to every term so that partial matches happens.
-			$word              = $word . '*';
-			$sanitized_words[] = $word;
+			$prefix            = $token_limits && $this->is_word_required_in_fts_search( $word, $token_limits ) ? '+' : '';
+			$sanitized_words[] = $prefix . $word . '*';
 		}
 		return implode( ' ', $sanitized_words );
+	}
+
+	/**
+	 * Get the InnoDB full-text token size limits, once per request.
+	 * Returns false unless the order FTS tables use InnoDB with its default stopwords, since other setups may skip words we can't predict.
+	 *
+	 * @return int[]|false Array of min and max token size, or false.
+	 */
+	private function get_fts_token_size_limits() {
+		global $wpdb;
+
+		if ( null !== $this->fts_token_size_limits ) {
+			return $this->fts_token_size_limits;
+		}
+
+		$suppress_errors = $wpdb->suppress_errors( true );
+		$settings        = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT @@innodb_ft_min_token_size AS min_token_size, @@innodb_ft_max_token_size AS max_token_size,
+					@@innodb_ft_enable_stopword AS enable_stopword, @@innodb_ft_server_stopword_table AS server_stopword_table,
+					@@innodb_ft_user_stopword_table AS user_stopword_table,
+					( SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND TABLE_NAME IN ( %s, %s ) AND ENGINE = %s ) AS innodb_tables',
+				$wpdb->dbname,
+				$wpdb->prefix . 'wc_order_addresses',
+				$wpdb->prefix . 'woocommerce_order_items',
+				'InnoDB'
+			),
+			ARRAY_A
+		);
+		$wpdb->suppress_errors( $suppress_errors );
+
+		$uses_default_stopwords = is_array( $settings )
+			&& 1 === (int) ( $settings['enable_stopword'] ?? 0 )
+			&& empty( $settings['server_stopword_table'] )
+			&& empty( $settings['user_stopword_table'] );
+		$min_token_size         = (int) ( $settings['min_token_size'] ?? 0 );
+		$max_token_size         = (int) ( $settings['max_token_size'] ?? 0 );
+
+		$this->fts_token_size_limits = $uses_default_stopwords && 2 === (int) ( $settings['innodb_tables'] ?? 0 ) && $min_token_size > 0 && $max_token_size >= $min_token_size
+			? array( $min_token_size, $max_token_size )
+			: false;
+
+		return $this->fts_token_size_limits;
+	}
+
+	/**
+	 * Check whether a search word can be required in a boolean FTS search without hiding rows that contain it.
+	 * Words the index may skip or split (too short, too long, stopwords, symbols, or 4-byte characters) would not match when required, so they stay optional.
+	 *
+	 * @param string $word         Search word.
+	 * @param int[]  $token_limits Min and max InnoDB full-text token size.
+	 *
+	 * @return bool True if the word can be prefixed with `+`.
+	 */
+	private function is_word_required_in_fts_search( string $word, array $token_limits ): bool {
+		// InnoDB splits words on characters outside its (older) Unicode data, such as ẞ or 4-byte characters, and `_` is escaped by the LIKE escaping applied to the search term.
+		if ( ! preg_match( '/^[' . self::FTS_WORD_CHARACTERS . ']+$/u', $word ) ) {
+			return false;
+		}
+
+		$length = mb_strlen( $word );
+		if ( $length < $token_limits[0] || $length > $token_limits[1] ) {
+			return false;
+		}
+
+		// A prefix of a stopword, like `wil`, would not match the unindexed stopword `will`. Accents are folded as the index collation may ignore them.
+		$word = wc_strtolower( remove_accents( $word ) );
+		foreach ( self::FTS_DEFAULT_STOPWORDS as $stopword ) {
+			if ( 0 === strpos( $stopword, $word ) ) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/**
