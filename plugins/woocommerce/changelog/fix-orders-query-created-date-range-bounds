@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Exclude orders created exactly at the start or end time when the orders query ability filters by both dates.
