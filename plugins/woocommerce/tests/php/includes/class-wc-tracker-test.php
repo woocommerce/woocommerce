@@ -1039,4 +1039,14 @@ class WC_Tracker_Test extends \WC_Unit_Test_Case {
 			}
 		);
 	}
+
+	/**
+	 * @testdox Tracking data always includes Mini-Cart block info and the WordPress environment type.
+	 */
+	public function test_get_tracking_data_includes_mini_cart_block_and_environment_type(): void {
+		$tracking_data = WC_Tracker::get_tracking_data();
+
+		$this->assertArrayHasKey( 'mini_cart_block', $tracking_data, 'Mini-Cart block info should always be tracked' );
+		$this->assertSame( wp_get_environment_type(), $tracking_data['wp']['env_type'], 'The environment type should come from WordPress' );
+	}
 }

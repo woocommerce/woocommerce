@@ -201,20 +201,13 @@ class MiniCart extends AbstractBlock {
 		) {
 			$theme_slug = BlockTemplateUtils::theme_has_template_part( 'mini-cart' ) ? wp_get_theme()->get_stylesheet() : BlockTemplateUtils::PLUGIN_SLUG;
 
-			if ( version_compare( get_bloginfo( 'version' ), '5.9', '<' ) ) {
-				$site_editor_uri = add_query_arg(
-					array( 'page' => 'gutenberg-edit-site' ),
-					admin_url( 'themes.php' )
-				);
-			} else {
-				$site_editor_uri = add_query_arg(
-					array(
-						'canvas' => 'edit',
-						'path'   => '/template-parts/single',
-					),
-					admin_url( 'site-editor.php' )
-				);
-			}
+			$site_editor_uri = add_query_arg(
+				array(
+					'canvas' => 'edit',
+					'path'   => '/template-parts/single',
+				),
+				admin_url( 'site-editor.php' )
+			);
 
 			$template_part_edit_uri = esc_url_raw(
 				add_query_arg(

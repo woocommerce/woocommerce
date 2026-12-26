@@ -5,7 +5,6 @@ namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
 use Automattic\WooCommerce\Enums\ProductStatus;
 use WP_Query;
-use Automattic\WooCommerce\Blocks\Utils\Utils;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 
 // phpcs:disable WordPress.DB.SlowDBQuery.slow_db_query_tax_query
@@ -93,37 +92,6 @@ class ProductQuery extends AbstractBlock {
 	}
 
 	/**
-	 * Post Template support for grid view was introduced in Gutenberg 16 / WordPress 6.3
-	 * Fixed in:
-	 * - https://github.com/woocommerce/woocommerce-blocks/pull/9916
-	 * - https://github.com/woocommerce/woocommerce-blocks/pull/10360
-	 */
-	private function check_if_post_template_has_support_for_grid_view() {
-		if ( Utils::wp_version_compare( '6.3', '>=' ) ) {
-			return true;
-		}
-
-		if ( is_plugin_active( 'gutenberg/gutenberg.php' ) ) {
-			$gutenberg_version = '';
-
-			if ( defined( 'GUTENBERG_VERSION' ) ) {
-				$gutenberg_version = GUTENBERG_VERSION;
-			}
-
-			if ( ! $gutenberg_version ) {
-				$gutenberg_data    = get_file_data(
-					WP_PLUGIN_DIR . '/gutenberg/gutenberg.php',
-					array( 'Version' => 'Version' )
-				);
-				$gutenberg_version = $gutenberg_data['Version'];
-			}
-			return version_compare( $gutenberg_version, '16.0', '>=' );
-		}
-
-		return false;
-	}
-
-	/**
 	 * Extra data passed through from server to client for block.
 	 *
 	 * @param array $attributes  Any attributes that currently are available from the block.
@@ -133,12 +101,8 @@ class ProductQuery extends AbstractBlock {
 	protected function enqueue_data( array $attributes = [] ) {
 		parent::enqueue_data( $attributes );
 
-		$post_template_has_support_for_grid_view = $this->check_if_post_template_has_support_for_grid_view();
-
-		$this->asset_data_registry->add(
-			'postTemplateHasSupportForGridView',
-			$post_template_has_support_for_grid_view
-		);
+		// Post Template supports grid view in every supported WordPress version. Kept for code that reads the setting.
+		$this->asset_data_registry->add( 'postTemplateHasSupportForGridView', true );
 
 		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Documented in WC_Query::product_query().
 		$this->asset_data_registry->add( 'loopShopPerPage', apply_filters( 'loop_shop_per_page', wc_get_default_products_per_row() * wc_get_default_product_rows_per_page() ) );
