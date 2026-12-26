@@ -845,7 +845,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return float
 	 */
 	public function get_subtotal() {
-		$subtotal = NumberUtil::round( $this->get_cart_subtotal_for_order(), wc_get_price_decimals() );
+		$subtotal = NumberUtil::round( $this->get_cart_subtotal_for_order(), $this->get_price_decimals() );
 		return apply_filters( 'woocommerce_order_get_subtotal', (float) $subtotal, $this );
 	}
 
@@ -1143,7 +1143,44 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Sets order tax (sum of cart and shipping tax). Used internally only.
+	 * Get the number of decimals to use when rounding monetary values for this order.
+	 *
+	 * Uses the maximum of the store decimals and the order currency's locale decimals
+	 * so foreign-currency orders with more decimals than the store currency do not lose precision.
+	 *
+	 * @return int
+	 */
+	protected function get_price_decimals(): int {
+		$store_decimals = wc_get_price_decimals();
+		$currency       = $this->get_currency();
+
+		if ( ! $currency || $currency === get_woocommerce_currency() ) {
+			return $store_decimals;
+		}
+
+		$currency_decimals = null;
+		$locale_info_path  = defined( 'WC_ABSPATH' ) ? WC_ABSPATH . 'i18n/locale-info.php' : ( function_exists( 'WC' ) ? WC()->plugin_path() . '/i18n/locale-info.php' : '' );
+		if ( $locale_info_path && file_exists( $locale_info_path ) ) {
+			$locale_info = include $locale_info_path;
+			if ( is_array( $locale_info ) ) {
+				foreach ( $locale_info as $locale ) {
+					if ( isset( $locale['currency_code'], $locale['num_decimals'] ) && $currency === $locale['currency_code'] ) {
+						$currency_decimals = (int) $locale['num_decimals'];
+						break;
+					}
+				}
+			}
+		}
+
+		if ( null === $currency_decimals ) {
+			return $store_decimals;
+		}
+
+		return max( $store_decimals, $currency_decimals );
+	}
+
+	/**
+	 * Set total_tax.
 	 *
 	 * @param string $value Value to set.
 	 * @return void
@@ -1151,7 +1188,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	protected function set_total_tax( $value ) {
 		// We round here because this is a total entry, as opposed to line items in other setters.
-		$this->set_prop( 'total_tax', wc_format_decimal( NumberUtil::round( $value, wc_get_price_decimals() ) ) );
+		$this->set_prop( 'total_tax', wc_format_decimal( NumberUtil::round( $value, $this->get_price_decimals() ) ) );
 	}
 
 	/**
@@ -1173,7 +1210,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$value = (float) $value;
 		}
 
-		$this->set_prop( 'total', wc_format_decimal( $value, wc_get_price_decimals() ) );
+		$this->set_prop( 'total', wc_format_decimal( $value, $this->get_price_decimals() ) );
 	}
 
 	/**
@@ -2872,17 +2909,45 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Helper function to sum and round line item values using the order's decimal precision.
+	 *
+	 * @param string $field Item field name ('subtotal' or 'total').
+	 * @return float
+	 */
+	protected function get_items_total_for_order( string $field ): float {
+		$decimals = $this->get_price_decimals();
+		if ( wc_get_price_decimals() === $decimals ) {
+			return wc_remove_number_precision(
+				$this->get_rounded_items_total(
+					$this->get_values_for_total( $field )
+				)
+			);
+		}
+
+		$scale           = pow( 10, $decimals );
+		$round_precision = max( 6, $decimals + 2 );
+		$values          = array_map(
+			function ( $item ) use ( $field, $scale, $round_precision ) {
+				$value = (float) $item[ $field ];
+				if ( ! $value ) {
+					return 0.0;
+				}
+				return NumberUtil::round( $value * $scale, $round_precision );
+			},
+			array_values( $this->get_items() )
+		);
+
+		return $this->get_rounded_items_total( $values ) / $scale;
+	}
+
+	/**
 	 * Helper function.
 	 * If you add all items in this order in cart again, this would be the cart subtotal (assuming all other settings are same).
 	 *
 	 * @return float Cart subtotal.
 	 */
 	protected function get_cart_subtotal_for_order() {
-		return wc_remove_number_precision(
-			$this->get_rounded_items_total(
-				$this->get_values_for_total( 'subtotal' )
-			)
-		);
+		return $this->get_items_total_for_order( 'subtotal' );
 	}
 
 	/**
@@ -2892,11 +2957,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return float Cart total.
 	 */
 	protected function get_cart_total_for_order() {
-		return wc_remove_number_precision(
-			$this->get_rounded_items_total(
-				$this->get_values_for_total( 'total' )
-			)
-		);
+		return $this->get_items_total_for_order( 'total' );
 	}
 
 	/**
@@ -2913,7 +2974,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$shipping_total    = 0;
 		$cart_subtotal_tax = 0;
 		$cart_total_tax    = 0;
-		$price_decimals    = wc_get_price_decimals();
+		$price_decimals    = $this->get_price_decimals();
 
 		$cart_subtotal = $this->get_cart_subtotal_for_order();
 		$cart_total    = (float) $this->get_cart_total_for_order();
@@ -2995,7 +3056,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return array The fees total, and whether a fee total changed.
 	 */
 	private function cap_negative_fees( float $cart_total, float $shipping_total, array $fee_totals = array() ): array {
-		$price_decimals = wc_get_price_decimals();
+		$price_decimals = $this->get_price_decimals();
 		$fees_total     = 0;
 		$changed        = false;
 
@@ -3040,7 +3101,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$subtotal = ( (float) $item->get_subtotal() ) / $item->get_quantity();
 			}
 
-			$subtotal = $round ? NumberUtil::round( $subtotal, wc_get_price_decimals() ) : $subtotal;
+			$subtotal = $round ? NumberUtil::round( $subtotal, $this->get_price_decimals() ) : $subtotal;
 		}
 
 		return apply_filters( 'woocommerce_order_amount_item_subtotal', $subtotal, $this, $item, $inc_tax, $round );
@@ -3064,7 +3125,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$subtotal = (float) $item->get_subtotal();
 			}
 
-			$subtotal = $round ? NumberUtil::round( $subtotal, wc_get_price_decimals() ) : $subtotal;
+			$subtotal = $round ? NumberUtil::round( $subtotal, $this->get_price_decimals() ) : $subtotal;
 		}
 
 		return apply_filters( 'woocommerce_order_amount_line_subtotal', $subtotal, $this, $item, $inc_tax, $round );
@@ -3088,7 +3149,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$total = ( (float) $item->get_total() ) / $item->get_quantity();
 			}
 
-			$total = $round ? NumberUtil::round( $total, wc_get_price_decimals() ) : $total;
+			$total = $round ? NumberUtil::round( $total, $this->get_price_decimals() ) : $total;
 		}
 
 		return apply_filters( 'woocommerce_order_amount_item_total', $total, $this, $item, $inc_tax, $round );
@@ -3110,7 +3171,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$total = $inc_tax ? (float) $item->get_total() + (float) $item->get_total_tax() : (float) $item->get_total();
 
 			// Check if we need to round.
-			$total = $round ? NumberUtil::round( $total, wc_get_price_decimals() ) : $total;
+			$total = $round ? NumberUtil::round( $total, $this->get_price_decimals() ) : $total;
 		}
 
 		return apply_filters( 'woocommerce_order_amount_line_total', $total, $this, $item, $inc_tax, $round );
