@@ -655,6 +655,7 @@ jQuery( function ( $ ) {
 			$( 'div.wc-order-totals-items' ).slideUp();
 			$( '#woocommerce-order-items' ).find( 'div.refund' ).show();
 			$( '.wc-order-edit-line-item .wc-order-edit-line-item-actions' ).hide();
+			wc_meta_boxes_order_items.align_refund_inputs();
 			wc_meta_boxes_order_items.refunds.update_restock_checkbox();
 
 			window.wcTracks.recordEvent( 'order_edit_refund_button_click', {
@@ -671,6 +672,7 @@ jQuery( function ( $ ) {
 			$( 'div.wc-order-totals-items' ).slideDown();
 			$( '#woocommerce-order-items' ).find( 'div.refund' ).hide();
 			$( '.wc-order-edit-line-item .wc-order-edit-line-item-actions' ).show();
+			wc_meta_boxes_order_items.align_refund_inputs( true );
 
 			// Reload the items
 			if ( 'true' === $( this ).attr( 'data-reload' ) ) {
@@ -683,6 +685,49 @@ jQuery( function ( $ ) {
 			} );
 
 			return false;
+		},
+
+		/**
+		 * Lines up the refund inputs in each row by giving the values above them the same height.
+		 * A cell can show extra lines, such as a discount or an earlier refund, that push its input down.
+		 *
+		 * @param {boolean} reset Remove the alignment instead, when leaving refund mode.
+		 */
+		align_refund_inputs: function( reset ) {
+			var rows = Array.prototype.map.call(
+				document.querySelectorAll( '#woocommerce-order-items tbody tr' ),
+				function( row ) {
+					return row.querySelectorAll( 'td.quantity > div.view, td.line_cost > div.view, td.line_tax > div.view' );
+				}
+			);
+			var heights;
+
+			// Clear all heights, then read them all, then set them, so the table is laid out only once.
+			rows.forEach( function( views ) {
+				views.forEach( function( view ) {
+					view.style.minHeight = '';
+				} );
+			} );
+
+			if ( reset ) {
+				return;
+			}
+
+			heights = rows.map( function( views ) {
+				var height = 0;
+
+				views.forEach( function( view ) {
+					height = Math.max( height, view.offsetHeight );
+				} );
+
+				return height;
+			} );
+
+			rows.forEach( function( views, index ) {
+				views.forEach( function( view ) {
+					view.style.minHeight = heights[ index ] + 'px';
+				} );
+			} );
 		},
 
 		track_cancel: function() {

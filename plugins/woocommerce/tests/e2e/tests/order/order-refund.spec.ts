@@ -270,3 +270,84 @@ test.describe(
 		} );
 	}
 );
+
+test.describe(
+	'WooCommerce Orders > Refund an order with a discount',
+	{ tag: [ tags.PAYMENTS, tags.HPOS ] },
+	() => {
+		let productId: number, couponId: number, orderId: number;
+
+		test.beforeAll( async ( { restApi } ) => {
+			const couponCode = `refund-discount-${ Date.now() }`;
+
+			const { data: product } = await restApi.post(
+				`${ WC_API_PATH }/products`,
+				{
+					name: 'Discounted Refund Product',
+					type: 'simple',
+					regular_price: '20',
+				}
+			);
+			productId = product.id;
+
+			const { data: coupon } = await restApi.post(
+				`${ WC_API_PATH }/coupons`,
+				{
+					code: couponCode,
+					discount_type: 'percent',
+					amount: '10',
+				}
+			);
+			couponId = coupon.id;
+
+			const { data: order } = await restApi.post(
+				`${ WC_API_PATH }/orders`,
+				{
+					line_items: [ { product_id: productId, quantity: 1 } ],
+					coupon_lines: [ { code: couponCode } ],
+					status: 'processing',
+				}
+			);
+			orderId = order.id;
+		} );
+
+		test.afterAll( async ( { restApi } ) => {
+			await restApi.delete( `${ WC_API_PATH }/orders/${ orderId }`, {
+				force: true,
+			} );
+			await restApi.delete( `${ WC_API_PATH }/coupons/${ couponId }`, {
+				force: true,
+			} );
+			await restApi.delete( `${ WC_API_PATH }/products/${ productId }`, {
+				force: true,
+			} );
+		} );
+
+		test( 'lines up the refund inputs when an item has a discount', async ( {
+			page,
+		} ) => {
+			await page.goto(
+				`wp-admin/admin.php?page=wc-orders&action=edit&id=${ orderId }`
+			);
+
+			const row = page.locator( '#order_line_items tr.item' ).first();
+			await expect(
+				row.locator( '.wc-order-item-discount' )
+			).toBeVisible();
+
+			await page.locator( 'button.refund-items' ).click();
+
+			const qtyInput = row.locator( '.refund_order_item_qty' );
+			const totalInput = row.locator( '.refund_line_total' );
+			await expect( qtyInput ).toBeVisible();
+			await expect( totalInput ).toBeVisible();
+
+			const qtyBox = await qtyInput.boundingBox();
+			const totalBox = await totalInput.boundingBox();
+			expect( qtyBox ).not.toBeNull();
+
+			// The discount line in the Total cell used to push its input below the others.
+			expect( totalBox?.y ).toBeCloseTo( qtyBox?.y ?? 0, 0 );
+		} );
+	}
+);
