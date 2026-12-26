@@ -1391,6 +1391,12 @@ return array(
 			'unchanged' => array(),
 		),
 		array(
+			'hook'     => 'update_user_meta',
+			'priority' => 10,
+			'class'    => 'Automattic\\Jetpack\\Connection\\Manager',
+			'method'   => 'remember_user_role',
+		),
+		array(
 			'hook'      => 'update_user_meta',
 			'priority'  => 10,
 			'function'  => 'wc_meta_update_last_update_time',
