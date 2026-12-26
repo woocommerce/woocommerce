@@ -1,7 +1,6 @@
 /**
  * External dependencies
  */
-import { compose } from '@wordpress/compose';
 import { useSelect } from '@wordpress/data';
 import { __ } from '@wordpress/i18n';
 import {
@@ -12,19 +11,14 @@ import {
 	useLocation,
 	useParams,
 } from 'react-router-dom';
-import { identity, isFunction } from 'lodash';
+import { isFunction } from 'lodash';
 import {
 	getHistory,
 	getQuery,
 	getNewPath,
 	navigateTo,
 } from '@woocommerce/navigation';
-import {
-	pluginsStore,
-	useUser,
-	withPluginsHydration,
-	withOptionsHydration,
-} from '@woocommerce/data';
+import { pluginsStore, useUser, withPluginsHydration } from '@woocommerce/data';
 import '@woocommerce/notices';
 import { SlotFillProvider } from '@wordpress/components';
 import { useEffect } from '@wordpress/element';
@@ -292,15 +286,7 @@ export const _Layout = () => {
 
 const dataEndpoints = getAdminSetting( 'dataEndpoints' );
 
-export const Layout = compose(
-	window.wcSettings.admin
-		? withOptionsHydration( {
-				...getAdminSetting( 'preloadOptions', {} ),
-			} )
-		: identity,
-	withPluginsHydration( {
-		...getAdminSetting( 'plugins', {} ),
-		jetpackStatus:
-			( dataEndpoints && dataEndpoints.jetpackStatus ) || false,
-	} )
-)( _Layout ) as React.ComponentType< Record< string, unknown > >;
+export const Layout = withPluginsHydration( {
+	...getAdminSetting( 'plugins', {} ),
+	jetpackStatus: ( dataEndpoints && dataEndpoints.jetpackStatus ) || false,
+} )( _Layout ) as React.ComponentType< Record< string, unknown > >;
