@@ -2490,6 +2490,9 @@ importers:
         specifier: workspace:*
         version: link:client/legacy
     devDependencies:
+      '@actions/expressions':
+        specifier: 0.3.62
+        version: 0.3.62
       '@babel/cli':
         specifier: catalog:tooling
         version: 7.25.7(@babel/core@7.29.7(supports-color@10.2.2))
@@ -2565,6 +2568,9 @@ importers:
       jest:
         specifier: catalog:tooling
         version: 30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3))
+      js-yaml:
+        specifier: 4.3.2
+        version: 4.3.2
       playwright-ctrf-json-reporter:
         specifier: 0.0.27
         version: 0.0.27
@@ -4132,6 +4138,10 @@ packages:
 
   '@actions/exec@2.0.0':
     resolution: {integrity: sha512-k8ngrX2voJ/RIN6r9xB82NVqKpnMRtxDoiO+g3olkIUpQNqjArXrCQceduQZCQj3P3xm32pChRLqRrtXTlqhIw==}
+
+  '@actions/expressions@0.3.62':
+    resolution: {integrity: sha512-z3cIOc3phey4kAUZeVQaAlphewdR3UGp68wyC9KKypMGS4RYTi+jr/qxTzKGV+CI5HIb7WwJn/8yuORNyOuV2w==}
+    engines: {node: '>= 20'}
 
   '@actions/http-client@3.0.2':
     resolution: {integrity: sha512-JP38FYYpyqvUsz+Igqlc/JG6YO9PaKuvqjM3iGvaLqFnJ7TFmcLyy2IDrY0bI0qCQug8E9K+elv5ZNfw62ZJzA==}
@@ -19867,6 +19877,8 @@ snapshots:
   '@actions/exec@2.0.0':
     dependencies:
       '@actions/io': 2.0.0
+
+  '@actions/expressions@0.3.62': {}
 
   '@actions/http-client@3.0.2':
     dependencies:

@@ -190,6 +190,16 @@ jobs:
                   persist-credentials: false
                   sparse-checkout: plugins/woocommerce/tests/e2e/envs/qit/ci
 
+            # From the workflow's commit, so the build being checked can't change the check. After the checkout above,
+            # which empties the workspace.
+            - name: 'Checkout the nightly commit script'
+              if: ${{ github.ref == 'refs/heads/trunk' }}
+              uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+              with:
+                  path: nightly-commit
+                  persist-credentials: false
+                  sparse-checkout: plugins/woocommerce/tests/e2e/envs/qit/ci
+
             - name: 'Checkout the QIT CLI'
               uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
               with:
@@ -218,7 +228,7 @@ jobs:
               run: |
                   if [[ $REF == refs/heads/trunk ]]; then
                       echo "checked-at=$(date +%s)" >> "$GITHUB_OUTPUT"
-                      nightly=$(bash plugins/woocommerce/tests/e2e/envs/qit/ci/nightly-commit.sh)
+                      nightly=$(bash nightly-commit/plugins/woocommerce/tests/e2e/envs/qit/ci/nightly-commit.sh)
                       if [ "$nightly" != "$BUILT" ]; then
                           echo "::notice::The latest successful nightly is ${nightly:0:7}, so this run of ${BUILT:0:7} publishes nothing."
                           exit 0

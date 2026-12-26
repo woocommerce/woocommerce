@@ -1574,6 +1574,7 @@
 		}
 	},
 	"devDependencies": {
+		"@actions/expressions": "0.3.62",
 		"@babel/cli": "catalog:tooling",
 		"@babel/core": "catalog:tooling",
 		"@babel/preset-env": "catalog:tooling",
@@ -1599,6 +1600,7 @@
 		"globals": "^16.5.0",
 		"handlebars": "^4.7.9",
 		"jest": "catalog:tooling",
+		"js-yaml": "4.3.2",
 		"playwright-ctrf-json-reporter": "0.0.27",
 		"prettier": "catalog:tooling",
 		"rimraf": "catalog:tooling",
