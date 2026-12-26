@@ -202,6 +202,7 @@ class WC_Order_Date_Query_Test extends WC_Unit_Test_Case {
 	 */
 	public function test_date_string_query_raises_no_deprecation( bool $use_hpos ): void {
 		OrderHelper::toggle_cot_feature_and_usage( $use_hpos );
+		$date_key = $use_hpos ? 'date_paid_gmt' : 'date_paid';
 
 		$deprecations = array();
 		// The test bootstrap hides deprecations, and PHP 8.6 deprecates is_a() with a string unless $allow_string is true.
@@ -215,7 +216,7 @@ class WC_Order_Date_Query_Test extends WC_Unit_Test_Case {
 		);
 
 		try {
-			wc_get_orders( array( 'date_paid' => '2026-07-20' ) );
+			wc_get_orders( array( $date_key => '2026-07-20' ) );
 		} finally {
 			restore_error_handler();
 		}
