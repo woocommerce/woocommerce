@@ -33,6 +33,21 @@ $can_restock = $product && $product->managing_stock() && $item->get_meta( '_redu
  */
 $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $item, $is_visible );
 
+// Open the full-size product image in Thickbox when the thumbnail is clicked.
+$image_id   = $product ? (int) $product->get_image_id() : 0;
+$full_image = $image_id ? wp_get_attachment_image_url( $image_id, 'full' ) : false;
+
+if ( $full_image && $thumbnail && ! ( new WP_HTML_Tag_Processor( $thumbnail ) )->next_tag( 'a' ) ) {
+	/* translators: %s: order item name */
+	$preview_label = sprintf( __( 'Preview image for %s', 'woocommerce' ), wp_strip_all_tags( $item_name ) );
+	$thumbnail     = sprintf(
+		'<a href="%1$s" class="thickbox wc-order-item-image-preview" aria-label="%2$s">%3$s</a>',
+		esc_url( $full_image ),
+		esc_attr( $preview_label ),
+		$thumbnail
+	);
+}
+
 ?>
 <tr class="item <?php echo esc_attr( $row_class ); ?>" data-order_item_id="<?php echo esc_attr( $item_id ); ?>">
 	<td class="thumb">
