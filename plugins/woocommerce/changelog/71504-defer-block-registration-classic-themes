@@ -1,0 +1,4 @@
+Significance: minor
+Type: performance
+
+On classic-theme front-end pages, register only the WooCommerce block types that saved content uses. Any other WooCommerce block type is registered the moment one is about to render.
