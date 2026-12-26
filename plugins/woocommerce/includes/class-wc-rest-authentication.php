@@ -347,8 +347,8 @@ class WC_REST_Authentication {
 	 * This follows the spec for simple OAuth 1.0a authentication (RFC 5849) as closely as possible, with one exception:
 	 * there is no token associated with request/responses, only consumer keys/secrets are used.
 	 *
-	 * OAuth parameters are read from the Authorization header, the request query string or the request body,
-	 * as RFC 5849 section 3.5 allows.
+	 * OAuth parameters are read from the Authorization header, the request query string or a form-encoded POST body
+	 * ($_POST), as RFC 5849 section 3.5 allows. Bodies of other methods, such as PUT, are not read.
 	 *
 	 * @link https://www.rfc-editor.org/rfc/rfc5849 for the full spec.
 	 *
