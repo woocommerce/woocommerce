@@ -118,7 +118,8 @@ class WC_Order_Item_Data_Store implements WC_Order_Item_Data_Store_Interface {
 	 * @return bool
 	 */
 	public function delete_metadata( $item_id, $meta_key, $meta_value = '', $delete_all = false ) {
-		return delete_metadata( 'order_item', $item_id, $meta_key, is_string( $meta_value ) ? wp_slash( $meta_value ) : $meta_value, $delete_all );
+		$delete = $delete_all || metadata_exists( 'order_item', $item_id, $meta_key );
+		return $delete && delete_metadata( 'order_item', $item_id, $meta_key, is_string( $meta_value ) ? wp_slash( $meta_value ) : $meta_value, $delete_all );
 	}
 
 	/**
