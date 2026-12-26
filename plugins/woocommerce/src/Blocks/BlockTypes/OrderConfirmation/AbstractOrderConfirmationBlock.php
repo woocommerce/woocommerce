@@ -80,7 +80,9 @@ abstract class AbstractOrderConfirmationBlock extends AbstractBlock {
 		$order_id = absint( get_query_var( 'order-received' ) );
 
 		if ( $order_id ) {
-			return wc_get_order( $order_id );
+			$order = wc_get_order( $order_id );
+
+			return $order instanceof \WC_Order ? $order : null;
 		}
 
 		return null;
