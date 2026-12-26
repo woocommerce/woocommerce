@@ -68,6 +68,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/order-refund-create',
 		'woocommerce/payment-gateways-query',
 		'woocommerce/customers-query',
+		'woocommerce/customer-create',
 		'woocommerce/customer-update',
 		'woocommerce/product-review-update',
 		'woocommerce/product-review-reply',
@@ -428,6 +429,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'woocommerce/customers-query'             => array(
 				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/customer-create'             => array(
+				'readonly'    => false,
 				'idempotent'  => true,
 				'destructive' => false,
 			),
@@ -1417,6 +1423,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'id'      => 'bacs',
 					'enabled' => true,
 				),
+			),
+			'customer-create'             => array(
+				'woocommerce/customer-create',
+				array( 'email' => 'denied@example.com' ),
 			),
 			'customer-update'             => array(
 				'woocommerce/customer-update',

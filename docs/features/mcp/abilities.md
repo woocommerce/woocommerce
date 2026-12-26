@@ -53,6 +53,7 @@ The product term abilities accept categories, tags, brands, shipping classes and
 | Ability ID | What it does | Effect |
 | --- | --- | --- |
 | `woocommerce/customers-query` | Finds registered and guest customers and summarizes their order activity. | Read |
+| `woocommerce/customer-create` | Creates a customer account and emails the customer a link to set a password, when the "New account" email is enabled. | Write |
 | `woocommerce/customer-update` | Updates a registered customer's details, such as their name or address. | Write |
 
 ## Coupons
