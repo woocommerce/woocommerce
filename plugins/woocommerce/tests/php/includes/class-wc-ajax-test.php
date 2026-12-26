@@ -26,6 +26,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith ["add", 50]
 	 *           ["add_with_coupon", 50]
+	 *           ["add_changes_status", 60]
 	 *           ["add_with_edits", 50]
 	 *           ["add_bundle", 60]
 	 *           ["add_partial_batch", 50]
@@ -47,7 +48,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->calculate_totals();
 
 		if ( 0 === strpos( $action, 'add' ) ) {
-			if ( 'add_with_coupon' === $action ) {
+			if ( 'add_with_coupon' === $action || 'add_changes_status' === $action ) {
 				WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
 				$order->apply_coupon( 'discount' );
 			}
@@ -62,7 +63,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					'qty' => 1,
 				),
 			);
-			if ( 'add_with_edits' === $action ) {
+			if ( 'add_changes_status' === $action ) {
+				add_action(
+					'woocommerce_ajax_order_items_added',
+					static function ( $items, $current_order ) {
+						$current_order->update_status( OrderStatus::PROCESSING );
+					},
+					10,
+					2
+				);
+			} elseif ( 'add_with_edits' === $action ) {
 				$_POST['items'] = http_build_query( array( 'order_item_id' => array( $item_id ) ) );
 			} elseif ( 'add_bundle' === $action ) {
 				add_action(
@@ -121,7 +131,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 		$order = new WC_Order( $order->get_id() );
 		$this->assertSame( $expected, $order->get_cogs_total_value() );
-		$this->assertSame( 'delete_one_refund' === $action ? 50.0 : 40.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status' ), true );
+		$this->assertSame( $repriced ? 50.0 : 40.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
 		if ( 'add' === $action ) {
 			$_POST['items'] = http_build_query( array( 'order_item_id' => array_keys( $order->get_items() ) ) );
 			$this->do_ajax( 'woocommerce_save_order_items' );

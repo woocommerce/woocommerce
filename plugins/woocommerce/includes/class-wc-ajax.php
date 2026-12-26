@@ -1373,7 +1373,7 @@ class WC_AJAX {
 
 			$order = wc_get_order( $order_id );
 
-			$keep_costs   = null !== $original_costs && ! empty( $added_items ) && $order instanceof WC_Order;
+			$keep_costs   = null !== $original_costs && ! empty( $added_items ) && $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED );
 			$adding_items = false;
 
 			// Coupons already on the order were applied before these items existed, so apply them again to include the new items.
@@ -1429,7 +1429,7 @@ class WC_AJAX {
 			// Each product is saved immediately, even if a later product fails validation.
 			if ( isset( $original_costs ) && $adding_items ) {
 				$order = wc_get_order( $order_id );
-				if ( $order instanceof WC_Order && OrderItemCostInputs::capture_products( $order ) !== $original_costs ) {
+				if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && OrderItemCostInputs::capture_products( $order ) !== $original_costs ) {
 					$order->recalculate_costs_after_item_edit( $original_costs );
 				}
 			}
