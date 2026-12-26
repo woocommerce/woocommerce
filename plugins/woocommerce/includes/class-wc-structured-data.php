@@ -346,19 +346,42 @@ class WC_Structured_Data {
 
 				$variation_prices = $product->get_variation_prices( true );
 
+				// Variations that are not on sale have the regular price as their sale price, so skip them.
+				$sale_prices       = $product->is_on_sale() ? array_diff_assoc( $variation_prices['sale_price'], $variation_prices['regular_price'] ) : array();
+				$lowest_sale_price = $sale_prices ? min( $sale_prices ) : null;
+				$variation_on_sale = $sale_prices ? wc_get_product( array_search( $lowest_sale_price, $sale_prices, true ) ) : null;
+				$date_on_sale_to   = $variation_on_sale ? $variation_on_sale->get_date_on_sale_to() : null;
+				if ( $date_on_sale_to ) {
+					$sale_price_valid_until = wp_date( 'Y-m-d', $date_on_sale_to->getTimestamp() );
+				}
+
 				if ( $lowest === $highest ) {
 					$unit_price_spec = array(
 						'@type'         => 'UnitPriceSpecification',
 						'price'         => wc_format_decimal( $lowest, wc_get_price_decimals() ),
 						'priceCurrency' => $currency,
-						'validThrough'  => $price_valid_until,
+						'validThrough'  => $sale_price_valid_until ?? $price_valid_until,
 					);
 					if ( wc_tax_enabled() ) {
 						$unit_price_spec['valueAddedTaxIncluded'] = TaxDisplayMode::INCLUSIVE === get_option( 'woocommerce_tax_display_shop' );
 					}
+					$price_specifications = array( $unit_price_spec );
+
+					// Add the regular price when all variations share it, like for a simple product on sale.
+					$regular_prices = array_unique( $variation_prices['regular_price'] );
+					if ( $sale_prices && 1 === count( $regular_prices ) ) {
+						$price_specifications[] = array_merge(
+							$unit_price_spec,
+							array(
+								'price'        => wc_format_decimal( reset( $regular_prices ), wc_get_price_decimals() ),
+								'validThrough' => $price_valid_until,
+								'priceType'    => 'https://schema.org/ListPrice',
+							)
+						);
+					}
 					$markup_offer = array(
 						'@type'              => 'Offer',
-						'priceSpecification' => array( $unit_price_spec ),
+						'priceSpecification' => $price_specifications,
 					);
 				} else {
 					$markup_offer = array(
@@ -368,24 +391,11 @@ class WC_Structured_Data {
 						'offerCount' => count( $variation_prices['price'] ),
 					);
 
-					if ( $product->is_on_sale() ) {
-						$lowest_child_sale_price = $product->get_variation_sale_price( 'min', true );
-						foreach ( $variation_prices['sale_price'] as $variation_id => $variation_price ) {
-							if ( $variation_price === $lowest_child_sale_price ) {
-								break;
-							}
-						}
-						$date_on_sale_to        = isset( $variation_id )
-							? wc_get_product( $variation_id )->get_date_on_sale_to()
-							: null;
-						$sale_price_valid_until = $date_on_sale_to
-							? gmdate( 'Y-m-d', $date_on_sale_to->getTimestamp() )
-							: null;
-
+					if ( $sale_prices ) {
 						$sale_unit_price_spec = array(
 							'@type'         => 'UnitPriceSpecification',
 							'priceType'     => 'https://schema.org/SalePrice',
-							'price'         => wc_format_decimal( $lowest_child_sale_price, wc_get_price_decimals() ),
+							'price'         => wc_format_decimal( $lowest_sale_price, wc_get_price_decimals() ),
 							'priceCurrency' => $currency,
 							'validThrough'  => $sale_price_valid_until ?? $price_valid_until,
 						);
@@ -541,7 +551,7 @@ class WC_Structured_Data {
 					'url'   => $shop_url,
 				),
 			);
-			if ( 'Offer' === $markup_offer['@type'] && empty( $markup_offer['price'] ) && ! empty( $markup_offer['priceSpecification'][0]['price'] ) ) {
+			if ( 'Offer' === $markup_offer['@type'] && ! empty( $markup_offer['priceSpecification'][0]['price'] ) ) {
 				$markup_offer['price'] = $markup_offer['priceSpecification'][0]['price'];
 			}
 			if (

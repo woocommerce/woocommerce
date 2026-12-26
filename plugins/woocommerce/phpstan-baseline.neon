@@ -14311,12 +14311,6 @@ parameters:
 			path: includes/class-wc-structured-data.php
 
 		-
-			message: '#^Call to an undefined method WC_Product\:\:get_variation_sale_price\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: includes/class-wc-structured-data.php
-
-		-
 			message: '#^Call to an undefined method object\:\:get_id\(\)\.$#'
 			identifier: method.notFound
 			count: 1
