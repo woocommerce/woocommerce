@@ -6,11 +6,15 @@ exports[`PhoneNumberInput should match snapshot 1`] = `
     class="wcpay-component-phone-number-input"
   >
     <button
+      aria-activedescendant=""
+      aria-controls="downshift-:r0:-menu"
       aria-expanded="false"
       aria-haspopup="listbox"
-      aria-labelledby="downshift-0-label downshift-0-toggle-button"
+      aria-label="US +1"
       class="wcpay-component-phone-number-input__button"
-      id="downshift-0-toggle-button"
+      id="downshift-:r0:-toggle-button"
+      role="combobox"
+      tabindex="0"
       type="button"
     >
       <img
@@ -44,11 +48,10 @@ exports[`PhoneNumberInput should match snapshot 1`] = `
     />
     <ul
       aria-hidden="true"
-      aria-labelledby="downshift-0-label"
+      aria-labelledby="downshift-:r0:-label"
       class="wcpay-component-phone-number-input__menu"
-      id="downshift-0-menu"
+      id="downshift-:r0:-menu"
       role="listbox"
-      tabindex="-1"
     />
   </div>
 </div>
@@ -60,11 +63,15 @@ exports[`PhoneNumberInput should match snapshot with custom renders 1`] = `
     class="wcpay-component-phone-number-input"
   >
     <button
+      aria-activedescendant=""
+      aria-controls="downshift-:r1:-menu"
       aria-expanded="false"
       aria-haspopup="listbox"
-      aria-labelledby="downshift-1-label downshift-1-toggle-button"
+      aria-label="US +1"
       class="wcpay-component-phone-number-input__button"
-      id="downshift-1-toggle-button"
+      id="downshift-:r1:-toggle-button"
+      role="combobox"
+      tabindex="0"
       type="button"
     >
       US
@@ -82,11 +89,10 @@ exports[`PhoneNumberInput should match snapshot with custom renders 1`] = `
     />
     <ul
       aria-hidden="true"
-      aria-labelledby="downshift-1-label"
+      aria-labelledby="downshift-:r1:-label"
       class="wcpay-component-phone-number-input__menu"
-      id="downshift-1-menu"
+      id="downshift-:r1:-menu"
       role="listbox"
-      tabindex="-1"
     />
   </div>
 </div>

@@ -54,7 +54,7 @@ describe( 'PhoneNumberInput', () => {
 		const onChange = jest.fn();
 		render( <PhoneNumberInput value="0 0" onChange={ onChange } /> );
 
-		const select = screen.getByRole( 'button' );
+		const select = screen.getByRole( 'combobox' );
 		userEvent.click( select );
 
 		const option = screen.getByRole( 'option', { name: /es/i } );
@@ -70,6 +70,30 @@ describe( 'PhoneNumberInput', () => {
 		const input = screen.getByRole( 'textbox' );
 		userEvent.type( input, '-' );
 
+		expect( onChange ).not.toHaveBeenCalled();
+	} );
+
+	it( 'names the country select after the selected country', () => {
+		render( <PhoneNumberInput value="" onChange={ noop } /> );
+
+		expect(
+			screen.getByRole( 'combobox', { name: 'US +1' } )
+		).toBeInTheDocument();
+	} );
+
+	it( 'does not select the highlighted country when leaving the menu', () => {
+		const onChange = jest.fn();
+		render( <PhoneNumberInput value="" onChange={ onChange } /> );
+
+		const select = screen.getByRole( 'combobox' );
+		userEvent.type( select, '{arrowdown}' );
+		expect( select ).toHaveAttribute( 'aria-expanded', 'true' );
+		userEvent.tab();
+		expect( select ).toHaveAttribute( 'aria-expanded', 'false' );
+
+		userEvent.type( select, '{arrowdown}' );
+		userEvent.click( document.body );
+		expect( select ).toHaveAttribute( 'aria-expanded', 'false' );
 		expect( onChange ).not.toHaveBeenCalled();
 	} );
 } );
