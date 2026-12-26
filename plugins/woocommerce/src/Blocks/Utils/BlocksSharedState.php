@@ -7,6 +7,7 @@ namespace Automattic\WooCommerce\Blocks\Utils;
 use InvalidArgumentException;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Blocks\Domain\Services\Hydration;
+use Automattic\WooCommerce\Blocks\SharedStores\ProductScopes;
 use Automattic\WooCommerce\Internal\Utilities\CurrencySymbol;
 use Automattic\WooCommerce\Internal\Utilities\PriceSeparators;
 
@@ -92,7 +93,7 @@ class BlocksSharedState {
 	}
 
 	/**
-	 * Load cart state into interactivity state.
+	 * Load cart state and the texts of refused adds into interactivity state and config, and register the product scopes that list and resolve its lines.
 	 *
 	 * @param string $consent_statement The consent statement string.
 	 * @return void
@@ -117,7 +118,14 @@ class BlocksSharedState {
 
 			wp_interactivity_config(
 				self::$settings_namespace,
-				array( 'nonOptimisticProperties' => self::get_non_optimistic_properties() )
+				array(
+					'nonOptimisticProperties' => self::get_non_optimistic_properties(),
+					// Texts of the adds the `woocommerce` store refuses, by refusal code.
+					'errorMessages'           => array(
+						'missing_product' => esc_html__( 'This product cannot be added to the cart.', 'woocommerce' ),
+						'invalid_payload' => esc_html__( 'This product cannot be added to the cart.', 'woocommerce' ),
+					),
+				)
 			);
 
 			wp_interactivity_state(
@@ -128,6 +136,7 @@ class BlocksSharedState {
 					'restUrl'  => get_rest_url(),
 				)
 			);
+			ProductScopes::register();
 		}
 	}
 

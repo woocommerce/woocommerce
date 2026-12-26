@@ -4,7 +4,7 @@
 import { store } from '@wordpress/interactivity';
 import type {
 	OptimisticCartItem,
-	SelectedAttributes,
+	Selection,
 } from '@woocommerce/stores/woocommerce';
 import '@woocommerce/stores/woocommerce/products';
 import type { ProductsStore } from '@woocommerce/stores/woocommerce/products';
@@ -24,9 +24,18 @@ const { state: productsState } = store< ProductsStore >(
 	{ lock: universalLock }
 );
 
+/**
+ * Tells whether a variation line's attributes match a selection.
+ *
+ * @param cartItem           The cart line.
+ * @param selectedAttributes The selection. An entry whose value is `null`
+ *                           matches only an attribute whose value in the line
+ *                           is missing or empty.
+ * @return `true` when every attribute of the line is selected.
+ */
 export const doesCartItemMatchAttributes = (
 	cartItem: OptimisticCartItem,
-	selectedAttributes: SelectedAttributes[]
+	selectedAttributes: Selection
 ) => {
 	if (
 		! Array.isArray( cartItem.variation ) ||
@@ -45,7 +54,7 @@ export const doesCartItemMatchAttributes = (
 		productsState.products[ parentProductId ]?.attributes ?? [];
 
 	return cartItem.variation.every( ( { attribute, value: termName } ) =>
-		selectedAttributes.some( ( selectedAttr: SelectedAttributes ) => {
+		selectedAttributes.some( ( selectedAttr ) => {
 			// Find the term matching the cart item's value label.
 			const terms = productAttributes.find( ( attr ) =>
 				attributeNamesMatch( attribute, attr.name )
@@ -53,10 +62,14 @@ export const doesCartItemMatchAttributes = (
 			const termSlug =
 				terms?.find( ( term ) => term.name === termName )?.slug ||
 				termName; // Fallback to termName if no matching term is found.
-			return (
-				attributeNamesMatch( selectedAttr.attribute, attribute ) &&
-				selectedAttr.value.toLowerCase() === termSlug?.toLowerCase()
-			);
+			if ( ! attributeNamesMatch( selectedAttr.attribute, attribute ) ) {
+				return false;
+			}
+			// A product scope's selection can have an entry with no value.
+			if ( ( selectedAttr.value ?? null ) === null ) {
+				return ! termSlug;
+			}
+			return selectedAttr.value.toLowerCase() === termSlug?.toLowerCase();
 		} )
 	);
 };

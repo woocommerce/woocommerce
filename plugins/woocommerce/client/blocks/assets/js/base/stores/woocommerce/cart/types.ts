@@ -13,7 +13,7 @@ import type { Notice } from '@woocommerce/stores/store-notices';
 /**
  * Internal dependencies
  */
-import type { SelectedAttributes } from '../types';
+import type { Selection } from '../types';
 
 export type OptimisticCartItem = {
 	key?: string | undefined;
@@ -26,12 +26,14 @@ export type OptimisticCartItem = {
  * The product `addCartItem` and `batchAddCartItems` add to the cart.
  */
 export type AddCartItemPayload = {
-	/** The product or variation id. */
-	id: number;
+	/** The product or variation id. The add actions refuse one that is not a positive whole number, such as the `null` of a scope with no product. */
+	id: number | null;
 	/** The amount to add to the cart. Defaults to 1 when omitted. */
 	quantity?: number;
 	/** The selected attributes, when the product is a variation. */
-	variation?: SelectedAttributes[];
+	variation?: Selection | null;
+	/** Other `cart/add-item` props, such as those an extension accepts. */
+	[ extensionProp: string ]: unknown;
 };
 
 export type CartUpdateOptions = { showCartUpdatesNotices?: boolean };
@@ -46,7 +48,7 @@ export type CartItemError = {
 	 * `unknown_error` fallback. Absent on whole-batch/transport failures.
 	 */
 	code?: string;
-	/** Human-readable failure description. Always non-empty. */
+	/** Human-readable failure description, as HTML. Always non-empty. */
 	message: string;
 };
 
@@ -61,9 +63,6 @@ export type CartItemOutcome =
 
 export type Store = {
 	state: {
-		errorMessages?: {
-			[ key: string ]: string;
-		};
 		restUrl: string;
 		nonce: string;
 		// Whether a cart update request is in progress.
@@ -71,7 +70,7 @@ export type Store = {
 		findItemInCart: ( args: {
 			id: number;
 			key?: string | undefined;
-			variation?: SelectedAttributes[] | undefined;
+			variation?: Selection | undefined;
 		} ) => CartItem | OptimisticCartItem | undefined;
 		cart: Omit< Cart, 'items' > & {
 			items: ( OptimisticCartItem | CartItem )[];
@@ -94,7 +93,8 @@ export type Store = {
 		) => Promise< CartItemOutcome >;
 		/**
 		 * Adds `quantity` units (1 when omitted) of a product to the cart.
-		 * Resolves the outcome and never rejects on a request failure.
+		 * Resolves the outcome and never rejects on a request failure or
+		 * because of what the payload holds.
 		 */
 		addCartItem: (
 			args: AddCartItemPayload,

@@ -9,7 +9,14 @@ import { speak } from '@wordpress/a11y';
 /**
  * Internal dependencies
  */
-import type { Store, OptimisticCartItem, CartItemOutcome } from '../types';
+import type {
+	Store,
+	OptimisticCartItem,
+	CartItemOutcome,
+	AddCartItemPayload,
+} from '../types';
+import type { DraftCartItem, ProductScopesState } from '../../product-scopes';
+import type { SelectedAttributes } from '../../types';
 import { triggerAddedToCartEvent } from '../legacy-events';
 
 type MockStore = { state: Store[ 'state' ]; actions: Store[ 'actions' ] };
@@ -26,6 +33,8 @@ jest.mock(
 	'@wordpress/interactivity',
 	() => ( {
 		getConfig: jest.fn(),
+		// No page publishes server state in these tests.
+		getServerState: jest.fn( () => ( {} ) ),
 		store: jest.fn( ( name: string, definition ) => {
 			// The `woocommerce` store is assembled from several `store()`
 			// calls, one per file, which the library merges into one store.
@@ -289,6 +298,31 @@ function spyOnShowNoticeError(): Error[] {
 		return undefined;
 	} ) as unknown as Store[ 'actions' ][ 'showNoticeError' ];
 	return received;
+}
+
+/**
+ * Runs the real `showNoticeError` action whenever the store calls it, which the
+ * library does in production, and records the notices it adds.
+ *
+ * @param actions The loaded actions.
+ * @return A function that waits for the calls so far and gives the texts shown.
+ */
+function recordShownNotices(
+	actions: Store[ 'actions' ]
+): () => Promise< string[] > {
+	const shown: string[] = [];
+	const calls: Promise< unknown >[] = [];
+	Object.assign( actions, {
+		addNotice: ( { notice }: Notice ) => shown.push( notice ),
+	} );
+	const { showNoticeError } = actions;
+	actions.showNoticeError = ( ( error: Error ) => {
+		calls.push( runAction( showNoticeError( error ) ) );
+	} ) as unknown as Store[ 'actions' ][ 'showNoticeError' ];
+	return async () => {
+		await Promise.all( calls );
+		return shown;
+	};
 }
 
 /**
@@ -920,6 +954,643 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				mockState.cart.items.find( ( item ) => item.id === 77 )
 					?.quantity
 			).toBe( 1 );
+		} );
+	} );
+
+	describe( "adding a product scope's draft (use cases 1 and 10)", () => {
+		const selection = [
+			{ attribute: 'Color', value: 'blue' },
+			{ attribute: 'Size', value: 'm' },
+		];
+
+		/**
+		 * Loads the store with a named scope whose record holds a quantity of 2
+		 * and a gift message, writes a selection through the scope, and returns
+		 * the draft of that same scope object.
+		 *
+		 * @return The loaded actions and the draft, as the scope gives it.
+		 */
+		async function loadDraft() {
+			const actions = await loadCartStore();
+			// Written into the object the loaded stores read.
+			Object.assign( mockOtherStates[ 'woocommerce/products' ], {
+				products: {},
+				productVariations: {},
+			} );
+			const state = mockState as Store[ 'state' ] & ProductScopesState;
+			state.productScopes = {
+				gift: {
+					draftCartItem: {
+						id: 22,
+						quantity: 2,
+						gift_message: 'Happy birthday',
+					},
+				},
+			};
+			const productScope = state.findProductScope( {
+				productId: 22,
+				scopeName: 'gift',
+			} );
+			productScope.variation = selection;
+			const record = JSON.parse( JSON.stringify( state.productScopes ) );
+			const draft = productScope.draftCartItem;
+			if ( ! draft ) {
+				throw new Error( 'The scope has no draft.' );
+			}
+			return { actions, state, record, draft };
+		}
+
+		it( 'addCartItem posts the draft once with its extension props, pushes a line of its own and leaves the record', async () => {
+			const captured = mockBatchFetch();
+			const { actions, state, record, draft } = await loadDraft();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 25, quantity: 1 } ) ] );
+
+			const outcome = await runAction( actions.addCartItem( draft ) );
+
+			expect( outcome ).toEqual( { success: true } );
+			expect( captured ).toHaveLength( 1 );
+			expect( captured[ 0 ].body ).toEqual( {
+				id: 22,
+				quantity: 2,
+				variation: selection,
+				gift_message: 'Happy birthday',
+			} );
+			const pending = state.cart.items[ 1 ];
+			expect( pending ).toEqual( {
+				id: 22,
+				quantity: 2,
+				variation: selection,
+			} );
+			expect( pending.variation ).not.toBe(
+				state.productScopes.gift.draftCartItem.variation
+			);
+			expect( state.productScopes ).toEqual( record );
+
+			await runAction(
+				actions.updateCartItem( { key: 'K', quantity: 3 } )
+			);
+			expect( captured[ 1 ].path ).toBe(
+				'/wc/store/v1/cart/update-item'
+			);
+			expect( state.cart.items[ 0 ].quantity ).toBe( 3 );
+		} );
+
+		it( 'posts what a kept draft has after its record is deleted, with no write in between', async () => {
+			const captured = mockBatchFetch();
+			const { actions, state, draft } = await loadDraft();
+			seedCart( [] );
+
+			delete state.productScopes.gift;
+			await runAction( actions.addCartItem( draft ) );
+
+			expect( captured[ 0 ].body ).toEqual( { id: 22, quantity: 1 } );
+		} );
+
+		it.each( [ 'addCartItem', 'batchAddCartItems' ] as const )(
+			'%s posts and shows what a kept draft has when it is called, whatever changes while the add is pending',
+			async ( action ) => {
+				const captured = mockBatchFetch();
+				const { actions, state, draft } = await loadDraft();
+				const engraving = { lines: [ 'Happy' ] };
+				draft.engraving = engraving;
+				seedCart( [
+					makeKeyedLine( { key: 'K', id: 25, quantity: 1 } ),
+				] );
+
+				const add = runAction(
+					action === 'addCartItem'
+						? actions.addCartItem( draft )
+						: actions.batchAddCartItems( [ draft ] )
+				);
+				draft.quantity = 9;
+				engraving.lines.push( 'birthday' );
+				draft.variation = [ { attribute: 'Color', value: 'green' } ];
+				delete state.productScopes.gift;
+				await add;
+
+				expect( captured.map( ( { body } ) => body ) ).toEqual( [
+					{
+						id: 22,
+						quantity: 2,
+						variation: selection,
+						gift_message: 'Happy birthday',
+						engraving: { lines: [ 'Happy' ] },
+					},
+				] );
+				expect( state.cart.items[ 1 ] ).toEqual( {
+					id: 22,
+					quantity: 2,
+					variation: selection,
+				} );
+
+				await runAction(
+					actions.updateCartItem( { key: 'K', quantity: 3 } )
+				);
+				expect( state.cart.items[ 0 ].quantity ).toBe( 3 );
+			}
+		);
+
+		it( 'batchAddCartItems posts each draft with its extension props', async () => {
+			const captured = mockBatchFetch();
+			const { actions, draft } = await loadDraft();
+			seedCart( [] );
+
+			await runAction(
+				actions.batchAddCartItems( [
+					draft,
+					{ id: 25, variation: null },
+				] )
+			);
+
+			expect( captured.map( ( request ) => request.body ) ).toEqual( [
+				{
+					id: 22,
+					quantity: 2,
+					variation: selection,
+					gift_message: 'Happy birthday',
+				},
+				{ id: 25, quantity: 1 },
+			] );
+		} );
+
+		it.each( [ 'addCartItem', 'batchAddCartItems' ] as const )(
+			"%s raises the line of the variation a variable product's draft selects, with only the product's record loaded",
+			async ( action ) => {
+				const captured = mockBatchFetch();
+				const { actions, state, draft } = await loadDraft();
+				Object.assign( mockOtherStates[ 'woocommerce/products' ], {
+					products: {
+						22: {
+							id: 22,
+							type: 'variable',
+							variations: [
+								{
+									id: 221,
+									attributes: [
+										{ name: 'Color', value: 'blue' },
+										{ name: 'Size', value: 'm' },
+									],
+								},
+							],
+						},
+					},
+				} );
+				seedCart( [
+					makeKeyedLine( {
+						key: 'V',
+						id: 221,
+						type: 'variation',
+						quantity: 1,
+						variation: [
+							{
+								raw_attribute: 'attribute_pa_color',
+								attribute: 'Color',
+								value: 'blue',
+							},
+							{
+								raw_attribute: 'attribute_pa_size',
+								attribute: 'Size',
+								value: 'm',
+							},
+						],
+					} ),
+				] );
+				let shownWhileSending: unknown;
+				const batchFetch = global.fetch;
+				global.fetch = jest.fn(
+					async ( ...args: Parameters< typeof fetch > ) => {
+						if ( args[ 1 ]?.body ) {
+							shownWhileSending = state.cart.items.map(
+								( line ) => [ line.key, line.id, line.quantity ]
+							);
+						}
+						return batchFetch( ...args );
+					}
+				);
+
+				await runAction(
+					action === 'addCartItem'
+						? actions.addCartItem( draft )
+						: actions.batchAddCartItems( [ draft ] )
+				);
+
+				expect( captured[ 0 ].body ).toMatchObject( { id: 22 } );
+				expect( shownWhileSending ).toEqual( [ [ 'V', 221, 3 ] ] );
+			}
+		);
+
+		it( 'posts the declared selection when the list read from the draft was changed in place', async () => {
+			const captured = mockBatchFetch();
+			const { actions, state } = await loadDraft();
+			seedCart( [] );
+			const draft = state.findProductScope( {
+				productId: 22,
+				variation: selection,
+				scopeName: 'picker',
+			} ).draftCartItem as DraftCartItem;
+
+			( draft.variation as SelectedAttributes[] )[ 1 ].value = 's';
+			await runAction( actions.addCartItem( draft ) );
+
+			expect( captured[ 0 ].body ).toEqual( {
+				id: 22,
+				quantity: 1,
+				variation: selection,
+			} );
+		} );
+
+		it( 'posts the text of a value the scope declares as a number', async () => {
+			const captured = mockBatchFetch();
+			const { actions, state } = await loadDraft();
+			seedCart( [] );
+			const [ color, size ] = selection;
+			const { draftCartItem } = state.findProductScope( {
+				productId: 22,
+				variation: [
+					color,
+					{ ...size, value: 8 as unknown as string },
+				],
+			} );
+
+			await runAction(
+				actions.addCartItem( draftCartItem as AddCartItemPayload )
+			);
+
+			expect( captured[ 0 ].body.variation ).toEqual( [
+				color,
+				{ ...size, value: '8' },
+			] );
+		} );
+
+		it( 'adds an id given as text as its number, to the line of that product', async () => {
+			const captured = mockBatchFetch();
+			const { actions, state } = await loadDraft();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 25, quantity: 1 } ) ] );
+
+			await runAction(
+				actions.addCartItem( { id: '25' as unknown as number } )
+			);
+
+			expect( captured[ 0 ].body ).toEqual( { id: 25, quantity: 1 } );
+			expect(
+				state.cart.items.map( ( { key, quantity } ) => [
+					key,
+					quantity,
+				] )
+			).toEqual( [ [ 'K', 2 ] ] );
+		} );
+
+		it( 'raises the line of a product written to the scope as text, with no second line and no notice', async () => {
+			mockBatchFetchReturning(
+				makeServerCart( [
+					makeKeyedLine( { key: 'K', id: 25, quantity: 3 } ),
+				] )
+			);
+			const { actions, state } = await loadDraft();
+			const notices = spyOnUpdateNotices();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 25, quantity: 1 } ) ] );
+			let shownWhileSending: unknown;
+			const batchFetch = global.fetch;
+			global.fetch = jest.fn(
+				async ( ...args: Parameters< typeof fetch > ) => {
+					shownWhileSending = state.cart.items.map(
+						( { key, quantity } ) => [ key, quantity ]
+					);
+					return batchFetch( ...args );
+				}
+			);
+			const productScope = state.findProductScope( {
+				productId: 22,
+				scopeName: 'gift',
+			} );
+
+			productScope.productId = '25' as unknown as number;
+			await runAction(
+				actions.addCartItem(
+					productScope.draftCartItem as AddCartItemPayload
+				)
+			);
+
+			expect( shownWhileSending ).toEqual( [ [ 'K', 3 ] ] );
+			expect( notices ).toEqual( [] );
+		} );
+
+		it.each( [
+			[ 'null', null ],
+			[ 'a single payload', { id: 25 } ],
+		] )(
+			'batchAddCartItems adds nothing, shows no notice and logs an error for %s in place of a list',
+			async ( _, items ) => {
+				const captured = mockBatchFetch();
+				const { actions, state } = await loadDraft();
+				const errors = spyOnShowNoticeError();
+				const notices = spyOnUpdateNotices();
+				seedCart( [
+					makeKeyedLine( { key: 'K', id: 25, quantity: 1 } ),
+				] );
+				const cart = JSON.parse( JSON.stringify( state.cart ) );
+
+				await runAction(
+					actions.batchAddCartItems(
+						items as unknown as AddCartItemPayload[]
+					)
+				);
+
+				expect( captured ).toHaveLength( 0 );
+				expect( state.cart ).toEqual( cart );
+				expect( errors ).toEqual( [] );
+				expect( notices ).toEqual( [] );
+				expect( console ).toHaveErroredWith(
+					'batchAddCartItems: a list of products is required.'
+				);
+			}
+		);
+
+		it( "posts the draft of a scope that declares a variation in the cart with no value for an attribute, and gives the server's answer", async () => {
+			const error = {
+				code: 'woocommerce_rest_missing_variation_data',
+				message: 'Missing attributes for variable product.',
+			};
+			const captured = mockBatchFetchFailing( {
+				failForPath: '/wc/store/v1/cart/add-item',
+				...error,
+			} );
+			const { actions, state } = await loadDraft();
+			const shown = recordShownNotices( actions );
+			const variation = [
+				{ attribute: 'Color', value: 'blue' },
+				{ attribute: 'Size', value: null as unknown as string },
+			];
+			seedCart( [
+				makeKeyedLine( {
+					id: 101,
+					type: 'variation',
+					variation: [
+						{
+							raw_attribute: 'attribute_pa_color',
+							attribute: 'Color',
+							value: 'Blue',
+						},
+						{
+							raw_attribute: 'attribute_pa_size',
+							attribute: 'Size',
+							value: 'M',
+						},
+					],
+				} ),
+			] );
+
+			const outcome = await runAction(
+				actions.addCartItem(
+					state.findProductScope( { productId: 101, variation } )
+						.draftCartItem as AddCartItemPayload
+				)
+			);
+
+			expect( captured.map( ( { body } ) => body ) ).toEqual( [
+				{ id: 101, quantity: 1, variation },
+			] );
+			expect( outcome ).toEqual( { success: false, error } );
+			expect( await shown() ).toEqual( [ error.message ] );
+			// The notice action logs the error.
+			expect( console ).toHaveErrored();
+		} );
+
+		describe( 'with no product', () => {
+			const missingProduct =
+				'Dieses Produkt kann nicht hinzugefügt werden.';
+
+			beforeEach( () => {
+				( getConfig as jest.Mock ).mockReturnValue( {
+					errorMessages: { missing_product: missingProduct },
+				} );
+			} );
+
+			it.each( [
+				[ 'a null payload', null ],
+				[ 'a payload with no id', { quantity: 2 } ],
+				[ 'a payload with a null id', { id: null, quantity: 2 } ],
+				[ 'a payload with an id of 0', { id: 0 } ],
+				[ 'a payload with an empty text as its id', { id: '' } ],
+				[ 'a payload whose id is not a number', { id: 'abc' } ],
+			] )(
+				'addCartItem refuses %s with the configured notice, before anything is posted or shown',
+				async ( _, payload ) => {
+					const captured = mockBatchFetch();
+					const { actions, state } = await loadDraft();
+					const shown = recordShownNotices( actions );
+					seedCart( [] );
+
+					const outcome = await runAction(
+						actions.addCartItem( payload as AddCartItemPayload )
+					);
+
+					expect( outcome ).toEqual( {
+						success: false,
+						error: {
+							code: 'missing_product',
+							message: missingProduct,
+						},
+					} );
+					expect( captured ).toHaveLength( 0 );
+					expect( state.cart.items ).toHaveLength( 0 );
+					expect( await shown() ).toEqual( [ missingProduct ] );
+					// The notice action logs the error.
+					expect( console ).toHaveErrored();
+				}
+			);
+
+			it( "addCartItem refuses a scope's draft after null is written as its product", async () => {
+				const captured = mockBatchFetch();
+				const { actions, state } = await loadDraft();
+				const shown = recordShownNotices( actions );
+				seedCart( [] );
+				const chooser = state.findProductScope( {
+					productId: 22,
+					scopeName: 'chooser',
+				} );
+
+				chooser.productId = null;
+				await runAction(
+					actions.addCartItem(
+						chooser.draftCartItem as AddCartItemPayload
+					)
+				);
+
+				expect( captured ).toHaveLength( 0 );
+				expect( state.cart.items ).toHaveLength( 0 );
+				expect( await shown() ).toEqual( [ missingProduct ] );
+				expect( console ).toHaveErrored();
+			} );
+
+			it( "batchAddCartItems shows the configured notice for a cart row's draft and an id of 0, and adds the other items", async () => {
+				const captured = mockBatchFetch();
+				const { actions, state } = await loadDraft();
+				const notices = spyOnUpdateNotices();
+				seedCart( [] );
+				const { draftCartItem } = state.findProductScope( {
+					cartItemKey: 'K',
+				} );
+
+				await runAction(
+					actions.batchAddCartItems( [
+						draftCartItem as unknown as AddCartItemPayload,
+						{ id: 25 },
+						{ id: 0 },
+					] )
+				);
+
+				expect( captured.map( ( { body } ) => body ) ).toEqual( [
+					{ id: 25, quantity: 1 },
+				] );
+				expect( state.cart.items.map( ( { id } ) => id ) ).toEqual( [
+					25,
+				] );
+				const notice = {
+					notice: missingProduct,
+					type: 'error',
+					dismissible: true,
+				};
+				expect( notices ).toEqual( [ notice, notice ] );
+			} );
+		} );
+
+		it( 'refuses an add in English on a page without the configured texts', async () => {
+			const { actions } = await loadDraft();
+			const shown = recordShownNotices( actions );
+
+			await runAction( actions.addCartItem( { id: null } ) );
+
+			expect( await shown() ).toEqual( [
+				'This product cannot be added to the cart.',
+			] );
+			expect( console ).toHaveErrored();
+		} );
+
+		it.each( [ 'invalid_payload', 'missing_product' ] )(
+			"both actions show the message of an error the server answers with the code of the store's own refusal, %s",
+			async ( code ) => {
+				const message =
+					'The gift message is longer than 80 characters.';
+				( getConfig as jest.Mock ).mockReturnValue( {
+					errorMessages: { [ code ]: 'The text of a refusal.' },
+				} );
+				mockBatchFetchFailing( {
+					failForPath: '/wc/store/v1/cart/add-item',
+					code,
+					message,
+				} );
+				const { actions, draft } = await loadDraft();
+				const shown = recordShownNotices( actions );
+				const notices = spyOnUpdateNotices();
+				seedCart( [] );
+
+				await runAction( actions.addCartItem( draft ) );
+				await runAction( actions.batchAddCartItems( [ draft ] ) );
+
+				expect( await shown() ).toEqual( [ message ] );
+				expect( notices.map( ( { notice } ) => notice ) ).toEqual( [
+					message,
+				] );
+				// The notice action logs the error.
+				expect( console ).toHaveErrored();
+			}
+		);
+
+		describe( 'with a payload that cannot be sent', () => {
+			const invalidPayload =
+				'Dieses Produkt kann nicht hinzugefügt werden.';
+			const circular: AddCartItemPayload = { id: 22 };
+			circular.engraving = { of: circular };
+			const payloads: [ string, AddCartItemPayload ][] = [
+				[ 'a prop that refers back to its payload', circular ],
+				[ 'a BigInt', { id: 22, serial: BigInt( 1 ) } ],
+				[
+					'an empty entry in its selection',
+					{
+						id: 22,
+						variation: [ null ] as unknown as SelectedAttributes[],
+					},
+				],
+				...[ null, 'text', 5, [ 'text' ] ].map(
+					( copy ): [ string, AddCartItemPayload ] => [
+						`a toJSON that gives ${ JSON.stringify( copy ) }`,
+						{
+							id: 22,
+							variation: selection,
+							gift_message: 'Happy birthday',
+							toJSON: () => copy,
+						},
+					]
+				),
+			];
+
+			beforeEach( () => {
+				( getConfig as jest.Mock ).mockReturnValue( {
+					errorMessages: { invalid_payload: invalidPayload },
+				} );
+			} );
+
+			it.each( payloads )(
+				'addCartItem refuses %s with the configured notice, before anything is posted or shown',
+				async ( _, payload ) => {
+					const captured = mockBatchFetch();
+					const { actions, state } = await loadDraft();
+					const shown = recordShownNotices( actions );
+					seedCart( [] );
+
+					const outcome = await runAction(
+						actions.addCartItem( payload )
+					);
+
+					expect( outcome ).toEqual( {
+						success: false,
+						error: {
+							code: 'invalid_payload',
+							message: invalidPayload,
+						},
+					} );
+					expect( captured ).toHaveLength( 0 );
+					expect( state.cart.items ).toHaveLength( 0 );
+					expect( await shown() ).toEqual( [ invalidPayload ] );
+					// The refusal, and the raw error for the block's author.
+					expect( console ).toHaveErrored();
+				}
+			);
+
+			it.each( payloads )(
+				'batchAddCartItems shows the configured notice for %s and adds the items before and after it',
+				async ( _, payload ) => {
+					const captured = mockBatchFetch();
+					const { actions, state } = await loadDraft();
+					const notices = spyOnUpdateNotices();
+					seedCart( [] );
+
+					await runAction(
+						actions.batchAddCartItems( [
+							{ id: 25 },
+							payload,
+							{ id: 23 },
+						] )
+					);
+
+					expect( captured.map( ( { body } ) => body ) ).toEqual( [
+						{ id: 25, quantity: 1 },
+						{ id: 23, quantity: 1 },
+					] );
+					expect( state.cart.items.map( ( { id } ) => id ) ).toEqual(
+						[ 25, 23 ]
+					);
+					expect( notices ).toEqual( [
+						{
+							notice: invalidPayload,
+							type: 'error',
+							dismissible: true,
+						},
+					] );
+					expect( console ).toHaveErrored();
+				}
+			);
 		} );
 	} );
 
