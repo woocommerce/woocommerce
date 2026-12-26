@@ -1204,6 +1204,59 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * Place an order that needs no shipping, with a billing address that has only an email.
+	 *
+	 * @return \WP_REST_Response
+	 */
+	private function place_order_with_only_a_billing_email() {
+		add_filter( 'woocommerce_cart_needs_shipping', '__return_false' );
+		$billing_address = array_merge( array_fill_keys( array_keys( $this->get_fallback_billing_address() ), '' ), array( 'email' => 'testaccount@test.com' ) );
+
+		return $this->place_order_with_fallback_addresses(
+			array(
+				'billing_address'  => (object) $billing_address,
+				'shipping_address' => null,
+			)
+		);
+	}
+
+	/**
+	 * @testdox An order without an address is placed when the internal hook turns address validation off.
+	 */
+	public function test_checkout_without_address_is_placed_when_addresses_are_not_validated(): void {
+		$fired = $this->record_checkout_step_hooks();
+		add_filter( 'internal_woocommerce_store_api_checkout_validate_addresses', '__return_false' );
+
+		$response = $this->place_order_with_only_a_billing_email();
+
+		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+		$this->assertSame( self::CHECKOUT_STEP_HOOKS, $fired->getArrayCopy(), 'The checkout hooks should fire as for any other order' );
+		$order = wc_get_order( $response->get_data()['order_id'] );
+		$this->assertSame( '', $order->get_billing_country() );
+		$this->assertSame( '', $order->get_billing_address_1() );
+	}
+
+	/**
+	 * @testdox An order without an address is refused by default, and when a callback on the internal hook returns anything but false.
+	 * @testWith [true]
+	 *           [null]
+	 *           [0]
+	 *           [""]
+	 *
+	 * @param mixed $value Value the callback returns; true is the default.
+	 */
+	public function test_checkout_without_address_is_refused_unless_validation_is_off( $value ): void {
+		$fired = $this->record_checkout_step_hooks();
+		if ( true !== $value ) {
+			add_filter( 'internal_woocommerce_store_api_checkout_validate_addresses', fn() => $value );
+		}
+
+		$response = $this->place_order_with_only_a_billing_email();
+
+		$this->assert_refused_before_order_processed( $response, 'woocommerce_rest_invalid_address_country', $fired );
+	}
+
+	/**
 	 * Billing address used by the shipping address fallback tests.
 	 *
 	 * @return array
