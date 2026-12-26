@@ -161,8 +161,6 @@ overrides:
     sass: 'catalog:tooling'
     # Remove after upgrading Storybook to 11, which uses webpack-dev-middleware 8.3.0 or later.
     '@storybook/builder-webpack5>webpack-dev-middleware': ^7.4.6
-    # Remove after upgrading @wordpress/e2e-test-utils-playwright to 2.1.0, which drops the proxy-agent → get-uri → basic-ftp chain.
-    'get-uri>basic-ftp': ^6.2.4
     # Remove after the @wordpress/scripts upgrade merges (https://github.com/woocommerce/woocommerce/pull/71486).
     'markdownlint@0.25.1>markdown-it': ^14.3.3
     # Remove after upgrading to an @wordpress/scripts release with the copy-webpack-plugin fix (https://github.com/WordPress/gutenberg/pull/87479).
@@ -182,6 +180,11 @@ overrides:
     '@php-wasm/xdebug-bridge>ws': ^8.23.1
     # Remove after webpack-dev-server 5 is gone from the tree; sockjs 0.3 only allows websocket-driver 0.7.
     'sockjs>websocket-driver': ^0.8.2
+    # Remove after jest-environment-jsdom moves to jsdom 27 or later, which uses parse5 8.
+    'jsdom@26>parse5': ^8.1.1
+    '@types/jsdom@21>parse5': ^8.1.1
+    # Remove after upgrading @wordpress/e2e-test-utils-playwright to 3.x, which uses lighthouse 13.
+    'lighthouse@12>puppeteer-core': ^25.16.0
 
 patchedDependencies:
     '@wordpress/edit-site@5.15.0': bin/patches/@wordpress__edit-site@5.15.0.patch
