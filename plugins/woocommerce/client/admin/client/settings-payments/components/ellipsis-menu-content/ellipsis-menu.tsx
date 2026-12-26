@@ -45,15 +45,16 @@ export const EllipsisMenuWrapper = ( {
 			! provider.onboarding?.state?.completed ) &&
 		!! provider.onboarding?._links?.reset?.href;
 
-	// For WooPayments, we can reset onboarding if there is no account connected but onboarding has been started.
-	// This is an escape hatch for when the account is reset from the Transact Platform, but the onboarding state is not reset.
+	// For WooPayments, we can restart onboarding whenever there is no account connected.
+	// This is an escape hatch for merchants stuck before an account exists (e.g. on stale onboarding data),
+	// or whose account was reset from the Transact Platform while the onboarding state was not.
+	// It is not gated on onboarding having started, since onboarding started outside NOX is not recorded here.
 	// This is mutually exclusive with canResetAccount since resetting the account already includes resetting the onboarding.
 	const canResetOnboarding =
 		! canResetAccount &&
 		isWooPayments( provider.id ) &&
 		provider._type === 'gateway' &&
 		! provider.state?.account_connected &&
-		provider.onboarding?.state?.started &&
 		!! provider.onboarding?._links?.reset?.href;
 
 	return (

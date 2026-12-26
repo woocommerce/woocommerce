@@ -10992,7 +10992,8 @@ class WooPaymentsServiceTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Test reset_onboarding with no connected account.
+	 * Test reset_onboarding with no connected account still asks WooPayments to reset,
+	 * so it can clear its onboarding state and cached data.
 	 *
 	 * @return void
 	 * @throws \Exception On POST request not mocked.
@@ -11009,6 +11010,10 @@ class WooPaymentsServiceTest extends WC_Unit_Test_Case {
 
 		// Arrange the REST API requests.
 		$requests_made     = array();
+		$expected_payload  = array(
+			'from'   => WooPaymentsService::FROM_PAYMENT_SETTINGS,
+			'source' => WooPaymentsService::SESSION_ENTRY_DEFAULT,
+		);
 		$expected_response = array(
 			'success' => true,
 		);
@@ -11020,7 +11025,7 @@ class WooPaymentsServiceTest extends WC_Unit_Test_Case {
 						if ( '/wc/v3/payments/onboarding/reset' === $endpoint ) {
 							$requests_made[] = $params;
 
-							return;
+							return array( 'success' => true );
 						}
 
 						throw new \Exception( esc_html( 'POST endpoint response is not mocked: ' . $endpoint ) );
@@ -11060,9 +11065,160 @@ class WooPaymentsServiceTest extends WC_Unit_Test_Case {
 
 		// Assert.
 		self::assertEquals( $expected_response, $result );
-		self::assertCount( 0, $requests_made ); // No request should be made when there is no connected account.
+		self::assertCount( 1, $requests_made );
+		self::assertEquals( $expected_payload, $requests_made[0] );
 		self::assertEquals( 1, $onboarding_lock_cleared ); // The onboarding lock should be cleared.
 		self::assertEquals( 1, $deleted_profiles ); // The NOX profile option should be deleted.
+	}
+
+	/**
+	 * Test reset_onboarding with no connected account succeeds when WooPayments rejects the reset,
+	 * as WooPayments versions that can only reset an existing account do.
+	 *
+	 * @return void
+	 * @throws \Exception On POST request not mocked.
+	 */
+	public function test_reset_onboarding_without_account_succeeds_on_error_response() {
+		// Arrange.
+		$location = 'US';
+
+		$this->mock_provider
+			->expects( $this->any() )
+			->method( 'is_account_connected' )
+			->willReturn( false );
+
+		$requests_made = array();
+		$this->mockable_proxy->register_static_mocks(
+			array(
+				Utils::class => array(
+					'rest_endpoint_post_request' => function ( string $endpoint, array $params = array() ) use ( &$requests_made ) {
+						if ( '/wc/v3/payments/onboarding/reset' === $endpoint ) {
+							$requests_made[] = $params;
+
+							return new WP_Error( 'woocommerce_settings_payments_rest_error', 'Failed to reset the account: account does not exist.' );
+						}
+
+						throw new \Exception( esc_html( 'POST endpoint response is not mocked: ' . $endpoint ) );
+					},
+				),
+			)
+		);
+
+		$deleted_profiles = 0;
+		$this->mockable_proxy->register_function_mocks(
+			array(
+				'update_option' => fn() => true,
+				'delete_option' => function ( $option_name ) use ( &$deleted_profiles ) {
+					if ( WooPaymentsService::NOX_PROFILE_OPTION_KEY === $option_name ) {
+						$deleted_profiles++;
+					}
+
+					return true;
+				},
+			)
+		);
+
+		// Act.
+		$result = $this->sut->reset_onboarding( $location );
+
+		// Assert.
+		self::assertEquals( array( 'success' => true ), $result );
+		self::assertCount( 1, $requests_made );
+		self::assertEquals( 1, $deleted_profiles ); // The NOX profile option should be deleted.
+	}
+
+	/**
+	 * Test reset_onboarding with no connected account fails when WooPayments says the reset
+	 * cannot run right now, e.g. while an account is being created.
+	 *
+	 * @return void
+	 */
+	public function test_reset_onboarding_without_account_throws_when_woopayments_reset_is_unavailable() {
+		// Arrange.
+		$location = 'US';
+
+		$this->mock_provider
+			->expects( $this->any() )
+			->method( 'is_account_connected' )
+			->willReturn( false );
+
+		$this->mockable_proxy->register_static_mocks(
+			array(
+				Utils::class => array(
+					'rest_endpoint_post_request' => function () {
+						return new WP_Error(
+							'woocommerce_settings_payments_rest_error',
+							'REST request POST /wc/v3/payments/onboarding/reset failed with: (wcpay_onboarding_reset_unavailable) Your account is being set up.',
+							array(
+								'code'    => 'wcpay_onboarding_reset_unavailable',
+								'message' => 'Your account is being set up.',
+								'data'    => array( 'status' => 409 ),
+							)
+						);
+					},
+				),
+			)
+		);
+		$deleted_profiles = 0;
+		$this->mockable_proxy->register_function_mocks(
+			array(
+				'update_option' => fn() => true,
+				'delete_option' => function ( $option_name ) use ( &$deleted_profiles ) {
+					if ( WooPaymentsService::NOX_PROFILE_OPTION_KEY === $option_name ) {
+						$deleted_profiles++;
+					}
+
+					return true;
+				},
+			)
+		);
+
+		// Act.
+		try {
+			$this->sut->reset_onboarding( $location );
+			$this->fail( 'Expected an ApiException.' );
+		} catch ( ApiException $e ) {
+			// Assert.
+			self::assertStringContainsString( 'Your account is being set up.', $e->getMessage() );
+		}
+		self::assertEquals( 0, $deleted_profiles ); // Nothing was reset, so the NOX profile should be kept.
+	}
+
+	/**
+	 * Test reset_onboarding with no connected account succeeds when the reset request throws.
+	 *
+	 * @return void
+	 */
+	public function test_reset_onboarding_without_account_succeeds_on_exception() {
+		// Arrange.
+		$location = 'US';
+
+		$this->mock_provider
+			->expects( $this->any() )
+			->method( 'is_account_connected' )
+			->willReturn( false );
+
+		$this->mockable_proxy->register_static_mocks(
+			array(
+				Utils::class => array(
+					'rest_endpoint_post_request' => function () {
+						throw new \Exception( 'Internal REST request failed.' );
+					},
+				),
+			)
+		);
+		$this->mockable_proxy->register_function_mocks(
+			array(
+				'update_option' => fn() => true,
+				'delete_option' => fn() => true,
+			)
+		);
+
+		// Act.
+		$result = $this->sut->reset_onboarding( $location );
+
+		// Assert.
+		self::assertEquals( array( 'success' => true ), $result );
 	}
 
 	/**
