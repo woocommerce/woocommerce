@@ -8,7 +8,6 @@ use Automattic\WooCommerce\StoreApi\Exceptions\InvalidCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\SessionHandler;
 use Automattic\WooCommerce\StoreApi\Utilities\DraftOrderTrait;
-use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\SessionConcurrencyGuard;
 use Automattic\WooCommerce\StoreApi\Utilities\CheckoutTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\ProcessCheckoutTrait;
@@ -538,25 +537,5 @@ class Checkout extends AbstractCartRoute {
 	 */
 	private function has_persisted_session_changed(): bool {
 		return WC()->session && SessionConcurrencyGuard::has_changed( WC()->session );
-	}
-
-	/**
-	 * Give this request exclusive use of an order, or confirm that it still has it, and refuse the request otherwise.
-	 *
-	 * Checkout and other order writers must hold the same lock so an order cannot change between validation and placement.
-	 *
-	 * @see OrderController::lock_order()
-	 *
-	 * @throws RouteException If another request is using the order. Returns HTTP 409 with the cart so the client can refresh.
-	 * @param int $order_id Order ID.
-	 */
-	private function lock_order_or_throw( int $order_id ): void {
-		if ( ! OrderController::lock_order( $order_id ) ) {
-			throw new RouteException(
-				'woocommerce_rest_checkout_order_locked',
-				esc_html( OrderController::get_order_lock_error_message() ),
-				409
-			);
-		}
 	}
 }
