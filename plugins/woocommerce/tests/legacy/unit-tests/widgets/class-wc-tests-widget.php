@@ -66,6 +66,48 @@ class WC_Tests_Widget extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep every queried term in the current page URL when a request names more than one.
+	 *
+	 * @testWith ["product_cat", ","]
+	 *           ["product_cat", "+"]
+	 *           ["product_tag", ","]
+	 *           ["product_tag", "+"]
+	 *
+	 * @param string $taxonomy  Taxonomy being viewed.
+	 * @param string $separator Separator between the term slugs.
+	 */
+	public function test_current_page_url_with_multiple_terms( string $taxonomy, string $separator ): void {
+		require_once __DIR__ . '/class-dummy-widget.php';
+		self::factory()->term->create(
+			array(
+				'taxonomy' => $taxonomy,
+				'slug'     => 'first',
+			)
+		);
+		self::factory()->term->create(
+			array(
+				'taxonomy' => $taxonomy,
+				'slug'     => 'second',
+			)
+		);
+		// Slug sanitization turns "first,second" and "first+second" into "firstsecond".
+		self::factory()->term->create(
+			array(
+				'taxonomy' => $taxonomy,
+				'slug'     => 'firstsecond',
+			)
+		);
+		$slugs = "first{$separator}second";
+
+		$this->go_to( home_url( "/?{$taxonomy}={$slugs}" ) );
+
+		$method = new ReflectionMethod( WC_Widget::class, 'get_current_page_url' );
+		$method->setAccessible( true );
+
+		$this->assertSame( home_url( "/?{$taxonomy}={$slugs}" ), $method->invoke( new Dummy_Widget() ) );
+	}
+
+	/**
 	 * @testdox Should preserve extension-provided recently viewed cookie IDs in widget queries.
 	 */
 	public function test_recently_viewed_widget_query_preserves_extension_cookie_ids(): void {

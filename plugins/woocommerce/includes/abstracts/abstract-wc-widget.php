@@ -327,9 +327,9 @@ abstract class WC_Widget extends WP_Widget {
 		} elseif ( is_shop() ) {
 			$link = get_permalink( wc_get_page_id( 'shop' ) );
 		} elseif ( is_product_category() ) {
-			$link = get_term_link( get_query_var( 'product_cat' ), 'product_cat' );
+			$link = $this->get_queried_terms_url( 'product_cat' );
 		} elseif ( is_product_tag() ) {
-			$link = get_term_link( get_query_var( 'product_tag' ), 'product_tag' );
+			$link = $this->get_queried_terms_url( 'product_tag' );
 		} else {
 			$queried_object = get_queried_object();
 			$link           = get_term_link( $queried_object->slug, $queried_object->taxonomy );
@@ -386,6 +386,28 @@ abstract class WC_Widget extends WP_Widget {
 		}
 
 		return apply_filters( 'woocommerce_widget_get_current_page_url', $link, $this );
+	}
+
+	/**
+	 * Get the URL of the term or terms being viewed in a taxonomy.
+	 *
+	 * A request can name several terms ("a,b" or "a+b"), which have no term link, so those are kept as a query arg.
+	 *
+	 * @since  11.5.0
+	 * @param  string $taxonomy Taxonomy, also used as the query var.
+	 * @return string
+	 */
+	protected function get_queried_terms_url( $taxonomy ) {
+		$slugs = get_query_var( $taxonomy );
+
+		// Multiple slugs would be sanitized into a single, possibly different, term slug by get_term_link().
+		if ( is_string( $slugs ) && false !== strpbrk( $slugs, ',+' ) ) {
+			return add_query_arg( $taxonomy, $slugs, home_url( '/' ) );
+		}
+
+		$link = get_term_link( $slugs, $taxonomy );
+
+		return is_wp_error( $link ) ? add_query_arg( $taxonomy, $slugs, home_url( '/' ) ) : $link;
 	}
 
 	/**
