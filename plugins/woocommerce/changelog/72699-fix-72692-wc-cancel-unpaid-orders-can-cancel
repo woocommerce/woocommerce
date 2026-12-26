@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop cancelling orders that get paid while unpaid orders are being cancelled for passing the hold stock time limit.
