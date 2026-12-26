@@ -745,6 +745,75 @@ class WC_REST_Orders_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Removing a line item that belongs to another order is rejected and leaves that order and its product stock untouched.
+	 */
+	public function test_orders_update_rejects_removing_line_item_from_another_order(): void {
+		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 10 );
+		$product->save();
+
+		$other_order = WC_Helper_Order::create_order( 1, $product, array( 'status' => OrderStatus::ON_HOLD ) );
+		$other_items = array_values( $other_order->get_items() );
+		$other_item  = $other_items[0];
+		wc_maybe_adjust_line_item_product_stock( $other_item );
+		$stock_before = wc_get_product( $product->get_id() )->get_stock_quantity();
+
+		$order = WC_Helper_Order::create_order();
+
+		$request = new WP_REST_Request( 'PUT', '/wc/v4/orders/' . $order->get_id() );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'line_items' => array(
+						array(
+							'id'       => $other_item->get_id(),
+							'quantity' => 0,
+						),
+					),
+				)
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertEquals( 400, $response->get_status(), 'Removing an item that belongs to another order should fail.' );
+		$this->assertEquals( 'woocommerce_rest_invalid_item_id', $response->get_data()['code'] );
+		$this->assertArrayHasKey( $other_item->get_id(), wc_get_order( $other_order->get_id() )->get_items(), 'The other order should keep its line item.' );
+		$this->assertEquals( $stock_before, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The other order\'s product should not be restocked.' );
+	}
+
+	/**
+	 * @testdox Removing an order's own line item by sending quantity 0 succeeds.
+	 */
+	public function test_orders_update_removes_own_line_item_with_zero_quantity(): void {
+		$order   = WC_Helper_Order::create_order();
+		$items   = array_values( $order->get_items() );
+		$item_id = $items[0]->get_id();
+
+		$request = new WP_REST_Request( 'PUT', '/wc/v4/orders/' . $order->get_id() );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'line_items' => array(
+						array(
+							'id'       => $item_id,
+							'quantity' => 0,
+						),
+					),
+				)
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertEquals( 200, $response->get_status() );
+		$this->assertArrayNotHasKey( $item_id, wc_get_order( $order->get_id() )->get_items(), 'The line item should be removed from the order.' );
+	}
+
+	/**
 	 * Test edge case: invalid customer ID.
 	 */
 	public function test_invalid_customer_id(): void {

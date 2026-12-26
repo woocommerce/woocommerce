@@ -1701,6 +1701,47 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Removing a line item that belongs to another order via REST API is rejected and leaves that order and its product stock untouched.
+	 */
+	public function test_order_remove_line_item_from_another_order_is_rejected(): void {
+		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 10 );
+		$product->save();
+
+		$other_order = WC_Helper_Order::create_order( 1, $product, array( 'status' => OrderStatus::ON_HOLD ) );
+		$other_items = $other_order->get_items();
+		$other_item  = reset( $other_items );
+		wc_maybe_adjust_line_item_product_stock( $other_item );
+
+		$order = WC_Helper_Order::create_order();
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/orders/' . $order->get_id() );
+		$request->set_body_params(
+			array(
+				'line_items' => array(
+					array(
+						'id'       => $other_item->get_id(),
+						'quantity' => 0,
+					),
+				),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertEquals( 400, $response->get_status(), 'Removing an item that belongs to another order should fail' );
+		$this->assertEquals( 'woocommerce_rest_invalid_item_id', $response->get_data()['code'] );
+
+		$product = wc_get_product( $product->get_id() );
+		$this->assertEquals( 6, $product->get_stock_quantity(), 'The other order\'s product should not be restocked' );
+
+		$other_order = wc_get_order( $other_order->get_id() );
+		$this->assertArrayHasKey( $other_item->get_id(), $other_order->get_items(), 'The other order should keep its line item' );
+	}
+
+	/**
 	 * @testdox The retrieved order data doesn't include Cost of Goods Sold information if the feature is disabled.
 	 */
 	public function test_retrieved_order_does_not_include_cogs_info_if_feature_is_disabled() {

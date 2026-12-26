@@ -182,6 +182,7 @@ class UpdateUtils {
 			if ( $this->item_is_null_or_zero( $line_item_data ) ) {
 				if ( $line_item_data['id'] ) {
 					$this->remove_item_from_order( $order, $line_items_type, (int) $line_item_data['id'] );
+					$processed_item_ids[] = (int) $line_item_data['id'];
 				}
 				continue;
 			}
@@ -311,7 +312,7 @@ class UpdateUtils {
 	 * @throws WC_REST_Exception If item ID is not associated with order.
 	 */
 	protected function remove_item_from_order( WC_Order $order, string $line_items_type, int $item_id ): void {
-		$item = $order->get_item( $item_id );
+		$item = $order->get_item( $item_id, false );
 
 		if ( ! $item ) {
 			throw new WC_REST_Exception(
