@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep product stock unchanged when an order update through the REST API is rejected, instead of returning stock for removed items.
