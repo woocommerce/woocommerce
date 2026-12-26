@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show the "Create your first coupon" screen again when a store has no coupons.
