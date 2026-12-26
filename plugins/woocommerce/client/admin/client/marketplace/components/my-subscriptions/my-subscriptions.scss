@@ -139,6 +139,8 @@
 .woocommerce-marketplace__my-subscriptions__table-wrapper {
 	position: relative;
 	overflow: hidden;
+	// Keeps the pinned actions column below the sticky marketplace header.
+	isolation: isolate;
 }
 
 .woocommerce-marketplace__my-subscriptions__table {
@@ -147,21 +149,40 @@
 	margin-top: $grid-unit-30;
 	color: $gray-900;
 	@include content-width;
+	// Scroll a focused link clear of the pinned actions column.
+	scroll-padding-inline-end: 240px;
+
+	// Long translated headers wrap instead of widening the table.
+	.woocommerce-table__header {
+		white-space: normal;
+	}
 }
 
 .woocommerce-marketplace__my-subscriptions__product {
 	$product-icon-size: 40px;
-	min-width: 400px;
+	min-width: 180px;
 
 	display: flex;
+	// Badges such as "Shared with you" go under the name instead of squeezing it.
+	flex-wrap: wrap;
 	align-items: center;
 
 	&-name {
+		flex: 1 1 0;
+		min-width: 0;
 		margin-left: $grid-unit-15;
 		line-height: 18px;
 		font-weight: 600;
 		color: $gray-900;
 		text-decoration: none;
+	}
+
+	&-statuses {
+		width: 100%;
+
+		&:empty {
+			display: none;
+		}
 	}
 
 	&-icon img {
@@ -258,20 +279,24 @@
 	margin-bottom: 0;
 }
 
-.woocommerce-marketplace__my-subscriptions-version {
-	padding: 6px 12px;
-}
-.woocommerce-marketplace__my-subscriptions__table__header--version > span,
-.woocommerce-marketplace__my-subscriptions__table__header--auto-updates > span {
-	display: inline-block;
-	padding: 0 12px;
-}
+// Line values up with the link buttons in the table columns, which carry their own 6px 12px padding.
+@include break-small {
+	.woocommerce-marketplace__my-subscriptions-version {
+		padding: 6px 12px;
+	}
 
-// Lines up with the link button, which carries its own 6px 12px padding.
-.woocommerce-marketplace__my-subscriptions__auto-updates {
-	.woocommerce-marketplace__my-subscriptions__product-status {
+	.woocommerce-marketplace__my-subscriptions__table__header--version > span,
+	.woocommerce-marketplace__my-subscriptions__table__header--auto-updates > span {
+		display: inline-block;
+		padding: 0 12px;
+	}
+
+	.woocommerce-marketplace__my-subscriptions__auto-updates .woocommerce-marketplace__my-subscriptions__product-status {
 		margin: 6px 12px;
 	}
+}
+
+.woocommerce-marketplace__my-subscriptions__auto-updates {
 
 	// A disabled link button greys out; the saving state is progress, not a dead control.
 	.components-button.is-link:disabled,
@@ -383,6 +408,119 @@
 .woocommerce-marketplace__my-subscriptions__table__header--actions {
 	text-align: right;
 	justify-content: flex-end;
+}
+
+// Pin the actions column to the end of the row so Connect stays in view when the table scrolls sideways.
+@include break-small {
+	// Column labels are for the stacked phone layout; the header row names the columns here.
+	// Scoped to the table to outrank the `> span` alignment rules above.
+	.woocommerce-marketplace__my-subscriptions__table .woocommerce-marketplace__my-subscriptions__cell-label {
+		display: none;
+	}
+
+	.woocommerce-marketplace__my-subscriptions__table__header--actions {
+		position: sticky;
+		inset-inline-end: 0;
+		// Above the table's scroll fade.
+		z-index: 2;
+		--woocommerce-marketplace-actions-background: #{$white};
+		background: var(--woocommerce-marketplace-actions-background);
+
+		// Fades out the columns scrolling under the pinned column.
+		&::before {
+			content: "";
+			position: absolute;
+			inset-block: 0;
+			inset-inline-end: 100%;
+			width: $grid-unit-60;
+			background: linear-gradient(90deg, transparent, var(--woocommerce-marketplace-actions-background));
+			opacity: 0;
+			pointer-events: none;
+		}
+	}
+
+	.woocommerce-marketplace__my-subscriptions__table {
+		.woocommerce-table__header.woocommerce-marketplace__my-subscriptions__table__header--actions,
+		tr:hover .woocommerce-marketplace__my-subscriptions__table__header--actions,
+		tr:focus-within .woocommerce-marketplace__my-subscriptions__table__header--actions {
+			--woocommerce-marketplace-actions-background: #f8f9fa;
+			background: var(--woocommerce-marketplace-actions-background);
+		}
+
+		&.is-scrollable-right .woocommerce-marketplace__my-subscriptions__table__header--actions::before {
+			opacity: 1;
+		}
+	}
+}
+
+// On phones each row stacks into a card: name and actions on top, then one labelled line per detail.
+// 0.02px under break-small's min-width, so no fractional width falls between the two layouts.
+@media (max-width: #{ ($break-small - 0.02) }) {
+	.woocommerce-marketplace__my-subscriptions__table {
+		table,
+		tbody {
+			display: block;
+		}
+
+		// The header row; each detail carries its own label instead.
+		tr:first-child {
+			display: none;
+		}
+
+		tr {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) auto;
+			column-gap: $grid-unit-10;
+			padding: $grid-unit-15 0;
+			border-bottom: 1px solid var(--gutenberg-gray-100, #f0f0f0);
+		}
+
+		td.woocommerce-table__item {
+			display: flex;
+			grid-column: 1 / -1;
+			flex-wrap: wrap;
+			justify-content: flex-end;
+			align-items: center;
+			gap: 0 $grid-unit-10;
+			min-height: $grid-unit-40;
+			padding: 0;
+			border: 0;
+
+			&:empty {
+				display: none;
+			}
+		}
+
+		// No label to take the free space here, so these start at the left edge.
+		td.woocommerce-marketplace__my-subscriptions__table__header--name,
+		td.woocommerce-marketplace__my-subscriptions__table__header--actions {
+			grid-row: 1;
+			grid-column: 1;
+			justify-content: flex-start;
+		}
+
+		td.woocommerce-marketplace__my-subscriptions__table__header--actions {
+			grid-column: 2;
+		}
+
+		.woocommerce-marketplace__my-subscriptions__product {
+			min-width: 0;
+		}
+
+		.woocommerce-marketplace__my-subscriptions__product-name {
+			overflow-wrap: break-word;
+		}
+
+		// The label takes the free space, so the value sits at the end of the line, also when it wraps under the label.
+		.woocommerce-marketplace__my-subscriptions__cell-label {
+			margin-inline-end: auto;
+			color: $gray-700;
+		}
+
+		.components-button.is-link {
+			padding-inline: 0;
+		}
+	}
 }
 
 .woocommerce-marketplace__my-subscriptions__actions {

@@ -90,3 +90,37 @@ describe( 'subscriptionRow', () => {
 		).not.toBeInTheDocument();
 	} );
 } );
+
+describe( 'SubscriptionsTable column labels', () => {
+	it.each( [
+		[
+			'every detail cell',
+			subscription,
+			[
+				'Expires/Renews on',
+				'Subscription',
+				'Version',
+				'Automatic updates',
+			],
+		],
+		[
+			'no empty cell',
+			{ ...subscription, product_key: '' } as Subscription,
+			[ 'Subscription', 'Version', 'Automatic updates' ],
+		],
+	] )( 'labels %s for the stacked phone layout', ( _, item, expected ) => {
+		const { container } = render(
+			<InstalledSubscriptionsTable
+				rows={ [ subscriptionRow( item, 'installed' ) ] }
+				isLoading={ false }
+			/>
+		);
+
+		const labels = container.querySelectorAll(
+			'.woocommerce-marketplace__my-subscriptions__cell-label'
+		);
+		expect( Array.from( labels, ( label ) => label.textContent ) ).toEqual(
+			expected
+		);
+	} );
+} );
