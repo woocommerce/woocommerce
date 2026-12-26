@@ -1427,7 +1427,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$resources = new \ReflectionProperty( ExtensibleAbilitiesRuntime::class, 'resources' );
 		$resources->setAccessible( true );
 
-		$covered = array_merge( array_keys( $this->provide_list_abilities() ), array( 'order', 'order_item', 'shipping_method', 'shipping_zone' ) );
+		// Marketing channels have no ID to key prime entries by, so their ability does not prime them.
+		$covered = array_merge( array_keys( $this->provide_list_abilities() ), array( 'marketing_channel', 'order', 'order_item', 'shipping_method', 'shipping_zone' ) );
 
 		$this->assertEqualsCanonicalizing( array_keys( $resources->getValue() ), $covered, 'Add the new resource to provide_list_abilities().' );
 	}

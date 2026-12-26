@@ -63,6 +63,12 @@ The product term abilities accept categories, tags, brands, shipping classes and
 | `woocommerce/coupon-create` | Creates a coupon. | Write |
 | `woocommerce/coupon-update` | Updates a coupon's details, such as its amount, expiry date, or usage limits. | Write |
 
+## Marketing
+
+| Ability ID | What it does | Effect |
+| --- | --- | --- |
+| `woocommerce/marketing-channels-query` | Lists the marketing channels that active extensions register, with their setup, sync, and error status, and a link to finish setup. | Read |
+
 ## Shipping
 
 | Ability ID | What it does | Effect |
