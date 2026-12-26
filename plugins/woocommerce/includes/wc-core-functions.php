@@ -693,6 +693,7 @@ function get_woocommerce_currency_symbols() {
 			'WST' => 'T',
 			'XAF' => 'CFA',
 			'XCD' => '&#36;',
+			'XNO' => '&#1278;',
 			'XOF' => 'CFA',
 			'XPF' => 'XPF',
 			'YER' => '&#xfdfc;',

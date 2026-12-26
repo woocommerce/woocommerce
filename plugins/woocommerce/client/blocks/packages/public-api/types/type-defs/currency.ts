@@ -205,6 +205,7 @@ export type CurrencyCode =
 	| 'WST'
 	| 'XAF'
 	| 'XCD'
+	| 'XNO'
 	| 'XOF'
 	| 'XPF'
 	| 'YER'

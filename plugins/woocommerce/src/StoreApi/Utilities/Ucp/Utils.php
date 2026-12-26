@@ -224,6 +224,7 @@ class Utils {
 		'WST' => 2,
 		'XAF' => 0,
 		'XCD' => 2,
+		'XNO' => null,
 		'XOF' => 0,
 		'XPF' => 0,
 		'YER' => 2,

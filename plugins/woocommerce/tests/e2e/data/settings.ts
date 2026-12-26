@@ -165,6 +165,7 @@ export const currencies = {
 	WST: 'Samoan t&#x101;l&#x101; (T) — WST',
 	XAF: 'Central African CFA franc (CFA) — XAF',
 	XCD: 'East Caribbean dollar (&#36;) — XCD',
+	XNO: 'Nano (&#1278;) — XNO',
 	XOF: 'West African CFA franc (CFA) — XOF',
 	XPF: 'CFP franc (XPF) — XPF',
 	YER: 'Yemeni rial (&#xfdfc;) — YER',
