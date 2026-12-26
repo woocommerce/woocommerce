@@ -9,6 +9,9 @@ use Automattic\WooCommerce\Internal\AgentReadiness\AgentReadiness;
 use Automattic\WooCommerce\Internal\AgentReadiness\ReportAbility;
 use Automattic\WooCommerce\Internal\AgentReadiness\RunCheckAbility;
 use Automattic\WooCommerce\Internal\AgentReadiness\ScheduledScan;
+use Automattic\WooCommerce\Internal\AgentReadiness\UcpSwitch;
+use Automattic\WooCommerce\Internal\AgentReadiness\UcpSwitchAbility;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils as UcpUtils;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
 
@@ -58,7 +61,7 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 	public function tearDown(): void {
 		global $wp_actions;
 		try {
-			foreach ( array( ReportAbility::NAME, RunCheckAbility::NAME ) as $name ) {
+			foreach ( array( ReportAbility::NAME, RunCheckAbility::NAME, UcpSwitchAbility::NAME ) as $name ) {
 				if ( wp_has_ability( $name ) ) {
 					wp_unregister_ability( $name );
 				}
@@ -80,7 +83,7 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 	 * first, which runs the hooked registration once already.
 	 */
 	private function register(): void {
-		foreach ( array( ReportAbility::NAME, RunCheckAbility::NAME ) as $name ) {
+		foreach ( array( ReportAbility::NAME, RunCheckAbility::NAME, UcpSwitchAbility::NAME ) as $name ) {
 			if ( wp_has_ability( $name ) ) {
 				wp_unregister_ability( $name );
 			}
@@ -102,12 +105,16 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 		$this->assertTrue( $meta['mcp']['public'] );
 		$this->assertTrue( $meta['annotations']['readonly'] );
 		$this->assertFalse( wp_get_ability( RunCheckAbility::NAME )->get_meta()['annotations']['idempotent'] );
+		$switch_annotations = wp_get_ability( UcpSwitchAbility::NAME )->get_meta()['annotations'];
+		$this->assertTrue( $switch_annotations['destructive'], 'Turning AI shopping off overwrites a setting the merchant chose' );
+		$this->assertFalse( $switch_annotations['idempotent'], 'A destructive update stays non-idempotent so the run endpoint keeps POST' );
 	}
 
 	/**
-	 * @testdox Only users who can manage WooCommerce can read the report or run a check.
+	 * @testdox Only users who can manage WooCommerce can read the report, run a check or turn AI shopping on.
 	 */
 	public function test_permission(): void {
+		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
 		$this->assertTrue( wp_get_ability( ReportAbility::NAME )->check_permissions() );
 
@@ -116,6 +123,27 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 		$this->assertInstanceOf( \WP_Error::class, wp_get_ability( ReportAbility::NAME )->execute() );
 		$this->assertFalse( wp_get_ability( RunCheckAbility::NAME )->check_permissions( array() ) );
 		$this->assertInstanceOf( \WP_Error::class, wp_get_ability( RunCheckAbility::NAME )->execute() );
+		$this->assertInstanceOf( \WP_Error::class, wp_get_ability( UcpSwitchAbility::NAME )->execute( array( 'enabled' => true ) ) );
+		$this->assertFalse( UcpUtils::is_enabled() );
+	}
+
+	/**
+	 * @testdox The AI shopping ability turns UCP on and off, and answers with its status.
+	 */
+	public function test_set_ai_shopping(): void {
+		StoreConditionsTest::make_store_ready();
+		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
+		$ability = wp_get_ability( UcpSwitchAbility::NAME );
+
+		$result = $ability->execute( array( 'enabled' => true ) );
+
+		$this->assertTrue( $result['enabled'] );
+		$this->assertSame( UcpSwitch::STATUS_ACTIVE, $result['status'] );
+		$this->assertSame( array(), $result['failing_checks'] );
+		$this->assertTrue( UcpUtils::is_enabled() );
+
+		$this->assertSame( UcpSwitch::STATUS_OFF, $ability->execute( array( 'enabled' => false ) )['status'] );
+		$this->assertFalse( UcpUtils::is_enabled() );
 	}
 
 	/**

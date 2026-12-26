@@ -207,6 +207,7 @@ The scan walks published simple and variable products not set to Hidden in batch
 
 - `woocommerce/get-agent-readiness` and `GET wc/v3/agent-readiness` both return `{ report, scan_pending, scan_stalled }` from `AgentReadiness::get_served_report()`: settings changed since the scan show their current state, and store output checks come from the stored report. The abilities leave out every field that would be null, as Core abilities do: `report` before the first scan, `ok` on a check that couldn't run, `sales_share` and `sales` without sales to compare, and `report_generated_at`.
 - `woocommerce/run-agent-readiness-check` with `product_id` checks that product now (`check_product()`) and returns its failing checks with label and fix, and its status per channel. Without one it queues the background scan, like `POST wc/v3/agent-readiness/scan`, and returns `scan_pending`, `scan_stalled` and `report_generated_at`, so the agent knows when to read the report again, or that it won't change until scheduled actions run.
+- `woocommerce/set-ai-shopping` with `enabled` turns AI shopping on or off through `UcpSwitch::set_enabled()`, like `POST wc/v3/agent-readiness/ucp`, and returns `{ enabled, status, failing_checks }`. It turns on while a required setup check fails, with status `needs_attention` and the failing check ids.
 
 ## AI tools and Sales readiness
 
