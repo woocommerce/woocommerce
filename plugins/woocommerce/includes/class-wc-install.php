@@ -437,7 +437,7 @@ class WC_Install {
 		add_action( 'woocommerce_updated', array( __CLASS__, 'enable_email_improvements_for_existing_merchants' ), 20 );
 		add_action( 'woocommerce_updated', array( __CLASS__, 'clear_update_offers' ) );
 		add_action( 'woocommerce_run_update_callback', array( __CLASS__, 'run_update_callback' ) );
-		add_action( 'woocommerce_update_db_to_current_version', array( __CLASS__, 'update_db_version' ) );
+		add_action( 'woocommerce_update_db_to_current_version', array( __CLASS__, 'update_db_version_from_scheduled_action' ) );
 		add_action( 'admin_init', array( __CLASS__, 'install_actions' ) );
 		add_action( 'woocommerce_page_created', array( __CLASS__, 'page_created' ), 10, 2 );
 		add_filter( 'plugin_action_links_' . WC_PLUGIN_BASENAME, array( __CLASS__, 'plugin_action_links' ) );
@@ -1082,20 +1082,25 @@ class WC_Install {
 		}
 
 		// After the callbacks finish, update the db version to the current WC db version.
-		$wc_db_version = array_key_last( $updates );
+		$wc_db_version = (string) array_key_last( $updates );
 		$wc_db_version = version_compare( WC()->version, $wc_db_version, '>' ) ? WC()->version : $wc_db_version;
 
 		$success = true;
-		if ( version_compare( $current_db_version, $wc_db_version, '<' ) &&
-			! WC()->queue()->get_next( 'woocommerce_update_db_to_current_version' ) ) {
-			$success = WC()->queue()->schedule_single(
-				$scheduled_time + $loop,
-				'woocommerce_update_db_to_current_version',
-				array(
-					'version' => $wc_db_version,
-				),
-				'woocommerce-db-updates'
-			) > 0;
+		if ( version_compare( $current_db_version, $wc_db_version, '<' ) ) {
+			$version_args = array( 'version' => $wc_db_version );
+
+			if ( ! WC()->queue()->get_next( 'woocommerce_update_db_to_current_version', $version_args, 'woocommerce-db-updates' ) ) {
+				$success = WC()->queue()->schedule_single(
+					$scheduled_time + $loop,
+					'woocommerce_update_db_to_current_version',
+					$version_args,
+					'woocommerce-db-updates'
+				) > 0;
+			}
+
+			if ( $success ) {
+				self::cancel_stale_db_version_actions( $wc_db_version );
+			}
 		}
 
 		if ( ! $success ) {
@@ -1113,7 +1118,36 @@ class WC_Install {
 	}
 
 	/**
-	 * Update DB version to current.
+	 * Cancel pending DB version actions whose version differs from the target version.
+	 *
+	 * Called only once an action for the target version is queued, so a failed schedule
+	 * never leaves the update without a final version action.
+	 *
+	 * @param string $target_version The DB version the queued update ends on.
+	 *
+	 * @return void
+	 */
+	private static function cancel_stale_db_version_actions( string $target_version ): void {
+		$pending_actions = WC()->queue()->search(
+			array(
+				'hook'     => 'woocommerce_update_db_to_current_version',
+				'group'    => 'woocommerce-db-updates',
+				'status'   => ActionScheduler_Store::STATUS_PENDING,
+				'per_page' => -1,
+			)
+		);
+
+		foreach ( $pending_actions as $action ) {
+			$action_args = $action->get_args();
+
+			if ( ( $action_args['version'] ?? null ) !== $target_version ) {
+				WC()->queue()->cancel( 'woocommerce_update_db_to_current_version', $action_args, 'woocommerce-db-updates' );
+			}
+		}
+	}
+
+	/**
+	 * Update the stored DB version, or set it to the current version when none is given.
 	 *
 	 * @param string|null $version New WooCommerce DB version or null.
 	 *
@@ -1126,6 +1160,61 @@ class WC_Install {
 		}
 
 		update_option( 'woocommerce_db_version', $version );
+	}
+
+	/**
+	 * Set the DB version from the scheduled `woocommerce_update_db_to_current_version` action.
+	 *
+	 * A version lower than the stored one is ignored: the action can be left from an earlier
+	 * upgrade and run after a later upgrade has finished. The stored version is read from the
+	 * database, and the write only applies if it is still that value, so a concurrent update
+	 * (such as `wp wc update`) is never overwritten with an older version.
+	 *
+	 * @since 11.5.0
+	 * @internal Callback for the scheduled action; not part of the public API.
+	 *
+	 * @param mixed $version The DB version the scheduled update ends on.
+	 *
+	 * @return void
+	 */
+	public static function update_db_version_from_scheduled_action( $version = null ): void {
+		global $wpdb;
+
+		if ( ! is_string( $version ) || '' === $version ) {
+			self::update_db_version( $version );
+			return;
+		}
+
+		$max_attempts = 3;
+		for ( $attempt = 0; $attempt < $max_attempts; $attempt++ ) {
+			$stored_version = $wpdb->get_var(
+				$wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", 'woocommerce_db_version' )
+			);
+
+			if ( ! is_string( $stored_version ) || '' === $stored_version ) {
+				self::update_db_version( $version );
+				return;
+			}
+
+			if ( version_compare( $version, $stored_version, '<=' ) ) {
+				return;
+			}
+
+			$updated = $wpdb->query(
+				$wpdb->prepare(
+					"UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s",
+					$version,
+					'woocommerce_db_version',
+					$stored_version
+				)
+			);
+
+			if ( $updated ) {
+				wp_cache_delete( 'woocommerce_db_version', 'options' );
+				wp_cache_delete( 'alloptions', 'options' );
+				return;
+			}
+		}
 	}
 
 	/**
