@@ -169,6 +169,7 @@ class WC_Product_CSV_Exporter extends WC_CSV_Batch_Exporter {
 			'tag_ids'            => __( 'Tags', 'woocommerce' ),
 			'shipping_class_id'  => __( 'Shipping class', 'woocommerce' ),
 			'images'             => __( 'Images', 'woocommerce' ),
+			'image_alt_text'     => __( 'Image alt text', 'woocommerce' ),
 			'download_limit'     => __( 'Download limit', 'woocommerce' ),
 			'download_expiry'    => __( 'Download expiry days', 'woocommerce' ),
 			'parent_id'          => __( 'Parent', 'woocommerce' ),
@@ -462,6 +463,33 @@ class WC_Product_CSV_Exporter extends WC_CSV_Batch_Exporter {
 		}
 
 		return $this->implode_values( $images );
+	}
+
+	/**
+	 * Get the image alt text value: alt texts in the order of the Images column, separated by |.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Product $product Product being exported.
+	 * @return string
+	 */
+	protected function get_column_value_image_alt_text( $product ) {
+		// Alt text pairs with the Images column on import, so it is left out when that column is missing or rewritten by an extension.
+		if ( ! $this->is_column_exporting( 'images' ) || ! array_key_exists( 'images', $this->get_column_names() ) || has_filter( "woocommerce_product_export_{$this->export_type}_column_images" ) ) {
+			return '';
+		}
+
+		$image_ids = array_merge( array( $product->get_image_id( 'edit' ) ), $product->get_gallery_image_ids( 'edit' ) );
+		$alt_texts = array();
+
+		foreach ( $image_ids as $image_id ) {
+			// Skip the images get_column_value_images() skips, so each alt text keeps its image's position.
+			if ( wp_get_attachment_image_src( $image_id, 'full' ) ) {
+				$alt_texts[] = str_replace( '|', '\\|', (string) get_post_meta( $image_id, '_wp_attachment_image_alt', true ) );
+			}
+		}
+
+		return '' === implode( '', $alt_texts ) ? '' : implode( ' | ', $alt_texts );
 	}
 
 	/**
