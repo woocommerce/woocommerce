@@ -35,6 +35,7 @@ import {
 	resolveCartItemDataEntry,
 } from './utils/item-data';
 import type { ItemData, CartItemDataAttr } from './utils/item-data';
+import { getFocusTargetAfterRemoval } from './utils/focus';
 
 const universalLock =
 	'I acknowledge that using a private store means my plugin will inevitably break on the next store release.';
@@ -898,6 +899,9 @@ const { state: cartItemState } = store(
 			},
 
 			*removeItemFromCart(): Generator< unknown, void > {
+				const { ref } = getElement();
+				// The removed row takes the focused button with it, so keep focus in the drawer.
+				getFocusTargetAfterRemoval( ref )?.focus();
 				yield actions.removeCartItem( cartItemState.cartItem.key );
 			},
 
