@@ -1574,6 +1574,12 @@ class WC_Countries {
 								'hidden'   => true,
 							),
 						),
+						'LT' => array(
+							'state' => array(
+								'required' => false,
+								'hidden'   => true,
+							),
+						),
 						'LV' => array(
 							'state' => array(
 								'label'    => __( 'Municipality', 'woocommerce' ),
