@@ -584,6 +584,88 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Order costs reflect the saved quantity even when an extension saves early or changes it during save.
+	 *
+	 * @testWith ["woocommerce_before_save_order_item", "3"]
+	 *           ["woocommerce_before_order_item_object_save", "5"]
+	 *
+	 * @param string $hook     Extension hook.
+	 * @param string $quantity Submitted quantity.
+	 */
+	public function test_completed_order_cost_after_item_save_hook( string $hook, string $quantity ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_action(
+			$hook,
+			static function ( $item ) use ( $hook, $item_id ) {
+				if ( $item->get_id() !== $item_id ) {
+					return;
+				}
+				if ( 'woocommerce_before_save_order_item' === $hook ) {
+					$item->save();
+				} else {
+					$item->set_quantity( 3 );
+				}
+			}
+		);
+
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'   => OrderInternalStatus::COMPLETED,
+				'order_item_id'  => array( $item_id ),
+				'order_item_qty' => array( $item_id => $quantity ),
+			)
+		);
+		$this->assertSame( 30.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox An extension can convert a formatted item field back to its stored value without repricing the sale.
+	 */
+	public function test_completed_order_cost_with_formatted_item_meta(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$meta_id = wc_add_order_item_meta( $item_id, 'extras', array( 'Mug', 'Box' ) );
+
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_action(
+			'woocommerce_before_save_order_item',
+			static function ( $item ) {
+				$item->update_meta_data( 'extras', explode( ', ', $item->get_meta( 'extras' ) ) );
+			}
+		);
+		// phpcs:disable WordPress.DB.SlowDBQuery -- Order editor fields.
+		$items = array(
+			'order_status'  => OrderInternalStatus::COMPLETED,
+			'order_item_id' => array( $item_id ),
+			'meta_key'      => array( $item_id => array( $meta_id => 'extras' ) ),
+			'meta_value'    => array( $item_id => array( $meta_id => 'Mug, Box' ) ),
+		);
+		// phpcs:enable WordPress.DB.SlowDBQuery
+		wc_save_order_items( $order->get_id(), $items );
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+
+		$items['meta_value'][ $item_id ][ $meta_id ] = 'Mug, Bag';
+		wc_save_order_items( $order->get_id(), $items );
+		$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox Making a completed order editable does not reprice its items, but changing item metadata does.
 	 */
 	public function test_completed_order_update_with_editable_items(): void {

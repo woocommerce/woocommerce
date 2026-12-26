@@ -8,6 +8,7 @@
 
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 use Automattic\WooCommerce\Internal\Orders\OrderNoteGroup;
 use Automattic\WooCommerce\Internal\Utilities\OrderItemMetaUtil;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
@@ -374,6 +375,11 @@ function wc_save_order_items( $order_id, $items ) {
 				continue;
 			}
 
+			if ( $preserve_cogs ) {
+				$meta_keys   = (array) ( $items['meta_key'][ $item_id ] ?? array() );
+				$cost_inputs = OrderItemCostInputs::capture( $item, $meta_keys );
+			}
+
 			$item->set_props(
 				array(
 					'name'      => $item_data['order_item_name'],
@@ -394,7 +400,6 @@ function wc_save_order_items( $order_id, $items ) {
 
 			if ( isset( $items['meta_key'][ $item_id ], $items['meta_value'][ $item_id ] ) ) {
 				$reserved_meta_keys = OrderItemMetaUtil::get_reserved_keys( $item );
-				$stored_meta        = $preserve_cogs ? array_column( $item->get_meta_data(), null, 'id' ) : array();
 
 				foreach ( $items['meta_key'][ $item_id ] as $meta_id => $meta_key ) {
 					$meta_key   = substr( wp_unslash( $meta_key ), 0, 255 );
@@ -414,13 +419,8 @@ function wc_save_order_items( $order_id, $items ) {
 						$preserve_cogs = false;
 						$item->add_meta_data( $meta_key, $meta_value, false );
 					} else {
-						// Extensions can base costs on metadata. Browsers submit CRLF even for unchanged textareas.
-						if ( $preserve_cogs ) {
-							$meta          = $stored_meta[ $meta_id ] ?? null;
-							$line_endings  = array( "\r\n", "\r" );
-							$preserve_cogs = $meta && $meta->key === $meta_key
-								&& is_scalar( $meta->value ) && is_scalar( $meta_value )
-								&& str_replace( $line_endings, "\n", (string) $meta->value ) === str_replace( $line_endings, "\n", (string) $meta_value );
+						if ( $preserve_cogs && ! isset( $cost_inputs['meta'][ $meta_id ] ) ) {
+							$preserve_cogs = false;
 						}
 						$item->update_meta_data( $meta_key, $meta_value, $meta_id );
 					}
@@ -432,12 +432,12 @@ function wc_save_order_items( $order_id, $items ) {
 			do_action( 'woocommerce_before_save_order_item', $item );
 			/* phpcs: enable */
 
-			if ( $preserve_cogs ) {
-				$changes       = $item->get_changes();
-				$preserve_cogs = ! isset( $changes['quantity'] ) && ! isset( $changes['product_id'] ) && ! isset( $changes['variation_id'] );
-			}
-
 			$item->save();
+
+			// Extensions can save early (clearing pending changes) or transform fields during save.
+			if ( $preserve_cogs ) {
+				$preserve_cogs = OrderItemCostInputs::capture( $item, $meta_keys ) === $cost_inputs;
+			}
 
 			if ( in_array( $order->get_status(), array( OrderStatus::PROCESSING, OrderStatus::COMPLETED, OrderStatus::ON_HOLD ), true ) ) {
 				$changed_stock = wc_maybe_adjust_line_item_product_stock( $item );
