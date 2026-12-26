@@ -28,6 +28,7 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 	 */
 	private const EXCEPTIONS = array(
 		'woocommerce/coupon-delete'               => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/customer-delete'             => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/order-delete'                => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/product-attribute-delete'    => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/product-delete'              => 'Returns what it deleted, which is no longer stored.',

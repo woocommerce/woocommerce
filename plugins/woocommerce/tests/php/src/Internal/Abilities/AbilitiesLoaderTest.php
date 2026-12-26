@@ -69,6 +69,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/payment-gateways-query',
 		'woocommerce/customers-query',
 		'woocommerce/customer-update',
+		'woocommerce/customer-delete',
 		'woocommerce/product-review-update',
 		'woocommerce/product-review-reply',
 		'woocommerce/product-reviews-query',
@@ -434,6 +435,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'woocommerce/customer-update'             => array(
 				'readonly'    => false,
 				'idempotent'  => false,
+				'destructive' => true,
+			),
+			'woocommerce/customer-delete'             => array(
+				'readonly'    => false,
+				'idempotent'  => true,
 				'destructive' => true,
 			),
 			'woocommerce/product-review-update'       => array(
@@ -1424,6 +1430,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'id'         => 1,
 					'first_name' => 'Denied',
 				),
+			),
+			'customer-delete'             => array(
+				'woocommerce/customer-delete',
+				array( 'id' => 1 ),
 			),
 			'get-agent-readiness'         => array(
 				'woocommerce/get-agent-readiness',
