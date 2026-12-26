@@ -202,4 +202,29 @@ class URLTest extends WC_Unit_Test_Case {
 			),
 		);
 	}
+
+	/**
+	 * @testdox A URL without a path is resolved without raising a deprecation.
+	 */
+	public function test_url_without_path_raises_no_deprecation(): void {
+		$deprecations = array();
+		// The test bootstrap hides deprecations, and PHP 8.1 deprecates passing null to string functions.
+		set_error_handler( // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler
+			static function ( int $severity, string $message ) use ( &$deprecations ): bool {
+				unset( $severity ); // Avoid parameter not used PHPCS errors.
+				$deprecations[] = $message;
+				return true;
+			},
+			E_DEPRECATED
+		);
+
+		try {
+			$url = ( new URL( 'https://example.com' ) )->get_url();
+		} finally {
+			restore_error_handler();
+		}
+
+		$this->assertSame( 'https://example.com/', $url );
+		$this->assertSame( array(), $deprecations );
+	}
 }
