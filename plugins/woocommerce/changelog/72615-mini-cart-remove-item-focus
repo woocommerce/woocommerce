@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Mini-Cart block: keep keyboard focus inside the drawer when a product is removed, so Escape still closes it.
+Mini-Cart: keep focus in the drawer after removing a product, announce the removal, and let Escape always close it.

@@ -56,6 +56,7 @@ const {
 	increaseQuantityLabel,
 	quantityDescriptionLabel,
 	removeFromCartLabel,
+	removedFromCartText,
 } = getConfig( 'woocommerce/mini-cart-products-table-block' );
 const { itemsInCartTextTemplate } = getConfig(
 	'woocommerce/mini-cart-title-items-counter-block'
@@ -901,7 +902,20 @@ const { state: cartItemState } = store(
 			*removeItemFromCart(): Generator< unknown, void > {
 				const { ref } = getElement();
 				// The removed row takes the focused button with it, so keep focus in the drawer.
-				getFocusTargetAfterRemoval( ref )?.focus();
+				getFocusTargetAfterRemoval( ref )?.focus( {
+					preventScroll: true,
+				} );
+				if ( removedFromCartText ) {
+					const text = removedFromCartText.replace(
+						'%s',
+						cartItemState.cartItemName
+					);
+					import( '@wordpress/a11y' )
+						.then( ( { speak } ) => speak( text, 'polite' ) )
+						.catch( () => {
+							// A failed a11y chunk load only skips the announcement.
+						} );
+				}
 				yield actions.removeCartItem( cartItemState.cartItem.key );
 			},
 
