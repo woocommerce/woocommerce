@@ -39,12 +39,19 @@ jest.mock( '@wordpress/blocks', () => ( {
 	createBlock: ( name: string, attributes?: Record< string, unknown > ) =>
 		mockCreateBlock( name, attributes ),
 	getBlockTypes: () => mockBlockTypes,
+	getBlockType: ( name: string ) =>
+		mockBlockTypes.find( ( blockType ) => blockType.name === name ),
 } ) );
 
 jest.mock( '@wordpress/data', () => ( {
 	select: () => ( {
 		getBlock: () => mockParentBlock,
 	} ),
+	useSelect: (
+		mapSelect: (
+			select: () => { getBlock: () => MockBlock | null }
+		) => unknown
+	) => mapSelect( () => ( { getBlock: () => mockParentBlock } ) ),
 	useDispatch: () => ( {
 		insertBlock: mockInsertBlock,
 		replaceBlock: mockReplaceBlock,
@@ -53,30 +60,6 @@ jest.mock( '@wordpress/data', () => ( {
 		insertBlock: mockInsertBlock,
 		replaceBlock: mockReplaceBlock,
 	} ),
-} ) );
-
-jest.mock( '@woocommerce/utils', () => ( {
-	getInnerBlockByName: ( block: MockBlock | null, name: string ) => {
-		if ( ! block ) {
-			return null;
-		}
-
-		for ( const innerBlock of block.innerBlocks ) {
-			if ( innerBlock.name === name ) {
-				return innerBlock;
-			}
-
-			const nestedBlock = jest
-				.requireMock( '@woocommerce/utils' )
-				.getInnerBlockByName( innerBlock, name );
-
-			if ( nestedBlock ) {
-				return nestedBlock;
-			}
-		}
-
-		return null;
-	},
 } ) );
 
 jest.mock( '@wordpress/components', () => {
@@ -170,12 +153,10 @@ describe( 'DisplayStyleSwitcher', () => {
 		render(
 			<DisplayStyleSwitcher
 				clientId="parent-client-id"
-				currentStyle="test/slider"
 				contextKey={ [
 					'woocommerce/rangeInput',
 					'woocommerce/selectableItems',
 				] }
-				onChange={ jest.fn() }
 			/>
 		);
 
@@ -210,13 +191,7 @@ describe( 'DisplayStyleSwitcher', () => {
 			} ),
 		];
 
-		render(
-			<DisplayStyleSwitcher
-				clientId="parent-client-id"
-				currentStyle="woocommerce/product-filter-chips"
-				onChange={ jest.fn() }
-			/>
-		);
+		render( <DisplayStyleSwitcher clientId="parent-client-id" /> );
 
 		expect( screen.getByRole( 'button', { name: 'Chips' } ) ).toBeVisible();
 		expect(
@@ -254,13 +229,7 @@ describe( 'DisplayStyleSwitcher', () => {
 			],
 		};
 
-		render(
-			<DisplayStyleSwitcher
-				clientId="parent-client-id"
-				currentStyle="woocommerce/missing-style"
-				onChange={ jest.fn() }
-			/>
-		);
+		render( <DisplayStyleSwitcher clientId="parent-client-id" /> );
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'List' } ) );
 
@@ -296,11 +265,7 @@ describe( 'DisplayStyleSwitcher', () => {
 		};
 
 		const { rerender } = render(
-			<DisplayStyleSwitcher
-				clientId="parent-client-id"
-				currentStyle="woocommerce/missing-style"
-				onChange={ jest.fn() }
-			/>
+			<DisplayStyleSwitcher clientId="parent-client-id" />
 		);
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'List' } ) );
@@ -320,13 +285,7 @@ describe( 'DisplayStyleSwitcher', () => {
 		mockCreateBlock.mockClear();
 		mockReplaceBlock.mockClear();
 
-		rerender(
-			<DisplayStyleSwitcher
-				clientId="parent-client-id"
-				currentStyle="woocommerce/product-filter-checkbox-list"
-				onChange={ jest.fn() }
-			/>
-		);
+		rerender( <DisplayStyleSwitcher clientId="parent-client-id" /> );
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Chips' } ) );
 
@@ -361,12 +320,10 @@ describe( 'DisplayStyleSwitcher', () => {
 		render(
 			<DisplayStyleSwitcher
 				clientId="parent-client-id"
-				currentStyle="woocommerce/product-filter-chips"
 				getFallbackDisplayStyleInsertionPoint={ () => ( {
 					rootClientId: 'group-client-id',
 					index: 0,
 				} ) }
-				onChange={ jest.fn() }
 			/>
 		);
 

@@ -74,10 +74,6 @@
 			"type": "string",
 			"default": "or"
 		},
-		"displayStyle": {
-			"type": "string",
-			"default": "woocommerce/product-filter-checkbox-list"
-		},
 		"selectType": {
 			"type": "string",
 			"default": "multiple"

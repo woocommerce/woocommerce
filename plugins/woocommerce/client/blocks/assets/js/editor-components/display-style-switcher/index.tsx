@@ -3,12 +3,12 @@
  */
 import {
 	createBlock,
+	getBlockType,
 	getBlockTypes,
 	type BlockInstance,
 } from '@wordpress/blocks';
 import { useState } from '@wordpress/element';
-import { dispatch, select, useDispatch } from '@wordpress/data';
-import { getInnerBlockByName } from '@woocommerce/utils';
+import { dispatch, select, useDispatch, useSelect } from '@wordpress/data';
 import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalToggleGroupControl as ToggleGroupControl,
@@ -46,17 +46,9 @@ type DisplayStyleBlockType = ReturnType< typeof getBlockTypes >[ number ] & {
 
 type DisplayStyleSwitcherProps = {
 	clientId: string;
-	currentStyle: string;
-	onChange: ( value: string ) => void;
 	contextKey?: string | readonly string[];
 	getFallbackDisplayStyleInsertionPoint?: GetFallbackDisplayStyleInsertionPoint;
 };
-
-function isBlockInstance(
-	block: BlockInstance | null
-): block is BlockInstance {
-	return Boolean( block );
-}
 
 function getBlockTypeList(
 	value: readonly string[] | string | undefined
@@ -111,17 +103,38 @@ function getDisplayStyleOptions(
 		.sort( ( a, b ) => getContextIndex( a ) - getContextIndex( b ) );
 }
 
+/**
+ * Find the first style block inside the parent, looking inside Groups too. It
+ * skips other filters, found by the `filterParams` context they read, because
+ * their style blocks belong to them.
+ */
 function getCurrentDisplayStyleBlock(
 	parentBlock: BlockInstance,
 	displayStyleOptions: DisplayStyleBlockType[]
 ): BlockInstance | null {
-	return (
-		displayStyleOptions
-			.map( ( blockType ) =>
-				getInnerBlockByName( parentBlock, blockType.name )
-			)
-			.find( isBlockInstance ) ?? null
-	);
+	const names = displayStyleOptions.map( ( blockType ) => blockType.name );
+	const find = ( blocks: BlockInstance[] ): BlockInstance | null => {
+		for ( const block of blocks ) {
+			if ( names.includes( block.name ) ) {
+				return block;
+			}
+			const blockType = getBlockType( block.name ) as
+				DisplayStyleBlockType | undefined;
+			if (
+				getBlockTypeList( blockType?.usesContext ).includes(
+					'filterParams'
+				)
+			) {
+				continue;
+			}
+			const found = find( block.innerBlocks );
+			if ( found ) {
+				return found;
+			}
+		}
+		return null;
+	};
+	return find( parentBlock.innerBlocks );
 }
 
 function getDisplayStyleInsertionPoint(
@@ -136,10 +149,33 @@ function getDisplayStyleInsertionPoint(
 	);
 }
 
+/**
+ * Get the name of the style block inside the given block, from the blocks that
+ * read the given context. It follows the inner blocks, so it stays right when
+ * a style block is added from the inserter instead of the switcher.
+ */
+export function useCurrentDisplayStyle(
+	clientId: string,
+	contextKey: string | readonly string[] = SELECTABLE_ITEMS_CONTEXT
+): string | undefined {
+	return useSelect(
+		( selectStore ) => {
+			const parentBlock =
+				selectStore( 'core/block-editor' ).getBlock( clientId );
+			if ( ! parentBlock ) {
+				return undefined;
+			}
+			return getCurrentDisplayStyleBlock(
+				parentBlock,
+				getDisplayStyleOptions( parentBlock.name, contextKey )
+			)?.name;
+		},
+		[ clientId, contextKey ]
+	);
+}
+
 export const DisplayStyleSwitcher = ( {
 	clientId,
-	currentStyle,
-	onChange,
 	contextKey = SELECTABLE_ITEMS_CONTEXT,
 	getFallbackDisplayStyleInsertionPoint,
 }: DisplayStyleSwitcherProps ) => {
@@ -149,6 +185,7 @@ export const DisplayStyleSwitcher = ( {
 		parentBlockName,
 		contextKey
 	);
+	const currentStyle = useCurrentDisplayStyle( clientId, contextKey );
 
 	const { insertBlock, replaceBlock } = useDispatch( 'core/block-editor' );
 
@@ -161,7 +198,7 @@ export const DisplayStyleSwitcher = ( {
 
 	return (
 		<ToggleGroupControl
-			value={ currentStyle }
+			value={ currentStyle ?? '' }
 			isBlock
 			__nextHasNoMarginBottom
 			__next40pxDefaultSize
@@ -216,7 +253,6 @@ export const DisplayStyleSwitcher = ( {
 						false
 					);
 				}
-				onChange( value );
 			} }
 			style={ { width: '100%' } }
 		>

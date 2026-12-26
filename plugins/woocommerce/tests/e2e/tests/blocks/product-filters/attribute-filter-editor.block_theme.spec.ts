@@ -100,7 +100,6 @@ test.describe( `${ blockData.name }`, () => {
 							name: 'woocommerce/product-filter-attribute',
 							attributes: {
 								attributeId: colorAttributeId,
-								displayStyle: 'woocommerce/dropdown',
 							},
 							innerBlocks: [ { name: 'woocommerce/dropdown' } ],
 						},

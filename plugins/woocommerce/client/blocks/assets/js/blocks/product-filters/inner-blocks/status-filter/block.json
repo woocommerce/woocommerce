@@ -58,10 +58,6 @@
 			"type": "boolean",
 			"default": false
 		},
-		"displayStyle": {
-			"type": "string",
-			"default": "woocommerce/product-filter-checkbox-list"
-		},
 		"hideEmpty": {
 			"type": "boolean",
 			"default": true

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Product Filters now take their display style from the block inside them, so the Price filter always shows its ranges.

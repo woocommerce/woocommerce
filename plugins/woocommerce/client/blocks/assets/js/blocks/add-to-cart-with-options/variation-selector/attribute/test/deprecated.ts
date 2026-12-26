@@ -119,9 +119,8 @@ describe( 'Variation Selector Attribute block deprecation', () => {
 	} );
 
 	describe( 'migrate', () => {
-		it( 'replaces a legacy dropdown options block and sets displayStyle to dropdown', () => {
+		it( 'replaces a legacy dropdown options block with a Dropdown', () => {
 			const attributes = {
-				displayStyle: INNER_CHIPS,
 				autoselect: true,
 				disabledAttributesAction: 'hide' as const,
 				customAttribute: 'preserved',
@@ -140,7 +139,6 @@ describe( 'Variation Selector Attribute block deprecation', () => {
 
 			expect( migratedAttributes ).toEqual( {
 				...attributes,
-				displayStyle: INNER_DROPDOWN,
 				autoselect: metadata.attributes.autoselect.default,
 				disabledAttributesAction:
 					metadata.attributes.disabledAttributesAction.default,
@@ -152,22 +150,15 @@ describe( 'Variation Selector Attribute block deprecation', () => {
 			expect( migratedInnerBlocks[ 1 ].name ).toBe( INNER_DROPDOWN );
 		} );
 
-		it( 'replaces a legacy chips options block and sets displayStyle to chips', () => {
-			const attributes = {
-				displayStyle: INNER_DROPDOWN,
-			};
+		it( 'replaces a legacy chips options block with Chips', () => {
 			const innerBlocks = [
 				createLegacyMissingBlock(
 					'<!-- wp:woocommerce/add-to-cart-with-options-variation-selector-attribute-options {"optionStyle":"pills"} /-->'
 				),
 			];
 
-			const [ migratedAttributes, migratedInnerBlocks ] = runMigrate(
-				attributes,
-				innerBlocks
-			);
+			const [ , migratedInnerBlocks ] = runMigrate( {}, innerBlocks );
 
-			expect( migratedAttributes.displayStyle ).toBe( INNER_CHIPS );
 			expect( migratedInnerBlocks ).toHaveLength( 1 );
 			expect( migratedInnerBlocks[ 0 ].name ).toBe( INNER_CHIPS );
 		} );
@@ -175,12 +166,8 @@ describe( 'Variation Selector Attribute block deprecation', () => {
 		it( 'defaults to chips when legacy block content does not indicate dropdown', () => {
 			const innerBlocks = [ createLegacyMissingBlock() ];
 
-			const [ migratedAttributes, migratedInnerBlocks ] = runMigrate(
-				{},
-				innerBlocks
-			);
+			const [ , migratedInnerBlocks ] = runMigrate( {}, innerBlocks );
 
-			expect( migratedAttributes.displayStyle ).toBe( INNER_CHIPS );
 			expect( migratedInnerBlocks[ 0 ].name ).toBe( INNER_CHIPS );
 		} );
 
@@ -207,12 +194,8 @@ describe( 'Variation Selector Attribute block deprecation', () => {
 				] ),
 			];
 
-			const [ migratedAttributes, migratedInnerBlocks ] = runMigrate(
-				{},
-				innerBlocks
-			);
+			const [ , migratedInnerBlocks ] = runMigrate( {}, innerBlocks );
 
-			expect( migratedAttributes.displayStyle ).toBe( INNER_DROPDOWN );
 			expect( migratedInnerBlocks ).toHaveLength( 1 );
 			expect( migratedInnerBlocks[ 0 ].name ).toBe( 'core/group' );
 			expect( migratedInnerBlocks[ 0 ].innerBlocks ).toHaveLength( 2 );
