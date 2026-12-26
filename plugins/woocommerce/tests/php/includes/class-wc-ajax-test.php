@@ -149,6 +149,77 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Rebuilding costs uses the sale's unit cost for standard refunds and keeps custom refund costs.
+	 *
+	 * @testWith ["add", null, 52]
+	 *           ["delete", null, 40]
+	 *           ["add", 0, 62]
+	 *           ["delete", -3, 47]
+	 *
+	 * @param string     $action      Order editor action.
+	 * @param float|null $custom_cost An extension's cost for the remaining refund, or null for Core.
+	 * @param float      $expected    Expected cost of the order.
+	 */
+	public function test_editor_uses_recorded_costs_for_remaining_refund( string $action, ?float $custom_cost, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $value, $item ) use ( $custom_cost ) {
+				return null !== $custom_cost && $item->get_meta( '_refunded_item_id' ) ? $custom_cost : $value;
+			},
+			10,
+			2
+		);
+		$args = array(
+			'order_id'   => $order->get_id(),
+			'amount'     => 10,
+			'line_items' => array(
+				$item_id => array(
+					'qty'          => 1,
+					'refund_total' => 10,
+				),
+			),
+		);
+		$this->assertInstanceOf( WC_Order_Refund::class, wc_create_refund( $args ) );
+		$product->set_cogs_value( 10 );
+		$product->save();
+		$order = new WC_Order( $order->get_id() );
+		$order->calculate_totals();
+		$refund = 'delete' === $action ? wc_create_refund( $args ) : null;
+		$product->set_cogs_value( 12 );
+		$product->save();
+
+		if ( null === $custom_cost ) {
+			add_filter( 'woocommerce_order_get_items', 'array_values' );
+		}
+		if ( 'delete' === $action ) {
+			$this->assertInstanceOf( WC_Order_Refund::class, $refund );
+			$_POST['security']  = wp_create_nonce( 'order-item' );
+			$_POST['refund_id'] = $refund->get_id();
+			$this->do_ajax( 'woocommerce_delete_refund' );
+		} else {
+			$this->add_items_to_order(
+				$order->get_id(),
+				array(
+					array(
+						'id'  => $product->get_id(),
+						'qty' => 1,
+					),
+				)
+			);
+		}
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( 50.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+	}
+
+	/**
 	 * @testdox Refund errors expose the retained refund and warn that the gateway already returned the payment.
 	 */
 	public function test_refund_line_items_preserves_post_payment_error(): void {

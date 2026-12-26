@@ -2724,26 +2724,54 @@ class WC_Order extends WC_Abstract_Order {
 		$value = parent::calculate_cogs_total_value_core();
 
 		$refunds = $this->get_refunds();
-		$items   = null !== $this->preserved_cost_inputs && $refunds ? $this->get_items() : array();
+		$items   = array();
+		if ( null !== $this->preserved_cost_inputs && $refunds ) {
+			foreach ( $this->get_items() as $item ) {
+				$items[ $item->get_id() ] = $item;
+			}
+		}
 		foreach ( $refunds as $refund ) {
-			$refund_items = $refund->get_items();
-			foreach ( $refund_items as $refund_item ) {
-				if ( $refund_item->has_cogs() ) {
-					if ( null === $this->preserved_cost_inputs ) {
-						$refund_item->calculate_cogs_value();
-					} else {
-						// Recalculating the sale can change its unit cost without updating older refund lines.
-						$line = $items[ $refund_item->get_meta( '_refunded_item_id', true, 'edit' ) ] ?? null;
-						if ( $line && $line->get_quantity() > 0 ) {
-							$value -= abs( $line->get_cogs_value() / $line->get_quantity() * $refund_item->get_quantity() );
-							continue;
-						}
-					}
+			foreach ( $refund->get_items() as $refund_item ) {
+				if ( ! $refund_item->has_cogs() ) {
+					continue;
+				}
+				if ( null === $this->preserved_cost_inputs ) {
+					$refund_item->calculate_cogs_value();
 					$value -= abs( $refund_item->get_cogs_value() );
+				} else {
+					$line_id = absint( $refund_item->get_meta( '_refunded_item_id', true, 'edit' ) );
+					$value  -= abs( $this->get_recorded_refund_cost( $refund_item, $items[ $line_id ] ?? null ) );
 				}
 			}
 		}
 
 		return $value;
+	}
+
+	/**
+	 * A later recalculation can change the sale's unit cost without updating older refunds.
+	 * Use that unit cost for standard refunds and keep the saved cost for custom calculations.
+	 *
+	 * @param WC_Order_Item      $refund_item Refunded item.
+	 * @param WC_Order_Item|null $line        Original sale line, if still available.
+	 */
+	private function get_recorded_refund_cost( WC_Order_Item $refund_item, ?WC_Order_Item $line ): float {
+		if ( ! $line || $line->get_quantity() <= 0 || WC_Order_Item_Product::class !== get_class( $refund_item ) ) {
+			return $refund_item->get_cogs_value();
+		}
+
+		$cost = $line->get_cogs_value() / $line->get_quantity() * $refund_item->get_quantity();
+
+		/**
+		 * Detect whether an extension overrides the standard refund cost. Keep its saved result if so.
+		 *
+		 * @since 9.5.0
+		 * @since 11.5.0 Also used with the recorded sale cost when rebuilding a completed order.
+		 *
+		 * @param float         $cost        Refund quantity times the recorded unit cost.
+		 * @param WC_Order_Item $refund_item Refunded item.
+		 */
+		$filtered = apply_filters( 'woocommerce_calculated_order_item_cogs_value', $cost, $refund_item );
+		return is_numeric( $filtered ) && (float) $filtered === $cost ? $cost : $refund_item->get_cogs_value();
 	}
 }

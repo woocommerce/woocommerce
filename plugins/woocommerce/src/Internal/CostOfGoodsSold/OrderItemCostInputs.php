@@ -24,8 +24,11 @@ final class OrderItemCostInputs {
 	 */
 	public static function capture_products( WC_Abstract_Order $order ): array {
 		$products = array();
-		foreach ( $order->get_items() as $id => $item ) {
-			$products[ $id ] = self::capture( $item, array() );
+		foreach ( $order->get_items() as $key => $item ) {
+			$id = $item->get_id();
+
+			// Filters can renumber the collection. Only unsaved items need a temporary key.
+			$products[ $id ? $id : 'new-' . $key ] = self::capture( $item, array() );
 		}
 		return $products;
 	}
