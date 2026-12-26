@@ -203,6 +203,12 @@ class LookupDataStore {
 			$action = self::ACTION_DELETE;
 		}
 
+		// The rows of a variable product's variations store the variation's stock status, which can be inherited
+		// from the parent, so a stock change in the parent requires regenerating all the rows.
+		if ( self::ACTION_UPDATE_STOCK === $action && $product && $this->is_variable_product( $product ) ) {
+			$action = self::ACTION_INSERT;
+		}
+
 		switch ( $action ) {
 			case self::ACTION_INSERT:
 				$this->delete_data_for( $product_id );
