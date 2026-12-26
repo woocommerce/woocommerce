@@ -597,8 +597,9 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$order   = new WC_Order();
 		$order->set_status( OrderStatus::COMPLETED );
 		$order->save();
-		$item_id = $order->add_product( $product, 5 );
-		$order->add_product( $product, 1 );
+		$item_id   = $order->add_product( $product, 5 );
+		$unchanged = $order->add_product( $product, 1 );
+		wc_add_order_item_meta( $unchanged, '_custom_data', (object) array( 'label' => 'gift' ) );
 		$order->calculate_totals();
 
 		$product->set_cogs_value( 10 );

@@ -1306,6 +1306,10 @@ class WC_AJAX {
 				parse_str( $items, $save_items );
 				wc_get_container()->get( ItemQuantityLimits::class )->validate_posted_item_quantities( $order, $save_items );
 				wc_save_order_items( $order->get_id(), $save_items, true );
+				$order = wc_get_order( $order_id );
+				if ( ! $order instanceof WC_Order ) {
+					throw new Exception( __( 'Invalid order', 'woocommerce' ) );
+				}
 			}
 
 			// Add items to order.
@@ -1347,14 +1351,16 @@ class WC_AJAX {
 					// The message is shown in a JS alert, not rendered as HTML.
 					throw new Exception( wp_strip_all_tags( html_entity_decode( $message, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401 ) ) );
 				}
-				$item_id                 = $order->add_product(
-					$product,
-					$qty,
-					array(
-						'order'        => $order,
-						'tax_location' => $tax_location,
-					)
+				$args = array(
+					'order'        => $order,
+					'tax_location' => $tax_location,
 				);
+				if ( null !== $original_costs ) {
+					// add_product() persists the line before callbacks run. Keep its original unit cost
+					// if a later callback interrupts the full item cost calculation.
+					$args['cogs_value'] = $product->get_cogs_total_value() * $qty;
+				}
+				$item_id                 = $order->add_product( $product, $qty, $args );
 				$item                    = apply_filters( 'woocommerce_ajax_order_item', $order->get_item( $item_id ), $item_id, $order, $product );
 				$added_items[ $item_id ] = $item;
 				$order_notes[ $item_id ] = $product->get_formatted_name();

@@ -13,6 +13,7 @@ use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Automattic\WooCommerce\StoreApi\Utilities\LocalPickupUtils;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 use Automattic\WooCommerce\Internal\Orders\OrderNoteGroup;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -2723,8 +2724,10 @@ class WC_Order extends WC_Abstract_Order {
 	protected function calculate_cogs_total_value_core(): float {
 		$value = parent::calculate_cogs_total_value_core();
 
-		$refunds = $this->get_refunds();
-		$items   = array();
+		$refunds    = $this->get_refunds();
+		$items      = array();
+		$deductions = array();
+		$recorded   = $this->preserved_cost_inputs['refunds'] ?? array();
 		if ( null !== $this->preserved_cost_inputs && $refunds ) {
 			foreach ( $this->get_items() as $item ) {
 				$items[ $item->get_id() ] = $item;
@@ -2739,32 +2742,15 @@ class WC_Order extends WC_Abstract_Order {
 					$refund_item->calculate_cogs_value();
 					$value -= abs( $refund_item->get_cogs_value() );
 				} else {
-					$line_id = absint( $refund_item->get_meta( '_refunded_item_id', true, 'edit' ) );
-					$value  -= abs( $this->get_recorded_refund_cost( $refund_item, $items[ $line_id ] ?? null ) );
+					$id                = $refund_item->get_id();
+					$deductions[ $id ] = $recorded['custom'][ $id ] ?? OrderItemCostInputs::refund_cost( $refund_item, $items );
 				}
 			}
 		}
 
-		return $value;
-	}
-
-	/**
-	 * A later recalculation can change the sale's unit cost without updating older refunds.
-	 * Use that unit cost for standard refunds and keep the saved cost for custom calculations.
-	 *
-	 * @param WC_Order_Item      $refund_item Refunded item.
-	 * @param WC_Order_Item|null $line        Original sale line, if still available.
-	 */
-	private function get_recorded_refund_cost( WC_Order_Item $refund_item, ?WC_Order_Item $line ): float {
-		$saved = $refund_item->get_cogs_value();
-		if ( ! empty( $this->preserved_cost_inputs['keep_refund_costs'] ) || ! $line
-			|| WC_Order_Item_Product::class !== get_class( $refund_item ) || WC_Order_Item_Product::class !== get_class( $line )
-			|| $line->get_quantity( 'edit' ) <= 0
-			|| $line->get_product_id( 'edit' ) !== $refund_item->get_product_id( 'edit' )
-			|| $line->get_variation_id( 'edit' ) !== $refund_item->get_variation_id( 'edit' ) ) {
-			return $saved;
+		if ( isset( $recorded['ids'] ) && count( $deductions ) === count( $recorded['ids'] ) && ! array_diff( $recorded['ids'], array_keys( $deductions ) ) ) {
+			return $value - $recorded['deduction'];
 		}
-
-		return $line->get_cogs_value( 'edit' ) / $line->get_quantity( 'edit' ) * $refund_item->get_quantity( 'edit' );
+		return $value - array_sum( $deductions );
 	}
 }
