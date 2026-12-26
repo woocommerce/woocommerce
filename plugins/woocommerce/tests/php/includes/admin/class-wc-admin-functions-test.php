@@ -584,6 +584,40 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox An extension can reprice one line on Update without repricing the other lines.
+	 */
+	public function test_completed_order_with_recalculated_line_cost(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$order->add_product( $product, 1 );
+		$order->calculate_totals();
+
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_action(
+			'woocommerce_before_save_order_item',
+			static function ( $item ) use ( $item_id ) {
+				if ( $item->get_id() === $item_id ) {
+					$item->calculate_cogs_value();
+				}
+			}
+		);
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'  => OrderInternalStatus::COMPLETED,
+				'order_item_id' => array_keys( $order->get_items() ),
+			)
+		);
+		$this->assertSame( 50.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( 58.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox Order costs reflect the saved quantity even when an extension saves early or changes it during save.
 	 *
 	 * @testWith ["woocommerce_before_save_order_item", "3"]

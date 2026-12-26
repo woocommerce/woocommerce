@@ -3662,7 +3662,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			foreach ( $order_items as $item ) {
 				if ( $item->has_cogs() ) {
 					if ( null === $this->preserved_cost_inputs || ! $item instanceof WC_Order_Item_Product
-						|| OrderItemCostInputs::capture( $item, array() ) !== ( $this->preserved_cost_inputs[ $item->get_id() ] ?? null ) ) {
+						|| OrderItemCostInputs::capture( $item, array() ) !== ( $this->preserved_cost_inputs[ $item->get_id() ]['inputs'] ?? null ) ) {
 						$item->calculate_cogs_value();
 					}
 					$value += $item->get_cogs_value();

@@ -28,7 +28,11 @@ final class OrderItemCostInputs {
 			$id = $item->get_id();
 
 			// Filters can renumber the collection. Only unsaved items need a temporary key.
-			$products[ $id ? $id : 'new-' . $key ] = self::capture( $item, array() );
+			// A callback can change only the recorded cost. Re-sum it without pricing the line again.
+			$products[ $id ? $id : 'new-' . $key ] = array(
+				'inputs' => self::capture( $item, array() ),
+				'cost'   => $item->get_cogs_value( 'edit' ),
+			);
 		}
 		return $products;
 	}
