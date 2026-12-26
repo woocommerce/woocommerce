@@ -19,6 +19,11 @@ defined( 'ABSPATH' ) || exit;
  */
 class FilterData {
 	/**
+	 * The most price ranges counted in one call. Each range adds a column to the count query.
+	 */
+	private const MAX_PRICE_RANGES = 10;
+
+	/**
 	 * Instance of QueryClauses.
 	 *
 	 * @var QueryClausesGenerator
@@ -132,7 +137,7 @@ class FilterData {
 	 * Count the products in each price range.
 	 *
 	 * A product counts in a range when selecting that range would show it.
-	 * A range end of 0 means no limit on that side.
+	 * A range end of 0 means no limit on that side. Only the first 10 ranges are counted.
 	 *
 	 * @since 11.5.0
 	 *
@@ -144,6 +149,8 @@ class FilterData {
 		if ( empty( $ranges ) ) {
 			return array();
 		}
+
+		$ranges = array_slice( $ranges, 0, self::MAX_PRICE_RANGES );
 
 		$query_vars = $this->get_query_vars_with_default_post_status( $query_vars );
 		$extra      = array( 'ranges' => $ranges );
@@ -167,20 +174,31 @@ class FilterData {
 			return $cached_data;
 		}
 
-		$results = array();
-		foreach ( $ranges as $range ) {
-			// Run the same search shoppers get when they select this range, so the count matches what they see, tax included.
-			$range_query_vars = array_merge(
-				$query_vars,
-				array_filter(
+		$results     = array_fill( 0, count( $ranges ), 0 );
+		$product_ids = $this->get_cached_product_ids( $query_vars );
+
+		if ( $product_ids ) {
+			global $wpdb;
+
+			// Count every range in one query. Each range uses the same price condition as selecting it, tax included.
+			$columns = array();
+			foreach ( $ranges as $index => $range ) {
+				$range_query = new \WP_Query();
+				$range_query->set( 'min_price', $range['min'] );
+				$range_query->set( 'max_price', $range['max'] );
+				$clauses   = $this->query_clauses->add_query_clauses(
 					array(
-						'min_price' => $range['min'],
-						'max_price' => $range['max'],
-					)
-				)
-			);
-			$product_ids      = $this->get_cached_product_ids( $range_query_vars );
-			$results[]        = '' === $product_ids ? 0 : count( explode( ',', $product_ids ) );
+						'join'  => '',
+						'where' => '',
+					),
+					$range_query
+				);
+				$columns[] = "COUNT( CASE WHEN 1=1 {$clauses['where']} THEN 1 END ) AS count_{$index}";
+			}
+
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- The clauses are prepared by the generator.
+			$row     = $wpdb->get_row( 'SELECT ' . implode( ', ', $columns ) . " FROM {$wpdb->wc_product_meta_lookup} wc_product_meta_lookup WHERE product_id IN ( {$product_ids} )", ARRAY_N );
+			$results = array_map( 'intval', (array) $row );
 		}
 
 		/**
