@@ -108,12 +108,6 @@ class ProductStockIndicator extends AbstractBlock {
 
 		$total_stock = $product_to_render->get_stock_quantity();
 
-		$classes = 'wc-block-components-product-stock-indicator wc-block-components-product-stock-indicator--' . $availability['class'];
-		if ( ! empty( $attributes['fontSize'] ) ) {
-			// Preserve the legacy class for backward compatibility.
-			$classes .= ' has-font-size';
-		}
-
 		$is_backorder_notification_visible = $product_to_render->is_in_stock() && $product_to_render->backorders_require_notification();
 
 		if ( empty( $content ) && $is_backorder_notification_visible && $total_stock > 0 ) {
@@ -124,7 +118,7 @@ class ProductStockIndicator extends AbstractBlock {
 			);
 		}
 
-		$wrapper_attributes = array( 'class' => $classes );
+		$wrapper_attributes = array( 'class' => 'wc-block-components-product-stock-indicator wc-block-components-product-stock-indicator--' . $availability['class'] );
 
 		if ( $is_interactive && 'out-of-stock' !== $availability['class'] ) {
 			wp_enqueue_script_module( 'woocommerce/product-elements' );

@@ -218,17 +218,11 @@ class ProductSummary extends AbstractBlock {
 		$summary        = $summary_length ? $this->generate_summary( $source, $summary_length ) : wpautop( $source );
 		$final_summary  = $show_link && $link_text ? $summary . $this->create_anchor( $product, $link_text ) : $summary;
 
-		$classes = 'wc-block-components-product-summary';
-		// Keep the legacy class StyleAttributesUtils added for preset font sizes.
-		if ( ! empty( $attributes['fontSize'] ) ) {
-			$classes .= ' has-font-size';
-		}
-
 		return sprintf(
 			'<div %1$s>
 				%2$s
 			</div>',
-			get_block_wrapper_attributes( array( 'class' => $classes ) ),
+			get_block_wrapper_attributes( array( 'class' => 'wc-block-components-product-summary' ) ),
 			$final_summary
 		);
 	}
