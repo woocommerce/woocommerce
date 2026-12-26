@@ -385,7 +385,7 @@ jobs:
 
     # Keep it out of the notify job's `needs`: a failure here must not alert that nothing was published.
     close-alerts:
-        name: 'Say in Slack that the trunk alerts are fixed'
+        name: 'Answer the trunk alerts this publish fixes, if any'
         needs: [build, publish]
         if: ${{ github.ref == 'refs/heads/trunk' && needs.publish.outputs.published == 'true' }}
         runs-on: ubuntu-latest
