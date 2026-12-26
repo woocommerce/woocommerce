@@ -976,4 +976,33 @@ class BatchProcessingControllerTests extends \WC_Unit_Test_Case {
 		$method->setAccessible( true );
 		$method->invoke( $this->sut );
 	}
+
+	/**
+	 * @testdox The state option name is the same for a processor and its class name, and neither raises a deprecation.
+	 */
+	public function test_state_option_name_accepts_instance_and_class_name(): void {
+		$method = new \ReflectionMethod( $this->sut, 'get_processor_state_option_name' );
+		$method->setAccessible( true );
+
+		$deprecations = array();
+		// The test bootstrap hides deprecations, and PHP 8.6 deprecates is_a() with a string unless $allow_string is true.
+		set_error_handler( // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler
+			static function ( int $severity, string $message ) use ( &$deprecations ): bool {
+				unset( $severity ); // Avoid parameter not used PHPCS errors.
+				$deprecations[] = $message;
+				return true;
+			},
+			E_DEPRECATED
+		);
+
+		try {
+			$from_class_name = $method->invoke( $this->sut, get_class( $this->test_process ) );
+			$from_instance   = $method->invoke( $this->sut, $this->test_process );
+		} finally {
+			restore_error_handler();
+		}
+
+		$this->assertSame( $from_instance, $from_class_name, 'An instance and its class name must share one stored state.' );
+		$this->assertSame( array(), $deprecations, 'Building the option name must not raise a deprecation.' );
+	}
 }
