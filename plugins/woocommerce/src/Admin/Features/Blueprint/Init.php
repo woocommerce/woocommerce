@@ -407,7 +407,7 @@ class Init {
 	 *
 	 * @return void
 	 */
-	private function log_api_failure( string $api, \Throwable $e ) {
+	private function log_api_failure( string $api, \Throwable $e ): void {
 		wc_get_logger()->error(
 			sprintf(
 				'Blueprint: %1$s() threw "%2$s" in %3$s:%4$d. Falling back to the installed list.',

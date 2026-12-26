@@ -60,7 +60,7 @@ trait CheckoutFieldsStorage {
 	 *
 	 * @return void
 	 */
-	private function set_array_meta( string $key, $value, WC_Data $wc_object, string $group ) {
+	private function set_array_meta( string $key, $value, WC_Data $wc_object, string $group ): void {
 		$meta_key = self::get_group_key( $group ) . $key;
 
 		/**

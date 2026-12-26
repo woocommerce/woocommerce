@@ -130,7 +130,7 @@ class LegacyRestApiStub implements RegisterHooksInterface {
 	/**
 	 * Process a "wc-api" variable if present in the query, by triggering the appropriate hooks.
 	 */
-	private static function maybe_process_wc_api_query_var() {
+	private static function maybe_process_wc_api_query_var(): void {
 		global $wp;
 
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended

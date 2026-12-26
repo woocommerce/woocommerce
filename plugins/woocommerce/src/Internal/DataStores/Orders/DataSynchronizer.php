@@ -121,7 +121,7 @@ class DataSynchronizer implements BatchProcessorInterface {
 		if ( defined( 'WC_PLUGIN_BASENAME' ) ) {
 			add_action(
 				'deactivate_' . WC_PLUGIN_BASENAME,
-				function () {
+				function (): void {
 					$this->unschedule_background_sync();
 				}
 			);
@@ -383,7 +383,7 @@ class DataSynchronizer implements BatchProcessorInterface {
 	 *
 	 * @return void
 	 */
-	private function schedule_background_sync() {
+	private function schedule_background_sync(): void {
 		$interval = $this->get_background_sync_interval();
 
 		ActionSchedulerUtil::schedule_recurring(
@@ -401,7 +401,7 @@ class DataSynchronizer implements BatchProcessorInterface {
 	 *
 	 * @return void
 	 */
-	private function unschedule_background_sync() {
+	private function unschedule_background_sync(): void {
 		WC()->queue()->cancel_all( self::BACKGROUND_SYNC_EVENT_HOOK );
 	}
 

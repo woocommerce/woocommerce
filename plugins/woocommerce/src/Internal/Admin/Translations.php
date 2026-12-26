@@ -239,7 +239,7 @@ class Translations {
 	 * @param string $plugin_domain Text domain.
 	 * @param string $locale Locale being retrieved.
 	 */
-	private function build_and_save_translations( $language_dir, $plugin_domain, $locale ) {
+	private function build_and_save_translations( $language_dir, $plugin_domain, $locale ): void {
 		global $wp_filesystem;
 		$translations_from_chunks = $this->get_translation_chunk_data( $language_dir, $plugin_domain, $locale );
 
@@ -302,7 +302,7 @@ class Translations {
 	 * since the JS chunks are not known to WordPress via wp_register_script()
 	 * and wp_set_script_translations().
 	 */
-	private function generate_translation_strings() {
+	private function generate_translation_strings(): void {
 		$locale   = determine_locale();
 		$lang_dir = WP_LANG_DIR . '/plugins/';
 

@@ -86,7 +86,7 @@ class OrderAttributionBlocksController implements RegisterHooksInterface {
 	 *
 	 * @return void
 	 */
-	private function extend_api() {
+	private function extend_api(): void {
 		$this->extend_schema->register_endpoint_data(
 			array(
 				'endpoint'        => CheckoutSchema::IDENTIFIER,
@@ -97,7 +97,7 @@ class OrderAttributionBlocksController implements RegisterHooksInterface {
 		// Update order based on extended data.
 		add_action(
 			'woocommerce_store_api_checkout_update_order_from_request',
-			function ( $order, $request ) {
+			function ( $order, $request ): void {
 				$extensions = $request->get_param( 'extensions' );
 				$params     = $extensions['woocommerce/order-attribution'] ?? array();
 

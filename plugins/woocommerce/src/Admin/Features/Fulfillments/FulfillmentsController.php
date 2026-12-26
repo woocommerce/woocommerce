@@ -219,7 +219,7 @@ class FulfillmentsController {
 	 *
 	 * @param array<int> $order_ids Array of order IDs to delete fulfillment status meta for.
 	 */
-	private function delete_legacy_order_fulfillment_meta( $order_ids = array() ) {
+	private function delete_legacy_order_fulfillment_meta( $order_ids = array() ): void {
 		global $wpdb;
 
 		if ( ! empty( $order_ids ) ) {

@@ -121,7 +121,7 @@ class ClassicTemplate extends AbstractDynamicBlock {
 			wp_enqueue_style( 'photoswipe-default-skin' );
 			add_action(
 				'wp_footer',
-				function () {
+				function (): void {
 					wc_get_template( 'single-product/photoswipe.php' );
 				}
 			);

@@ -201,7 +201,7 @@ class OrdersTableDataStoreMeta extends CustomMetaDataStore {
 	 *
 	 * @return void
 	 */
-	private function set_meta_data_for_objects_in_cache( array $meta_data ) {
+	private function set_meta_data_for_objects_in_cache( array $meta_data ): void {
 		$cache_engine = wc_get_container()->get( WPCacheEngine::class );
 		$cache_engine->cache_objects( $meta_data, 0, $this->get_cache_group() );
 	}

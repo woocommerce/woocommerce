@@ -671,7 +671,7 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 		// Without this the next request would get a 409 until the lock expires.
 		$state = (object) array( 'locked' => true );
 		register_shutdown_function(
-			function () use ( $state, $lock ) {
+			function () use ( $state, $lock ): void {
 				if ( $state->locked ) {
 					$this->release_run_lock( $lock );
 				}
@@ -1281,7 +1281,7 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 		};
 		// Runs first, so the attachment for the stored file is recorded before any other
 		// callback could insert one of its own.
-		$record_attachment = static function ( $post_id ) use ( &$stored ) {
+		$record_attachment = static function ( $post_id ) use ( &$stored ): void {
 			if ( 0 === $stored['id'] && '' !== $stored['file'] ) {
 				$stored['id'] = (int) $post_id;
 			}

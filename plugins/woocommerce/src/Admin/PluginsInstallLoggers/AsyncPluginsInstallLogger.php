@@ -34,7 +34,7 @@ class AsyncPluginsInstallLogger implements PluginsInstallLogger {
 
 		// Set status as failed in case we run out of execution time.
 		register_shutdown_function(
-			function () {
+			function (): void {
 				$error = error_get_last();
 				if ( isset( $error['type'] ) && E_ERROR === $error['type'] ) {
 					$option           = $this->get();

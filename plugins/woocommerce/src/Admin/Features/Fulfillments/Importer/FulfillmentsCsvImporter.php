@@ -803,7 +803,7 @@ class FulfillmentsCsvImporter {
 		$written_hook = null === $existing ? 'woocommerce_fulfillment_after_create' : 'woocommerce_fulfillment_after_update';
 		$written      = false;
 		$stored       = null;
-		$mark_written = static function ( $saved ) use ( $own_hook, &$written, &$stored ) {
+		$mark_written = static function ( $saved ) use ( $own_hook, &$written, &$stored ): void {
 			if ( $own_hook() ) {
 				$written = true;
 				$stored  = $saved instanceof Fulfillment ? $saved : null;

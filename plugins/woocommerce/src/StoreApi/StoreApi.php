@@ -31,7 +31,7 @@ final class StoreApi {
 
 		add_action(
 			'rest_api_init',
-			function () {
+			function (): void {
 				if ( ! wc_rest_should_load_namespace( 'wc/store' ) && ! wc_rest_should_load_namespace( 'wc/private' ) ) {
 					return;
 				}
@@ -42,7 +42,7 @@ final class StoreApi {
 		// Runs on priority 11 after rest_api_default_filters() which is hooked at 10.
 		add_action(
 			'rest_api_init',
-			function () {
+			function (): void {
 				if ( ! wc_rest_should_load_namespace( 'wc/store' ) ) {
 					return;
 				}

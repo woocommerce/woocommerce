@@ -202,7 +202,7 @@ class TaxonomyHierarchyData {
 	 * @param array $temp_terms Term data indexed by term_id.
 	 * @param int   $depth      Current depth level in hierarchy.
 	 */
-	private function build_term_tree( &$tree, $term_id, $children, $temp_terms, $depth = 0 ) {
+	private function build_term_tree( &$tree, $term_id, $children, $temp_terms, $depth = 0 ): void {
 		$tree[ $term_id ]          = $temp_terms[ $term_id ];
 		$tree[ $term_id ]['depth'] = $depth;
 

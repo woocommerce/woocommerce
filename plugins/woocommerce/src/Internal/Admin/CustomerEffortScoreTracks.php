@@ -91,7 +91,7 @@ class CustomerEffortScoreTracks {
 	/**
 	 * Add actions that require woocommerce_allow_tracking.
 	 */
-	private function enable_survey_enqueing_if_tracking_is_enabled() {
+	private function enable_survey_enqueing_if_tracking_is_enabled(): void {
 		// Only hook up the action handlers if in wp-admin.
 		if ( ! is_admin() ) {
 			return;
@@ -236,7 +236,7 @@ class CustomerEffortScoreTracks {
 	 *
 	 * @param array $item The item to enqueue.
 	 */
-	private function enqueue_to_ces_tracks( $item ) {
+	private function enqueue_to_ces_tracks( $item ): void {
 		$queue = get_option(
 			self::CES_TRACKS_QUEUE_OPTION_NAME,
 			array()
@@ -328,7 +328,7 @@ class CustomerEffortScoreTracks {
 	private function maybe_enqueue_ces_survey_for_product(
 		$new_status,
 		$old_status
-	) {
+	): void {
 		if ( 'publish' !== $new_status ) {
 			return;
 		}
@@ -343,7 +343,7 @@ class CustomerEffortScoreTracks {
 	/**
 	 * Enqueue the CES survey trigger for a new product.
 	 */
-	private function enqueue_ces_survey_for_new_product() {
+	private function enqueue_ces_survey_for_new_product(): void {
 		if ( $this->has_been_shown( self::PRODUCT_ADD_PUBLISH_ACTION_NAME ) ) {
 			return;
 		}
@@ -376,7 +376,7 @@ class CustomerEffortScoreTracks {
 	/**
 	 * Enqueue the CES survey trigger for an existing product.
 	 */
-	private function enqueue_ces_survey_for_edited_product() {
+	private function enqueue_ces_survey_for_edited_product(): void {
 		if ( $this->has_been_shown( self::PRODUCT_UPDATE_ACTION_NAME ) ) {
 			return;
 		}
@@ -409,7 +409,7 @@ class CustomerEffortScoreTracks {
 	/**
 	 * Enqueue the CES survey trigger for an existing shop order.
 	 */
-	private function enqueue_ces_survey_for_edited_shop_order() {
+	private function enqueue_ces_survey_for_edited_shop_order(): void {
 		if ( $this->has_been_shown( self::SHOP_ORDER_UPDATE_ACTION_NAME ) ) {
 			return;
 		}

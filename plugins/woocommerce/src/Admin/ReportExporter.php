@@ -130,7 +130,7 @@ class ReportExporter {
 	 *
 	 * @return void
 	 */
-	private static function delete_shared_export_status() {
+	private static function delete_shared_export_status(): void {
 		$exports_status = get_option( self::EXPORT_STATUS_OPTION );
 
 		if ( false === $exports_status ) {
@@ -163,7 +163,7 @@ class ReportExporter {
 	 * @param string $path Path of the deleted export body or its `.headers` companion.
 	 * @return void
 	 */
-	private static function delete_export_status( $path ) {
+	private static function delete_export_status( $path ): void {
 		$filename = basename( $path );
 
 		if ( preg_match( '/^wc-(.+?)-report-export-(.+)\.csv(?:\.headers)?$/', $filename, $matches ) ) {
@@ -285,7 +285,7 @@ class ReportExporter {
 	 * @param array $args Arguments for export_report().
 	 * @return void
 	 */
-	private static function queue_next_page( $args ) {
+	private static function queue_next_page( $args ): void {
 		// SchedulerTraits types the queue without a leading backslash, so PHPStan cannot resolve it.
 		/** @var \WC_Queue_Interface $queue */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
 		$queue = self::queue();

@@ -66,7 +66,7 @@ class CustomMetaBox {
 	 * @param array     $metadata_to_list List of metadata to render.
 	 * @param \WC_Order $order Order object.
 	 */
-	private function render_custom_meta_form( array $metadata_to_list, \WC_Order $order ) {
+	private function render_custom_meta_form( array $metadata_to_list, \WC_Order $order ): void {
 		?>
 		<div id="postcustomstuff">
 			<div id="ajax-response"></div>
@@ -269,7 +269,7 @@ class CustomMetaBox {
 	 *
 	 * @return void
 	 */
-	private function handle_add_meta( WC_Order $order, string $meta_key, string $meta_value ) {
+	private function handle_add_meta( WC_Order $order, string $meta_key, string $meta_value ): void {
 		$count = 0;
 		if ( is_protected_meta( $meta_key ) ) {
 			wp_send_json_error( 'protected_meta' );
@@ -312,7 +312,7 @@ class CustomMetaBox {
 	 *
 	 * @return void
 	 */
-	private function handle_update_meta( WC_Order $order, array $meta ) {
+	private function handle_update_meta( WC_Order $order, array $meta ): void {
 		if ( ! is_array( $meta ) ) {
 			wp_send_json_error( 'invalid_meta' );
 			wp_die();

@@ -31,7 +31,7 @@ class Table extends WP_List_Table {
 	/**
 	 * Sets up an items-per-page control.
 	 */
-	private function items_per_page() {
+	private function items_per_page(): void {
 		add_screen_option(
 			'per_page',
 			array(

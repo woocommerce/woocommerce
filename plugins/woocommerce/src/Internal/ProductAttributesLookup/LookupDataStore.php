@@ -66,7 +66,7 @@ class LookupDataStore {
 	/**
 	 * Initialize the hooks used by the class.
 	 */
-	private function init_hooks() {
+	private function init_hooks(): void {
 		add_action( 'woocommerce_run_product_attribute_lookup_update_callback', array( $this, 'run_update_callback' ), 10, 2 );
 		add_filter( 'woocommerce_get_sections_products', array( $this, 'add_advanced_section_to_product_settings' ), 100, 1 );
 		add_action( 'woocommerce_rest_insert_product', array( $this, 'on_product_created_or_updated_via_rest_api' ), 100, 2 );
@@ -157,7 +157,7 @@ class LookupDataStore {
 	 * @param int $product_id The product id to schedule the update for.
 	 * @param int $action The action to perform, one of the ACTION_ constants.
 	 */
-	private function maybe_schedule_update( int $product_id, int $action ) {
+	private function maybe_schedule_update( int $product_id, int $action ): void {
 		if ( get_option( 'woocommerce_attribute_lookup_direct_updates' ) === 'yes' ) {
 			$this->run_update_callback( $product_id, $action );
 			return;
@@ -275,7 +275,7 @@ class LookupDataStore {
 	 *
 	 * @param \WC_Product $product The product to update the entries for.
 	 */
-	private function update_stock_status_for( \WC_Product $product ) {
+	private function update_stock_status_for( \WC_Product $product ): void {
 		global $wpdb;
 
 		$in_stock = $product->is_in_stock();
@@ -350,7 +350,7 @@ class LookupDataStore {
 	 *
 	 * @param \WC_Product $product The product to create the data for.
 	 */
-	private function create_data_for( \WC_Product $product ) {
+	private function create_data_for( \WC_Product $product ): void {
 		$this->last_create_operation_failed = false;
 
 		try {
@@ -382,7 +382,7 @@ class LookupDataStore {
 	 *
 	 * @param int $product_id Simple product id, or main/parent product id for variable products.
 	 */
-	private function delete_data_for( int $product_id ) {
+	private function delete_data_for( int $product_id ): void {
 		global $wpdb;
 
 		// Single query handled with `index_merge` strategy, while separate with `range` (better performing) on available indexes.
@@ -408,7 +408,7 @@ class LookupDataStore {
 	 *
 	 * @param \WC_Product $product The product to create the entries for.
 	 */
-	private function create_data_for_simple_product( \WC_Product $product ) {
+	private function create_data_for_simple_product( \WC_Product $product ): void {
 		$product_attributes_data = $this->get_attribute_taxonomies( $product );
 		$has_stock               = $product->is_in_stock();
 		$product_id              = $product->get_id();
@@ -426,7 +426,7 @@ class LookupDataStore {
 	 *
 	 * @param \WC_Product_Variable $product The product to create the entries for.
 	 */
-	private function create_data_for_variable_product( \WC_Product_Variable $product ) {
+	private function create_data_for_variable_product( \WC_Product_Variable $product ): void {
 		$product_attributes_data       = $this->get_attribute_taxonomies( $product );
 		$variation_attributes_data     = array_filter(
 			$product_attributes_data,
@@ -467,7 +467,7 @@ class LookupDataStore {
 	 * @param \WC_Product_Variation $variation The variation to create entries for.
 	 * @throws \Exception Can't retrieve the details of the parent product.
 	 */
-	private function create_data_for_variation( \WC_Product_Variation $variation ) {
+	private function create_data_for_variation( \WC_Product_Variation $variation ): void {
 		if ( ! $this->is_published_variation( $variation ) ) {
 			return;
 		}
@@ -502,7 +502,7 @@ class LookupDataStore {
 	 * @param array                 $term_ids The term ids to create entries for.
 	 * @param array                 $term_ids_by_slug_cache A dictionary of term ids by term slug, as returned by 'get_term_ids_by_slug_cache'.
 	 */
-	private function insert_lookup_table_data_for_variation( \WC_Product_Variation $variation, string $taxonomy, int $main_product_id, array $term_ids, array $term_ids_by_slug_cache ) {
+	private function insert_lookup_table_data_for_variation( \WC_Product_Variation $variation, string $taxonomy, int $main_product_id, array $term_ids, array $term_ids_by_slug_cache ): void {
 		$variation_id                 = $variation->get_id();
 		$variation_has_stock          = $variation->is_in_stock();
 		$variation_definition_term_id = $this->get_variation_definition_term_id( $variation, $taxonomy, $term_ids_by_slug_cache );
@@ -658,7 +658,7 @@ class LookupDataStore {
 	 * @param bool   $is_variation_attribute True if the taxonomy corresponds to an attribute used to define variations.
 	 * @param bool   $has_stock              True if the product is in stock.
 	 */
-	private function insert_lookup_table_data( int $product_id, int $product_or_parent_id, string $taxonomy, int $term_id, bool $is_variation_attribute, bool $has_stock ) {
+	private function insert_lookup_table_data( int $product_id, int $product_or_parent_id, string $taxonomy, int $term_id, bool $is_variation_attribute, bool $has_stock ): void {
 		global $wpdb;
 
 		$wpdb->query(
@@ -858,7 +858,7 @@ class LookupDataStore {
 	 *
 	 * @param int $product_id Product or variation id.
 	 */
-	private function create_data_for_product_cpt( int $product_id ) {
+	private function create_data_for_product_cpt( int $product_id ): void {
 		$this->last_create_operation_failed = false;
 
 		try {
@@ -889,7 +889,7 @@ class LookupDataStore {
 	 * @return void
 	 * @throws \WC_Data_Exception Wrongly serialized attribute data found, or INSERT statement failed.
 	 */
-	private function create_data_for_product_cpt_core( int $product_id ) {
+	private function create_data_for_product_cpt_core( int $product_id ): void {
 		global $wpdb;
 
 		$wpdb->query(

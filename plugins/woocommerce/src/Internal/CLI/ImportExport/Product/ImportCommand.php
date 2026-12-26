@@ -446,7 +446,7 @@ final class ImportCommand {
 					'batch_size'         => $options['batch_size'],
 					'collect_errors'     => ! $options['porcelain'],
 				),
-				function ( int $new_position, array $batch_results ) use ( $options, $progress, &$position, &$partial ) {
+				function ( int $new_position, array $batch_results ) use ( $options, $progress, &$position, &$partial ): void {
 					if ( null !== $progress ) {
 						$progress->tick( max( 0, $new_position - $position ) );
 					}

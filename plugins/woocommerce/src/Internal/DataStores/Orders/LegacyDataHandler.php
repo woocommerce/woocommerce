@@ -307,14 +307,14 @@ class LegacyDataHandler {
 		$order->set_id( $order_id );
 
 		// Switch datastore if necessary.
-		$update_data_store_func = function ( $data_store ) {
+		$update_data_store_func = function ( $data_store ): void {
 			/** @var \WC_Order $this */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
 			// Each order object contains a reference to its data store, but this reference is itself
 			// held inside of an instance of WC_Data_Store, so we create that first.
 			$data_store_wrapper = \WC_Data_Store::load( 'order' );
 
 			// Bind $data_store to our WC_Data_Store.
-			( function ( $data_store ) {
+			( function ( $data_store ): void {
 				/** @var \WC_Data_Store $this */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
 				$this->current_class_name = (string) get_class( $data_store );
 				$this->instance           = $data_store;
@@ -515,7 +515,7 @@ class LegacyDataHandler {
 	 * @throws \Exception When a validation error occurs.
 	 * @return void
 	 */
-	private function validate_backfill_fields( array $fields, \WC_Abstract_Order $order ) {
+	private function validate_backfill_fields( array $fields, \WC_Abstract_Order $order ): void {
 		if ( ! $fields ) {
 			return;
 		}

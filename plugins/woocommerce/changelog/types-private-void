@@ -1,0 +1,3 @@
+Significance: patch
+Type: dev
+Comment: Add void return types to private methods and closures that return nothing; no behavior change.

@@ -32,7 +32,7 @@ class WPConsentAPI {
 	public function register() {
 		add_action(
 			'init',
-			function() {
+			function (): void {
 				$this->on_init();
 			},
 			20 // After OrderAttributionController.
@@ -54,7 +54,7 @@ class WPConsentAPI {
 		add_filter( "wp_consent_api_registered_{$plugin}", '__return_true' );
 		add_action(
 			'wp_enqueue_scripts',
-			function() {
+			function (): void {
 				$this->enqueue_consent_api_scripts();
 			}
 		);
@@ -87,7 +87,7 @@ class WPConsentAPI {
 	 *
 	 * @return void
 	 */
-	private function enqueue_consent_api_scripts() {
+	private function enqueue_consent_api_scripts(): void {
 		wp_enqueue_script(
 			'wp-consent-api-integration',
 			plugins_url(

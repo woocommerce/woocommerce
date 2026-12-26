@@ -217,7 +217,7 @@ class DataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Store_Inter
 	 *
 	 * @param Note $note Admin note.
 	 */
-	private function read_actions( &$note ) {
+	private function read_actions( &$note ): void {
 		global $wpdb;
 
 		$db_actions = $wpdb->get_results(

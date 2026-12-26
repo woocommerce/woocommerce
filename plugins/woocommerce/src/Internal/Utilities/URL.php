@@ -88,7 +88,7 @@ class URL {
 	 *
 	 * @throws URLException If the URL is seriously malformed.
 	 */
-	private function preprocess() {
+	private function preprocess(): void {
 		// For consistency, all slashes should be forward slashes.
 		$this->url = str_replace( '\\', '/', $this->url );
 
@@ -138,7 +138,7 @@ class URL {
 	 * Simplifies the path if possible, by resolving directory traversals to the extent possible
 	 * without touching the filesystem.
 	 */
-	private function process_path() {
+	private function process_path(): void {
 		$segments                    = explode( '/', $this->components['path'] );
 		$this->is_absolute           = substr( $this->components['path'], 0, 1 ) === '/' || ! empty( $this->components['host'] );
 		$this->is_non_root_directory = substr( $this->components['path'], -1, 1 ) === '/' && strlen( $this->components['path'] ) > 1;

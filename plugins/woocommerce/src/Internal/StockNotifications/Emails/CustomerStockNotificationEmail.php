@@ -274,7 +274,7 @@ class CustomerStockNotificationEmail extends WC_Email {
 	 *
 	 * @param Notification $notification Notification object.
 	 */
-	private function maybe_setup_notification_locale( $notification ) {
+	private function maybe_setup_notification_locale( $notification ): void {
 		$customer_locale = $notification->get_meta( '_customer_locale' );
 		if ( ! empty( $customer_locale ) ) {
 			switch_to_locale( $customer_locale );
@@ -286,7 +286,7 @@ class CustomerStockNotificationEmail extends WC_Email {
 	 *
 	 * @param Notification $notification Notification object.
 	 */
-	private function maybe_restore_notification_locale( $notification ) {
+	private function maybe_restore_notification_locale( $notification ): void {
 		$customer_locale = $notification->get_meta( '_customer_locale' );
 		if ( ! empty( $customer_locale ) ) {
 			restore_previous_locale();

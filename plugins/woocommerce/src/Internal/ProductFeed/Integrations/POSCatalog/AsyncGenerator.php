@@ -255,7 +255,7 @@ class AsyncGenerator {
 			// The walker's total only counts products after `last_product_id`, so add what earlier chunks processed.
 			$base_processed = (int) ( $status['processed'] ?? 0 );
 			$progress       = $walker->walk_chunk(
-				function ( WalkerProgress $progress ) use ( &$status, $option_key, $base_processed ) {
+				function ( WalkerProgress $progress ) use ( &$status, $option_key, $base_processed ): void {
 					// Refresh progress and the heartbeat after every batch, so polling sees smooth progress
 					// within a chunk rather than a single jump at the chunk boundary.
 					$status = $this->update_progress( $status, $base_processed + $progress->processed_items, $base_processed + $progress->total_count );

@@ -749,7 +749,7 @@ class ListTable extends \WP_List_Table {
 	 *
 	 * @return void
 	 */
-	private function process_bulk_action() {
+	private function process_bulk_action(): void {
 		if ( ! $this->current_action() ) {
 			return;
 		}

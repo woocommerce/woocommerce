@@ -117,7 +117,7 @@ class PostsToOrdersMigrationController {
 	 * @param bool|null       $using_transactions Whether transactions were used.
 	 * @param string          $name Name of the migrator.
 	 */
-	private function handle_migration_error( array $order_post_ids, array $errors, ?\Exception $exception, ?bool $using_transactions, string $name ) {
+	private function handle_migration_error( array $order_post_ids, array $errors, ?\Exception $exception, ?bool $using_transactions, string $name ): void {
 		$batch = ArrayUtil::to_ranges_string( $order_post_ids );
 
 		if ( null !== $exception ) {
@@ -157,7 +157,7 @@ class PostsToOrdersMigrationController {
 	 *
 	 * @return void
 	 */
-	private function maybe_clear_order_datastore_cache_for_ids( array $order_post_ids ) {
+	private function maybe_clear_order_datastore_cache_for_ids( array $order_post_ids ): void {
 		if ( OrderUtil::custom_orders_table_datastore_cache_enabled() ) {
 			$orders_table_datastore = wc_get_container()->get( OrdersTableDataStore::class );
 			if ( is_callable( array( $orders_table_datastore, 'clear_cached_data' ) ) ) {

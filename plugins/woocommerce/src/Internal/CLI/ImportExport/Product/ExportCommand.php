@@ -151,7 +151,7 @@ final class ExportCommand {
 					'meta'     => $meta,
 					'limit'    => $batch_size,
 				),
-				function ( int $page, int $total_exported ) use ( $destination, $porcelain ) {
+				function ( int $page, int $total_exported ) use ( $destination, $porcelain ): void {
 					if ( '-' !== $destination && ! $porcelain ) {
 						WP_CLI::log( sprintf( 'Batch %d: %d products exported so far.', $page, $total_exported ) );
 					}

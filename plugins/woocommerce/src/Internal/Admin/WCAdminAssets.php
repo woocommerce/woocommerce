@@ -167,7 +167,7 @@ class WCAdminAssets {
 	 * @param string        $type Dependency type - 'script' or 'style'.
 	 * @param array         $allowlist Optional. List of allowed dependency handles.
 	 */
-	private function maybe_output_preload_link_tag( $dependency, $type, $allowlist = array() ) {
+	private function maybe_output_preload_link_tag( $dependency, $type, $allowlist = array() ): void {
 		if (
 			(
 				! empty( $allowlist ) &&
@@ -195,7 +195,7 @@ class WCAdminAssets {
 	 * @param string $type Dependency type - 'script' or 'style'.
 	 * @param array  $allowlist Optional. List of allowed dependency handles.
 	 */
-	private function output_header_preload_tags_for_type( $type, $allowlist = array() ) {
+	private function output_header_preload_tags_for_type( $type, $allowlist = array() ): void {
 		if ( $type === 'script' ) {
 			$dependencies_of_type = wp_scripts();
 		} elseif ( $type === 'style' ) {
@@ -229,7 +229,7 @@ class WCAdminAssets {
 	 *
 	 * See: https://macarthur.me/posts/preloading-javascript-in-wordpress
 	 */
-	private function output_header_preload_tags() {
+	private function output_header_preload_tags(): void {
 		$wc_admin_scripts = array(
 			WC_ADMIN_APP,
 			'wc-components',

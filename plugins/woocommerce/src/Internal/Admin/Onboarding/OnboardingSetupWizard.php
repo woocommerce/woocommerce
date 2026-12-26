@@ -46,7 +46,7 @@ class OnboardingSetupWizard {
 		// should be placed before is_admin() check as this hook is triggered in AJAX calls.
 		add_action(
 			'woocommerce_plugins_install_before',
-			function ( $slug, $source ) {
+			function ( $slug, $source ): void {
 				$this->install_options_for_core_profiler_plugin_install( $slug, $source );
 			},
 			10,

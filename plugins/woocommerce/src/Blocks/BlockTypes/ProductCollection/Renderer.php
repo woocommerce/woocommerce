@@ -196,7 +196,7 @@ class Renderer {
 	/**
 	 * Reset the render state.
 	 */
-	private function reset_render_state() {
+	private function reset_render_state(): void {
 		$this->render_state               = array(
 			'has_results'          => false,
 			'has_no_results_block' => false,
@@ -351,7 +351,7 @@ class Renderer {
 	 * @param WP_HTML_Tag_Processor $p          The HTML tag processor.
 	 * @param string                $fixed_width The fixed width value.
 	 */
-	private function set_fixed_width_style( $p, $fixed_width ) {
+	private function set_fixed_width_style( $p, $fixed_width ): void {
 		$p->set_attribute( 'style', $this->get_list_styles( $fixed_width ) );
 	}
 
@@ -361,7 +361,7 @@ class Renderer {
 	 * @param WP_HTML_Tag_Processor $p     The HTML tag processor.
 	 * @param array                 $block The block details.
 	 */
-	private function handle_block_dimensions( $p, $block ) {
+	private function handle_block_dimensions( $p, $block ): void {
 		if ( isset( $block['attrs']['dimensions'] ) && isset( $block['attrs']['dimensions']['widthType'] ) ) {
 			if ( 'fixed' === $block['attrs']['dimensions']['widthType'] && ! empty( $block['attrs']['dimensions']['fixedWidth'] ) ) {
 				$this->set_fixed_width_style( $p, $block['attrs']['dimensions']['fixedWidth'] );
