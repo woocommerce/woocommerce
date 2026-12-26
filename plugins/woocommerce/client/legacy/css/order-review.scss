@@ -38,7 +38,8 @@
 		margin: 0 0 1.5em;
 	}
 
-	&__item {
+	&__item,
+	&__reviewed-item {
 		padding: 1.5em 0;
 		border-top: 1px solid rgba(0, 0, 0, 0.1);
 

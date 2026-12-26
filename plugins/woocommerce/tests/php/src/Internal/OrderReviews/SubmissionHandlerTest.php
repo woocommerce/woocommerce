@@ -36,7 +36,6 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		// the tag lifecycle. WP_UnitTestCase restores hooks on tearDown.
 		$handler = new SubmissionHandler();
 		add_action( 'transition_comment_status', array( $handler, 'clear_auto_rejected_flag' ), 10, 3 );
-		add_action( 'transition_comment_status', array( $handler, 'record_moderator_hold' ), 10, 3 );
 	}
 
 	/**
@@ -1003,67 +1002,70 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Resubmitting for the same order updates the existing review in place (no duplicate row).
+	 * @testdox A submitted review cannot be changed: a resubmission with $difference is refused.
+	 * @testWith ["different text", 3, "Changed my mind."]
+	 *           ["different rating", 5, "First take."]
+	 *
+	 * @param string $difference What differs from the stored review.
+	 * @param int    $rating     Rating sent the second time.
+	 * @param string $text       Text sent the second time.
 	 */
-	public function test_resubmit_for_same_order_updates_existing_review(): void {
+	public function test_submitted_review_cannot_be_changed( string $difference, int $rating, string $text ): void {
+		unset( $difference ); // Avoid parameter not used PHPCS errors.
 		$built      = $this->make_order( 1 );
-		$order      = $built['order'];
 		$product_id = $built['product_ids'][0];
 		$item_id    = $built['item_ids'][0];
 
-		// First submission inserts the comment with the order-id meta.
-		$_POST      = array(
-			'order_id' => $order->get_id(),
-			'key'      => $order->get_order_key(),
-			'_wcnonce' => wp_create_nonce( SubmissionHandler::ACTION ),
-			'reviews'  => array(
-				array(
-					'product_id'    => $product_id,
-					'order_item_id' => $item_id,
-					'rating'        => 3,
-					'text'          => 'First take.',
-				),
-			),
-		);
-		$first      = $this->dispatch();
-		$first_row  = reset( $first['data']['results'] );
-		$comment_id = (int) $first_row['comment_id'];
-		$this->assertGreaterThan( 0, $comment_id );
+		$first  = $this->submit_review( $built['order'], $product_id, $item_id, 3, 'First take.' );
+		$second = $this->submit_review( $built['order'], $product_id, $item_id, $rating, $text );
 
-		// Second submission edits the same row.
-		$_POST      = array(
-			'order_id' => $order->get_id(),
-			'key'      => $order->get_order_key(),
-			'_wcnonce' => wp_create_nonce( SubmissionHandler::ACTION ),
-			'reviews'  => array(
-				array(
-					'product_id'    => $product_id,
-					'order_item_id' => $item_id,
-					'rating'        => 5,
-					'text'          => 'On reflection — outstanding.',
-				),
-			),
-		);
-		$second     = $this->dispatch();
-		$second_row = reset( $second['data']['results'] );
+		$this->assertSame( 'error', $second['status'] );
+		$this->assertSame( 'already_reviewed', $second['error'] );
+		$this->assertSame( 'You have already reviewed this product for this order.', $second['message'] );
+		$this->assertSame( 'First take.', get_comment( (int) $first['comment_id'] )->comment_content );
+		$this->assertSame( '3', get_comment_meta( (int) $first['comment_id'], 'rating', true ) );
+		$this->assertSame( 1, $this->count_reviews( $product_id ), 'The refusal must not add a second review.' );
+		$this->assertSame( array( 3 => 1 ), wc_get_product( $product_id )->get_rating_counts() );
+	}
 
-		$this->assertSame( 'ok', $second_row['status'] );
-		$this->assertSame( $comment_id, (int) $second_row['comment_id'], 'Re-submit must update the existing comment, not create a new one.' );
+	/**
+	 * @testdox Sending the same review again reports it as saved instead of refusing it.
+	 * @testWith ["0", "ok"]
+	 *           ["1", "pending_moderation"]
+	 *
+	 * @param string $moderation Value of the comment_moderation option.
+	 * @param string $status     Status both submissions should report.
+	 */
+	public function test_sending_the_same_review_again_reports_it_as_saved( string $moderation, string $status ): void {
+		update_option( 'comment_moderation', $moderation );
+		$built      = $this->make_order( 1 );
+		$product_id = $built['product_ids'][0];
+		$text       = 'Great shop, see <a href="https://example.com">here</a>.';
 
-		$updated = get_comment( $comment_id );
-		$this->assertSame( 'On reflection — outstanding.', $updated->comment_content );
-		$this->assertSame( '5', get_comment_meta( $comment_id, 'rating', true ) );
+		$first  = $this->submit_review( $built['order'], $product_id, $built['item_ids'][0], 4, $text );
+		$second = $this->submit_review( $built['order'], $product_id, $built['item_ids'][0], 4, $text );
 
-		$total = (int) get_comments(
-			array(
-				'post_id'      => $product_id,
-				'author_email' => $order->get_billing_email(),
-				'type'         => 'review',
-				'count'        => true,
-				'status'       => 'all',
-			)
-		);
-		$this->assertSame( 1, $total, 'No duplicate comment may exist after an edit-resubmit.' );
+		$this->assertSame( $status, $first['status'] );
+		$this->assertSame( $status, $second['status'] );
+		$this->assertSame( $first['comment_id'], $second['comment_id'] );
+		$this->assertSame( 1, $this->count_reviews( $product_id ) );
+	}
+
+	/**
+	 * @testdox A review a moderator put on hold cannot be changed by the customer.
+	 */
+	public function test_review_put_on_hold_cannot_be_changed(): void {
+		$built      = $this->make_order( 1 );
+		$product_id = $built['product_ids'][0];
+		$item_id    = $built['item_ids'][0];
+
+		$first = $this->submit_review( $built['order'], $product_id, $item_id, 5, 'Never arrived.' );
+		wp_set_comment_status( (int) $first['comment_id'], 'hold' );
+		$second = $this->submit_review( $built['order'], $product_id, $item_id, 5, 'Never arrived!' );
+
+		$this->assertSame( 'already_reviewed', $second['error'] ?? null );
+		$this->assertSame( 'unapproved', wp_get_comment_status( (int) $first['comment_id'] ) );
+		$this->assertSame( 'Never arrived.', get_comment( (int) $first['comment_id'] )->comment_content );
 	}
 
 	/**
@@ -1322,71 +1324,46 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Billing email with an ampersand round-trips verbatim and a resubmit reuses the same comment.
+	 * @testdox A rejected review that a moderator had put on hold before still blocks a new one.
 	 */
-	public function test_insert_preserves_ampersand_in_billing_email_and_resubmit_reuses_comment(): void {
-		$order = new WC_Order();
-		$order->set_billing_first_name( 'Jane' );
-		$order->set_billing_last_name( 'Doe' );
-		$order->set_billing_email( 'a&b@example.test' );
-		$order->set_status( OrderStatus::COMPLETED );
-		$order->save();
+	public function test_earlier_moderator_hold_blocks_a_new_review(): void {
+		update_option( 'disallowed_keys', 'casino-bonus' );
+		$built   = $this->make_order( 1 );
+		$product = $built['product_ids'][0];
+		$item    = $built['item_ids'][0];
 
-		$product = WC_Helper_Product::create_simple_product();
-		$order->add_product( $product, 1 );
-		$order->save();
+		$rejected = $this->submit_review( $built['order'], $product, $item, 5, 'Visit casino-bonus now.' );
+		add_comment_meta( (int) $rejected['comment_id'], '_wc_moderator_held', 1 );
+		$second = $this->submit_review( $built['order'], $product, $item, 5, 'Clean text.' );
 
-		$items   = array_values( $order->get_items() );
-		$item_id = $items[0]->get_id();
-
-		$_POST      = array(
-			'order_id' => $order->get_id(),
-			'key'      => $order->get_order_key(),
-			'_wcnonce' => wp_create_nonce( SubmissionHandler::ACTION ),
-			'reviews'  => array(
-				array(
-					'product_id'    => $product->get_id(),
-					'order_item_id' => $item_id,
-					'rating'        => 4,
-					'text'          => 'First take.',
-				),
-			),
-		);
-		$first      = $this->dispatch();
-		$first_row  = reset( $first['data']['results'] );
-		$comment_id = (int) $first_row['comment_id'];
-
-		$comment = get_comment( $comment_id );
-		$this->assertSame( 'a&b@example.test', $comment->comment_author_email );
-
-		$_POST      = array(
-			'order_id' => $order->get_id(),
-			'key'      => $order->get_order_key(),
-			'_wcnonce' => wp_create_nonce( SubmissionHandler::ACTION ),
-			'reviews'  => array(
-				array(
-					'product_id'    => $product->get_id(),
-					'order_item_id' => $item_id,
-					'rating'        => 5,
-					'text'          => 'Second take.',
-				),
-			),
-		);
-		$second     = $this->dispatch();
-		$second_row = reset( $second['data']['results'] );
-
-		$this->assertSame( $comment_id, (int) $second_row['comment_id'], 'Resubmit must reuse the same comment.' );
+		$this->assertSame( 'update_failed', $second['error'] ?? null );
+		$this->assertSame( 1, $this->count_reviews( $product ) );
 	}
 
 	/**
-	 * @testdox A moderator's trash verdict still blocks resubmission after the shopper has edited the review.
+	 * @testdox A billing email with an ampersand is stored verbatim and the review is found on a resubmit.
+	 */
+	public function test_ampersand_in_billing_email_is_preserved_and_review_is_found(): void {
+		$built   = $this->make_order_with_email( 'a&b@example.test' );
+		$product = $built['product_ids'][0];
+		$item    = $built['item_ids'][0];
+
+		$first  = $this->submit_review( $built['order'], $product, $item, 4, 'First take.' );
+		$second = $this->submit_review( $built['order'], $product, $item, 5, 'Second take.' );
+
+		$this->assertSame( 'a&b@example.test', get_comment( (int) $first['comment_id'] )->comment_author_email );
+		$this->assertSame( 'already_reviewed', $second['error'] ?? null );
+	}
+
+	/**
+	 * @testdox A moderator's trash verdict blocks resubmission whatever characters the billing email has.
 	 * @testWith ["a+b@example.test"]
 	 *           ["a&b@example.test"]
 	 *           ["o'neil&b@example.test"]
 	 *
 	 * @param string $email Billing email to run the flow with.
 	 */
-	public function test_trash_verdict_survives_an_edit( string $email ): void {
+	public function test_trash_verdict_blocks_resubmission( string $email ): void {
 		$built   = $this->make_order_with_email( $email );
 		$order   = $built['order'];
 		$product = $built['product_ids'][0];
@@ -1394,16 +1371,12 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 
 		$first = $this->submit_review( $order, $product, $item, 4, 'First take.' );
 
-		// The edit is the step that used to re-encode the stored address.
-		$second = $this->submit_review( $order, $product, $item, 5, 'Second take.' );
-		$this->assertSame( (int) $first['comment_id'], (int) $second['comment_id'], 'The edit must reuse the row.' );
-
 		wp_trash_comment( (int) $first['comment_id'] );
 
-		$third = $this->submit_review( $order, $product, $item, 5, 'Third take.' );
+		$second = $this->submit_review( $order, $product, $item, 5, 'Second take.' );
 
-		$this->assertSame( 'error', $third['status'], 'A trashed review must block resubmission.' );
-		$this->assertSame( 'update_failed', $third['error'] );
+		$this->assertSame( 'error', $second['status'], 'A trashed review must block resubmission.' );
+		$this->assertSame( 'update_failed', $second['error'] );
 		$this->assertCount(
 			1,
 			get_comments(
@@ -1415,23 +1388,6 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 			),
 			'The refusal must not leave a second review behind.'
 		);
-	}
-
-	/**
-	 * @testdox Editing a review leaves an ampersand in the stored author email unencoded.
-	 */
-	public function test_edit_does_not_encode_the_stored_author_email(): void {
-		$built   = $this->make_order_with_email( 'a&b@example.test' );
-		$order   = $built['order'];
-		$product = $built['product_ids'][0];
-		$item    = $built['item_ids'][0];
-
-		$first = $this->submit_review( $order, $product, $item, 4, 'First take.' );
-		$this->submit_review( $order, $product, $item, 5, 'Second take.' );
-
-		$comment = get_comment( (int) $first['comment_id'] );
-
-		$this->assertSame( 'a&b@example.test', $comment->comment_author_email );
 	}
 
 	/**
@@ -1527,112 +1483,6 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 			),
 			'The refusal must not leave a second review behind.'
 		);
-	}
-
-	/**
-	 * @testdox Editing a review leaves another comment's author email alone.
-	 */
-	public function test_edit_does_not_rewrite_another_comments_author_email(): void {
-		$built   = $this->make_order_with_email( 'a&b@example.test' );
-		$order   = $built['order'];
-		$product = $built['product_ids'][0];
-		$item    = $built['item_ids'][0];
-
-		$this->submit_review( $order, $product, $item, 4, 'First take.' );
-
-		$bystander_id = (int) self::factory()->comment->create(
-			array(
-				'comment_post_ID'      => $product,
-				'comment_author_email' => 'bystander@example.test',
-			)
-		);
-
-		// Stand in for a plugin that updates a different comment from inside this update.
-		$meddle = function ( $data, $comment ) use ( $bystander_id ) {
-			if ( (int) $comment['comment_ID'] !== $bystander_id ) {
-				wp_update_comment(
-					array(
-						'comment_ID'      => $bystander_id,
-						'comment_content' => 'Touched.',
-					)
-				);
-			}
-
-			return $data;
-		};
-		add_filter( 'wp_update_comment_data', $meddle, 10, 2 );
-		try {
-			$this->submit_review( $order, $product, $item, 5, 'Second take.' );
-		} finally {
-			remove_filter( 'wp_update_comment_data', $meddle, 10 );
-		}
-
-		$this->assertSame(
-			'Touched.',
-			get_comment( $bystander_id )->comment_content,
-			'The nested update must actually have run, or this proves nothing.'
-		);
-		$this->assertSame(
-			'bystander@example.test',
-			get_comment( $bystander_id )->comment_author_email,
-			'The override must apply to the review being edited, not to every comment update.'
-		);
-	}
-
-	/**
-	 * @testdox A logged-in admin who owns the order resubmitting disallowed markup gets it stripped on update too.
-	 */
-	public function test_resubmit_by_owning_admin_strips_disallowed_markup_on_update(): void {
-		$admin_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
-		wp_set_current_user( $admin_id );
-
-		$built      = $this->make_order( 1 );
-		$order      = $built['order'];
-		$product_id = $built['product_ids'][0];
-		$item_id    = $built['item_ids'][0];
-		$order->set_customer_id( $admin_id );
-		$order->save();
-
-		$_POST      = array(
-			'order_id' => $order->get_id(),
-			'key'      => $order->get_order_key(),
-			'_wcnonce' => wp_create_nonce( SubmissionHandler::ACTION ),
-			'reviews'  => array(
-				array(
-					'product_id'    => $product_id,
-					'order_item_id' => $item_id,
-					'rating'        => 3,
-					'text'          => 'Plain text first.',
-				),
-			),
-		);
-		$first      = $this->dispatch();
-		$first_row  = reset( $first['data']['results'] );
-		$comment_id = (int) $first_row['comment_id'];
-
-		$_POST      = array(
-			'order_id' => $order->get_id(),
-			'key'      => $order->get_order_key(),
-			'_wcnonce' => wp_create_nonce( SubmissionHandler::ACTION ),
-			'reviews'  => array(
-				array(
-					'product_id'    => $product_id,
-					'order_item_id' => $item_id,
-					'rating'        => 5,
-					'text'          => '<span data-wp-bind--href="state.url" style="position:fixed">Updated</span>',
-				),
-			),
-		);
-		$second     = $this->dispatch();
-		$second_row = reset( $second['data']['results'] );
-
-		$this->assertSame( $comment_id, (int) $second_row['comment_id'] );
-
-		$comment = get_comment( $comment_id );
-		$this->assertStringNotContainsString( 'data-wp-bind', $comment->comment_content );
-		$this->assertStringNotContainsString( 'style=', $comment->comment_content );
-
-		wp_set_current_user( 0 );
 	}
 
 	/**
@@ -1751,6 +1601,23 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Count a product's reviews in every status.
+	 *
+	 * @param int $product_id Product ID.
+	 * @return int
+	 */
+	private function count_reviews( int $product_id ): int {
+		return (int) get_comments(
+			array(
+				'post_id' => $product_id,
+				'type'    => 'review',
+				'status'  => array( 'approve', 'hold', 'spam', 'trash' ),
+				'count'   => true,
+			)
+		);
+	}
+
+	/**
 	 * Submit a single-row review for the given order item.
 	 *
 	 * @param WC_Order $order      The order being reviewed.
@@ -1793,29 +1660,6 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Editing an approved review's rating updates the product aggregates to the new rating.
-	 * @testWith ["Great."]
-	 *           ["Changed my mind."]
-	 *
-	 * @param string $edited_text Text sent with the edit; the original text keeps the row's moderation state.
-	 */
-	public function test_editing_approved_review_updates_product_rating_aggregates( string $edited_text ): void {
-		$built      = $this->make_order( 1 );
-		$product_id = $built['product_ids'][0];
-		$item_id    = $built['item_ids'][0];
-
-		$first = $this->submit_review( $built['order'], $product_id, $item_id, 5, 'Great.' );
-		$edit  = $this->submit_review( $built['order'], $product_id, $item_id, 2, $edited_text );
-		$this->assertSame( 'ok', $edit['status'] );
-		$this->assertSame( $first['comment_id'], $edit['comment_id'] );
-
-		$product = wc_get_product( $product_id );
-		$this->assertEquals( 2, (float) $product->get_average_rating() );
-		$this->assertSame( array( 2 => 1 ), $product->get_rating_counts() );
-		$this->assertSame( 1, $product->get_review_count() );
-	}
-
-	/**
 	 * @testdox A review held for moderation is not counted until it is approved.
 	 */
 	public function test_held_review_is_counted_only_after_approval(): void {
@@ -1833,229 +1677,6 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$product = wc_get_product( $product_id );
 		$this->assertEquals( 4, (float) $product->get_average_rating() );
 		$this->assertSame( array( 4 => 1 ), $product->get_rating_counts() );
-	}
-
-	/**
-	 * @testdox A held review is counted once an edit removes the text that held it.
-	 */
-	public function test_held_review_approved_by_edit_updates_product_rating_aggregates(): void {
-		update_option( 'moderation_keys', 'hold-this' );
-
-		$built      = $this->make_order( 1 );
-		$product_id = $built['product_ids'][0];
-		$item_id    = $built['item_ids'][0];
-
-		$held = $this->submit_review( $built['order'], $product_id, $item_id, 5, 'Please hold-this review.' );
-		$this->assertSame( 'pending_moderation', $held['status'] );
-
-		$edit = $this->submit_review( $built['order'], $product_id, $item_id, 3, 'Clean text now.' );
-		$this->assertSame( 'ok', $edit['status'] );
-		$this->assertSame( $held['comment_id'], $edit['comment_id'] );
-
-		$product = wc_get_product( $product_id );
-		$this->assertEquals( 3, (float) $product->get_average_rating() );
-		$this->assertSame( array( 3 => 1 ), $product->get_rating_counts() );
-		$this->assertSame( 1, $product->get_review_count() );
-	}
-
-	/**
-	 * @testdox An edit does not lift a hold a moderator set with Unapprove.
-	 */
-	public function test_edit_does_not_lift_a_moderators_unapprove(): void {
-		$built      = $this->make_order( 1 );
-		$product_id = $built['product_ids'][0];
-		$item_id    = $built['item_ids'][0];
-
-		$first = $this->submit_review( $built['order'], $product_id, $item_id, 5, 'Never arrived. Scam shop.' );
-		$this->assertSame( 'ok', $first['status'] );
-
-		// What the Unapprove row action under Products > Reviews does.
-		wp_set_comment_status( (int) $first['comment_id'], 'hold' );
-
-		$edit = $this->submit_review( $built['order'], $product_id, $item_id, 5, 'Never arrived. Scam shop!' );
-
-		$this->assertSame( $first['comment_id'], $edit['comment_id'], 'The edit must still reuse the row.' );
-		$this->assertSame( 'pending_moderation', $edit['status'] );
-		$this->assertSame(
-			'unapproved',
-			wp_get_comment_status( (int) $first['comment_id'] ),
-			'Approving a pending review is a staff action; an edit must not do it.'
-		);
-		$this->assertStringContainsString(
-			'Scam shop!',
-			get_comment( (int) $first['comment_id'] )->comment_content,
-			'The edit itself still applies; only the status is held back.'
-		);
-	}
-
-	/**
-	 * @testdox A disallowed-keys verdict still applies to a review a moderator put on hold.
-	 */
-	public function test_disallowed_edit_of_a_moderator_held_review_is_still_rejected(): void {
-		$built      = $this->make_order( 1 );
-		$product_id = $built['product_ids'][0];
-		$item_id    = $built['item_ids'][0];
-
-		$first = $this->submit_review( $built['order'], $product_id, $item_id, 5, 'Fine at first.' );
-		wp_set_comment_status( (int) $first['comment_id'], 'hold' );
-
-		update_option( 'disallowed_keys', 'casino-bonus' );
-		$this->submit_review( $built['order'], $product_id, $item_id, 5, 'Try my casino-bonus link.' );
-
-		$this->assertContains(
-			wp_get_comment_status( (int) $first['comment_id'] ),
-			array( 'trash', 'spam' ),
-			"A moderator's hold must not shield content the disallowed list rejects."
-		);
-	}
-
-	/**
-	 * @testdox A hold this handler applied is still lifted by a corrected edit.
-	 */
-	public function test_handlers_own_hold_stays_liftable(): void {
-		$built      = $this->make_order( 1 );
-		$product_id = $built['product_ids'][0];
-		$item_id    = $built['item_ids'][0];
-
-		$this->submit_review( $built['order'], $product_id, $item_id, 5, 'Clean to start.' );
-
-		update_option( 'moderation_keys', 'hold-this' );
-		$held = $this->submit_review( $built['order'], $product_id, $item_id, 5, 'Now with hold-this in it.' );
-		$this->assertSame( 'pending_moderation', $held['status'] );
-
-		update_option( 'moderation_keys', '' );
-		$clean = $this->submit_review( $built['order'], $product_id, $item_id, 5, 'Clean again.' );
-
-		$this->assertSame( 'ok', $clean['status'], "The handler's own hold must not read as a moderator's." );
-	}
-
-	/**
-	 * @testdox An Unapprove is recorded on the review; a hold the checks applied is not.
-	 */
-	public function test_only_a_moderators_hold_is_recorded(): void {
-		$built = $this->make_order( 2 );
-
-		$approved = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5, 'Clean enough.' );
-		wp_set_comment_status( (int) $approved['comment_id'], 'hold' );
-
-		update_option( 'moderation_keys', 'hold-this' );
-		$auto = $this->submit_review( $built['order'], $built['product_ids'][1], $built['item_ids'][1], 5, 'Please hold-this one.' );
-
-		$this->assertNotEmpty(
-			get_comment_meta( (int) $approved['comment_id'], '_wc_moderator_held', true ),
-			"A moderator's Unapprove must be recorded."
-		);
-		$this->assertEmpty(
-			get_comment_meta( (int) $auto['comment_id'], '_wc_moderator_held', true ),
-			'An automatic hold must stay unrecorded so an edit can lift it.'
-		);
-	}
-
-	/**
-	 * @testdox An ordinary comment a moderator unapproves is left alone.
-	 */
-	public function test_moderator_hold_is_not_recorded_on_other_comment_types(): void {
-		$comment_id = (int) self::factory()->comment->create(
-			array(
-				'comment_post_ID'  => self::factory()->post->create(),
-				'comment_approved' => 1,
-			)
-		);
-
-		wp_set_comment_status( $comment_id, 'hold' );
-
-		$this->assertEmpty(
-			get_comment_meta( $comment_id, '_wc_moderator_held', true ),
-			'The listener runs for every comment on the site; it must only touch reviews.'
-		);
-	}
-
-	/**
-	 * @testdox A review held before this tag existed can still be lifted by an edit.
-	 */
-	public function test_untagged_hold_is_still_liftable(): void {
-		$built      = $this->make_order( 1 );
-		$product_id = $built['product_ids'][0];
-		$item_id    = $built['item_ids'][0];
-
-		// Stand in for a row held on a site that upgraded into this change.
-		$comment_id = (int) wp_insert_comment(
-			array(
-				'comment_post_ID'      => $product_id,
-				'comment_author'       => 'Jane',
-				'comment_author_email' => $built['order']->get_billing_email(),
-				'comment_content'      => 'Held before the tag existed.',
-				'comment_type'         => 'review',
-				'comment_approved'     => 0,
-			)
-		);
-		add_comment_meta( $comment_id, 'rating', 4, true );
-		add_comment_meta( $comment_id, ItemEligibility::ORDER_META_KEY, (int) $built['order']->get_id(), true );
-		add_comment_meta( $comment_id, ItemEligibility::VARIATION_META_KEY, 0, true );
-
-		$edit = $this->submit_review( $built['order'], $product_id, $item_id, 5, 'Corrected text.' );
-
-		$this->assertSame( $comment_id, (int) $edit['comment_id'], 'The edit must reuse the existing row.' );
-		$this->assertSame( 'ok', $edit['status'], 'An untagged hold predates the tag and stays liftable.' );
-
-		// Staff acting on it afterwards is what records the hold for the future.
-		wp_set_comment_status( $comment_id, 'hold' );
-
-		$this->assertNotEmpty(
-			get_comment_meta( $comment_id, '_wc_moderator_held', true ),
-			'The next staff action records the hold, so a later edit cannot lift it.'
-		);
-	}
-
-	/**
-	 * @testdox A rejected edit does not launder away a moderator's hold.
-	 */
-	public function test_auto_rejected_detour_does_not_lift_a_moderators_unapprove(): void {
-		$built      = $this->make_order( 1 );
-		$product_id = $built['product_ids'][0];
-		$item_id    = $built['item_ids'][0];
-
-		$first = $this->submit_review( $built['order'], $product_id, $item_id, 5, 'Fine at first.' );
-		wp_set_comment_status( (int) $first['comment_id'], 'hold' );
-
-		// A deliberately rejected edit moves the row out of hold and tags it auto-rejected.
-		update_option( 'disallowed_keys', 'casino-bonus' );
-		$this->submit_review( $built['order'], $product_id, $item_id, 5, 'Try my casino-bonus link.' );
-
-		// Clean text now reuses that rejected row, which must not come back approved.
-		update_option( 'disallowed_keys', '' );
-		$third = $this->submit_review( $built['order'], $product_id, $item_id, 5, 'Perfectly ordinary text.' );
-
-		$this->assertNotSame(
-			'approved',
-			wp_get_comment_status( (int) $first['comment_id'] ),
-			"A rejected edit must not clear the moderator's hold."
-		);
-		$this->assertSame( 'pending_moderation', $third['status'] );
-	}
-
-	/**
-	 * @testdox Once a moderator has acted on an automatically held review, a later edit cannot approve it.
-	 */
-	public function test_edit_does_not_lift_an_unapprove_that_followed_an_automatic_hold(): void {
-		update_option( 'moderation_keys', 'hold-this' );
-
-		$built      = $this->make_order( 1 );
-		$product_id = $built['product_ids'][0];
-		$item_id    = $built['item_ids'][0];
-
-		$held = $this->submit_review( $built['order'], $product_id, $item_id, 5, 'Please hold-this review.' );
-		$this->assertSame( 'pending_moderation', $held['status'] );
-
-		// The moderator approves it, then changes their mind. The second transition
-		// leaves a hold that is theirs, not one the checks applied.
-		wp_set_comment_status( (int) $held['comment_id'], 'approve' );
-		wp_set_comment_status( (int) $held['comment_id'], 'hold' );
-
-		$edit = $this->submit_review( $built['order'], $product_id, $item_id, 4, 'Clean text now.' );
-
-		$this->assertSame( 'pending_moderation', $edit['status'] );
-		$this->assertSame( 'unapproved', wp_get_comment_status( (int) $held['comment_id'] ) );
 	}
 
 	/**
@@ -2120,7 +1741,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 
 		$resubmitted = $this->submit_review( $built['order'], $product_id, $item_id, 4, 'Clean text this time.' );
 		$this->assertSame( 'ok', $resubmitted['status'] );
-		$this->assertSame( $rejected['comment_id'], $resubmitted['comment_id'] );
+		$this->assertNull( get_comment( (int) $rejected['comment_id'] ), 'The new review replaces the rejected attempt.' );
 
 		$product = wc_get_product( $product_id );
 		$this->assertEquals( 4, (float) $product->get_average_rating() );

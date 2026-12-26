@@ -901,7 +901,7 @@ class EndpointTest extends WC_Unit_Test_Case {
 				'pending_moderation' => 'Thanks, your review is pending approval.',
 				'error'              => 'Something went wrong, please try again.',
 				'rating_required'    => 'Please rate this product before submitting your review.',
-				'submit_hint'        => 'Add or change a rating or review to submit.',
+				'submit_hint'        => 'Add a rating or review to submit.',
 			),
 			$payload['i18n'] ?? null,
 			'The frontend renders these strings verbatim, so the page must ship them unchanged.'
@@ -909,13 +909,13 @@ class EndpointTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A pre-filled row exposes the existing rating and text via data-initial-* attributes so the JS dirty gate can detect edits.
+	 * @testdox A reviewed product is shown read-only next to the form for the others.
 	 */
-	public function test_row_exposes_data_initial_attributes_for_prefilled_review(): void {
+	public function test_reviewed_product_is_read_only(): void {
 		$order      = OrderHelper::create_order( 0 );
 		$reviewed   = WC_Helper_Product::create_simple_product();
 		$unreviewed = WC_Helper_Product::create_simple_product();
-		$order->set_billing_email( 'prefill@example.test' );
+		$order->set_billing_email( 'reviewed@example.test' );
 		$order->set_status( OrderStatus::COMPLETED );
 		foreach ( $order->get_items() as $item ) {
 			$order->remove_item( $item->get_id() );
@@ -928,7 +928,7 @@ class EndpointTest extends WC_Unit_Test_Case {
 			array(
 				'comment_post_ID'      => $reviewed->get_id(),
 				'comment_author'       => 'Prefill',
-				'comment_author_email' => 'prefill@example.test',
+				'comment_author_email' => 'reviewed@example.test',
 				'comment_content'      => 'Solid four.',
 				'comment_type'         => 'review',
 				'comment_approved'     => 1,
@@ -941,8 +941,47 @@ class EndpointTest extends WC_Unit_Test_Case {
 
 		$html = $this->render( $order->get_id() );
 
-		$this->assertStringContainsString( 'data-initial-rating="4"', $html );
-		$this->assertStringContainsString( 'data-initial-text="Solid four."', $html );
+		$this->assertSame( 1, substr_count( $html, 'class="woocommerce-review-order__reviewed-item"' ) );
+		$this->assertStringContainsString( 'Solid four.', $html );
+		$this->assertStringContainsString( 'Rated 4 out of 5', wp_strip_all_tags( $html ) );
+		$this->assertSame( 1, substr_count( $html, 'class="woocommerce-review-order__item"' ), 'Only the other product gets a form row.' );
+		$this->assertSame( 1, substr_count( $html, '<textarea' ) );
+
+		$tags = new \WP_HTML_Tag_Processor( $html );
+		$this->assertTrue( $tags->next_tag( 'form' ) );
+		$this->assertSame( 'off', $tags->get_attribute( 'autocomplete' ), 'A reload must not move typed text to another product.' );
+		$this->assertTrue( $tags->next_tag( array( 'class_name' => 'woocommerce-star-rating__input' ) ) );
+		$this->assertSame( 'off', $tags->get_attribute( 'autocomplete' ) );
+		$this->assertTrue( $tags->next_tag( 'textarea' ) );
+		$this->assertSame( 'off', $tags->get_attribute( 'autocomplete' ) );
+	}
+
+	/**
+	 * @testdox The form row shows a review passed by an older copy of the page template read-only.
+	 * @testWith [4]
+	 *           [0]
+	 *
+	 * @param int $rating Stored rating, 0 when the review has none.
+	 */
+	public function test_form_row_shows_an_existing_review_read_only( int $rating ): void {
+		$order = OrderHelper::create_order( 0 );
+		$items = array_values( $order->get_items() );
+
+		$html = wc_get_template_html(
+			'order/customer-review-order-row.php',
+			array(
+				'item'            => $items[0],
+				'product'         => $items[0]->get_product(),
+				'order'           => $order,
+				'row_index'       => 0,
+				'existing_rating' => $rating,
+				'existing_text'   => 'Solid four.',
+			)
+		);
+
+		$this->assertStringContainsString( 'woocommerce-review-order__reviewed-item', $html );
+		$this->assertStringContainsString( 'Solid four.', $html );
+		$this->assertStringNotContainsString( '<textarea', $html );
 	}
 
 	/**

@@ -200,6 +200,9 @@
 	 * @return {boolean}
 	 */
 	function isRowDirty( row ) {
+		if ( ! isRowOpen( row ) ) {
+			return false;
+		}
 		var initialRating = parseInt(
 			row.getAttribute( 'data-initial-rating' ) || '0',
 			10
@@ -209,6 +212,39 @@
 		return (
 			currentRating( row ) !== initialRating ||
 			currentText( row ) !== initialText
+		);
+	}
+
+	/**
+	 * @param {HTMLElement} row `.woocommerce-review-order__item`
+	 * @return {boolean} Whether the row can still be submitted.
+	 */
+	function isRowOpen( row ) {
+		return ! row.wcReviewOrderLocked;
+	}
+
+	/**
+	 * Lock a row whose review is stored. Disabled fields are left out of the
+	 * next request, so retrying another row does not send this one again.
+	 *
+	 * @param {HTMLElement} row `.woocommerce-review-order__item`
+	 */
+	function lockRow( row ) {
+		row.wcReviewOrderLocked = true;
+		// Disabling the focused field would drop focus to the document.
+		if ( row.contains( document.activeElement ) ) {
+			var submit = row
+				.closest( 'form' )
+				.querySelector( '.woocommerce-review-order__submit' );
+			if ( submit ) {
+				submit.focus( { preventScroll: true } );
+			}
+		}
+		Array.prototype.forEach.call(
+			row.querySelectorAll( 'input, textarea, select, button' ),
+			function ( field ) {
+				field.disabled = true;
+			}
 		);
 	}
 
@@ -239,7 +275,7 @@
 		hint = document.createElement( 'p' );
 		hint.className = HINT_CLASS;
 		hint.textContent =
-			i18n.submit_hint || 'Add or change a rating or review to submit.';
+			i18n.submit_hint || 'Add a rating or review to submit.';
 		parent.appendChild( hint );
 		return hint;
 	}
@@ -276,10 +312,9 @@
 			var ready = ! form.wcReviewOrderSubmitting && dirty;
 			submit.setAttribute( 'aria-disabled', ready ? 'false' : 'true' );
 			// Keyed on `dirty`, not `ready`: an in-flight submit closes the
-			// gate too, and the hint would then name the wrong reason. An
-			// override that renders the form with no rows offers nothing to
-			// add or change either.
-			var explain = ! dirty && rows.length > 0;
+			// gate too, and the hint would then name the wrong reason. With no
+			// open row there is nothing to add either.
+			var explain = ! dirty && rows.some( isRowOpen );
 			hint.hidden = ! explain;
 			toggleToken( submit, 'aria-describedby', idOf( hint ), explain );
 		}
@@ -531,7 +566,7 @@
 							function ( row ) {
 								if (
 									row.querySelector(
-										'.woocommerce-star-rating__input:checked'
+										'.woocommerce-star-rating__input:checked:not(:disabled)'
 									)
 								) {
 									renderRowStatus( row, 'error' );
@@ -552,7 +587,13 @@
 								'"]'
 						);
 						if ( row && entry && entry.status ) {
-							renderRowStatus( row, entry.status );
+							renderRowStatus( row, entry.status, entry.message );
+							if (
+								entry.status !== 'error' ||
+								entry.error === 'already_reviewed'
+							) {
+								lockRow( row );
+							}
 						}
 						if ( ! entry || ! entry.status ) {
 							anyFailed = true;
@@ -612,7 +653,7 @@
 						function ( row ) {
 							if (
 								row.querySelector(
-									'.woocommerce-star-rating__input:checked'
+									'.woocommerce-star-rating__input:checked:not(:disabled)'
 								)
 							) {
 								renderRowStatus( row, 'error' );
