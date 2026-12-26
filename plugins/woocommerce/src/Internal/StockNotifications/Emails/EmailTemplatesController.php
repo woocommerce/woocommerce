@@ -69,6 +69,7 @@ class EmailTemplatesController {
 	 */
 	public function email_product_title( $product, $notification, $plain_text = false ) {
 		if ( $plain_text ) {
+			echo esc_html( wp_strip_all_tags( $product->get_name() ) ) . "\n";
 			return;
 		}
 
@@ -88,12 +89,13 @@ class EmailTemplatesController {
 	 * @param bool         $plain_text Whether the email is plain text.
 	 */
 	public function email_product_attributes( $product, $notification, $plain_text = false ) {
-		if ( $plain_text ) {
+		$formatted_variation_list = $notification->get_product_formatted_variation_list( (bool) $plain_text );
+		if ( empty( $formatted_variation_list ) ) {
 			return;
 		}
 
-		$formatted_variation_list = $notification->get_product_formatted_variation_list( false );
-		if ( empty( $formatted_variation_list ) ) {
+		if ( $plain_text ) {
+			echo esc_html( wp_strip_all_tags( $formatted_variation_list ) ) . "\n";
 			return;
 		}
 
@@ -121,12 +123,32 @@ class EmailTemplatesController {
 	/**
 	 * Email product price.
 	 *
-	 * @param WC_Product   $product The product object.
+	 * @param \WC_Product  $product The product object.
 	 * @param Notification $notification The notification object.
 	 * @param bool         $plain_text Whether the email is plain text.
 	 */
 	public function email_product_price( $product, $notification, $plain_text = false ) {
 		if ( $plain_text ) {
+			$price_html = $product->get_price_html();
+			if ( ! is_string( $price_html ) ) {
+				return;
+			}
+			// Sale prices and ranges repeat each amount as aria-hidden markup next to a screen-reader sentence; drop the hidden copies.
+			$cleaned_html = (string) preg_replace(
+				array(
+					'#<(del|ins)\b[^>]*\baria-hidden=["\']true["\'][^>]*>.*?</\1>#s',
+					'#<span\b[^>]*\baria-hidden=["\']true["\'][^>]*>(?:<bdi>.*?</bdi>|[^<]*)</span>#s',
+				),
+				' ',
+				$price_html
+			);
+			$price        = wp_strip_all_tags( $cleaned_html, true );
+			if ( '' === $price ) {
+				$price = wp_strip_all_tags( $price_html, true );
+			}
+			if ( '' !== $price ) {
+				echo esc_html( $price ) . "\n";
+			}
 			return;
 		}
 
