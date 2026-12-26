@@ -597,6 +597,9 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 	 *           ["1,234,567 * [qty]", ",", "enter 1,234,567 as 1234567."]
 	 *           ["[fee percent=\"10\" max_fee=\"1,000\"]", ",", "enter 1,000 as 1000, or as 1.000 if it is a decimal."]
 	 *           ["1,000.50 * [qty]", ",", "enter 1,000.50 as 1000.50."]
+	 *           ["1, 000 * [qty]", ",", "enter 1,000 as 1000, or as 1.000 if it is a decimal."]
+	 *           ["1,00,000 * [qty]", ",", "enter 1,00,000 without commas, using . for decimals."]
+	 *           ["1,000,00 * [qty]", ",", "enter 1,000,00 without commas, using . for decimals."]
 	 *           ["[fee percent=\"10\" min_fee=\"2,500\"]", ",", "enter 2,500 as 2500, or as 2.500 if it is a decimal."]
 	 *           ["1,000 * [qty]", " ", "enter 1,000 as 1000, or as 1.000 if it is a decimal."]
 	 *           ["1,000 * [qty]", "", "enter 1,000 as 1000, or as 1.000 if it is a decimal."]
@@ -645,6 +648,21 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 			)
 		);
 		$this->assertEqualsWithDelta( $expected, (float) $cost, 0.0001, 'The formula should be charged as before.' );
+	}
+
+	/**
+	 * @testdox sanitize_cost() keeps comma lists in other shortcodes' attributes.
+	 */
+	public function test_sanitize_cost_ignores_commas_in_other_shortcodes(): void {
+		update_option( 'woocommerce_price_decimal_sep', '.' );
+		update_option( 'woocommerce_price_thousand_sep', ',' );
+		add_shortcode( 'wc_test_ids', fn() => '5' );
+
+		$value = '[wc_test_ids ids="123,456"] + [qty]';
+		$saved = $this->call_sanitize_cost->call( $this->sut, $value );
+		remove_shortcode( 'wc_test_ids' );
+
+		$this->assertSame( $value, $saved, 'A comma list in another shortcode is not a thousands separator.' );
 	}
 
 	/**

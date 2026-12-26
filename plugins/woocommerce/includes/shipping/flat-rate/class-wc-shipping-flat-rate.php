@@ -345,9 +345,25 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 			return;
 		}
 
+		// Check what evaluate_cost() reads: no whitespace, and only [fee] attributes are numbers (other shortcodes may hold lists like ids="1,2").
+		$formula = (string) preg_replace( '/\s+/', '', (string) preg_replace( '/\[(?!fee\b)[^\]]*\]/', '#', $value ) );
+
+		// Two or more commas (1,00,000 or 1,000,00) can never be a decimal, and evaluate to 0.
+		if ( preg_match( '/(?<![\d.,])\d+(?:,\d+){2,}(?![\d,])/', $formula, $matches ) && ! preg_match( '/^[1-9]\d{0,2}(?:,\d{3})+$/', $matches[0] ) ) {
+			throw new InvalidArgumentException(
+				sprintf(
+					/* translators: %1$s: Cost formula. %2$s: Number with several commas, e.g. 1,00,000. %3$s: The store's decimal separator. */
+					esc_html__( 'Cost formulas cannot contain thousands separators. In %1$s, enter %2$s without commas, using %3$s for decimals.', 'woocommerce' ),
+					esc_html( $value ),
+					esc_html( $matches[0] ),
+					esc_html( $decimal_separator )
+				)
+			);
+		}
+
 		// A leading zero (0,125) or more than three leading digits (1234,567) can't be grouping, so those keep reading as decimals.
 		$fraction = '(?<fraction>(?:\.|' . preg_quote( $decimal_separator, '/' ) . ')\d+)?';
-		if ( ! preg_match( '/(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])' . $fraction . '/', $value, $matches ) ) {
+		if ( ! preg_match( '/(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])' . $fraction . '/', $formula, $matches ) ) {
 			return;
 		}
 
