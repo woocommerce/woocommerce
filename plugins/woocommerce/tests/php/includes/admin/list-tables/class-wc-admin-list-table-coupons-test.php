@@ -90,6 +90,27 @@ class WC_Admin_List_Table_Coupons_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The coupons list of a store without coupons shows the introduction once.
+	 */
+	public function test_renders_the_blank_state_in_an_empty_list(): void {
+		require_once ABSPATH . 'wp-admin/includes/list-table.php';
+
+		$original_post_type   = $GLOBALS['post_type'] ?? null;
+		$GLOBALS['post_type'] = 'shop_coupon'; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$GLOBALS['wp_query']  = new WP_Query( array( 'post_type' => 'shop_coupon' ) ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		ob_start();
+		try {
+			_get_list_table( 'WP_Posts_List_Table', array( 'screen' => 'edit-shop_coupon' ) )->display();
+		} finally {
+			$output               = ob_get_clean();
+			$GLOBALS['post_type'] = $original_post_type; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
+
+		$this->assertSame( 1, substr_count( $output, 'woocommerce-BlankState--coupons' ), 'An empty coupons list should print the introduction exactly once.' );
+	}
+
+	/**
 	 * Render one column of a coupon row with HTML entities decoded.
 	 *
 	 * The description column goes through wp_kses_post(), which prints `&ndash;` as `–` from WordPress 7.2, so compare decoded text.

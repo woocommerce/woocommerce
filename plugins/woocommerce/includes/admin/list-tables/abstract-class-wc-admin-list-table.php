@@ -61,7 +61,8 @@ abstract class WC_Admin_List_Table {
 	public function maybe_render_blank_state( $which ) {
 		global $post_type, $wp_query;
 
-		if ( $post_type === $this->list_table_type && 'bottom' === $which ) {
+		// WordPress 6.9 and later do not print the bottom table navigation of an empty list, so use the top one.
+		if ( $post_type === $this->list_table_type && 'top' === $which ) {
 			// Performance note: this is a lightweight alternative to wp_count_posts that does not access the cache or apply filters.
 			if ( $wp_query && ! empty( $wp_query->posts ) ) {
 				return;
@@ -76,7 +77,7 @@ abstract class WC_Admin_List_Table {
 
 			$this->render_blank_state();
 
-			echo '<style type="text/css">#posts-filter .wp-list-table, #posts-filter .tablenav.top, .tablenav.bottom .actions, .wrap .subsubsub  { display: none; } #posts-filter .tablenav.bottom { height: auto; } </style>';
+			echo '<style type="text/css">#posts-filter .wp-list-table, #posts-filter .tablenav.top .actions, .wrap .subsubsub  { display: none; } #posts-filter .tablenav.top { height: auto; } </style>';
 		}
 	}
 
