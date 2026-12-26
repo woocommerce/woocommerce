@@ -259,7 +259,7 @@ class ExtensibleAbilities {
 	 * rule on a calculated value in a register_after_save() callback, which can still refuse the change.
 	 *
 	 * A validator only reads. It must not change the object, save, or cause side effects, such as sending email
-	 * or making HTTP requests, because the call can still be refused.
+	 * or making destructive HTTP requests, because the call can still be refused.
 	 *
 	 * Example:
 	 *
