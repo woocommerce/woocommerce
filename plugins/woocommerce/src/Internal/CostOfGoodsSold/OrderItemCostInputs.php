@@ -18,6 +18,7 @@ final class OrderItemCostInputs {
 	/**
 	 * Capture the product details by line ID before the editor or an extension adds or changes items.
 	 *
+	 * @since 11.5.0
 	 * @param WC_Abstract_Order $order Order being edited.
 	 * @return array
 	 */
@@ -28,9 +29,11 @@ final class OrderItemCostInputs {
 		}
 		return $products;
 	}
+
 	/**
 	 * Capture the product details and submitted custom fields before or after save hooks run.
 	 *
+	 * @since 11.5.0
 	 * @param WC_Order_Item $item      Order item.
 	 * @param array         $meta_keys Submitted field names indexed by metadata ID.
 	 * @return array

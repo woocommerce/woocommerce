@@ -29,6 +29,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_with_edits", 50]
 	 *           ["add_bundle", 60]
 	 *           ["add_partial_batch", 50]
+	 *           ["add_hook_error", 50]
 	 *           ["delete_refund", 40]
 	 *           ["delete_one_refund", 40]
 	 *
@@ -73,6 +74,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					},
 					10,
 					3
+				);
+			} elseif ( 'add_hook_error' === $action ) {
+				add_filter(
+					'woocommerce_ajax_order_item',
+					static function ( $item ) use ( $product ) {
+						if ( $item->get_product_id() === $product->get_id() ) {
+							throw new Exception( 'Failed to configure the saved product.' );
+						}
+						return $item;
+					}
 				);
 			} elseif ( 'add_partial_batch' === $action ) {
 				$_POST['data'][] = array(

@@ -331,6 +331,16 @@ function wc_maybe_adjust_line_item_product_stock( $item, $item_quantity = -1 ) {
  * @param bool  $items_only Whether the order editor is saving items without submitting a status.
  */
 function wc_save_order_items( $order_id, $items, $items_only = false ) {
+	// An extension can save changes to other lines before the editor processes the submitted rows.
+	$original_cost_inputs = null;
+	if ( ( $items_only || OrderInternalStatus::COMPLETED === ( $items['order_status'] ?? null ) )
+		&& FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
+		$before = wc_get_order( $order_id );
+		if ( $before instanceof WC_Order && $before->has_status( OrderStatus::COMPLETED ) ) {
+			$original_cost_inputs = OrderItemCostInputs::capture_products( $before );
+		}
+	}
+
 	// Allow other plugins to check change in order items before they are saved.
 	/* phpcs:disable WooCommerce.Commenting.CommentHooks.MissingHookComment */
 	do_action( 'woocommerce_before_save_order_items', $order_id, $items );
@@ -339,8 +349,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 	$qty_change_order_notes = array();
 	$order                  = wc_get_order( $order_id );
 
-	$preserve_cogs = ( $items_only || OrderInternalStatus::COMPLETED === ( $items['order_status'] ?? null ) )
-		&& FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' );
+	$preserve_cogs = null !== $original_cost_inputs;
 
 	// Line items and fees.
 	if ( isset( $items['order_item_id'] ) ) {
@@ -542,7 +551,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 
 	// The items meta box runs before the status change, so also check the stored status.
 	if ( $preserve_cogs && $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) ) {
-		$order->calculate_totals_preserving_costs();
+		$order->calculate_totals_preserving_costs( $original_cost_inputs );
 	} else {
 		$order->calculate_totals( false );
 	}

@@ -635,6 +635,46 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A line added by an extension during Update receives a cost without repricing the original sale.
+	 *
+	 * @testWith ["woocommerce_before_save_order_items"]
+	 *           ["woocommerce_before_order_object_save"]
+	 *
+	 * @param string $hook Hook used to add the line.
+	 */
+	public function test_completed_order_cost_after_hook_adds_product( string $hook ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+
+		$product->set_cogs_value( 10 );
+		$product->save();
+		$added_id = 0;
+		add_action(
+			$hook,
+			static function ( $current_order ) use ( $product, &$added_id ) {
+				if ( ! $added_id ) {
+					$current_order = is_int( $current_order ) ? new WC_Order( $current_order ) : $current_order;
+					$added_id      = $current_order->add_product( $product, 1 );
+				}
+			}
+		);
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'  => OrderInternalStatus::COMPLETED,
+				'order_item_id' => array( $item_id ),
+			)
+		);
+		$this->assertSame( 10.0, ( new WC_Order_Item_Product( $added_id ) )->get_cogs_value() );
+		$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox An extension can convert a formatted item field back to its stored value without repricing the sale.
 	 */
 	public function test_completed_order_cost_with_formatted_item_meta(): void {

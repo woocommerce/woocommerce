@@ -1427,9 +1427,9 @@ class WC_AJAX {
 			);
 		} catch ( Exception $e ) {
 			// Each product is saved immediately, even if a later product fails validation.
-			if ( isset( $original_costs ) && $adding_items && ! empty( $added_items ) ) {
+			if ( isset( $original_costs ) && $adding_items ) {
 				$order = wc_get_order( $order_id );
-				if ( $order instanceof WC_Order ) {
+				if ( $order instanceof WC_Order && OrderItemCostInputs::capture_products( $order ) !== $original_costs ) {
 					$order->recalculate_costs_after_item_edit( $original_costs );
 				}
 			}

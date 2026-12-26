@@ -2923,10 +2923,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 *
 	 * @since 11.5.0
 	 * @internal
+	 * @param array|null $original_cost_inputs Product details before the editor started saving items.
 	 */
-	public function calculate_totals_preserving_costs(): void {
+	public function calculate_totals_preserving_costs( ?array $original_cost_inputs = null ): void {
 		$previous                   = $this->original_cost_inputs;
-		$this->original_cost_inputs = OrderItemCostInputs::capture_products( $this );
+		$this->original_cost_inputs = $original_cost_inputs ?? OrderItemCostInputs::capture_products( $this );
 
 		try {
 			$this->calculate_totals( false );
@@ -3660,8 +3661,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$order_items = $this->get_items( $item_type );
 			foreach ( $order_items as $item ) {
 				if ( $item->has_cogs() ) {
-					if ( null === $this->preserved_cost_inputs || ( $item instanceof WC_Order_Item_Product
-						&& OrderItemCostInputs::capture( $item, array() ) !== ( $this->preserved_cost_inputs[ $item->get_id() ] ?? null ) ) ) {
+					if ( null === $this->preserved_cost_inputs || ! $item instanceof WC_Order_Item_Product
+						|| OrderItemCostInputs::capture( $item, array() ) !== ( $this->preserved_cost_inputs[ $item->get_id() ] ?? null ) ) {
 						$item->calculate_cogs_value();
 					}
 					$value += $item->get_cogs_value();
