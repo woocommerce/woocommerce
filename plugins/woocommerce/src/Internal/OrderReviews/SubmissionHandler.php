@@ -17,8 +17,7 @@ use WC_Order;
  * One comment per rated row, with per-row outcome reported back so a single
  * row's failure cannot block the rest. A guest order is submitted with the
  * order key; an order that belongs to a registered customer needs that
- * customer's session, and the store's `comment_registration` setting is
- * honoured here because `wp_new_comment()` does not apply it.
+ * customer's session.
  *
  * @internal Just for internal use.
  *
@@ -27,7 +26,7 @@ use WC_Order;
 class SubmissionHandler {
 
 	/**
-	 * Action name registered with admin-ajax.
+	 * Action name registered with `wc-ajax`.
 	 */
 	public const ACTION = 'woocommerce_submit_order_reviews';
 
@@ -44,27 +43,14 @@ class SubmissionHandler {
 
 	/**
 	 * Comment meta flag set on reviews the comment pipeline auto-rejected (spam or
-	 * trash, e.g. a disallowed-keys hit), so a later resubmission is not treated as a
-	 * moderator's final verdict by has_rejected_review().
+	 * trash, e.g. a disallowed-keys hit), so a later resubmission replaces them.
 	 */
 	private const AUTO_REJECTED_META_KEY = '_wc_auto_rejected';
 
 	/**
-	 * Marks a review held by someone other than this handler, so a later edit cannot
-	 * approve it. An untagged hold came from the moderation checks and an edit may lift it.
-	 *
-	 * @since 11.4.0
+	 * Set by WooCommerce 11.3.2 to 11.4 on reviews a moderator put on hold.
 	 */
 	private const MODERATOR_HELD_META_KEY = '_wc_moderator_held';
-
-	/**
-	 * The review whose status this handler is changing, so the transition it causes is not
-	 * mistaken for a moderator's. Zero when idle. Scoped to one id so a callback that holds
-	 * a different review during the same call is still recorded.
-	 *
-	 * @var int
-	 */
-	private static int $changing_status_for = 0;
 
 	/**
 	 * Wire the AJAX endpoints.
@@ -74,19 +60,16 @@ class SubmissionHandler {
 	 * @internal
 	 */
 	final public function init(): void {
-		add_action( 'wp_ajax_' . self::ACTION, array( $this, 'handle' ) );
-		add_action( 'wp_ajax_nopriv_' . self::ACTION, array( $this, 'handle' ) );
+		// Not admin-ajax: WooCommerce's product review hooks skip requests where is_admin() is true.
+		add_action( 'wc_ajax_' . self::ACTION, array( $this, 'handle' ) );
 		add_action( 'transition_comment_status', array( $this, 'clear_auto_rejected_flag' ), 10, 3 );
-		add_action( 'transition_comment_status', array( $this, 'record_moderator_hold' ), 10, 3 );
 	}
 
 	/**
 	 * Drop the automatic-rejection tag when a tagged review's status later changes.
 	 *
-	 * A moderator confirming the rejection (or our own re-moderation approving a
-	 * resubmission) is the final word, so the row should no longer be skipped by
-	 * has_rejected_review(). Our own auto-rejection sets the tag after the status
-	 * transition, so it is not affected.
+	 * A review a moderator acted on is kept when the customer writes a new one. Our own
+	 * auto-rejection sets the tag after the status transition, so it is not affected.
 	 *
 	 * @param int|string  $new_status New comment status.
 	 * @param int|string  $old_status Old comment status.
@@ -103,42 +86,7 @@ class SubmissionHandler {
 	}
 
 	/**
-	 * Record a hold this handler did not apply, so a resubmission cannot approve it.
-	 *
-	 * Approving a pending review is a staff action. Holds the moderation checks applied
-	 * carry no tag and an edit may still lift them, which also leaves reviews held before
-	 * this tag existed working as they did.
-	 *
-	 * @since 11.4.0
-	 *
-	 * @param int|string  $new_status New comment status.
-	 * @param int|string  $old_status Old comment status.
-	 * @param \WP_Comment $comment    The comment whose status changed.
-	 */
-	public function record_moderator_hold( $new_status, $old_status, $comment ): void {
-		unset( $old_status );
-		if ( ! $comment instanceof \WP_Comment || 'review' !== $comment->comment_type ) {
-			return;
-		}
-
-		$comment_id = (int) $comment->comment_ID;
-		if ( self::$changing_status_for > 0 && $comment_id === self::$changing_status_for ) {
-			return;
-		}
-
-		if ( 'unapproved' === $new_status ) {
-			update_comment_meta( $comment_id, self::MODERATOR_HELD_META_KEY, 1 );
-			return;
-		}
-
-		// Guarded like the sibling method: delete_metadata() queries even on a cache hit.
-		if ( get_comment_meta( $comment_id, self::MODERATOR_HELD_META_KEY, true ) ) {
-			delete_comment_meta( $comment_id, self::MODERATOR_HELD_META_KEY );
-		}
-	}
-
-	/**
-	 * Entry point fired by `admin-ajax.php`.
+	 * Entry point fired by `wc-ajax`.
 	 *
 	 * Sends a JSON response and exits.
 	 */
@@ -152,7 +100,7 @@ class SubmissionHandler {
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
 		if ( ! is_string( $nonce ) || ! wp_verify_nonce( $nonce, self::ACTION ) ) {
-			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'woocommerce' ) ), 403 );
+			wp_send_json_error( array( 'message' => __( 'This page has expired. Copy any text you want to keep, then reload the page and try again.', 'woocommerce' ) ), 403 );
 		}
 
 		$order = $order_id ? wc_get_order( $order_id ) : false;
@@ -178,7 +126,7 @@ class SubmissionHandler {
 			$order
 		);
 
-		if ( ! in_array( $order->get_status(), $eligible_statuses, true ) ) {
+		if ( ! in_array( $order->get_status(), $eligible_statuses, true ) || ! is_email( $order->get_billing_email() ) ) {
 			wp_send_json_error( array( 'message' => __( 'Order not found.', 'woocommerce' ) ), 404 );
 		}
 
@@ -193,65 +141,126 @@ class SubmissionHandler {
 			wp_send_json_error( array( 'message' => __( 'You must be logged in to post a review.', 'woocommerce' ) ), 403 );
 		}
 
-		$results = $this->process_rows( $order, $rows_in );
+		$author_name = self::author_name( $order );
+		if ( is_wp_error( $author_name ) ) {
+			wp_send_json_error(
+				array(
+					'error'   => 'invalid_name',
+					'message' => $author_name->get_error_message(),
+				),
+				400
+			);
+		}
 
-		$this->maybe_mark_order_complete( $order );
+		$results = $this->process_rows( $order, $rows_in, (string) $author_name );
 
-		/**
-		 * Fires after the Review Order form has been processed.
-		 *
-		 * @since 10.8.0
-		 *
-		 * @param WC_Order $order   The order.
-		 * @param array    $results Per-row outcomes — see `SubmissionHandler::process_rows()`.
-		 */
-		do_action( 'woocommerce_review_order_submitted', $order, $results );
+		// The reviews are stored, so a plugin failing from here on must not make them look unsaved.
+		self::contain_failure(
+			function () use ( $order ) {
+				$this->maybe_mark_order_complete( $order );
+			},
+			$order,
+			0
+		);
+		self::contain_failure(
+			function () use ( $order, $results ) {
+				/**
+				 * Fires after the Review Order form has been processed.
+				 *
+				 * @since 10.8.0
+				 *
+				 * @param WC_Order $order   The order.
+				 * @param array    $results Per-row outcomes — see `SubmissionHandler::process_rows()`.
+				 */
+				do_action( 'woocommerce_review_order_submitted', $order, $results );
+			},
+			$order,
+			0
+		);
 
-		wp_send_json_success( array( 'results' => $results ) );
+		// Set the status, because a plugin stopped above may have set its own.
+		wp_send_json_success( array( 'results' => $results ), 200 );
+	}
+
+	/**
+	 * The name a guest typed in the form. Empty for the order's own customer, whose account name is used.
+	 *
+	 * @param WC_Order $order Order being reviewed.
+	 * @return string|\WP_Error
+	 */
+	private static function author_name( WC_Order $order ) {
+		if ( ! Endpoint::reviews_as_guest( $order ) ) {
+			return '';
+		}
+
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- nonce is checked in handle().
+		if ( ! isset( $_POST['reviewer_name'] ) || ! is_string( $_POST['reviewer_name'] ) ) {
+			// Theme templates copied before 11.5.0 have no name field.
+			return trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() );
+		}
+		$name = sanitize_text_field( wp_unslash( $_POST['reviewer_name'] ) );
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+		if ( '' === $name && get_option( 'require_name_email', 1 ) ) {
+			return new \WP_Error( 'name_required', __( 'Please enter your name.', 'woocommerce' ) );
+		}
+
+		$max_lengths = wp_get_comment_fields_max_lengths();
+		if ( strlen( $name ) > $max_lengths['comment_author'] ) {
+			return new \WP_Error( 'name_too_long', __( 'Your name is too long.', 'woocommerce' ) );
+		}
+
+		return $name;
 	}
 
 	/**
 	 * Process the submitted row payload and return per-row outcomes.
 	 *
-	 * @param WC_Order $order  Order being reviewed.
-	 * @param array    $rows_in Raw `$_POST['reviews']` value.
-	 * @return array<int, array{product_id:int, status:string, comment_id?:int, error?:string}>
+	 * @param WC_Order $order       Order being reviewed.
+	 * @param array    $rows_in     Raw `$_POST['reviews']` value.
+	 * @param string   $author_name Name to show on a guest's reviews.
+	 * @return array<int, array{product_id:int, status:string, comment_id?:int, error?:string, message?:string}>
 	 */
-	private function process_rows( WC_Order $order, array $rows_in ): array {
+	private function process_rows( WC_Order $order, array $rows_in, string $author_name ): array {
 		$results      = array();
 		$item_index   = $this->index_eligible_order_items( $order );
-		$author_name  = trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() );
-		$author_email = $order->get_billing_email();
-		$author_ip    = $order->get_customer_ip_address();
-		$author_agent = $order->get_customer_user_agent();
+		$author_email = sanitize_email( $order->get_billing_email() );
+		$as_guest     = Endpoint::reviews_as_guest( $order );
 
 		// Drop any per-request memoisation a prior caller may have populated,
 		// then preload the eligibility cache so the per-row decide() calls
 		// below don't issue one already-reviewed query each. Reset matters
 		// inside the suite (multiple submissions in one PHP process) and is
-		// a no-op in production (admin-ajax runs in a fresh process).
+		// a no-op in production (each request runs in a fresh process).
 		ItemEligibility::reset_cache();
 		ItemEligibility::preload_for_items( $item_index, $order );
 
-		// Comment id created or updated in THIS request, keyed by product|variation
+		// Comment id created in THIS request, keyed by product|variation
 		// slot. The eligibility cache only reflects pre-request state, so this lets
 		// the loop reject later rows for a slot already handled in the same request.
 		$request_slot_comments = array();
+
+		$ratings_enabled = wc_review_ratings_enabled();
+		$rating_required = $ratings_enabled && wc_review_ratings_required();
+
+		$was_deferring = wp_defer_comment_counting();
 
 		foreach ( $rows_in as $row_index => $row ) {
 			$row_index = (int) $row_index;
 			$row       = is_array( $row ) ? $row : array();
 
-			$rating = isset( $row['rating'] ) ? (int) $row['rating'] : 0;
-			if ( 0 === $rating ) {
-				// Empty rating means the customer chose to skip this row; allowed.
+			// $rows_in was already unslashed in handle(); avoid double-unslashing.
+			$raw_text = isset( $row['text'] ) && is_string( $row['text'] ) ? trim( $row['text'] ) : '';
+			$rating   = isset( $row['rating'] ) ? (int) $row['rating'] : 0;
+			if ( 0 === $rating && '' === $raw_text ) {
+				// The customer chose to skip this row; allowed.
 				continue;
 			}
+			$rating = $ratings_enabled ? $rating : 0;
 
 			$product_id    = isset( $row['product_id'] ) ? absint( $row['product_id'] ) : 0;
 			$order_item_id = isset( $row['order_item_id'] ) ? absint( $row['order_item_id'] ) : 0;
-			// $rows_in was already unslashed in handle(); avoid double-unslashing.
-			$text = isset( $row['text'] ) && is_string( $row['text'] ) ? trim( wp_kses( $row['text'], 'pre_comment_content' ) ) : '';
+			$text          = trim( wp_kses( $raw_text, 'pre_comment_content' ) );
 
 			// Per-row result always carries `product_id` (parent product, where
 			// the review lives) and `variation_id` (0 for simple products) so
@@ -265,7 +274,7 @@ class SubmissionHandler {
 				'status'       => 'error',
 			);
 
-			if ( $rating < 1 || $rating > 5 ) {
+			if ( $rating < 0 || $rating > 5 ) {
 				$result['error']       = 'invalid_rating';
 				$results[ $row_index ] = $result;
 				continue;
@@ -275,6 +284,7 @@ class SubmissionHandler {
 			// runs them through woocommerce_review_order_eligible_items, which strips them.
 			if ( ! $product_id || ! $order_item_id || ! isset( $item_index[ $order_item_id ] ) ) {
 				$result['error']       = 'invalid_row';
+				$result['message']     = self::not_reviewable_message();
 				$results[ $row_index ] = $result;
 				continue;
 			}
@@ -313,351 +323,359 @@ class SubmissionHandler {
 
 			// Reject submissions for products whose review form was never
 			// rendered (comments disabled on the product).
-			$decision = ItemEligibility::decide( $item, $order );
-			if ( ItemEligibility::STATUS_SKIP === $decision['status'] ) {
-				$result['error']       = 'reviews_not_open';
-				$results[ $row_index ] = $result;
-				continue;
-			}
-
-			// Only attribute the comment to a WP user when the current request is
-			// authenticated as that user. Guests reaching the page via the order
-			// key are not authenticated, so the comment stays unattributed (0).
-			$customer_id     = (int) $order->get_customer_id();
-			$current_user_id = get_current_user_id();
-			$comment_user_id = ( $current_user_id > 0 && $current_user_id === $customer_id ) ? $current_user_id : 0;
-
-			// If the customer already has a review tied to this order for this
-			// product, update it in place instead of stacking duplicates. The
-			// existing comment id comes from the server-side lookup, not the
-			// client, so a tampered POST can't target someone else's review.
-			$existing = $decision['comment'] instanceof \WP_Comment ? $decision['comment'] : null;
-
-			if ( $existing instanceof \WP_Comment ) {
-				// decide() only returns approved or held reviews, so a spam/trash row
-				// here would be a moderator's final verdict; never edit it.
-				if ( in_array( wp_get_comment_status( $existing ), array( 'spam', 'trash' ), true ) ) {
-					$result['error']       = 'update_failed';
-					$results[ $row_index ] = $result;
-					continue;
-				}
-
-				$result = array_merge( $result, self::update_review_in_place( $existing, $text, $rating, $author_ip, $author_agent ) );
-				if ( ! isset( $result['error'] ) ) {
-					$request_slot_comments[ $slot_key ] = $result;
-				}
-				$results[ $row_index ] = $result;
-				continue;
-			}
-
-			// A moderator's spam/trash verdict for this slot is final.
-			if ( self::has_rejected_review( $order, $line_product_id, $line_variation_id ) ) {
-				$result['error']       = 'update_failed';
-				$results[ $row_index ] = $result;
-				continue;
-			}
-
-			// A row the pipeline auto-rejected earlier is invisible to decide()
-			// (it only looks at approved/held rows). Reuse it instead of storing a
-			// fresh row on every retry, so a disallowed resubmission can't grow the
-			// table without bound.
-			$auto_rejected = self::find_auto_rejected_review( $order, $line_product_id, $line_variation_id );
-			if ( $auto_rejected instanceof \WP_Comment ) {
-				$result = array_merge( $result, self::update_review_in_place( $auto_rejected, $text, $rating, $author_ip, $author_agent ) );
-				if ( ! isset( $result['error'] ) ) {
-					$request_slot_comments[ $slot_key ] = $result;
-				}
-				$results[ $row_index ] = $result;
-				continue;
-			}
-
-			$comment_meta = array(
-				'rating'                            => $rating,
-				'verified'                          => 1,
-				ItemEligibility::ORDER_META_KEY     => (int) $order->get_id(),
-				ItemEligibility::VARIATION_META_KEY => $line_variation_id,
+			$decision = self::contain_failure(
+				function () use ( $item, $order ) {
+					return ItemEligibility::decide( $item, $order );
+				},
+				$order,
+				$line_product_id
 			);
-
-			$variation_summary = ItemEligibility::format_variation_summary( $item );
-			if ( '' !== $variation_summary ) {
-				$comment_meta[ ItemEligibility::VARIATION_SUMMARY_META_KEY ] = $variation_summary;
-			}
-
-			$comment_id = self::insert_review(
-				array(
-					'comment_post_ID'      => $review_post_id,
-					// Core strips markup from the name; fall back when nothing would be left.
-					'comment_author'       => '' !== sanitize_text_field( $author_name ) ? $author_name : __( 'Anonymous', 'woocommerce' ),
-					'comment_author_email' => $author_email,
-					'comment_author_url'   => '',
-					'comment_author_IP'    => $author_ip,
-					'comment_agent'        => $author_agent,
-					'comment_content'      => $text,
-					'comment_type'         => 'review',
-					'user_id'              => $comment_user_id,
-					'comment_meta'         => $comment_meta,
-				)
-			);
-			if ( ! $comment_id || is_wp_error( $comment_id ) ) {
+			if ( is_wp_error( $decision ) ) {
 				$result['error']       = 'insert_failed';
 				$results[ $row_index ] = $result;
 				continue;
 			}
-
-			// Tag a row the checks rejected (spam/trash) as an automatic rejection,
-			// so a later valid resubmission is treated as a fresh attempt rather
-			// than a moderator's final verdict by has_rejected_review().
-			$comment_status = wp_get_comment_status( $comment_id );
-			if ( in_array( $comment_status, array( 'spam', 'trash' ), true ) ) {
-				update_comment_meta( (int) $comment_id, self::AUTO_REJECTED_META_KEY, 1 );
+			if ( ItemEligibility::STATUS_SKIP === $decision['status'] ) {
+				$result['error']       = 'reviews_not_open';
+				$result['message']     = self::not_reviewable_message();
+				$results[ $row_index ] = $result;
+				continue;
 			}
 
-			// Core recounts an approved comment before writing its meta, so recount once the rating is stored.
-			if ( 'approved' === $comment_status ) {
-				\WC_Comments::maybe_update_product_average_rating( $review_post_id );
+			// A submitted review is final, as on the product review form, so a merchant's
+			// reply cannot end up under text it was not written for.
+			if ( $decision['comment'] instanceof \WP_Comment ) {
+				$results[ $row_index ] = array_merge( $result, self::result_for_existing_review( $decision['comment'], $text, $rating ) );
+				continue;
 			}
 
-			$result['comment_id'] = (int) $comment_id;
+			if ( '' === $text ) {
+				$result['error']       = 'text_required';
+				$result['message']     = __( 'Please write a review for this product.', 'woocommerce' );
+				$results[ $row_index ] = $result;
+				continue;
+			}
+
+			// The script checks this too, but the setting can change while the page is open.
+			if ( 0 === $rating && $rating_required ) {
+				$result['error']       = 'rating_required';
+				$result['message']     = __( 'Please rate this product before submitting your review.', 'woocommerce' );
+				$results[ $row_index ] = $result;
+				continue;
+			}
+
+			$order_meta = array(
+				'verified'                          => 1,
+				ItemEligibility::ORDER_META_KEY     => (int) $order->get_id(),
+				ItemEligibility::VARIATION_META_KEY => $line_variation_id,
+			);
+			if ( $rating > 0 ) {
+				$order_meta['rating'] = $rating;
+			}
+
+			$variation_summary = self::contain_failure(
+				function () use ( $item ) {
+					return ItemEligibility::format_variation_summary( $item );
+				},
+				$order,
+				$line_product_id
+			);
+			if ( is_string( $variation_summary ) && '' !== $variation_summary ) {
+				$order_meta[ ItemEligibility::VARIATION_SUMMARY_META_KEY ] = $variation_summary;
+			}
+
+			$submission = array(
+				'comment_post_ID' => $review_post_id,
+				'comment'         => $text,
+				'rating'          => $rating > 0 ? $rating : '',
+			);
+			if ( $as_guest ) {
+				// Core strips markup from the name; fall back when nothing would be left.
+				$submission['author'] = '' !== sanitize_text_field( $author_name ) ? $author_name : __( 'Anonymous', 'woocommerce' );
+				$submission['email']  = $author_email;
+			}
+
+			// Lets a plugin fail after the review and its meta are stored without making it look unsaved.
+			$stored_id   = 0;
+			$note_stored = function ( $id, $comment ) use ( &$stored_id, $order, $review_post_id ) {
+				if ( 0 === $stored_id && (int) $comment->comment_post_ID === $review_post_id && (int) get_comment_meta( (int) $id, ItemEligibility::ORDER_META_KEY, true ) === $order->get_id() ) {
+					$stored_id = (int) $id;
+				}
+			};
+			add_action( 'wp_insert_comment', $note_stored, PHP_INT_MIN, 2 );
+			$saved = self::contain_failure(
+				function () use ( $submission, $order_meta, $as_guest ) {
+					return self::insert_review( $submission, $order_meta, $as_guest );
+				},
+				$order,
+				$line_product_id
+			);
+			remove_action( 'wp_insert_comment', $note_stored, PHP_INT_MIN );
+
+			// A plugin may also delete the review it refuses.
+			$saved_id = $saved instanceof \WP_Comment ? (int) $saved->comment_ID : 0;
+			if ( ! $saved_id && $stored_id && get_comment( $stored_id ) instanceof \WP_Comment ) {
+				$saved_id = $stored_id;
+			}
+			if ( ! $saved_id ) {
+				$result['error'] = 'insert_failed';
+				$message         = is_wp_error( $saved ) ? self::plain_text( $saved->get_error_message() ) : '';
+				if ( '' !== $message ) {
+					$result['message'] = $message;
+				}
+				$results[ $row_index ] = $result;
+				continue;
+			}
+
+			$comment_status = wp_get_comment_status( $saved_id );
+			self::contain_failure(
+				function () use ( $order, $line_product_id, $line_variation_id, $saved_id, $comment_status ) {
+					self::finish_saved_review( $order, $line_product_id, $line_variation_id, $saved_id, (string) $comment_status );
+				},
+				$order,
+				$line_product_id
+			);
+
+			$result['comment_id'] = $saved_id;
 			$result['status']     = 'approved' === $comment_status ? 'ok' : 'pending_moderation';
 
 			$request_slot_comments[ $slot_key ] = $result;
 			$results[ $row_index ]              = $result;
 		}//end foreach
 
+		// Counts the products' comments, which insert_review() put off.
+		$counted = self::contain_failure(
+			function () use ( $was_deferring ) {
+				wp_defer_comment_counting( $was_deferring );
+			},
+			$order,
+			0
+		);
+		if ( is_wp_error( $counted ) ) {
+			// Core stops at the first product a plugin fails on, so count each one separately.
+			$product_ids = array_unique( array_column( $request_slot_comments, 'product_id' ) );
+			foreach ( $product_ids as $product_id ) {
+				self::contain_failure(
+					function () use ( $product_id ) {
+						wp_update_comment_count_now( $product_id );
+					},
+					$order,
+					$product_id
+				);
+			}
+		}
+
 		return $results;
 	}
 
 	/**
-	 * Update a review row in place: re-moderate changed content, write the rating,
-	 * and move the row to the resulting status. Shared by the normal edit path and
-	 * by resubmitting after an automatic rejection, so a rejected row is corrected
-	 * rather than a new one stored.
-	 *
-	 * @param \WP_Comment $existing The review being updated.
-	 * @param string      $content  The new content (already run through comment kses).
-	 * @param int         $rating   Rating value 1-5.
-	 * @param string      $ip       Comment author IP.
-	 * @param string      $agent    Comment author user agent.
-	 * @return array{comment_id?:int, status?:string, error?:string}
-	 */
-	private static function update_review_in_place( \WP_Comment $existing, string $content, int $rating, string $ip, string $agent ): array {
-		$existing_id = (int) $existing->comment_ID;
-
-		// Compare against the stored content run back through comment kses so that
-		// filters core adds on save (e.g. rel="nofollow ugc" on links) don't read
-		// as a content change. Only re-moderate when the text actually changed; a
-		// rating-only edit keeps the row's current moderation state.
-		$stored_content = trim( wp_kses( (string) $existing->comment_content, 'pre_comment_content' ) );
-		$approved       = $content === $stored_content
-			? $existing->comment_approved
-			: self::moderate_edited_review( $existing, $content, $ip, $agent );
-
-		// Core re-filters the stored address on every update and encodes `&`, drifting it one
-		// step per write. Put it back for this row only, since callbacks inside
-		// wp_update_comment() can update other comments. No sanitize_email() as the insert path
-		// uses: that strips the `;` from an address an earlier write already encoded. No
-		// wp_slash() either: wp_update_comment_data receives unslashed data.
-		$stored_email   = (string) $existing->comment_author_email;
-		$keep_raw_email = function ( $data, $comment ) use ( $existing_id, $stored_email ) {
-			// A callback may short-circuit the update by returning WP_Error instead of data.
-			if ( is_array( $data ) && (int) ( $comment['comment_ID'] ?? 0 ) === $existing_id ) {
-				$data['comment_author_email'] = $stored_email;
-			}
-
-			return $data;
-		};
-		add_filter( 'wp_update_comment_data', $keep_raw_email, PHP_INT_MAX, 2 );
-		try {
-			$update_ok = wp_update_comment(
-				wp_slash(
-					array(
-						'comment_ID'      => $existing_id,
-						'comment_content' => $content,
-						// Stored by core before it recounts the product's ratings.
-						'comment_meta'    => array( 'rating' => $rating ),
-					)
-				)
-			);
-		} finally {
-			remove_filter( 'wp_update_comment_data', $keep_raw_email, PHP_INT_MAX );
-		}
-		if ( false === $update_ok || is_wp_error( $update_ok ) ) {
-			return array( 'error' => 'update_failed' );
-		}
-
-		// Drive the status explicitly so a previously auto-rejected row is untrashed
-		// when it now approves or holds. Only when it actually changes, so an
-		// unchanged status doesn't fire a redundant transition (or approval notice).
-		// clear_auto_rejected_flag() drops the tag on a real transition; re-tag only
-		// when the row stays rejected.
-		$target = in_array( $approved, array( 'spam', 'trash' ), true )
-			? (string) $approved
-			: ( 1 === (int) $approved ? 'approve' : 'hold' );
-
-		$status_vocab   = array(
-			'approved'   => 'approve',
-			'unapproved' => 'hold',
-			'spam'       => 'spam',
-			'trash'      => 'trash',
-		);
-		$current_status = $status_vocab[ wp_get_comment_status( $existing_id ) ] ?? '';
-
-		// Hold back only the approval: a spam or trash verdict from the checks must still
-		// apply. The tag outlives those, so a rejected edit cannot launder the hold away
-		// and let the next clean one approve the row. Any staff action clears the tag.
-		if ( 'approve' === $target && get_comment_meta( $existing_id, self::MODERATOR_HELD_META_KEY, true ) ) {
-			$target = 'hold';
-		}
-
-		if ( $target !== $current_status ) {
-			$previously_changing       = self::$changing_status_for;
-			self::$changing_status_for = $existing_id;
-			try {
-				wp_set_comment_status( $existing_id, $target );
-			} finally {
-				self::$changing_status_for = $previously_changing;
-			}
-		}
-
-		if ( in_array( $approved, array( 'spam', 'trash' ), true ) ) {
-			update_comment_meta( $existing_id, self::AUTO_REJECTED_META_KEY, 1 );
-		}
-
-		return array(
-			'comment_id' => $existing_id,
-			'status'     => 'approved' === wp_get_comment_status( $existing_id ) ? 'ok' : 'pending_moderation',
-		);
-	}
-
-	/**
-	 * Approval status for an edited review, run through the same moderation an insert
-	 * gets: the disallowed-keys list, moderation keywords and link limit, and the
-	 * `pre_comment_approved` filter. `wp_update_comment()` never runs these itself.
-	 *
-	 * @param \WP_Comment $existing The review being edited.
-	 * @param string      $content  The new content.
-	 * @param string      $ip       Comment author IP.
-	 * @param string      $agent    Comment author user agent.
-	 * @return int|string 1 or 0 to approve/hold, or 'spam'/'trash' to reject.
-	 */
-	private static function moderate_edited_review( \WP_Comment $existing, string $content, string $ip, string $agent ) {
-		$comment_data = array(
-			'comment_ID'           => (int) $existing->comment_ID,
-			'comment_post_ID'      => (int) $existing->comment_post_ID,
-			'comment_author'       => $existing->comment_author,
-			'comment_author_email' => $existing->comment_author_email,
-			'comment_author_url'   => $existing->comment_author_url,
-			'comment_content'      => $content,
-			'comment_author_IP'    => $ip,
-			'comment_agent'        => $agent,
-			'comment_type'         => 'review',
-			// A deleted author would make wp_check_comment_data() call has_cap() on
-			// a false user and fatal, so fall back to an unattributed 0.
-			'user_id'              => get_userdata( (int) $existing->user_id ) ? (int) $existing->user_id : 0,
-		);
-
-		// Verified-purchase reviews are not held behind the "commenter must already
-		// have an approved comment" gate, matching the insert path.
-		add_filter( 'pre_option_comment_previously_approved', '__return_zero' );
-		try {
-			$approved = wp_check_comment_data( $comment_data );
-		} finally {
-			remove_filter( 'pre_option_comment_previously_approved', '__return_zero' );
-		}
-
-		// A filter may return WP_Error; fall back to holding for moderation.
-		return is_wp_error( $approved ) ? 0 : $approved;
-	}
-
-	/**
-	 * Insert a review through `wp_new_comment()`, so it gets the same filters,
-	 * spam checks and notifications as a comment posted on the product page.
-	 *
-	 * @param array $comment_data Unslashed comment data.
-	 * @return int|false|\WP_Error Comment ID, false on failure, or the error from the comment checks.
-	 */
-	private static function insert_review( array $comment_data ) {
-		// Sanitize the address as core's pre_comment_author_email chain would, but
-		// keep it un-encoded (sanitize_email preserves `&`): WordPress matches this
-		// column exactly elsewhere, the privacy exporter and eraser included.
-		$raw_email      = wp_slash( sanitize_email( (string) $comment_data['comment_author_email'] ) );
-		$keep_raw_email = function () use ( $raw_email ) {
-			return $raw_email;
-		};
-
-		// These reviews are tied to a real purchased line item, so don't hold them
-		// behind the "commenter must already have an approved comment" gate that
-		// core applies to anonymous blog commenters.
-		add_filter( 'pre_option_comment_previously_approved', '__return_zero' );
-		// Variations share the parent product, so identical text on two of them is not a duplicate.
-		add_filter( 'duplicate_comment_id', '__return_zero' );
-		// Keep the sanitized address as-is; core's chain would otherwise encode `&`.
-		add_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
-		// Rows are capped at one review per purchased item, and core's flood query matches order notes by IP.
-		add_filter( 'wp_is_comment_flood', '__return_false', PHP_INT_MAX );
-
-		try {
-			return wp_new_comment( wp_slash( $comment_data ), true );
-		} finally {
-			remove_filter( 'pre_option_comment_previously_approved', '__return_zero' );
-			remove_filter( 'duplicate_comment_id', '__return_zero' );
-			remove_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
-			remove_filter( 'wp_is_comment_flood', '__return_false', PHP_INT_MAX );
-		}
-	}
-
-	/**
-	 * Whether a moderator already marked this exact order/product/variation
-	 * review as spam or trash. Reviews the comment pipeline auto-rejected (tagged
-	 * with AUTO_REJECTED_META_KEY) are excluded, so an automatic verdict does not
-	 * lock the customer out of resubmitting a clean review.
+	 * Clean up after a review is stored: earlier rejected attempts, the automatic rejection tag and the product rating.
 	 *
 	 * @param WC_Order $order        Order being reviewed.
 	 * @param int      $product_id   Parent product id.
 	 * @param int      $variation_id Variation id (0 for simple products).
-	 * @return bool
+	 * @param int      $comment_id   The stored review.
+	 * @param string   $status       Its comment status.
 	 */
-	private static function has_rejected_review( WC_Order $order, int $product_id, int $variation_id ): bool {
-		$comments = get_comments(
-			array(
-				'post_id'    => $product_id,
-				'type'       => 'review',
-				'status'     => array( 'spam', 'trash' ),
-				'number'     => 1,
-				'meta_query' => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded by post_id + the order meta.
-					'relation' => 'AND',
-					array(
-						'key'   => ItemEligibility::ORDER_META_KEY,
-						'value' => (string) $order->get_id(),
-					),
-					array(
-						// Only a moderator's verdict is final; skip pipeline auto-rejections.
-						'key'     => self::AUTO_REJECTED_META_KEY,
-						'compare' => 'NOT EXISTS',
-					),
-					array(
-						'relation' => 'OR',
-						array(
-							'key'   => ItemEligibility::VARIATION_META_KEY,
-							'value' => (string) $variation_id,
-						),
-						array(
-							// Pre-10.9.0 reviews have no VARIATION_META_KEY row at all.
-							'key'     => ItemEligibility::VARIATION_META_KEY,
-							'compare' => 'NOT EXISTS',
-						),
-					),
-				),
-			)
-		);
+	private static function finish_saved_review( WC_Order $order, int $product_id, int $variation_id, int $comment_id, string $status ): void {
+		// Looked up only now, so one a moderator approved in the meantime is kept, but before the
+		// tag below, which would make it match the new review.
+		$auto_rejected = self::find_auto_rejected_review( $order, $product_id, $variation_id );
 
-		return is_array( $comments ) && ! empty( $comments );
+		// Tag a row the checks rejected (spam/trash), so a later resubmission can replace it.
+		if ( in_array( $status, array( 'spam', 'trash' ), true ) ) {
+			update_comment_meta( $comment_id, self::AUTO_REJECTED_META_KEY, 1 );
+		}
+
+		// Updated here too, in case a plugin fails when the comments are counted.
+		if ( 'approved' === $status ) {
+			WC_Comments::maybe_update_product_average_rating( $product_id );
+		}
+
+		// Replace an earlier attempt the checks rejected, so retries cannot pile up.
+		if ( $auto_rejected instanceof \WP_Comment ) {
+			wp_delete_comment( (int) $auto_rejected->comment_ID, true );
+		}
+	}
+
+	/**
+	 * Run a step of saving one review, so a plugin that throws or calls `wp_die()` cannot end the whole request.
+	 *
+	 * @param callable $step       The step to run.
+	 * @param WC_Order $order      Order being reviewed, for the log.
+	 * @param int      $product_id Product being reviewed, for the log, or 0 for a step that covers the whole order.
+	 * @return mixed What the step returned, or a `WP_Error` with the text given to `wp_die()`, if any.
+	 */
+	private static function contain_failure( callable $step, WC_Order $order, int $product_id ) {
+		$die_message = null;
+		$die_handler = function () use ( &$die_message ) {
+			return function ( $message ) use ( &$die_message ) {
+				$die_message = is_wp_error( $message ) ? $message->get_error_message() : $message;
+				throw new \RuntimeException( 'wp_die() was called while a review was being saved.' );
+			};
+		};
+
+		add_filter( 'wp_die_ajax_handler', $die_handler, PHP_INT_MAX );
+		// A plugin may print its own response before it stops, which would break ours.
+		$buffer_level = ob_get_level();
+		ob_start();
+		try {
+			return $step();
+		} catch ( \Throwable $e ) {
+			// Without a product there is no row to show the text given to `wp_die()`.
+			if ( null === $die_message || ! $product_id ) {
+				$step_name = $product_id ? "saving a review of product $product_id" : 'finishing the reviews';
+				$reason    = is_string( $die_message ) && '' !== $die_message ? $die_message : $e->getMessage();
+				wc_get_logger()->error(
+					sprintf( 'Error while %1$s from order %2$d: %3$s in %4$s:%5$d', $step_name, $order->get_id(), $reason, $e->getFile(), $e->getLine() ),
+					array( 'source' => 'order-reviews' )
+				);
+			}
+			return new \WP_Error( 'review_blocked', is_string( $die_message ) ? $die_message : '' );
+		} finally {
+			$opened_buffers = ob_get_level() - $buffer_level;
+			for ( $i = 0; $i < $opened_buffers; $i++ ) {
+				ob_end_clean();
+			}
+			remove_filter( 'wp_die_ajax_handler', $die_handler, PHP_INT_MAX );
+		}
+	}
+
+	/**
+	 * Message for a product that takes no review for this order, where trying again cannot help.
+	 *
+	 * @return string
+	 */
+	private static function not_reviewable_message(): string {
+		return __( 'This product can no longer be reviewed for this order.', 'woocommerce' );
+	}
+
+	/**
+	 * Turn an error message from WordPress or a plugin into plain text, as the page prints it as text.
+	 *
+	 * @param mixed $message Error message, possibly with markup.
+	 * @return string
+	 */
+	private static function plain_text( $message ): string {
+		return is_string( $message ) ? trim( html_entity_decode( wp_strip_all_tags( $message ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) : '';
+	}
+
+	/**
+	 * Result for a row the customer has already reviewed on this order. Sending the
+	 * same review again, such as after a lost connection, reports it as saved.
+	 *
+	 * @param \WP_Comment $existing The stored review.
+	 * @param string      $content  The submitted text (already run through comment kses).
+	 * @param int         $rating   The submitted rating.
+	 * @return array{comment_id?:int, status?:string, error?:string, message?:string}
+	 */
+	private static function result_for_existing_review( \WP_Comment $existing, string $content, int $rating ): array {
+		$comment_id = (int) $existing->comment_ID;
+		// Core changes links on save, so compare both texts in the same filtered form.
+		$stored_content = trim( wp_kses( $existing->comment_content, 'pre_comment_content' ) );
+
+		if ( $content === $stored_content && (int) get_comment_meta( $comment_id, 'rating', true ) === $rating ) {
+			return array(
+				'comment_id' => $comment_id,
+				'status'     => 'approved' === wp_get_comment_status( $existing ) ? 'ok' : 'pending_moderation',
+			);
+		}
+
+		return array(
+			'error'   => 'already_reviewed',
+			'message' => __( 'You have already reviewed this product for this order.', 'woocommerce' ),
+		);
+	}
+
+	/**
+	 * Save a review through `wp_handle_comment_submission()`, as the product review form does.
+	 *
+	 * @param array $submission Unslashed fields, named as the product review form posts them.
+	 * @param array $order_meta Comment meta that ties the review to the order.
+	 * @param bool  $as_guest   Whether the visitor reviews the order as a guest.
+	 * @return \WP_Comment|\WP_Error Null instead, despite core's docblock, when a plugin deleted the review.
+	 */
+	private static function insert_review( array $submission, array $order_meta, bool $as_guest ) {
+		// Runs before other callbacks, and only once, so a comment a plugin saves meanwhile is left alone.
+		$attach_order = function ( $comment_data ) use ( &$attach_order, $submission, $order_meta ) {
+			if ( (int) $comment_data['comment_post_ID'] === $submission['comment_post_ID'] && wp_unslash( $comment_data['comment_content'] ) === $submission['comment'] ) {
+				remove_filter( 'preprocess_comment', $attach_order, PHP_INT_MIN );
+				$comment_data['comment_meta'] = wp_slash( $order_meta );
+			}
+			return $comment_data;
+		};
+
+		// Core would store `&` encoded, but WordPress matches this column exactly elsewhere, the
+		// privacy exporter and eraser included.
+		$keep_raw_email = function ( $email ) use ( $submission ) {
+			return is_string( $email ) && wp_specialchars_decode( wp_unslash( $email ) ) === $submission['email'] ? wp_slash( $submission['email'] ) : $email;
+		};
+
+		// Within one order, variations of a product may share text, and a retry may repeat the text of
+		// the rejected attempt it replaces.
+		$allow_same_order = function ( $duplicate_id ) use ( $order_meta ) {
+			if ( ! $duplicate_id || (int) get_comment_meta( (int) $duplicate_id, ItemEligibility::ORDER_META_KEY, true ) !== (int) $order_meta[ ItemEligibility::ORDER_META_KEY ] ) {
+				return $duplicate_id;
+			}
+			$is_other_variation = (int) get_comment_meta( (int) $duplicate_id, ItemEligibility::VARIATION_META_KEY, true ) !== (int) $order_meta[ ItemEligibility::VARIATION_META_KEY ];
+			$is_rejected        = (bool) get_comment_meta( (int) $duplicate_id, self::AUTO_REJECTED_META_KEY, true );
+			return $is_other_variation || $is_rejected ? 0 : $duplicate_id;
+		};
+
+		// The order already proves the purchase.
+		$owner_check         = array( WC_Comments::class, 'validate_product_review_verified_owners' );
+		$removed_owner_check = remove_action( 'pre_comment_on_post', $owner_check );
+		// Core credits whoever is signed in, but a guest review carries the name the visitor typed.
+		$visitor_id    = get_current_user_id();
+		$switch_user   = $as_guest && $visitor_id;
+		$original_post = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- nonce is checked in handle().
+
+		try {
+			// Core counts a product's comments before it stores the meta that ties a review to its order.
+			// A plugin failing on that count would leave a review a retry cannot find, so count afterwards.
+			// Set for each review, because deleting a post turns it off.
+			wp_defer_comment_counting( true );
+			add_filter( 'preprocess_comment', $attach_order, PHP_INT_MIN );
+			add_filter( 'duplicate_comment_id', $allow_same_order );
+			// Rows are capped at one review per purchased item, so several at once are not a flood.
+			add_filter( 'wp_is_comment_flood', '__return_false', PHP_INT_MAX );
+			if ( $as_guest ) {
+				add_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
+			}
+			if ( $switch_user ) {
+				// Being signed in already met this setting, which handle() checked.
+				add_filter( 'pre_option_comment_registration', '__return_zero' );
+				wp_set_current_user( 0 );
+			}
+
+			// WooCommerce and other plugins read the product form's fields from here. The rest of the
+			// request stays, so plugins can also read the fields they added to this form.
+			$_POST = array_merge( $original_post, wp_slash( array_map( 'strval', $submission ) ) );
+
+			return wp_handle_comment_submission( $submission );
+		} finally {
+			$_POST = $original_post;
+			remove_filter( 'preprocess_comment', $attach_order, PHP_INT_MIN );
+			remove_filter( 'duplicate_comment_id', $allow_same_order );
+			remove_filter( 'wp_is_comment_flood', '__return_false', PHP_INT_MAX );
+			remove_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
+			if ( $removed_owner_check ) {
+				add_action( 'pre_comment_on_post', $owner_check );
+			}
+			if ( $switch_user ) {
+				remove_filter( 'pre_option_comment_registration', '__return_zero' );
+				wp_set_current_user( $visitor_id );
+			} elseif ( current_user_can( 'unfiltered_html' ) ) {
+				// Core turned on stricter HTML filters for this user and leaves them on.
+				kses_init();
+			}
+		}
 	}
 
 	/**
 	 * The customer's own auto-rejected (spam/trash, tagged) review for this
-	 * order/product/variation, if any, so a resubmission reuses that row instead
-	 * of stacking a new one. Moderator verdicts (untagged) are not returned.
+	 * order/product/variation, if any, so a resubmission can replace it instead
+	 * of stacking up. Reviews a moderator removed, or had put on hold before, are not returned.
 	 *
 	 * @param WC_Order $order        Order being reviewed.
 	 * @param int      $product_id   Parent product id.
@@ -682,6 +700,10 @@ class SubmissionHandler {
 					array(
 						'key'     => self::AUTO_REJECTED_META_KEY,
 						'compare' => 'EXISTS',
+					),
+					array(
+						'key'     => self::MODERATOR_HELD_META_KEY,
+						'compare' => 'NOT EXISTS',
 					),
 					array(
 						'relation' => 'OR',
@@ -732,6 +754,10 @@ class SubmissionHandler {
 		$product_ids    = array();
 		foreach ( $eligible_items as $item ) {
 			if ( ! $item instanceof \WC_Order_Item_Product ) {
+				continue;
+			}
+			// A product the page does not offer must not keep the order incomplete.
+			if ( ItemEligibility::STATUS_SKIP === ItemEligibility::decide( $item, $order )['status'] ) {
 				continue;
 			}
 			$product_id   = (int) $item->get_product_id();

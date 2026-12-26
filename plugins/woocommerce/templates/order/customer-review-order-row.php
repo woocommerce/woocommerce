@@ -6,14 +6,12 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates
- * @version 11.3.0
+ * @version 11.5.0
  *
- * @var WC_Order_Item_Product $item            Order line item being rendered.
- * @var WC_Product            $product         Product attached to the line item.
- * @var WC_Order              $order           Order being reviewed.
- * @var int                   $row_index       Zero-based row index, used in input names.
- * @var int                   $existing_rating Pre-fill rating (0 when no prior review for this order).
- * @var string                $existing_text   Pre-fill review text (empty when no prior review for this order).
+ * @var WC_Order_Item_Product $item      Order line item being rendered.
+ * @var WC_Product            $product   Product attached to the line item.
+ * @var WC_Order              $order     Order being reviewed.
+ * @var int                   $row_index Zero-based row index, used in input names.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -22,8 +20,19 @@ if ( ! $item instanceof WC_Order_Item_Product || ! $product instanceof WC_Produc
 	return;
 }
 
-$existing_rating = isset( $existing_rating ) ? (int) $existing_rating : 0;
-$existing_text   = isset( $existing_text ) ? (string) $existing_text : '';
+// Older copies of customer-review-order.php use this row for reviewed products too.
+if ( ! empty( $existing_rating ) || ! empty( $existing_text ) ) {
+	wc_get_template(
+		'order/customer-review-order-reviewed-row.php',
+		array(
+			'item'    => $item,
+			'product' => $product,
+			'rating'  => isset( $existing_rating ) ? (int) $existing_rating : 0,
+			'text'    => isset( $existing_text ) ? (string) $existing_text : '',
+		)
+	);
+	return;
+}
 
 $item_id      = $item->get_id();
 $product_id   = $product->get_id();
@@ -46,15 +55,12 @@ $rating_control = \Automattic\WooCommerce\Internal\OrderReviews\StarRating::rend
 		'name'      => 'reviews[' . $row_index . '][rating]',
 		'id_prefix' => 'woocommerce-review-rating-' . $item_id,
 		'label_id'  => $rating_label_id,
-		'selected'  => $existing_rating,
 	)
 );
 ?>
 <li
 	class="woocommerce-review-order__item"
 	data-row-index="<?php echo esc_attr( (string) $row_index ); ?>"
-	data-initial-rating="<?php echo esc_attr( (string) $existing_rating ); ?>"
-	data-initial-text="<?php echo esc_attr( $existing_text ); ?>"
 >
 	<p class="woocommerce-review-order__item-title">
 		<?php if ( $product_link ) : ?>
@@ -78,16 +84,19 @@ $rating_control = \Automattic\WooCommerce\Internal\OrderReviews\StarRating::rend
 			<?php echo $image_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- get_image() returns escaped HTML. ?>
 		</div>
 
-		<div class="woocommerce-review-order__item-rating">
-			<input type="hidden" name="reviews[<?php echo esc_attr( (string) $row_index ); ?>][product_id]" value="<?php echo esc_attr( (string) $product_id ); ?>" />
-			<input type="hidden" name="reviews[<?php echo esc_attr( (string) $row_index ); ?>][order_item_id]" value="<?php echo esc_attr( (string) $item_id ); ?>" />
+		<input type="hidden" name="reviews[<?php echo esc_attr( (string) $row_index ); ?>][product_id]" value="<?php echo esc_attr( (string) $product_id ); ?>" />
+		<input type="hidden" name="reviews[<?php echo esc_attr( (string) $row_index ); ?>][order_item_id]" value="<?php echo esc_attr( (string) $item_id ); ?>" />
 
-			<?php // No required marker: a rating is only needed once the row has text, which `aria-invalid` conveys. ?>
-			<p id="<?php echo esc_attr( $rating_label_id ); ?>" class="woocommerce-review-order__item-rating-label">
-				<?php esc_html_e( 'Your rating', 'woocommerce' ); ?>
-			</p>
-			<?php echo $rating_control; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- StarRating::render() returns escaped HTML. ?>
-		</div>
+		<?php // Empty when the store has ratings turned off. ?>
+		<?php if ( '' !== $rating_control ) : ?>
+			<div class="woocommerce-review-order__item-rating">
+				<?php // No required marker: a rating is only needed once the row has text, which `aria-invalid` conveys. ?>
+				<p id="<?php echo esc_attr( $rating_label_id ); ?>" class="woocommerce-review-order__item-rating-label">
+					<?php esc_html_e( 'Your rating', 'woocommerce' ); ?>
+				</p>
+				<?php echo $rating_control; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- StarRating::render() returns escaped HTML. ?>
+			</div>
+		<?php endif; ?>
 
 		<div class="woocommerce-review-order__item-review">
 			<label id="<?php echo esc_attr( $review_label_id ); ?>" for="<?php echo esc_attr( $review_input_id ); ?>" class="woocommerce-review-order__item-review-label">
@@ -98,8 +107,10 @@ $rating_control = \Automattic\WooCommerce\Internal\OrderReviews\StarRating::rend
 				class="woocommerce-review-order__item-review-textarea"
 				name="reviews[<?php echo esc_attr( (string) $row_index ); ?>][text]"
 				rows="3"
+				<?php // Repeated from the form for older copies of customer-review-order.php, whose form has no such attribute. ?>
+				autocomplete="off"
 				placeholder="<?php esc_attr_e( 'Share your experience with this product...', 'woocommerce' ); ?>"
-			><?php echo esc_textarea( $existing_text ); ?></textarea>
+			></textarea>
 		</div>
 	</div>
 

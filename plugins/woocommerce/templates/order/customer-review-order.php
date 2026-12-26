@@ -6,7 +6,7 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates
- * @version 11.4.0
+ * @version 11.5.0
  *
  * @var WC_Order $order Order being reviewed.
  */
@@ -42,6 +42,7 @@ $items = \Automattic\WooCommerce\Internal\OrderReviews\ItemEligibility::unique_s
 // Skipped rows are counted so the disabled-products notice can render above the form.
 $decisions          = array();
 $has_unreviewed_row = false;
+$has_pending_review = false;
 $skipped_count      = 0;
 foreach ( $items as $item ) {
 	if ( ! $item instanceof WC_Order_Item_Product ) {
@@ -60,6 +61,8 @@ foreach ( $items as $item ) {
 
 	if ( ! ( $decision['comment'] instanceof WP_Comment ) ) {
 		$has_unreviewed_row = true;
+	} elseif ( '0' === $decision['comment']->comment_approved ) {
+		$has_pending_review = true;
 	}
 
 	$decisions[] = array(
@@ -81,8 +84,9 @@ if ( ! $has_unreviewed_row ) {
 	wc_get_template(
 		'order/customer-review-order-empty.php',
 		array(
-			'order'          => $order,
-			'reviewed_count' => $reviewed_count,
+			'order'              => $order,
+			'reviewed_count'     => $reviewed_count,
+			'has_pending_review' => $has_pending_review,
 		)
 	);
 	return;
@@ -117,7 +121,7 @@ $meta_tag = wp_is_block_theme() ? 'address' : 'p';
 					<?php esc_html_e( "Don't see all your products?", 'woocommerce' ); ?>
 				</p>
 				<p class="woocommerce-review-order__notice-text">
-					<?php esc_html_e( 'Some products may not be available for review because the store has disabled reviews for them.', 'woocommerce' ); ?>
+					<?php esc_html_e( 'Some products are not open for reviews right now.', 'woocommerce' ); ?>
 				</p>
 			</div>
 			<button
@@ -130,11 +134,13 @@ $meta_tag = wp_is_block_theme() ? 'address' : 'p';
 		</div>
 	<?php endif; ?>
 
+	<?php // Firefox restores fields by position, so a reload could put one product's review on the next. ?>
 	<form
 		class="woocommerce-review-order__form"
 		method="post"
-		action="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>"
-		data-ajax-url="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>"
+		action="<?php echo esc_url( WC_AJAX::get_endpoint( 'woocommerce_submit_order_reviews' ) ); ?>"
+		data-ajax-url="<?php echo esc_url( WC_AJAX::get_endpoint( 'woocommerce_submit_order_reviews' ) ); ?>"
+		autocomplete="off"
 		novalidate
 	>
 		<input type="hidden" name="action" value="<?php echo esc_attr( 'woocommerce_submit_order_reviews' ); ?>" />
@@ -150,23 +156,56 @@ $meta_tag = wp_is_block_theme() ? 'address' : 'p';
 				$product  = $entry['product'];
 				$decision = $entry['decision'];
 
-				$prefill = \Automattic\WooCommerce\Internal\OrderReviews\ItemEligibility::prefill_for_item( $item, $order );
+				if ( $decision['comment'] instanceof WP_Comment ) {
+					$review = \Automattic\WooCommerce\Internal\OrderReviews\ItemEligibility::prefill_for_item( $item, $order );
+
+					wc_get_template(
+						'order/customer-review-order-reviewed-row.php',
+						array(
+							'item'    => $item,
+							'product' => $product,
+							'rating'  => $review['rating'],
+							'text'    => $review['text'],
+						)
+					);
+					continue;
+				}
 
 				wc_get_template(
 					'order/customer-review-order-row.php',
 					array(
-						'item'            => $item,
-						'product'         => $product,
-						'order'           => $order,
-						'row_index'       => $row_index,
-						'existing_rating' => $prefill['rating'],
-						'existing_text'   => $prefill['text'],
+						'item'      => $item,
+						'product'   => $product,
+						'order'     => $order,
+						'row_index' => $row_index,
 					)
 				);
 				++$row_index;
 			}
 			?>
 		</ul>
+
+		<?php if ( \Automattic\WooCommerce\Internal\OrderReviews\Endpoint::reviews_as_guest( $order ) ) : ?>
+			<?php $name_required = (bool) get_option( 'require_name_email', 1 ); ?>
+			<div class="woocommerce-review-order__name">
+				<label for="woocommerce-review-order-name">
+					<?php esc_html_e( 'Name', 'woocommerce' ); ?>
+					<?php if ( $name_required ) : ?>
+						<span class="required">*</span>
+					<?php endif; ?>
+				</label>
+				<input
+					type="text"
+					id="woocommerce-review-order-name"
+					class="woocommerce-review-order__name-input input-text"
+					name="reviewer_name"
+					autocomplete="name"
+					maxlength="245"
+					<?php echo $name_required ? 'required' : ''; ?>
+				/>
+				<p id="woocommerce-review-order-name-error" class="woocommerce-review-order__name-error"></p>
+			</div>
+		<?php endif; ?>
 
 		<div class="woocommerce-review-order__actions">
 			<button
@@ -185,6 +224,10 @@ $meta_tag = wp_is_block_theme() ? 'address' : 'p';
 		</h1>
 		<p class="woocommerce-review-order__empty-body">
 			<?php esc_html_e( 'Your feedback helps other customers make better purchasing decisions.', 'woocommerce' ); ?>
+		</p>
+		<?php // Also shown by the script, when a review sent from this page has to be approved. ?>
+		<p class="woocommerce-review-order__pending" <?php echo $has_pending_review ? '' : 'hidden'; ?>>
+			<?php esc_html_e( 'One or more of your reviews are awaiting approval. They will appear once the store approves them.', 'woocommerce' ); ?>
 		</p>
 	</div>
 </div>

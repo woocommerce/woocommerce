@@ -14,13 +14,13 @@ use WP_Comment;
 
 /**
  * Decides how each Review Order line item should be rendered and supplies
- * any pre-fill data for the row form.
+ * the review already left for it, if any.
  *
  * Two outcomes for a row:
  *
- * - `form` — render the editable form row (`customer-review-order-row.php`),
- *   optionally pre-filled with the rating + text the customer has already
- *   submitted for this product **on this order**.
+ * - `form` — render the form row (`customer-review-order-row.php`), or the
+ *   read-only row (`customer-review-order-reviewed-row.php`) when the customer
+ *   has already reviewed this product **on this order**.
  * - `skip` — render nothing (e.g. the product has reviews disabled).
  *
  * Reviews left for a *different* order are not surfaced here: a customer who
@@ -34,7 +34,7 @@ use WP_Comment;
 class ItemEligibility {
 
 	/**
-	 * Render the editable form row.
+	 * Render the form row, or the read-only row when a review already exists.
 	 *
 	 * @since 10.8.0
 	 */
@@ -265,6 +265,20 @@ class ItemEligibility {
 	}
 
 	/**
+	 * Whether the product takes reviews from the public: published, not password-protected, and open for reviews.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int $product_id Parent product id.
+	 * @return bool
+	 */
+	private static function accepts_reviews( int $product_id ): bool {
+		return comments_open( $product_id )
+			&& is_post_publicly_viewable( $product_id )
+			&& ! post_password_required( $product_id );
+	}
+
+	/**
 	 * Decide how an order line item should render on the Review Order page.
 	 *
 	 * Returns one of the STATUS_* constants plus the matched comment (when
@@ -286,7 +300,7 @@ class ItemEligibility {
 			'variation_id' => $variation_id,
 		);
 
-		if ( $product_id <= 0 || ! comments_open( $product_id ) ) {
+		if ( $product_id <= 0 || ! self::accepts_reviews( $product_id ) ) {
 			$result['status'] = self::STATUS_SKIP;
 			return $result;
 		}
@@ -296,7 +310,7 @@ class ItemEligibility {
 	}
 
 	/**
-	 * Pre-fill payload for a line item: rating, text, and comment id.
+	 * Existing review data for a line item: rating, text, and comment id.
 	 *
 	 * Returns zero/empty values when no review exists for this order's row,
 	 * so callers can use it unconditionally.
@@ -389,8 +403,8 @@ class ItemEligibility {
 	 *
 	 * Walks the same eligible-items list and per-item decisions the page
 	 * renders, so the answer matches what `customer-review-order.php` would
-	 * show: items with `STATUS_SKIP` (reviews disabled on the product, or
-	 * site-wide via `woocommerce_enable_reviews`) and items already reviewed
+	 * show: items with `STATUS_SKIP` (the product does not take reviews, or
+	 * they are off site-wide via `woocommerce_enable_reviews`) and items already reviewed
 	 * on this order are excluded. Any remaining `STATUS_FORM` row without a
 	 * matching review counts as actionable.
 	 *

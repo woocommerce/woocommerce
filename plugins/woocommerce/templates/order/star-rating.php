@@ -6,7 +6,7 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates
- * @version 11.3.0
+ * @version 11.5.0
  *
  * @var string             $name      Form field name (e.g. `reviews[123][rating]`).
  * @var string             $id_prefix Prefix used for unique radio ids.
@@ -36,6 +36,8 @@ $reversed = array_reverse( $labels, true );
 			?>
 			<input
 				class="woocommerce-star-rating__input"
+				<?php // Not valid HTML on radios, but it stops Firefox from restoring stars onto another product after a reload. ?>
+				autocomplete="off"
 				type="radio"
 				id="<?php echo esc_attr( $input_id ); ?>"
 				name="<?php echo esc_attr( $name ); ?>"

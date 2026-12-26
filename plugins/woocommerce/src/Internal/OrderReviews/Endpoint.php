@@ -9,6 +9,7 @@ namespace Automattic\WooCommerce\Internal\OrderReviews;
 
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use WC_AJAX;
 use WC_Order;
 use WP_Post;
 
@@ -65,6 +66,11 @@ class Endpoint {
 	public const RETURN_QUERY_VAR = 'wc_review_return';
 
 	/**
+	 * Query arg on the login page URL, set when a new account can review the order too.
+	 */
+	private const REGISTER_QUERY_VAR = 'wc_review_register';
+
+	/**
 	 * Wire the endpoint into WordPress.
 	 *
 	 * Auto-called by the WC dependency container after instantiation. The
@@ -89,6 +95,8 @@ class Endpoint {
 		add_filter( 'woocommerce_create_pages', array( $this, 'inject_review_order_page' ) );
 		add_shortcode( self::SHORTCODE, array( $this, 'render_shortcode' ) );
 		add_filter( 'woocommerce_login_redirect', array( $this, 'maybe_return_to_review' ) );
+		add_filter( 'woocommerce_registration_redirect', array( $this, 'maybe_return_after_registration' ) );
+		add_action( 'woocommerce_before_customer_login_form', array( $this, 'print_login_notice' ) );
 	}
 
 	/**
@@ -641,6 +649,8 @@ class Endpoint {
 		}
 
 		ob_start();
+		// Such as the account-created message when registering leads here.
+		woocommerce_output_all_notices();
 		wc_get_template( 'order/customer-review-order.php', array( 'order' => $order ) );
 		return (string) ob_get_clean();
 	}
@@ -802,6 +812,10 @@ class Endpoint {
 			return false;
 		}
 
+		if ( ! is_email( $order->get_billing_email() ) ) {
+			return false;
+		}
+
 		/**
 		 * Filter the order statuses that are eligible to access the Review Order page.
 		 *
@@ -829,6 +843,21 @@ class Endpoint {
 	}
 
 	/**
+	 * Whether the visitor reviews the order as a guest. That includes a signed-in
+	 * customer who opens the link of an order placed without an account.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Order $order The order being reviewed.
+	 * @return bool
+	 */
+	public static function reviews_as_guest( WC_Order $order ): bool {
+		$customer_id = (int) $order->get_customer_id();
+
+		return ! $customer_id || get_current_user_id() !== $customer_id;
+	}
+
+	/**
 	 * Whether the visitor has to sign in before the form is shown, because the
 	 * order belongs to a registered customer. `order_received` and the Store API
 	 * ask the same of those orders.
@@ -847,9 +876,8 @@ class Endpoint {
 		 * Filter whether an order that belongs to a registered customer requires
 		 * that customer to be signed in before it can be reviewed.
 		 *
-		 * Register it unconditionally: this runs both on the front end and in
-		 * `admin-ajax.php`, so an `is_admin()` guard around `add_filter()` would
-		 * open the page but leave every submission refused. Returning false does
+		 * Register it unconditionally: this runs both when the page is shown and
+		 * when the form is submitted over `wc-ajax`. Returning false does
 		 * not reopen the page on a store that also requires an account to
 		 * comment, since that requirement is checked separately.
 		 *
@@ -863,8 +891,7 @@ class Endpoint {
 
 	/**
 	 * Whether the store's "users must be registered and logged in to comment"
-	 * setting blocks this visitor. `wp_new_comment()` never applies it, so this
-	 * flow has to ask for itself.
+	 * setting blocks this visitor, asked before the form is shown or submitted.
 	 *
 	 * @since 11.4.0
 	 *
@@ -872,6 +899,29 @@ class Endpoint {
 	 */
 	public static function requires_registered_account(): bool {
 		return ! is_user_logged_in() && (bool) get_option( 'comment_registration' );
+	}
+
+	/**
+	 * Tell a visitor sent here from a review link why they have to log in.
+	 *
+	 * @internal
+	 */
+	public function print_login_notice(): void {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only: only selects which fixed message to show.
+		if ( ! isset( $_GET[ self::RETURN_QUERY_VAR ] ) ) {
+			return;
+		}
+
+		// An order that belongs to an account cannot be reviewed from a new one.
+		$can_register = isset( $_GET[ self::REGISTER_QUERY_VAR ] ) && 'yes' === get_option( 'woocommerce_enable_myaccount_registration' );
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		wc_print_notice(
+			$can_register
+				? esc_html__( 'Log in or create an account to review your order.', 'woocommerce' )
+				: esc_html__( 'Log in to review your order.', 'woocommerce' ),
+			'notice'
+		);
 	}
 
 	/**
@@ -901,6 +951,23 @@ class Endpoint {
 
 		// Same-host only; `wp_validate_redirect()` falls back when it is not.
 		return $target ? wp_validate_redirect( $target, $redirect ) : $redirect;
+	}
+
+	/**
+	 * Send a new customer back to the Review Order page, unless the order belongs
+	 * to another account and they could not review it.
+	 *
+	 * @internal
+	 *
+	 * @param string $redirect Where WooCommerce intends to send the customer.
+	 * @return string
+	 */
+	public function maybe_return_after_registration( $redirect ): string {
+		$redirect = (string) $redirect;
+		$args     = array();
+		wp_parse_str( (string) wp_parse_url( $redirect, PHP_URL_QUERY ), $args );
+
+		return isset( $args[ self::REGISTER_QUERY_VAR ] ) ? $this->maybe_return_to_review( $redirect ) : $redirect;
 	}
 
 	/**
@@ -941,9 +1008,16 @@ class Endpoint {
 	private static function login_url( WC_Order $order ): string {
 		$account_page = wc_get_page_permalink( 'myaccount', '' );
 
-		return $account_page
-			? add_query_arg( self::RETURN_QUERY_VAR, rawurlencode( self::get_url( $order ) ), $account_page )
-			: wp_login_url( self::get_url( $order ) );
+		if ( ! $account_page ) {
+			return wp_login_url( self::get_url( $order ) );
+		}
+
+		$args = array( self::RETURN_QUERY_VAR => rawurlencode( self::get_url( $order ) ) );
+		if ( ! $order->get_customer_id() ) {
+			$args[ self::REGISTER_QUERY_VAR ] = '1';
+		}
+
+		return add_query_arg( $args, $account_page );
 	}
 
 	/**
@@ -980,12 +1054,18 @@ class Endpoint {
 			'wc-order-review',
 			'wcOrderReview',
 			array(
-				'i18n' => array(
+				// Template overrides from before 11.5.0 still post to admin-ajax, which no longer handles this action.
+				'ajax_url'               => WC_AJAX::get_endpoint( SubmissionHandler::ACTION ),
+				'review_rating_required' => wc_review_ratings_enabled() && wc_review_ratings_required() ? 'yes' : 'no',
+				'i18n'                   => array(
 					'ok'                 => __( 'Thanks, your review is live.', 'woocommerce' ),
 					'pending_moderation' => __( 'Thanks, your review is pending approval.', 'woocommerce' ),
 					'error'              => __( 'Something went wrong, please try again.', 'woocommerce' ),
 					'rating_required'    => __( 'Please rate this product before submitting your review.', 'woocommerce' ),
-					'submit_hint'        => __( 'Add or change a rating or review to submit.', 'woocommerce' ),
+					'name_required'      => __( 'Please enter your name.', 'woocommerce' ),
+					'submit_hint'        => wc_review_ratings_enabled()
+						? __( 'Add a rating or review to submit.', 'woocommerce' )
+						: __( 'Add a review to submit.', 'woocommerce' ),
 				),
 			)
 		);

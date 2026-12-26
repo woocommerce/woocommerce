@@ -31,6 +31,13 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	private static $shared_order;
 
 	/**
+	 * $_SERVER as each test found it.
+	 *
+	 * @var array
+	 */
+	private $server;
+
+	/**
 	 * Build the shared order once; the base class restores product terms only after this runs.
 	 */
 	public static function wpSetUpBeforeClass(): void {
@@ -59,7 +66,10 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	 */
 	public function setUp(): void {
 		parent::setUp();
+		$this->server = $_SERVER;
 		update_option( 'woocommerce_feature_customer_review_request_enabled', 'yes' );
+		// These tests need published reviews; core's default holds a first-time reviewer.
+		update_option( 'comment_previously_approved', '0' );
 		update_option( 'comment_moderation', '0' );
 		update_option( 'comment_max_links', 0 );
 		update_option( 'moderation_keys', '' );
@@ -80,7 +90,8 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		try {
-			$_POST = array();
+			$_POST   = array();
+			$_SERVER = $this->server;
 			ItemEligibility::reset_cache();
 		} finally {
 			parent::tearDown();
@@ -152,60 +163,34 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Review text payload "$payload" is stored and rendered without executable markup or breaking out of the prefilled row.
+	 * @testdox Review text payload "$payload" is stored and rendered without executable markup or breaking out of the reviewed row.
 	 *
 	 * @dataProvider provide_text_payloads
 	 *
 	 * @param string $payload Review text.
 	 */
 	public function test_text_payload_is_neutralised_on_insert( string $payload ): void {
-		$built   = $this->get_shared_order();
-		$comment = $this->submit_single_review( $built, $payload );
+		$built = $this->get_shared_order();
+		// Text in front, because a payload that is only markup is refused as empty.
+		$comment = $this->submit_single_review( $built, 'Nice ' . $payload );
 
 		$this->assert_review_is_safe( $comment, $built );
 
-		$baseline = $this->render_row( $built, 'Plain' );
-		$attacked = $this->render_row( $built, (string) $comment->comment_content );
+		$allowed  = $this->attribute_allowlist( wp_kses_allowed_html( 'pre_comment_content' ), array( 'a' => array( 'rel' ) ) );
+		$rendered = $this->render_reviewed_row( $built, (string) $comment->comment_content );
+		$start    = strpos( $rendered, '<div class="woocommerce-review-order__item-review">' );
+		$this->assertNotFalse( $start );
 
-		$this->assertSame(
-			$this->tag_signature( $baseline ),
-			$this->tag_signature( $attacked ),
-			'Stored review text must not add tags or attributes to the prefilled row.'
+		$allowed = array_merge_recursive(
+			$allowed,
+			array(
+				'div' => array( 'class' ),
+				'li'  => array(),
+				'p'   => array(),
+				'br'  => array(),
+			)
 		);
-	}
-
-	/**
-	 * @testdox Review text payload "$payload" is neutralised when it edits an existing review.
-	 *
-	 * @dataProvider provide_text_payloads
-	 *
-	 * @param string $payload Review text.
-	 */
-	public function test_text_payload_is_neutralised_on_update( string $payload ): void {
-		if ( ! mb_check_encoding( $payload, 'UTF-8' ) ) {
-			$this->markTestSkipped( 'Covered by test_invalid_utf8_edit_leaves_the_review_unchanged.' );
-		}
-
-		$built    = $this->get_shared_order();
-		$original = $this->submit_single_review( $built, 'A plain first review.' );
-
-		$updated = $this->submit_single_review( $built, $payload );
-
-		$this->assertSame( (int) $original->comment_ID, (int) $updated->comment_ID, 'The second submit must edit the first review.' );
-		$this->assert_review_is_safe( $updated, $built );
-	}
-
-	/**
-	 * @testdox An edit with invalid UTF-8 fails for that row and leaves the stored review unchanged.
-	 */
-	public function test_invalid_utf8_edit_leaves_the_review_unchanged(): void {
-		$built    = $this->make_order();
-		$original = $this->submit_single_review( $built, 'A plain first review.' );
-
-		$response = $this->submit_row( $built, array( 'text' => "Nice \xC3\x28 review" ) );
-
-		$this->assertSame( 'update_failed', $response['data']['results'][0]['error'] ?? null );
-		$this->assertSame( 'A plain first review.', get_comment( (int) $original->comment_ID )->comment_content );
+		$this->assert_html_allowed( substr( $rendered, $start ), $allowed, 'reviewed row' );
 	}
 
 	/**
@@ -227,16 +212,30 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Billing name payload "$payload" is stored as plain text and renders safely.
+	 * @testdox Name payload "$payload" is stored as plain text and renders safely, from the order or the form.
 	 *
 	 * @dataProvider provide_name_payloads
 	 *
-	 * @param string $payload Billing first name.
+	 * @param string $payload Name.
 	 */
 	public function test_name_payload_is_neutralised( string $payload ): void {
-		$built   = $this->make_order( array( 'first_name' => $payload ) );
-		$comment = $this->submit_single_review( $built, 'Nice.' );
+		$built = $this->make_order( array( 'first_name' => $payload ) );
+		$this->assert_author_is_safe( $this->submit_single_review( $built, 'Nice.' ), $built );
 
+		$built    = $this->make_order();
+		$response = $this->submit_row( $built, array(), array( 'reviewer_name' => $payload ) );
+		$comment  = get_comment( (int) $response['data']['results'][0]['comment_id'] );
+		$this->assert_author_is_safe( $comment, $built );
+		$this->assertStringNotContainsString( 'Doe', $comment->comment_author, 'The typed name is stored, not the billing name.' );
+	}
+
+	/**
+	 * Assert the stored author name and its public renderings contain no markup.
+	 *
+	 * @param WP_Comment $comment Stored review.
+	 * @param array      $built   Order fixture from make_order().
+	 */
+	private function assert_author_is_safe( WP_Comment $comment, array $built ): void {
 		$this->assertStringNotContainsString( '<', $comment->comment_author, 'Stored author must not contain a raw tag opener.' );
 		$this->assertStringNotContainsString( '>', $comment->comment_author, 'Stored author must not contain a raw tag closer.' );
 
@@ -295,35 +294,45 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	/**
 	 * @testdox A valid email with special characters is stored verbatim and a resubmit still finds the review.
 	 */
-	public function test_special_character_email_is_stored_raw_and_resubmit_reuses_review(): void {
+	public function test_special_character_email_is_stored_raw_and_review_is_found(): void {
 		$built = $this->make_order( array( 'email' => "a&b'c+d{e}~f@example.test" ) );
 
-		$first  = $this->submit_single_review( $built, 'First.' );
-		$second = $this->submit_single_review( $built, 'Second.' );
+		$first    = $this->submit_single_review( $built, 'First.' );
+		$response = $this->submit_row( $built, array( 'text' => 'Second.' ) );
 
 		$this->assertSame( "a&b'c+d{e}~f@example.test", $first->comment_author_email );
-		$this->assertSame( (int) $first->comment_ID, (int) $second->comment_ID, 'Resubmit must reuse the same review.' );
+		$this->assertSame( 'already_reviewed', $response['data']['results'][0]['error'] ?? null );
 	}
 
 	/**
-	 * @testdox A spoofed customer IP from a proxy header is reduced to IP characters on the review.
+	 * @testdox A review stores the submitter's IP address and browser, cleaned, and never the order's.
 	 */
-	public function test_spoofed_ip_is_reduced_to_ip_characters(): void {
-		$built   = $this->make_order( array( 'ip' => '1.2.3.4"><script>alert(1)</script>' ) );
+	public function test_review_stores_the_request_ip_and_browser(): void {
+		$built                      = $this->make_order( array( 'ip' => '203.0.113.7' ) );
+		$_SERVER['REMOTE_ADDR']     = '198.51.100.4"><script>';
+		$_SERVER['HTTP_USER_AGENT'] = 'Review browser <script>alert(1)</script>' . str_repeat( 'A', 400 );
+
 		$comment = $this->submit_single_review( $built, 'Nice.' );
 
+		$this->assertStringStartsWith( '198.51.100.4', $comment->comment_author_IP );
 		$this->assertMatchesRegularExpression( '/^[0-9a-fA-F:., ]*$/', $comment->comment_author_IP );
+		$this->assertStringStartsWith( 'Review browser', $comment->comment_agent );
+		$this->assertLessThanOrEqual( 254, strlen( $comment->comment_agent ) );
 	}
 
 	/**
-	 * @testdox An oversized user agent with markup is truncated to the column limit.
+	 * @testdox A review is checked against the submitter's own details.
+	 * @testWith ["REMOTE_ADDR", "198.51.100.99"]
+	 *           ["HTTP_USER_AGENT", "Blocked browser"]
+	 *
+	 * @param string $field Server variable to set.
+	 * @param string $value Its value, also set as a moderation key.
 	 */
-	public function test_user_agent_payload_is_truncated(): void {
-		$agent   = '<script>alert(1)</script>' . str_repeat( 'A', 400 );
-		$built   = $this->make_order( array( 'agent' => $agent ) );
-		$comment = $this->submit_single_review( $built, 'Nice.' );
+	public function test_review_is_checked_against_the_request_details( string $field, string $value ): void {
+		update_option( 'moderation_keys', $value );
+		$_SERVER[ $field ] = $value;
 
-		$this->assertLessThanOrEqual( 254, strlen( $comment->comment_agent ) );
+		$this->assertSame( '0', $this->submit_single_review( $this->make_order(), 'Nice.' )->comment_approved );
 	}
 
 	/**
@@ -364,7 +373,7 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Top-level comment form fields do not trigger the product page rating hooks.
+	 * @testdox Top-level comment form fields do not change the review.
 	 */
 	public function test_top_level_comment_form_fields_do_not_change_the_review(): void {
 		update_option( 'woocommerce_review_rating_required', 'yes' );
@@ -403,7 +412,7 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 			'float'             => array( '4.9', 'ok', '4' ),
 			'array'             => array( array( 'x' ), 'ok', '1' ),
 			'sql fragment'      => array( '5 OR 1=1', 'ok', '5' ),
-			'hex'               => array( '0x5', 'skipped', null ),
+			'hex'               => array( '0x5', 'error', null ),
 			'whitespace number' => array( ' 3 ', 'ok', '3' ),
 		);
 	}
@@ -414,7 +423,7 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	 * @dataProvider provide_rating_payloads
 	 *
 	 * @param mixed       $rating          Posted rating.
-	 * @param string      $expected_status Expected row status, or "skipped" when no result is returned.
+	 * @param string      $expected_status Expected row status.
 	 * @param string|null $expected_meta   Expected stored rating meta.
 	 */
 	public function test_rating_payload_is_cast_or_rejected( $rating, string $expected_status, ?string $expected_meta ): void {
@@ -427,11 +436,6 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 				'text'   => 'Rated.',
 			)
 		);
-
-		if ( 'skipped' === $expected_status ) {
-			$this->assertSame( array(), $response['data']['results'] );
-			return;
-		}
 
 		$row = $response['data']['results'][0];
 		$this->assertSame( $expected_status, $row['status'] );
@@ -604,18 +608,6 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox An order without a customer IP can be reviewed right after a new order note.
-	 */
-	public function test_order_without_ip_is_not_blocked_by_a_recent_order_note(): void {
-		$built = $this->make_order( array( 'ip' => '' ) );
-		$built['order']->add_order_note( 'A fresh note with an empty author IP.' );
-
-		$comment = $this->submit_single_review( $built, 'Nice.' );
-
-		$this->assertSame( 'review', $comment->comment_type );
-	}
-
-	/**
 	 * @testdox A second submission for another item right after the first one is stored.
 	 */
 	public function test_second_submission_right_after_the_first_is_stored(): void {
@@ -729,96 +721,9 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Editing a review to add a disallowed word holds it instead of leaving it published.
+	 * @testdox A review whose author account was deleted is still found and cannot be changed.
 	 */
-	public function test_editing_a_review_to_add_a_disallowed_word_holds_it(): void {
-		update_option( 'disallowed_keys', 'casino-bonus' );
-		$built    = $this->make_order();
-		$original = $this->submit_single_review( $built, 'Totally clean.' );
-
-		$response = $this->submit(
-			$built['order'],
-			array(
-				array(
-					'product_id'    => $built['product_id'],
-					'order_item_id' => $built['item_id'],
-					'rating'        => 5,
-					'text'          => 'Visit casino-bonus now.',
-				),
-			)
-		);
-
-		$this->assertSame( 'pending_moderation', $response['data']['results'][0]['status'] );
-		$this->assertNotSame( 'approved', wp_get_comment_status( (int) $original->comment_ID ), 'An edit adding a disallowed word must not stay published.' );
-	}
-
-	/**
-	 * @testdox Editing only the star rating keeps an already published review published.
-	 */
-	public function test_editing_only_the_rating_keeps_the_published_review(): void {
-		$built    = $this->make_order();
-		$original = $this->submit_single_review( $built, 'Great product.' );
-		$this->assertSame( 'approved', wp_get_comment_status( (int) $original->comment_ID ) );
-
-		// A word in the already published review is later disallowed; a rating-only
-		// edit keeps the unchanged text and must not re-moderate and trash it.
-		update_option( 'disallowed_keys', 'product' );
-
-		$response = $this->submit(
-			$built['order'],
-			array(
-				array(
-					'product_id'    => $built['product_id'],
-					'order_item_id' => $built['item_id'],
-					'rating'        => 3,
-					'text'          => 'Great product.',
-				),
-			)
-		);
-
-		$this->assertSame( 'ok', $response['data']['results'][0]['status'] );
-		$this->assertSame( 'approved', wp_get_comment_status( (int) $original->comment_ID ) );
-		$this->assertSame( 3, (int) get_comment_meta( (int) $original->comment_ID, 'rating', true ) );
-	}
-
-	/**
-	 * @testdox A rating-only edit keeps a published review that contains a link approved.
-	 */
-	public function test_editing_only_the_rating_keeps_a_published_review_with_a_link(): void {
-		$built    = $this->make_order();
-		$original = $this->submit_single_review( $built, 'Great shop, see <a href="https://example.com">here</a>.' );
-
-		$this->assertSame( 'approved', wp_get_comment_status( (int) $original->comment_ID ) );
-		$this->assertStringContainsString( 'rel=', (string) $original->comment_content, 'Core should add rel to the stored link, which the raw text lacks.' );
-
-		// Turn on hold-everything moderation now, so if the edit wrongly saw the
-		// stored rel as a content change it would re-moderate and get held. The
-		// rel-aware comparison must treat the resubmit as unchanged and stay approved.
-		update_option( 'comment_moderation', '1' );
-
-		// Resubmit the prefilled content verbatim (what the form shows, rel and all)
-		// with only a new rating. It must not read as a content change and re-moderate.
-		$response = $this->submit(
-			$built['order'],
-			array(
-				array(
-					'product_id'    => $built['product_id'],
-					'order_item_id' => $built['item_id'],
-					'rating'        => 2,
-					'text'          => (string) $original->comment_content,
-				),
-			)
-		);
-
-		$this->assertSame( 'ok', $response['data']['results'][0]['status'] );
-		$this->assertSame( 'approved', wp_get_comment_status( (int) $original->comment_ID ) );
-		$this->assertSame( 2, (int) get_comment_meta( (int) $original->comment_ID, 'rating', true ) );
-	}
-
-	/**
-	 * @testdox Editing a review whose author account was deleted updates it without fataling.
-	 */
-	public function test_editing_after_the_author_account_is_deleted_does_not_fatal(): void {
+	public function test_review_by_a_deleted_account_cannot_be_changed(): void {
 		require_once ABSPATH . 'wp-admin/includes/user.php';
 
 		$built   = $this->make_order();
@@ -836,7 +741,7 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 		$original = $this->submit_single_review( $built, 'Solid purchase.' );
 		$this->assertSame( $user_id, (int) $original->user_id, 'Review should be attributed to the customer account.' );
 
-		// The account is deleted, then the customer edits via the order key as a guest.
+		// The account is deleted, then the customer returns with the order key as a guest.
 		wp_delete_user( $user_id );
 		wp_set_current_user( 0 );
 
@@ -852,8 +757,8 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertContains( $response['data']['results'][0]['status'] ?? null, array( 'ok', 'pending_moderation' ) );
-		$this->assertSame( 4, (int) get_comment_meta( (int) $original->comment_ID, 'rating', true ) );
+		$this->assertSame( 'already_reviewed', $response['data']['results'][0]['error'] ?? null );
+		$this->assertSame( 'Solid purchase.', get_comment( (int) $original->comment_ID )->comment_content );
 	}
 
 	/**
@@ -888,12 +793,12 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertSame( 'ok', $response['data']['results'][0]['status'] );
-		// The auto-rejected row is reused, not stacked.
+		// The auto-rejected row is replaced, not stacked.
 		$this->assertSame( 1, $this->count_comments( $built['product_id'] ) );
 	}
 
 	/**
-	 * @testdox Repeated disallowed resubmissions reuse the same rejected row instead of stacking new ones.
+	 * @testdox Repeated disallowed resubmissions keep only the latest rejected review.
 	 */
 	public function test_repeated_disallowed_resubmissions_do_not_stack_rows(): void {
 		update_option( 'disallowed_keys', 'casino-bonus' );
@@ -923,72 +828,7 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 				'count'   => true,
 			)
 		);
-		$this->assertSame( 1, $total, 'Every disallowed retry must reuse one row, not grow the table.' );
-	}
-
-	/**
-	 * @testdox A moderator confirming an auto-rejected review as spam blocks further resubmission.
-	 */
-	public function test_moderator_confirming_an_auto_rejected_review_blocks_resubmission(): void {
-		update_option( 'disallowed_keys', 'casino-bonus' );
-		$built = $this->make_order();
-
-		$response   = $this->submit(
-			$built['order'],
-			array(
-				array(
-					'product_id'    => $built['product_id'],
-					'order_item_id' => $built['item_id'],
-					'rating'        => 5,
-					'text'          => 'Visit casino-bonus now.',
-				),
-			)
-		);
-		$comment_id = (int) $response['data']['results'][0]['comment_id'];
-
-		// A moderator confirms the automatic rejection as spam; that transition
-		// clears the automatic tag, so the verdict becomes final.
-		wp_spam_comment( $comment_id );
-		update_option( 'disallowed_keys', '' );
-
-		$retry = $this->submit(
-			$built['order'],
-			array(
-				array(
-					'product_id'    => $built['product_id'],
-					'order_item_id' => $built['item_id'],
-					'rating'        => 5,
-					'text'          => 'A perfectly clean review.',
-				),
-			)
-		);
-
-		$this->assertSame( 'update_failed', $retry['data']['results'][0]['error'] ?? null );
-	}
-
-	/**
-	 * @testdox A moderator's trash verdict still blocks the customer from resubmitting.
-	 */
-	public function test_moderator_rejection_still_blocks_resubmission(): void {
-		$built  = $this->make_order();
-		$review = $this->submit_single_review( $built, 'A genuine review.' );
-
-		// A moderator trashes it; this is not an automatic pipeline verdict.
-		wp_trash_comment( (int) $review->comment_ID );
-
-		$response = $this->submit(
-			$built['order'],
-			array(
-				array(
-					'product_id'    => $built['product_id'],
-					'order_item_id' => $built['item_id'],
-					'rating'        => 5,
-					'text'          => 'Trying again.',
-				),
-			)
-		);
-
-		$this->assertSame( 'update_failed', $response['data']['results'][0]['error'] ?? null );
+		$this->assertSame( 1, $total, 'Each disallowed retry must replace the last one, not grow the table.' );
 	}
 
 	/**
@@ -1015,15 +855,15 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A review whose text exceeds the column size does not break the handler.
+	 * @testdox A review that is too long is refused with the reason, as on the product page.
 	 */
-	public function test_oversized_text_does_not_break_the_handler(): void {
+	public function test_oversized_text_is_refused(): void {
 		$built = $this->make_order();
 
 		$response = $this->submit_row( $built, array( 'text' => str_repeat( '<b>x</b>', 12000 ) ) );
 
-		$this->assertTrue( $response['success'] );
-		$this->assertArrayHasKey( 0, $response['data']['results'] );
+		$this->assertSame( 'insert_failed', $response['data']['results'][0]['error'] ?? null );
+		$this->assertSame( 'Error: Your comment is too long.', $response['data']['results'][0]['message'] ?? null );
 	}
 
 	/**
@@ -1145,42 +985,20 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Tag names and attribute names in document order, ignoring text and attribute values.
-	 *
-	 * @param string $html HTML to summarise.
-	 * @return string[]
-	 */
-	private function tag_signature( string $html ): array {
-		$signature = array();
-		$processor = new WP_HTML_Tag_Processor( $html );
-		while ( $processor->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
-			$names = (array) $processor->get_attribute_names_with_prefix( '' );
-			sort( $names );
-			$signature[] = ( $processor->is_tag_closer() ? '/' : '' ) . $processor->get_tag() . '[' . implode( ',', $names ) . ']';
-		}
-
-		return $signature;
-	}
-
-	/**
-	 * Render the Review Order row template with the given prefilled text.
+	 * Render the read-only row shown for a stored review.
 	 *
 	 * @param array  $built Order fixture from make_order().
-	 * @param string $text  Prefilled review text.
+	 * @param string $text  Stored review text.
 	 * @return string
 	 */
-	private function render_row( array $built, string $text ): string {
-		$item = $built['order']->get_item( $built['item_id'] );
-
+	private function render_reviewed_row( array $built, string $text ): string {
 		return wc_get_template_html(
-			'order/customer-review-order-row.php',
+			'order/customer-review-order-reviewed-row.php',
 			array(
-				'item'            => $item,
-				'product'         => wc_get_product( $built['product_id'] ),
-				'order'           => $built['order'],
-				'row_index'       => 0,
-				'existing_rating' => 5,
-				'existing_text'   => $text,
+				'item'    => $built['order']->get_item( $built['item_id'] ),
+				'product' => wc_get_product( $built['product_id'] ),
+				'rating'  => 5,
+				'text'    => $text,
 			)
 		);
 	}

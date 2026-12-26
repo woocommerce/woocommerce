@@ -1,13 +1,20 @@
 /* global document, window */
 /**
- * Progressive enhancement for the Review Order page. Without this script the
- * native radios + form post still work; server validates per row.
+ * Validates and submits the Review Order form. The form is saved with AJAX, so
+ * the page needs this script; the server validates each row again.
  */
 ( function () {
 	'use strict';
 
 	var ERROR_CLASS = 'woocommerce-review-order__item-rating-error';
 	var STATUS_CLASS = 'woocommerce-review-order__item-status';
+	var FORM_ERROR_CLASS = 'woocommerce-review-order__form-error';
+	// Errors that sending the review again cannot fix.
+	var FINAL_ERRORS = [
+		'already_reviewed',
+		'invalid_row',
+		'reviews_not_open',
+	];
 	var HINT_CLASS = 'woocommerce-review-order__submit-hint';
 	var uid = 0;
 
@@ -200,15 +207,44 @@
 	 * @return {boolean}
 	 */
 	function isRowDirty( row ) {
+		if ( ! isRowOpen( row ) ) {
+			return false;
+		}
 		var initialRating = parseInt(
 			row.getAttribute( 'data-initial-rating' ) || '0',
 			10
 		) || 0;
 		// Trim to match currentText so prefilled whitespace doesn't mark the row dirty.
 		var initialText = ( row.getAttribute( 'data-initial-text' ) || '' ).trim();
+		// Without stars on the page, a stored rating is not an edit.
+		var hasStars = !! row.querySelector( '.woocommerce-star-rating__input' );
 		return (
-			currentRating( row ) !== initialRating ||
+			( hasStars && currentRating( row ) !== initialRating ) ||
 			currentText( row ) !== initialText
+		);
+	}
+
+	/**
+	 * @param {HTMLElement} row `.woocommerce-review-order__item`
+	 * @return {boolean} Whether the row can still be submitted.
+	 */
+	function isRowOpen( row ) {
+		return ! row.wcReviewOrderLocked;
+	}
+
+	/**
+	 * Lock a row that is saved or can no longer be reviewed. Disabled fields are left out of the
+	 * next request, so retrying another row does not send this one again.
+	 *
+	 * @param {HTMLElement} row `.woocommerce-review-order__item`
+	 */
+	function lockRow( row ) {
+		row.wcReviewOrderLocked = true;
+		Array.prototype.forEach.call(
+			row.querySelectorAll( 'input, textarea, select, button' ),
+			function ( field ) {
+				field.disabled = true;
+			}
 		);
 	}
 
@@ -239,7 +275,7 @@
 		hint = document.createElement( 'p' );
 		hint.className = HINT_CLASS;
 		hint.textContent =
-			i18n.submit_hint || 'Add or change a rating or review to submit.';
+			i18n.submit_hint || 'Add a rating or review to submit.';
 		parent.appendChild( hint );
 		return hint;
 	}
@@ -276,10 +312,9 @@
 			var ready = ! form.wcReviewOrderSubmitting && dirty;
 			submit.setAttribute( 'aria-disabled', ready ? 'false' : 'true' );
 			// Keyed on `dirty`, not `ready`: an in-flight submit closes the
-			// gate too, and the hint would then name the wrong reason. An
-			// override that renders the form with no rows offers nothing to
-			// add or change either.
-			var explain = ! dirty && rows.length > 0;
+			// gate too, and the hint would then name the wrong reason. With no
+			// open row there is nothing to add either.
+			var explain = ! dirty && rows.some( isRowOpen );
 			hint.hidden = ! explain;
 			toggleToken( submit, 'aria-describedby', idOf( hint ), explain );
 		}
@@ -348,6 +383,35 @@
 	}
 
 	/**
+	 * Link a row's textarea to its status message while review text is missing,
+	 * and clear both once it isn't.
+	 *
+	 * @param {HTMLElement} row     `.woocommerce-review-order__item`
+	 * @param {boolean}     missing Whether the text is missing.
+	 * @return {?HTMLElement} The textarea, or null.
+	 */
+	function setRowTextError( row, missing ) {
+		var textarea = row.querySelector(
+			'.woocommerce-review-order__item-review-textarea'
+		);
+		if ( ! textarea ) {
+			return null;
+		}
+
+		var region = rowRegion( row, STATUS_CLASS, 'status' );
+		if ( missing ) {
+			textarea.setAttribute( 'aria-invalid', 'true' );
+			toggleToken( textarea, 'aria-describedby', idOf( region ), true );
+		} else if ( textarea.hasAttribute( 'aria-invalid' ) ) {
+			textarea.removeAttribute( 'aria-invalid' );
+			toggleToken( textarea, 'aria-describedby', region.id, false );
+			region.classList.remove( STATUS_CLASS + '--error' );
+			region.textContent = '';
+		}
+		return textarea;
+	}
+
+	/**
 	 * Focus a group's first star in reading order, which the reversed markup
 	 * puts last in DOM order.
 	 *
@@ -408,11 +472,17 @@
 			rowRegion( row, STATUS_CLASS, 'status' );
 		} );
 
+		var required =
+			! window.wcOrderReview ||
+			window.wcOrderReview.review_rating_required !== 'no';
+
 		function validate() {
 			var ok = true;
 			rows.forEach( function ( row ) {
 				var needsRating =
-					currentText( row ).length > 0 && currentRating( row ) === 0;
+					required &&
+					currentText( row ).length > 0 &&
+					currentRating( row ) === 0;
 				setRowRatingError( row, needsRating );
 				if ( needsRating ) {
 					ok = false;
@@ -431,6 +501,9 @@
 				}
 			} );
 			row.addEventListener( 'input', function () {
+				if ( currentText( row ).length > 0 ) {
+					setRowTextError( row, false );
+				}
 				if (
 					currentText( row ).length === 0 ||
 					currentRating( row ) > 0
@@ -441,6 +514,69 @@
 		} );
 
 		return validate;
+	}
+
+	/**
+	 * Show or clear the error under the guest's name.
+	 *
+	 * @param {HTMLFormElement} form `.woocommerce-review-order__form`
+	 * @param {string}          text Message, or an empty string to clear it.
+	 * @return {boolean} Whether the form has a name field.
+	 */
+	function setNameError( form, text ) {
+		var input = form.querySelector( '.woocommerce-review-order__name-input' );
+		var error = form.querySelector( '.woocommerce-review-order__name-error' );
+		if ( ! input ) {
+			return false;
+		}
+		// A theme override may have dropped the paragraph.
+		if ( ! error ) {
+			error = document.createElement( 'p' );
+			error.className = 'woocommerce-review-order__name-error';
+			input.parentNode.insertBefore( error, input.nextSibling );
+		}
+
+		error.textContent = text;
+		if ( text ) {
+			input.setAttribute( 'aria-invalid', 'true' );
+		} else {
+			input.removeAttribute( 'aria-invalid' );
+		}
+		toggleToken( input, 'aria-describedby', idOf( error ), !! text );
+		return true;
+	}
+
+	/**
+	 * The field is only on the page for guests, and only `required` when the
+	 * store requires a name.
+	 *
+	 * @param {HTMLFormElement} form `.woocommerce-review-order__form`
+	 * @return {function(): boolean} Validator the AJAX submit handler re-runs.
+	 */
+	function initNameValidation( form ) {
+		var input = form.querySelector( '.woocommerce-review-order__name-input' );
+		if ( ! input ) {
+			return function () {
+				return true;
+			};
+		}
+
+		input.addEventListener( 'input', function () {
+			if ( input.value.trim() ) {
+				setNameError( form, '' );
+			}
+		} );
+
+		return function () {
+			var i18n =
+				( window.wcOrderReview && window.wcOrderReview.i18n ) || {};
+			var missing = input.required && ! input.value.trim();
+			setNameError(
+				form,
+				missing ? i18n.name_required || 'Please enter your name.' : ''
+			);
+			return ! missing;
+		};
 	}
 
 	/**
@@ -471,7 +607,84 @@
 	}
 
 	/**
-	 * Intercept form submit and POST it to admin-ajax.
+	 * Show a problem with the whole submission above the form.
+	 *
+	 * @param {HTMLFormElement} form
+	 * @param {string}          [text] Message, or the generic one when empty.
+	 */
+	function renderFormError( form, text ) {
+		var i18n =
+			( window.wcOrderReview && window.wcOrderReview.i18n ) || {};
+		var error = document.createElement( 'div' );
+		error.className = 'woocommerce-error ' + FORM_ERROR_CLASS;
+		error.setAttribute( 'role', 'alert' );
+		error.setAttribute( 'tabindex', '-1' );
+		error.textContent =
+			text || i18n.error || 'Something went wrong, please try again.';
+		form.parentNode.insertBefore( error, form );
+		error.focus();
+	}
+
+	/**
+	 * @param {HTMLFormElement} form
+	 */
+	function clearFormError( form ) {
+		var error = form.parentNode.querySelector( '.' + FORM_ERROR_CLASS );
+		if ( error ) {
+			error.parentNode.removeChild( error );
+		}
+	}
+
+	/**
+	 * Make everything in a row inert except its status, which could not announce the result then.
+	 *
+	 * @param {HTMLElement} container
+	 * @param {boolean} inert
+	 */
+	function toggleInert( container, inert ) {
+		Array.prototype.forEach.call( container.children, function ( child ) {
+			if ( child.querySelector( '.' + STATUS_CLASS ) ) {
+				toggleInert( child, inert );
+			} else if ( ! child.matches( '.' + STATUS_CLASS ) ) {
+				child.toggleAttribute( 'inert', inert );
+			}
+		} );
+	}
+
+	/**
+	 * Stop edits while the reviews are sent, so a saved row shows what was sent.
+	 *
+	 * @param {HTMLFormElement} form
+	 * @param {boolean} paused
+	 */
+	function pauseEditing( form, paused ) {
+		var submit = form.querySelector( '.woocommerce-review-order__submit' );
+		var name = form.querySelector( '.woocommerce-review-order__name-input' );
+		if ( name ) {
+			// A theme may render the field read-only.
+			if ( paused ) {
+				name.wcWasReadOnly = name.readOnly;
+			}
+			name.readOnly = paused || name.wcWasReadOnly;
+		}
+		Array.prototype.forEach.call(
+			form.querySelectorAll( '.woocommerce-review-order__item' ),
+			function ( row ) {
+				// Focus would drop to the document otherwise.
+				if (
+					paused &&
+					submit &&
+					row.contains( document.activeElement )
+				) {
+					submit.focus( { preventScroll: true } );
+				}
+				toggleInert( row, paused );
+			}
+		);
+	}
+
+	/**
+	 * Intercept form submit and POST it to wc-ajax.
 	 *
 	 * @param {HTMLFormElement} form
 	 * @param {function(): boolean} validate Returns true when the form is
@@ -479,6 +692,13 @@
 	 */
 	function initAjaxSubmit( form, validate ) {
 		var ajaxUrl = form.getAttribute( 'data-ajax-url' );
+		// Template overrides from before 11.5.0 carry the admin-ajax URL, which
+		// no longer handles this form. Any other URL is the theme's own choice.
+		if ( /\/admin-ajax\.php$/.test( ajaxUrl || '' ) ) {
+			ajaxUrl =
+				( window.wcOrderReview && window.wcOrderReview.ajax_url ) ||
+				ajaxUrl;
+		}
 		if ( ! ajaxUrl ) {
 			return;
 		}
@@ -493,6 +713,7 @@
 				return;
 			}
 
+			clearFormError( form );
 			if ( ! validate() ) {
 				var firstInvalid = form.querySelector(
 					'.woocommerce-star-rating__input[aria-invalid="true"]'
@@ -502,6 +723,13 @@
 						firstInvalid.closest( '.woocommerce-star-rating' )
 					);
 					revealRatingError( firstInvalid, focused );
+					return;
+				}
+				var invalidName = form.querySelector(
+					'.woocommerce-review-order__name-input[aria-invalid="true"]'
+				);
+				if ( invalidName ) {
+					invalidName.focus();
 				}
 				return;
 			}
@@ -511,11 +739,14 @@
 				submit.setAttribute( 'aria-disabled', 'true' );
 			}
 
+			var body = new window.FormData( form );
+			pauseEditing( form, true );
+
 			window
 				.fetch( ajaxUrl, {
 					method: 'POST',
 					credentials: 'same-origin',
-					body: new window.FormData( form ),
+					body: body,
 				} )
 				.then( function ( response ) {
 					return response.json().catch( function () {
@@ -523,27 +754,26 @@
 					} );
 				} )
 				.then( function ( payload ) {
+					pauseEditing( form, false );
 					if ( ! payload || ! payload.success || ! payload.data ) {
-						Array.prototype.forEach.call(
-							form.querySelectorAll(
-								'.woocommerce-review-order__item'
-							),
-							function ( row ) {
-								if (
-									row.querySelector(
-										'.woocommerce-star-rating__input:checked'
-									)
-								) {
-									renderRowStatus( row, 'error' );
-								}
-							}
-						);
+						var problem = ( payload && payload.data ) || {};
+						if (
+							problem.error === 'invalid_name' &&
+							setNameError( form, problem.message )
+						) {
+							form.querySelector(
+								'.woocommerce-review-order__name-input'
+							).focus();
+							return;
+						}
+						renderFormError( form, problem.message );
 						return;
 					}
 
 					var results = payload.data.results || {};
 					var anySaved = false;
 					var anyFailed = false;
+					var missingText = null;
 					Object.keys( results ).forEach( function ( key ) {
 						var entry = results[ key ];
 						var row = form.querySelector(
@@ -552,7 +782,18 @@
 								'"]'
 						);
 						if ( row && entry && entry.status ) {
-							renderRowStatus( row, entry.status );
+							var needsText = entry.error === 'text_required';
+							var textarea = setRowTextError( row, needsText );
+							renderRowStatus( row, entry.status, entry.message );
+							if (
+								entry.status !== 'error' ||
+								FINAL_ERRORS.indexOf( entry.error ) !== -1
+							) {
+								lockRow( row );
+							}
+							if ( needsText && ! missingText ) {
+								missingText = textarea;
+							}
 						}
 						if ( ! entry || ! entry.status ) {
 							anyFailed = true;
@@ -568,6 +809,10 @@
 						}
 					} );
 
+					if ( missingText ) {
+						missingText.focus();
+					}
+
 					if ( anySaved && ! anyFailed ) {
 						var wrapper = form.closest(
 							'.woocommerce-review-order'
@@ -579,6 +824,20 @@
 							);
 							if ( success ) {
 								success.hidden = false;
+								var pending = success.querySelector(
+									'.woocommerce-review-order__pending'
+								);
+								// Any row, as it may be from an earlier attempt.
+								if (
+									pending &&
+									form.querySelector(
+										'.' +
+											STATUS_CLASS +
+											'--pending_moderation'
+									)
+								) {
+									pending.hidden = false;
+								}
 								// `is-success` hides the form and the
 								// focused button in it. The heading, not
 								// the container: an unnamed div announces
@@ -588,6 +847,15 @@
 									success;
 								if ( ! target.hasAttribute( 'tabindex' ) ) {
 									target.setAttribute( 'tabindex', '-1' );
+								}
+								// Focus only reads the heading out.
+								if ( pending && ! pending.hidden ) {
+									toggleToken(
+										target,
+										'aria-describedby',
+										idOf( pending ),
+										true
+									);
 								}
 								if ( typeof target.focus === 'function' ) {
 									target.focus( { preventScroll: true } );
@@ -605,20 +873,8 @@
 					}
 				} )
 				.catch( function () {
-					Array.prototype.forEach.call(
-						form.querySelectorAll(
-							'.woocommerce-review-order__item'
-						),
-						function ( row ) {
-							if (
-								row.querySelector(
-									'.woocommerce-star-rating__input:checked'
-								)
-							) {
-								renderRowStatus( row, 'error' );
-							}
-						}
-					);
+					pauseEditing( form, false );
+					renderFormError( form );
 				} )
 				.then( function () {
 					form.wcReviewOrderSubmitting = false;
@@ -668,8 +924,13 @@
 		);
 		Array.prototype.forEach.call( forms, function ( form ) {
 			initSubmitGate( form );
-			var validate = initRatingValidation( form );
-			initAjaxSubmit( form, validate );
+			var validateRatings = initRatingValidation( form );
+			var validateName = initNameValidation( form );
+			initAjaxSubmit( form, function () {
+				// Run both, so every error shows at once.
+				var ratingsValid = validateRatings();
+				return validateName() && ratingsValid;
+			} );
 		} );
 
 		var notices = document.querySelectorAll(

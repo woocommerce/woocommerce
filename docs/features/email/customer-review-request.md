@@ -7,7 +7,7 @@ sidebar_label: Customer review request
 
 ## Overview
 
-The Customer Review Request feature emails customers a few days after their order is marked completed, asking them to review the products they bought. The email links to a dedicated tokenized landing page where the customer rates each eligible product item, optionally writes a review, and submits everything in a single form.
+The Customer Review Request feature emails customers a few days after their order is marked completed, asking them to review the products they bought. The email links to a dedicated tokenized landing page where the customer rates and reviews the products they choose, and submits everything in a single form.
 
 The feature lives in the `Automattic\WooCommerce\Internal\OrderReviews` namespace and registers its WordPress hooks only when the feature flag is on.
 
@@ -20,8 +20,8 @@ The feature ships **off by default** behind the `customer_review_request` featur
 When the feature is enabled, these pieces register their hooks:
 
 - **Scheduler** — on order completion, schedules the delayed email via Action Scheduler, and cancels it if the order later leaves the eligible set (cancelled, refunded, processing, on-hold, pending, failed, trashed, deleted). It also skips scheduling when nothing on the order is reviewable (see "Skip when nothing is reviewable" below).
-- **Endpoint** — routes `/review-order/{id}/?key={order_key}` to the WC-managed Review Order page and renders it through the `[woocommerce_review_order]` shortcode. Access requires a matching order key and an eligible status; for an order that has a customer id, a logged-in visitor must be that customer (guests, and anyone holding the key for a customer-less guest order, still pass).
-- **SubmissionHandler** — the AJAX endpoint that stores submitted reviews, one per `(product, variation)` slot, honoring the `comment_moderation` option and updating a review in place when the customer resubmits the same row.
+- **Endpoint** — routes `/review-order/{id}/?key={order_key}` to the WC-managed Review Order page and renders it through the `[woocommerce_review_order]` shortcode. Access requires a matching order key, an eligible status and a billing email on the order; for an order that has a customer id, a logged-in visitor must be that customer (guests, and anyone holding the key for a customer-less guest order, still pass).
+- **SubmissionHandler** — the `wc-ajax` endpoint that stores submitted reviews, one per `(product, variation)` slot. Each one is saved through `wp_handle_comment_submission()`, as on the product page, so the store's Discussion settings and plugins that check comments apply. While a review is being saved, `$_POST` also holds the fields the product form would send (`comment_post_ID`, `comment` and `rating`, plus `author` and `email` for guests). The purchase and flood checks are skipped. It refuses a row the customer has already reviewed on this order. As on the product page, a submitted review cannot be edited. A review the store marked as spam or moved to the trash no longer counts, so the customer can write a new one, which is stored separately.
 - **ItemEligibility** — decides which line items are reviewable, excludes fully-refunded items, and keeps each variation's row independent.
 
 `StarRating` and `Meta` are stateless view helpers the templates call directly.
@@ -32,7 +32,7 @@ When the feature is enabled, WooCommerce creates and maintains a dedicated Revie
 
 ## Skip when nothing is reviewable
 
-If an order would land on the empty "nothing to review" page anyway, no email is scheduled or sent. At schedule time the Scheduler skips the order and logs the reason `no reviewable items`; at send time the email re-checks and is silently dropped if every item has since been reviewed or had reviews disabled (for example, the admin turns off reviews during the delay window).
+If an order would land on the empty "nothing to review" page anyway, no email is scheduled or sent. At schedule time the Scheduler skips the order and logs the reason `no reviewable items`; at send time the email re-checks and is silently dropped if every item has since been reviewed or stopped taking reviews (for example, the admin turns off reviews or unpublishes the product during the delay window). The email is also dropped at send time when the order has no billing email, even if a filter supplies a recipient, because the page refuses such an order.
 
 A customer can still reach the empty-state page directly — by finishing or losing their reviewable items after the email went out, or by opening a bookmarked or admin-shared link — so `customer-review-order-empty.php` keeps rendering that fallback.
 
@@ -45,7 +45,7 @@ Storage is on the parent product post — WC reviews don't live on variations �
 - `_review_variation_id` — the line item's `variation_id` (`0` for simple products, kept for symmetry).
 - `_review_variation_summary` — the attribute summary at the moment the review was written (e.g. `"Size: Small, Colour: Red"`). Captured as a snapshot so historical reviews stay readable even if the variation is later retired or its attribute terms are renamed.
 
-`ItemEligibility::find_existing_review()` keys by `(order_id, product_id, variation_id, email)`, so each variation row pre-fills against its own review on revisit. The Review Order row template renders the variation's attribute summary via `ItemEligibility::format_variation_summary()`, which restricts the attributes to the live variation's whitelisted slugs before passing them to `wc_get_formatted_variation()` — third-party item meta (engraving, gift-wrap, custom add-ons) is intentionally excluded so private personalisation data can't leak into the public review snapshot.
+`ItemEligibility::find_existing_review()` keys by `(order_id, product_id, variation_id, email)`, so each variation row shows its own review on revisit. The Review Order row template renders the variation's attribute summary via `ItemEligibility::format_variation_summary()`, which restricts the attributes to the live variation's whitelisted slugs before passing them to `wc_get_formatted_variation()` — third-party item meta (engraving, gift-wrap, custom add-ons) is intentionally excluded so private personalisation data can't leak into the public review snapshot.
 
 On the parent product's single-product Reviews tab, the variation summary is prepended above each comment body through the existing `woocommerce_review_before_comment_text` action; reviews without the summary meta render unchanged. The theming class is `.woocommerce-review__variation-summary`.
 
@@ -92,14 +92,14 @@ Returns the tokenized review-order URL for a given `WC_Order`. Use this rather t
 #### Form
 
 - `woocommerce_review_order_form_fields` (`WC_Order_Item_Product`, `WC_Product`, `WC_Order`, `int $row_index`)  
-  Fires after each row's image / rating / review columns, as a sibling of `.woocommerce-review-order__item-row` and immediately before `</li>`. Echo extra fields directly; they render below the row's columns so injected UI doesn't disturb the three-column layout.
+  Fires after each row's image / rating / review columns, as a sibling of `.woocommerce-review-order__item-row` and immediately before `</li>`. Echo extra fields directly; they render below the row's columns so injected UI doesn't disturb the three-column layout. It does not fire for products already reviewed on this order, which have no form.
 
 - `woocommerce_review_order_submitted` (`WC_Order $order`, `array $results`)  
-  Fires after the form has been processed, even when some rows ended in `error`. `$results` is the per-row outcome map keyed by row index, with `product_id`, `variation_id`, `status` (`ok | pending_moderation | error`), and (on success) `comment_id`.
+  Fires after the form has been processed, even when some rows ended in `error`. `$results` is the per-row outcome map keyed by row index, with `product_id`, `variation_id`, `status` (`ok | pending_moderation | error`), (on success) `comment_id`, and (on failure) `error`. An error can also carry a customer-facing `message` in plain text, such as the reason WordPress or a plugin gave for refusing the review. Escape it before printing it as HTML. If a plugin throws or calls `wp_die()` before a review is stored, only that row ends in `error`, with the `wp_die()` text as its `message`. If it happens after the review is stored, the row still reports the review as saved. That includes this action: a callback cannot replace the response with its own. Exceptions are logged under the `order-reviews` source.
 
 ## Post-submit thank-you flow
 
-After a successful AJAX submission the thank-you view is shown in place of the form, re-using the empty-state copy. If any row failed, the form stays visible so the per-row error notes remain readable.
+After a successful AJAX submission the thank-you view is shown in place of the form, re-using the empty-state copy. Both views add a line when a review on the order is awaiting approval. If any row failed, the form stays visible so the per-row error notes remain readable. If the whole request fails, for example because the page expired, the script shows one message above the form and focuses it. Rows that were saved, or that can no longer be reviewed, are locked and are not sent again.
 
 Refreshing the page or re-clicking the email link re-renders the form for any remaining items — server-side routing is unchanged, so there is no URL hop and no server-side flag.
 
@@ -107,9 +107,10 @@ Refreshing the page or re-clicking the email link re-renders the form for any re
 
 The page renders through `wc_get_template()`, so themes can override any of:
 
-- `templates/order/customer-review-order.php` — the page wrapper. Branches between the form view and the empty-state thank-you view, and pre-computes the per-row decisions consumed by the row template.
-- `templates/order/customer-review-order-row.php` — one form row per item. Receives `existing_rating` and `existing_text` so the row pre-fills when the customer already submitted a review for this order.
-- `templates/order/customer-review-order-empty.php` — thank-you view rendered when no actionable rows remain (every item already reviewed for this order, or every item skipped because reviews are disabled).
+- `templates/order/customer-review-order.php` — the page wrapper. Branches between the form view and the empty-state thank-you view, and pre-computes the per-row decisions consumed by the row template. Guests also get a `reviewer_name` field for the name shown on their reviews; without it, as in an override copied before 11.5.0, the billing name is used.
+- `templates/order/customer-review-order-row.php` — one form row per item that has no review for this order yet.
+- `templates/order/customer-review-order-reviewed-row.php` — read-only row for an item already reviewed on this order. Receives `rating` and `text`.
+- `templates/order/customer-review-order-empty.php` — thank-you view rendered when no actionable rows remain (every item already reviewed for this order, or every item skipped because its product does not take reviews).
 - `templates/order/star-rating.php` — the accessible star-rating control partial.
 
 To override, copy a template into your theme while preserving the relative path:
@@ -151,7 +152,8 @@ pnpm --filter=@woocommerce/plugin-woocommerce test:e2e:default --grep "Customer 
 - The star-rating control is a group of five native `<input type="radio">` elements inside a wrapper that carries the ARIA `role="radiogroup"` and `aria-labelledby` pointing at the rating label. The visual stars are SVG; the inputs themselves are visually hidden but remain in the accessibility tree.
 - Keyboard navigation is supported via Arrow keys and Home/End. The horizontal keys follow the visual order in both LTR and RTL; the vertical keys are direction-independent.
 - The caption below the stars is visual only: it is neither a live region nor the group's `aria-describedby` target, because each radio's own label already carries the rating text.
-- A rating is only required once the row has review text, so the group carries no `aria-required` and the label carries no required marker. Nothing on the page is unconditionally mandatory; `SubmissionHandler` skips any row submitted without a rating.
+- The stars follow the store's rating settings: with ratings turned off they are not rendered and a submitted rating is ignored, and with ratings optional a review can be saved without one. When ratings are required, a rating is only needed once the row has review text, so the group carries no `aria-required` and the label carries no required marker. `SubmissionHandler` skips empty rows and refuses one without text (`text_required`) or without a required rating (`rating_required`), while still saving the other rows. The script then focuses the first textarea that needs text, and each one points at its message through `aria-invalid` and `aria-describedby`.
+- Guests have to enter a name when the store requires one for comments (`require_name_email`). The field then has `required` and a marker, as on the product review form.
 - The mandatory-rating error paragraph is rendered empty by the row template so it exists before the script writes to it. It is not a live region: on submit the script focuses the first star of the first invalid group and scrolls the message to the top of the viewport, then the focused star into view, since at 600px and below a short viewport cannot hold both. Each radio points at the message through `aria-invalid` and `aria-describedby`.
 - Per-row outcomes are written into the row's pre-rendered `role="status"` paragraph. The script re-creates either paragraph if an override drops it, but a live region added at the moment its text changes is not announced, so overrides should keep them.
 - The Submit button is gated with `aria-disabled` rather than `disabled`, so it stays focusable while the form is incomplete. Because a focusable button that does nothing needs an explanation, the script appends a hint next to it and points the button at it with `aria-describedby`, then hides the hint and drops the link once a row has been edited.

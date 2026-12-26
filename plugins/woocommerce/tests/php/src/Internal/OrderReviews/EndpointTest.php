@@ -237,6 +237,21 @@ class EndpointTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox 404s when the order has no billing email.
+	 */
+	public function test_404_when_billing_email_missing(): void {
+		$order = new \WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$_GET = array( 'key' => $order->get_order_key() );
+
+		$this->render( $order->get_id() );
+
+		global $wp_query;
+		$this->assertTrue( $wp_query->is_404 );
+	}
+
+	/**
 	 * @testdox 404s when the order status is not in the eligible set.
 	 */
 	public function test_404_when_status_ineligible(): void {
@@ -460,6 +475,10 @@ class EndpointTest extends WC_Unit_Test_Case {
 		$wp_query->queried_object = get_post( $page_id );
 		$html                     = $this->endpoint->render_shortcode();
 		$this->assertStringContainsString( 'Order #' . $order->get_order_number(), $html, 'Correct key on the managed page.' );
+
+		wc_add_notice( 'Your account was created.' );
+		$this->assertStringContainsString( 'Your account was created.', $this->endpoint->render_shortcode(), 'Notices queued before the redirect are shown.' );
+		$this->assertSame( 0, wc_notice_count() );
 	}
 
 	/**
@@ -901,7 +920,8 @@ class EndpointTest extends WC_Unit_Test_Case {
 				'pending_moderation' => 'Thanks, your review is pending approval.',
 				'error'              => 'Something went wrong, please try again.',
 				'rating_required'    => 'Please rate this product before submitting your review.',
-				'submit_hint'        => 'Add or change a rating or review to submit.',
+				'name_required'      => 'Please enter your name.',
+				'submit_hint'        => 'Add a rating or review to submit.',
 			),
 			$payload['i18n'] ?? null,
 			'The frontend renders these strings verbatim, so the page must ship them unchanged.'
@@ -909,13 +929,47 @@ class EndpointTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A pre-filled row exposes the existing rating and text via data-initial-* attributes so the JS dirty gate can detect edits.
+	 * @testdox The page and its script follow the store's rating settings.
+	 * @testWith ["yes", "yes", true, "yes"]
+	 *           ["yes", "no", true, "no"]
+	 *           ["no", "yes", false, "no"]
+	 *
+	 * @param string $enabled           Whether ratings are enabled.
+	 * @param string $required          Whether ratings are required.
+	 * @param bool   $has_stars         Whether the page should show stars.
+	 * @param string $required_for_page Expected value for the script.
 	 */
-	public function test_row_exposes_data_initial_attributes_for_prefilled_review(): void {
+	public function test_page_follows_rating_settings( string $enabled, string $required, bool $has_stars, string $required_for_page ): void {
+		update_option( 'woocommerce_enable_review_rating', $enabled );
+		update_option( 'woocommerce_review_rating_required', $required );
+		$order = OrderHelper::create_order( 0 );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$this->stage_review_order_request( $order );
+
+		$this->endpoint->gate_request();
+		$html = $this->endpoint->render_shortcode();
+		$data = (string) wp_scripts()->get_data( 'wc-order-review', 'data' );
+
+		$this->assertStringContainsString( 'woocommerce-review-order__item-review-textarea', $html );
+		$this->assertStringContainsString( '[product_id]', $html );
+		$this->assertSame( $has_stars, str_contains( $html, 'woocommerce-star-rating__input' ) );
+		$this->assertSame( $has_stars, str_contains( $html, 'Your rating' ) );
+		$this->assertStringContainsString( '"review_rating_required":"' . $required_for_page . '"', $data );
+		$ajax_url = \WC_AJAX::get_endpoint( SubmissionHandler::ACTION );
+		$this->assertStringContainsString( '"ajax_url":"' . $ajax_url . '"', $data );
+		$this->assertStringContainsString( 'data-ajax-url="' . esc_url( $ajax_url ) . '"', $html );
+		$this->assertSame( $has_stars, str_contains( $data, 'Add a rating' ) );
+	}
+
+	/**
+	 * @testdox A reviewed product is shown read-only next to the form for the others.
+	 */
+	public function test_reviewed_product_is_read_only(): void {
 		$order      = OrderHelper::create_order( 0 );
 		$reviewed   = WC_Helper_Product::create_simple_product();
 		$unreviewed = WC_Helper_Product::create_simple_product();
-		$order->set_billing_email( 'prefill@example.test' );
+		$order->set_billing_email( 'reviewed@example.test' );
 		$order->set_status( OrderStatus::COMPLETED );
 		foreach ( $order->get_items() as $item ) {
 			$order->remove_item( $item->get_id() );
@@ -928,7 +982,7 @@ class EndpointTest extends WC_Unit_Test_Case {
 			array(
 				'comment_post_ID'      => $reviewed->get_id(),
 				'comment_author'       => 'Prefill',
-				'comment_author_email' => 'prefill@example.test',
+				'comment_author_email' => 'reviewed@example.test',
 				'comment_content'      => 'Solid four.',
 				'comment_type'         => 'review',
 				'comment_approved'     => 1,
@@ -941,8 +995,121 @@ class EndpointTest extends WC_Unit_Test_Case {
 
 		$html = $this->render( $order->get_id() );
 
-		$this->assertStringContainsString( 'data-initial-rating="4"', $html );
-		$this->assertStringContainsString( 'data-initial-text="Solid four."', $html );
+		$this->assertSame( 1, substr_count( $html, 'class="woocommerce-review-order__reviewed-item"' ) );
+		$this->assertStringContainsString( 'Solid four.', $html );
+		$this->assertStringContainsString( 'Rated 4 out of 5', wp_strip_all_tags( $html ) );
+		$this->assertSame( 1, substr_count( $html, 'class="woocommerce-review-order__item"' ), 'Only the other product gets a form row.' );
+		$this->assertSame( 1, substr_count( $html, '<textarea' ) );
+
+		$tags = new \WP_HTML_Tag_Processor( $html );
+		$this->assertTrue( $tags->next_tag( 'form' ) );
+		$this->assertSame( 'off', $tags->get_attribute( 'autocomplete' ), 'A reload must not move typed text to another product.' );
+		$this->assertTrue( $tags->next_tag( array( 'class_name' => 'woocommerce-star-rating__input' ) ) );
+		$this->assertSame( 'off', $tags->get_attribute( 'autocomplete' ) );
+		$this->assertTrue( $tags->next_tag( 'textarea' ) );
+		$this->assertSame( 'off', $tags->get_attribute( 'autocomplete' ) );
+	}
+
+	/**
+	 * @testdox The form row shows a review passed by an older copy of the page template read-only.
+	 * @testWith [4]
+	 *           [0]
+	 *
+	 * @param int $rating Stored rating, 0 when the review has none.
+	 */
+	public function test_form_row_shows_an_existing_review_read_only( int $rating ): void {
+		$order = OrderHelper::create_order( 0 );
+		$items = array_values( $order->get_items() );
+
+		$html = wc_get_template_html(
+			'order/customer-review-order-row.php',
+			array(
+				'item'            => $items[0],
+				'product'         => $items[0]->get_product(),
+				'order'           => $order,
+				'row_index'       => 0,
+				'existing_rating' => $rating,
+				'existing_text'   => 'Solid four.',
+			)
+		);
+
+		$this->assertStringContainsString( 'woocommerce-review-order__reviewed-item', $html );
+		$this->assertStringContainsString( 'Solid four.', $html );
+		$this->assertStringNotContainsString( '<textarea', $html );
+	}
+
+	/**
+	 * @testdox The thank-you view tells the customer about a review that is awaiting approval.
+	 * @testWith [true, 0, true]
+	 *           [true, 1, false]
+	 *           [false, 0, true]
+	 *           [false, 1, false]
+	 *
+	 * @param bool $all_reviewed Whether every product is reviewed, so the page opens on the thank-you view.
+	 * @param int  $approved     Approval status of the review.
+	 * @param bool $shown        Whether the note is expected to be visible.
+	 */
+	public function test_thank_you_view_mentions_reviews_awaiting_approval( bool $all_reviewed, int $approved, bool $shown ): void {
+		$order    = OrderHelper::create_order( 0 );
+		$items    = array_values( $order->get_items() );
+		$reviewed = $items[0]->get_product_id();
+		if ( ! $all_reviewed ) {
+			$order->add_product( WC_Helper_Product::create_simple_product(), 1 );
+		}
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+
+		$comment_id = (int) wp_insert_comment(
+			array(
+				'comment_post_ID'      => $reviewed,
+				'comment_author_email' => $order->get_billing_email(),
+				'comment_content'      => 'Good.',
+				'comment_type'         => 'review',
+				'comment_approved'     => $approved,
+			)
+		);
+		add_comment_meta( $comment_id, 'rating', 4, true );
+		add_comment_meta( $comment_id, ItemEligibility::ORDER_META_KEY, (int) $order->get_id(), true );
+		$_GET = array( 'key' => $order->get_order_key() );
+
+		$html = $this->render( $order->get_id() );
+		$tags = new \WP_HTML_Tag_Processor( $html );
+
+		$this->assertSame( $all_reviewed, ! str_contains( $html, 'woocommerce-review-order__form' ) );
+		$found = $tags->next_tag( array( 'class_name' => 'woocommerce-review-order__pending' ) );
+		$this->assertSame( $shown, $found && ! $tags->get_attribute( 'hidden' ) );
+	}
+
+	/**
+	 * @testdox Guests get an empty name field, required only when the store requires a name.
+	 * @testWith [false, false, "1", true, true]
+	 *           [false, false, "0", true, false]
+	 *           [false, true, "1", true, true]
+	 *           [true, true, "1", false, false]
+	 *
+	 * @param bool   $owned     Whether the order belongs to an account.
+	 * @param bool   $signed_in Whether a customer is signed in: the owner, for an owned order.
+	 * @param string $setting   Value of the require_name_email option.
+	 * @param bool   $shown     Whether the field is expected.
+	 * @param bool   $required  Whether it is expected to be required.
+	 */
+	public function test_name_field( bool $owned, bool $signed_in, string $setting, bool $shown, bool $required ): void {
+		update_option( 'require_name_email', $setting );
+		$user_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$order   = OrderHelper::create_order( $owned ? $user_id : 0 );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		wp_set_current_user( $signed_in ? $user_id : 0 );
+		$_GET = array( 'key' => $order->get_order_key() );
+
+		$tags  = new \WP_HTML_Tag_Processor( $this->render( $order->get_id() ) );
+		$found = $tags->next_tag( array( 'class_name' => 'woocommerce-review-order__name-input' ) );
+
+		$this->assertSame( $shown, $found );
+		if ( $shown ) {
+			$this->assertNull( $tags->get_attribute( 'value' ) );
+			$this->assertSame( $required, true === $tags->get_attribute( 'required' ) );
+		}
 	}
 
 	/**
@@ -1285,6 +1452,7 @@ class EndpointTest extends WC_Unit_Test_Case {
 	 * @testdox A signed-out visitor is asked to log in, not shown the form, for a registered customer's order.
 	 */
 	public function test_signed_out_visitor_is_redirected_to_log_in_for_a_registered_customers_order(): void {
+		update_option( 'woocommerce_myaccount_page_id', self::factory()->post->create( array( 'post_type' => 'page' ) ) );
 		$order = OrderHelper::create_order( self::factory()->user->create() );
 		$order->set_status( OrderStatus::COMPLETED );
 		$order->save();
@@ -1293,13 +1461,12 @@ class EndpointTest extends WC_Unit_Test_Case {
 		$target = $this->capture_gate_redirect();
 
 		$this->assertNotNull( $target, 'A signed-out visitor is sent to the login page.' );
-		// No My Account page in the test install, so this is the wp-login
-		// fallback; either way the return journey has to be encoded in it.
 		$this->assertStringContainsString(
 			rawurlencode( Endpoint::get_url( $order ) ),
 			(string) $target,
 			'Signing in has to come back to this order, key and all.'
 		);
+		$this->assertStringNotContainsString( 'wc_review_register', (string) $target, 'A new account cannot review this order.' );
 	}
 
 	/**
@@ -1489,6 +1656,7 @@ class EndpointTest extends WC_Unit_Test_Case {
 			(string) $target,
 			'Signing in has to come back to this order.'
 		);
+		$this->assertStringContainsString( 'wc_review_register=1', (string) $target, 'A new account can review a guest order.' );
 	}
 
 	/**
@@ -1653,5 +1821,45 @@ class EndpointTest extends WC_Unit_Test_Case {
 		$this->assertNotNull( $target );
 		$this->assertFalse( has_filter( 'the_title', array( $this->endpoint, 'maybe_hide_page_title' ) ) );
 		$this->assertFalse( wp_script_is( 'wc-order-review', 'registered' ) );
+	}
+
+	/**
+	 * @testdox The login form says why the visitor is there, offering an account only when it would help.
+	 * @testWith [{"wc_review_return": "x", "wc_review_register": "1"}, "yes", "Log in or create an account to review your order."]
+	 *           [{"wc_review_return": "x", "wc_review_register": "1"}, "no", "Log in to review your order."]
+	 *           [{"wc_review_return": "x"}, "yes", "Log in to review your order."]
+	 *           [{}, "yes", ""]
+	 *
+	 * @param array  $query        Query args on the login page.
+	 * @param string $registration The My Account registration setting.
+	 * @param string $expected     Expected notice, or empty for none.
+	 */
+	public function test_login_notice( array $query, string $registration, string $expected ): void {
+		update_option( 'woocommerce_enable_myaccount_registration', $registration );
+		$_GET = $query;
+
+		remove_all_actions( 'woocommerce_before_customer_login_form' );
+		$this->endpoint->init();
+
+		ob_start();
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- documented in templates/myaccount/form-login.php.
+		do_action( 'woocommerce_before_customer_login_form' );
+
+		$this->assertSame( $expected, trim( wp_strip_all_tags( (string) ob_get_clean() ) ) );
+	}
+
+	/**
+	 * @testdox Registering returns to the review only when a new account can review the order.
+	 */
+	public function test_registration_returns_to_the_review(): void {
+		$this->endpoint->init();
+		$review_url  = home_url( '/review-order/12/?key=abc' );
+		$owned_order = add_query_arg( Endpoint::RETURN_QUERY_VAR, rawurlencode( $review_url ), home_url( '/my-account/' ) );
+		$guest_order = add_query_arg( 'wc_review_register', '1', $owned_order );
+
+		// phpcs:disable WooCommerce.Commenting.CommentHooks.MissingHookComment -- documented in includes/class-wc-form-handler.php.
+		$this->assertSame( $review_url, apply_filters( 'woocommerce_registration_redirect', $guest_order ) );
+		$this->assertSame( $owned_order, apply_filters( 'woocommerce_registration_redirect', $owned_order ) );
+		// phpcs:enable WooCommerce.Commenting.CommentHooks.MissingHookComment
 	}
 }
