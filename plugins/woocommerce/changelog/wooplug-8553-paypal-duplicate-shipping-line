@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Prevent duplicate shipping lines on orders when PayPal Standard sends overlapping shipping updates.
