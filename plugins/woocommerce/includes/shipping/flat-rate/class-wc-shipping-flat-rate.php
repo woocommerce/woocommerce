@@ -331,6 +331,71 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 	}
 
 	/**
+	 * Reject comma-grouped numbers in a cost formula, since evaluate_cost() reads every comma as a decimal point.
+	 *
+	 * @param string $value Cost formula.
+	 * @return void
+	 * @throws InvalidArgumentException If the formula contains a comma-grouped number such as 1,000.
+	 */
+	private function validate_formula_grouping( string $value ): void {
+		$decimal_separator = wc_get_price_decimal_separator();
+
+		// On comma-decimal stores, 1,000 is a decimal.
+		if ( ',' === $decimal_separator ) {
+			return;
+		}
+
+		// Check what evaluate_cost() reads: no whitespace, and only [fee] attributes are numbers (other shortcodes may hold lists like ids="1,2").
+		$formula = (string) preg_replace( '/\s+/', '', (string) preg_replace( '/\[(?!fee(?![\w-]))[^\]]*\]/', '#', $value ) );
+
+		// Two or more commas (1,00,000 or 1,000,00) can never be a decimal, and evaluate to 0.
+		if ( preg_match( '/(?<![\d.,])\d+(?:,\d+){2,}(?![\d,])/', $formula, $matches ) && ! preg_match( '/^[1-9]\d{0,2}(?:,\d{3})+$/', $matches[0] ) ) {
+			throw new InvalidArgumentException(
+				sprintf(
+					/* translators: %1$s: Cost formula. %2$s: Number with several commas, e.g. 1,00,000. %3$s: The store's decimal separator. */
+					esc_html__( 'Cost formulas cannot contain thousands separators. In %1$s, enter %2$s without commas, using %3$s for decimals.', 'woocommerce' ),
+					esc_html( $value ),
+					esc_html( $matches[0] ),
+					esc_html( $decimal_separator )
+				)
+			);
+		}
+
+		// A leading zero (0,125) or more than three leading digits (1234,567) can't be grouping, so those keep reading as decimals.
+		$fraction = '(?<fraction>(?:\.|' . preg_quote( $decimal_separator, '/' ) . ')\d+)?';
+		if ( ! preg_match( '/(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])' . $fraction . '/', $formula, $matches ) ) {
+			return;
+		}
+
+		$grouped   = $matches[0];
+		$ungrouped = str_replace( ',', '', $grouped );
+
+		// With a fraction (1,000.50) the comma can only be grouping, so offer one reading.
+		if ( 1 === substr_count( $grouped, ',' ) && empty( $matches['fraction'] ) ) {
+			throw new InvalidArgumentException(
+				sprintf(
+					/* translators: %1$s: Cost formula. %2$s: Number with a thousands separator, e.g. 1,500. %3$s: The number without it, e.g. 1500. %4$s: The number as a decimal, e.g. 1.500. */
+					esc_html__( 'Cost formulas cannot contain thousands separators. In %1$s, enter %2$s as %3$s, or as %4$s if it is a decimal.', 'woocommerce' ),
+					esc_html( $value ),
+					esc_html( $grouped ),
+					esc_html( $ungrouped ),
+					esc_html( str_replace( ',', $decimal_separator, $grouped ) )
+				)
+			);
+		}
+
+		throw new InvalidArgumentException(
+			sprintf(
+				/* translators: %1$s: Cost formula. %2$s: Number with thousands separators, e.g. 1,234,567. %3$s: The number without them, e.g. 1234567. */
+				esc_html__( 'Cost formulas cannot contain thousands separators. In %1$s, enter %2$s as %3$s.', 'woocommerce' ),
+				esc_html( $value ),
+				esc_html( $grouped ),
+				esc_html( $ungrouped )
+			)
+		);
+	}
+
+	/**
 	 * Sanitize the cost field.
 	 *
 	 * @since 3.4.0
@@ -345,6 +410,10 @@ class WC_Shipping_Flat_Rate extends WC_Shipping_Method {
 		$value = str_replace( array( get_woocommerce_currency_symbol(), html_entity_decode( get_woocommerce_currency_symbol() ) ), '', $value );
 
 		$contains_shortcodes = false !== strpos( $value, '[' ) || false !== strpos( $value, ']' );
+
+		if ( $contains_shortcodes ) {
+			$this->validate_formula_grouping( $value );
+		}
 
 		if ( ! $contains_shortcodes && ! $this->is_math_expression( $value ) ) {
 			$value = \Automattic\WooCommerce\Utilities\NumberUtil::sanitize_cost_in_current_locale( $value );
