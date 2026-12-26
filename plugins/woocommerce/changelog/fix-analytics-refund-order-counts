@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop counting refunds as extra orders in the Analytics Categories and Variations reports.
