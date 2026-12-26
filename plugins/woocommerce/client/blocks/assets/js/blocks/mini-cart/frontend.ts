@@ -327,8 +327,15 @@ store< MiniCart >(
 
 			handleOverlayKeydown: withSyncEvent( ( e: KeyboardEvent ) => {
 				if ( state.isOpen ) {
-					if ( e.key === 'Escape' ) {
-						miniCartActions.closeDrawer();
+					if ( e.key === 'Escape' && ! e.defaultPrevented ) {
+						const { ref } = getElement();
+						// Leave Escape to another dialog open over the drawer.
+						const dialog = (
+							e.target as Element | null
+						 )?.closest?.( '[role="dialog"], dialog[open]' );
+						if ( ! dialog || ref?.contains( dialog ) ) {
+							miniCartActions.closeDrawer();
+						}
 					}
 
 					// Trap focus if it is an overlay (main menu).
@@ -901,14 +908,34 @@ const { state: cartItemState } = store(
 
 			*removeItemFromCart(): Generator< unknown, void > {
 				const { ref } = getElement();
+				const { key } = cartItemState.cartItem;
+				const name = cartItemState.cartItemName;
+				const drawer = ref?.closest< HTMLElement >(
+					'.wc-block-mini-cart__drawer'
+				);
 				// The removed row takes the focused button with it, so keep focus in the drawer.
 				getFocusTargetAfterRemoval( ref )?.focus( {
 					preventScroll: true,
 				} );
-				if ( removedFromCartText ) {
+				yield actions.removeCartItem( key );
+				// The server response can also drop the focused row, e.g. a bundle's child items.
+				if (
+					miniCartState.isOpen &&
+					drawer &&
+					! drawer.contains( drawer.ownerDocument.activeElement )
+				) {
+					getFocusableElements( drawer )[ 0 ]?.focus( {
+						preventScroll: true,
+					} );
+				}
+				// A failed removal is rolled back and shows an error notice instead.
+				const isRemoved = ! woocommerceState.cart.items.some(
+					( item ) => item.key === key
+				);
+				if ( removedFromCartText && isRemoved ) {
 					const text = removedFromCartText.replace(
 						'%s',
-						cartItemState.cartItemName
+						() => name
 					);
 					import( '@wordpress/a11y' )
 						.then( ( { speak } ) => speak( text, 'polite' ) )
@@ -916,7 +943,6 @@ const { state: cartItemState } = store(
 							// A failed a11y chunk load only skips the announcement.
 						} );
 				}
-				yield actions.removeCartItem( cartItemState.cartItem.key );
 			},
 
 			*incrementQuantity(): Generator< unknown, void > {
