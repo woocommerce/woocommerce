@@ -102,7 +102,7 @@ class WC_HTTPS {
 	 * Template redirect - if we end up on a page ensure it has the correct http/https url.
 	 */
 	public static function unforce_https_template_redirect() {
-		if ( function_exists( 'is_customize_preview' ) && is_customize_preview() ) {
+		if ( is_customize_preview() ) {
 			return;
 		}
 

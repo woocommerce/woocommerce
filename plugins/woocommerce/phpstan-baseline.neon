@@ -29284,12 +29284,6 @@ parameters:
 			path: includes/wc-core-functions.php
 
 		-
-			message: '#^Parameter \#1 \$str of function sha1 expects string, int given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/wc-core-functions.php
-
-		-
 			message: '#^Parameter \#1 \$str of function trim expects string, string\|null given\.$#'
 			identifier: argument.type
 			count: 1
@@ -30258,12 +30252,6 @@ parameters:
 		-
 			message: '#^@param string \$price does not accept actual type of parameter\: float\|string\.$#'
 			identifier: parameter.phpDocType
-			count: 1
-			path: includes/wc-formatting-functions.php
-
-		-
-			message: '#^Call to function is_numeric\(\) with float will always evaluate to true\.$#'
-			identifier: function.alreadyNarrowedType
 			count: 1
 			path: includes/wc-formatting-functions.php
 
@@ -55269,7 +55257,7 @@ parameters:
 		-
 			message: '#^Constant WPINC not found\.$#'
 			identifier: constant.notFound
-			count: 3
+			count: 1
 			path: src/Internal/Logging/RemoteLogger.php
 
 		-
