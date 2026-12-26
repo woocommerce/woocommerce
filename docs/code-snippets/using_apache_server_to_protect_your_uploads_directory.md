@@ -70,10 +70,12 @@ It blocks every request to the directory, so don't use it with **Redirect only**
 
 After reloading Apache, go to **Tools > Site Health** in your WordPress dashboard. The WooCommerce uploads directory check reports whether files in the WooCommerce uploads directory can be accessed directly from the web. With **Redirect only**, it reports whether the directory can be browsed instead.
 
+If Site Health reports that WooCommerce could not verify uploads directory protection, the checks below show whether your configuration works.
+
 Site Health only checks your site's own address, using a file it creates. It can't see rules that only apply to some file types, virtual hosts for other addresses, or copies held by a cache. So also:
 
-- Unless your store uses **Redirect only**, open the URL of one of your downloadable files directly in a private browser window. Apache should return a 403 Forbidden error.
-- With **Redirect only**, open a folder inside the directory, such as `/wp-content/uploads/woocommerce_uploads/2026/12/`, and check that it doesn't list files. Site Health only checks the top folder.
+- Unless your store uses **Redirect only**, open the URL of a downloadable file stored in the WooCommerce uploads directory, one whose URL contains `/woocommerce_uploads/`, directly in a private browser window. Apache should return a 403 Forbidden error.
+- With **Redirect only**, take the URL of a downloadable file whose URL contains `/woocommerce_uploads/`, remove the file name, and open the folder that's left, such as `https://example.com/wp-content/uploads/woocommerce_uploads/2026/12/`. It shouldn't list files. Site Health checks the `woocommerce_uploads` directory itself and a test folder it creates inside it, not the folders that hold your files.
 - Test a download from an order to make sure customers can still get their files.
 
 The rules only cover the `woocommerce_uploads` directory. Downloadable files stored anywhere else, such as the media library, can be opened by anyone who has the URL.
