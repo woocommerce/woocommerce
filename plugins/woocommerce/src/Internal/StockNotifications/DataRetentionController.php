@@ -45,7 +45,7 @@ class DataRetentionController {
 	 * @return void
 	 */
 	public function schedule_or_unschedule_daily_task( $unused, $new_option_value ): void {
-		if ( ! StockNotifications::is_enabled_before_init() || ! is_numeric( $new_option_value ) || (int) $new_option_value <= 0 ) {
+		if ( ! StockNotifications::is_enabled() || ! is_numeric( $new_option_value ) || (int) $new_option_value <= 0 ) {
 			$this->clear_daily_task();
 			return;
 		}

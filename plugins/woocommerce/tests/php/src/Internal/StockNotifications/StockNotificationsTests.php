@@ -153,7 +153,7 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 		\WC_Install::enable_customer_stock_notifications_signups();
 
 		$this->assertSame( 'yes', get_option( StockNotifications::ENABLE_OPTION_NAME ) );
-		$this->assertTrue( StockNotifications::is_enabled_before_init() );
+		$this->assertTrue( StockNotifications::is_enabled() );
 		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_allow_signups' ) );
 		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_require_double_opt_in' ) );
 		$this->assertFalse( get_option( 'woocommerce_customer_stock_notifications_require_account' ), 'Login must not be required, so guests can sign up.' );
@@ -335,6 +335,19 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 		wc_get_container()->get( StockNotifications::class )->init_hooks();
 
 		$this->assertArrayHasKey( 'stock-notifications', wc_get_account_menu_items() );
+	}
+
+	/**
+	 * @testdox is_enabled_before_init() is deprecated and returns the same value as is_enabled().
+	 */
+	public function test_is_enabled_before_init_is_deprecated_and_forwards_to_is_enabled(): void {
+		$this->setExpectedDeprecated( StockNotifications::class . '::is_enabled_before_init' );
+
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
+		$this->assertTrue( StockNotifications::is_enabled_before_init() );
+
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+		$this->assertFalse( StockNotifications::is_enabled_before_init() );
 	}
 
 	/**
