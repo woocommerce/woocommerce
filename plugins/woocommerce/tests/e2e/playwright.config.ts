@@ -142,6 +142,9 @@ const serialRunSpecs = [
 	// Toggles the global out-of-stock catalog visibility setting while verifying
 	// that converted external products remain visible on the storefront.
 	'**/tests/product/product-grouped-stock-status.spec.ts',
+	// Turns on the global `woocommerce_allow_tracking` setting, which adds
+	// Tracks scripts and events to every admin page other workers open.
+	'**/tests/product/product-update-tracking.spec.ts',
 	// Mutate global WooCommerce settings (store address/currency/country, tax)
 	// that other workers' cart/checkout/storefront specs depend on.
 	'**/tests/settings/settings-general.spec.ts',
