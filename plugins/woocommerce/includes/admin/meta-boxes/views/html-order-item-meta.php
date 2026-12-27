@@ -58,6 +58,9 @@ $hidden_order_itemmeta = \Automattic\WooCommerce\Internal\Utilities\OrderItemMet
 						continue;
 					}
 
+					// esc_attr() preserves existing entities, but the browser decodes them in the input value.
+					$meta_key = str_replace( '&', '&amp;', (string) $meta_key );
+
 					// Browsers discard the first newline after a textarea's opening tag.
 					if ( is_string( $meta_value ) && strspn( $meta_value, "\r\n" ) ) {
 						$meta_value = "\n" . $meta_value;

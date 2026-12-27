@@ -209,6 +209,16 @@ class Html_Order_Item_Meta_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Updating an order preserves literal HTML entities in item field names.
+	 */
+	public function test_admin_update_preserves_entities_in_meta_keys(): void {
+		$meta = array( 'Size &amp; fit' => 'Medium' );
+		$item = $this->create_item_with_meta( $meta );
+
+		$this->assertSame( $meta, $this->update_item_in_admin( $item ) );
+	}
+
+	/**
 	 * @testdox Updating an order posts back the text an extension shows for a scalar value, so the extension can convert it before saving.
 	 */
 	public function test_admin_update_posts_filtered_value_for_scalar_meta(): void {
