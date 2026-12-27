@@ -423,8 +423,9 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 				$reserved_meta_keys = OrderItemMetaUtil::get_reserved_keys( $item );
 
 				foreach ( $items['meta_key'][ $item_id ] as $meta_id => $meta_key ) {
-					$meta_key   = substr( wp_unslash( $meta_key ), 0, 255 );
-					$meta_value = isset( $items['meta_value'][ $item_id ][ $meta_id ] ) ? wp_unslash( $items['meta_value'][ $item_id ][ $meta_id ] ) : '';
+					$meta_key   = substr( $items_only ? $meta_key : wp_unslash( $meta_key ), 0, 255 );
+					$meta_value = $items['meta_value'][ $item_id ][ $meta_id ] ?? '';
+					$meta_value = $items_only ? $meta_value : wp_unslash( $meta_value );
 
 					// Skip reserved keys, which cannot be added or edited as custom meta.
 					if ( in_array( $meta_key, $reserved_meta_keys, true ) ) {
@@ -535,7 +536,8 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 				foreach ( $items['meta_key'][ $item_id ] as $meta_id => $meta_key ) {
 					// Only the full order form submits slashed keys. AJAX sends a serialized item table.
 					$meta_key   = isset( $items['order_status'] ) ? wp_unslash( $meta_key ) : $meta_key;
-					$meta_value = isset( $items['meta_value'][ $item_id ][ $meta_id ] ) ? wp_unslash( $items['meta_value'][ $item_id ][ $meta_id ] ) : '';
+					$meta_value = $items['meta_value'][ $item_id ][ $meta_id ] ?? '';
+					$meta_value = $items_only ? $meta_value : wp_unslash( $meta_value );
 
 					// Skip reserved keys, which cannot be added or edited as custom meta.
 					if ( in_array( $meta_key, $reserved_meta_keys, true ) ) {
@@ -581,6 +583,9 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 		$costs_calculated = $order->calculate_totals_for_editor( $original_cost_inputs, $preserve_cogs );
 		if ( ! $costs_calculated && ! $items_only ) {
 			wc_get_logger()->error( 'Could not calculate order costs.', array( 'order_id' => $order_id ) );
+			if ( class_exists( 'WC_Admin_Meta_Boxes' ) ) {
+				WC_Admin_Meta_Boxes::add_error( __( 'Some costs could not be calculated. Check the order costs before making more changes.', 'woocommerce' ) );
+			}
 		}
 	} else {
 		$order->calculate_totals( false );

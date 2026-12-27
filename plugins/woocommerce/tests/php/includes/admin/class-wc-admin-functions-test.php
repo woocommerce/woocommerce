@@ -584,6 +584,57 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A deleted product keeps its cost and a callback failure is reported when another line reprices.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $deleted Whether the product was deleted or its calculation failed.
+	 */
+	public function test_completed_order_reprice_with_unavailable_cost( bool $deleted ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$other   = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->add_product( $other, 1 );
+		$order->calculate_totals();
+		$other->set_cogs_value( 10 );
+		$other->save();
+		if ( $deleted ) {
+			$product->delete( true );
+		} else {
+			add_filter(
+				'woocommerce_calculated_order_item_cogs_value',
+				static function ( $cost, $item ) use ( $item_id ) {
+					if ( $item_id === $item->get_id() ) {
+						throw new Exception( 'Missing cost.' );
+					}
+					return $cost;
+				},
+				10,
+				2
+			);
+		}
+
+		$fields = array(
+			'order_status'   => OrderInternalStatus::COMPLETED,
+			'order_item_id'  => array( $item_id ),
+			'order_item_qty' => array( $item_id => '3' ),
+		);
+		$errors = WC_Admin_Meta_Boxes::$meta_box_errors;
+		try {
+			wc_save_order_items( $order->get_id(), $fields );
+			$this->assertCount( count( $errors ) + ( $deleted ? 0 : 1 ), WC_Admin_Meta_Boxes::$meta_box_errors );
+			$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			wc_save_order_items( $order->get_id(), $fields );
+			$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		} finally {
+			WC_Admin_Meta_Boxes::$meta_box_errors = $errors;
+		}
+	}
+
+	/**
 	 * @testdox Saving a submitted quantity early still recalculates all product costs.
 	 */
 	public function test_completed_order_quantity_saved_before_rows(): void {

@@ -11,6 +11,7 @@
  */
 
 use Automattic\WooCommerce\Caches\OrderCache;
+use Automattic\WooCommerce\Enums\OrderItemType;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Enums\ProductType;
@@ -2953,11 +2954,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$previous                   = $this->original_cost_inputs;
 		$this->original_cost_inputs = $original_cost_inputs;
 		try {
-			if ( $products_added && $this->get_items( 'coupon' ) ) {
+			if ( $products_added && $this->get_items( OrderItemType::COUPON ) ) {
 				// Reapplying coupons already calculates and saves totals.
 				$this->recalculate_coupons();
 			} elseif ( $products_added ) {
-				// Order cost filters can depend on the new total. Leave the editor's taxes as entered.
+				// Order cost filters can depend on the new total, including taxes entered on the lines.
+				$this->update_taxes();
 				$this->calculate_totals( false );
 			} else {
 				$this->rebuild_costs_from_items();
@@ -3651,7 +3653,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		$cogs_value = $this->calculate_cogs_total_value_core();
-		if ( ! empty( $this->original_cost_inputs['failed'] ) ) {
+		if ( ! empty( $this->original_cost_inputs['failed'] ) && empty( $this->original_cost_inputs['reprice'] ) ) {
 			return $this->get_cogs_total_value();
 		}
 
@@ -3724,13 +3726,14 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					} catch ( Throwable $e ) {
 						wc_get_logger()->error( 'Could not calculate the cost of an order item.', array( 'exception' => $e ) );
 						$this->original_cost_inputs['failed'] = true;
+
+						$value += $item->get_cogs_value();
 						continue;
 					}
-					if ( ! $calculated ) {
-						// A new line can carry a cost supplied by an extension. A changed line's old cost is stale.
-						$has_product = $item->get_product_id( 'edit' ) || $item->get_variation_id( 'edit' );
-						$previous    = $this->original_cost_inputs['items'][ $item->get_id() ] ?? null;
-						if ( ( $previous && OrderItemCostInputs::capture( $item, array() ) !== $previous['inputs'] ) || ( $has_product && ! $item->get_cogs_value( 'edit' ) ) ) {
+					// Deleted products and productless service lines keep their recorded cost.
+					if ( ! $calculated && $item->get_product() ) {
+						$previous = $this->original_cost_inputs['items'][ $item->get_id() ] ?? null;
+						if ( ! $item->get_cogs_value( 'edit' ) || ( $previous && OrderItemCostInputs::capture( $item, array() ) !== $previous['inputs'] ) ) {
 							$this->original_cost_inputs['failed'] = true;
 						}
 					}

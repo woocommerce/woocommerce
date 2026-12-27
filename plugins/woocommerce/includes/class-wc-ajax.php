@@ -7,6 +7,7 @@
  */
 
 use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Enums\OrderItemType;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
@@ -1382,7 +1383,7 @@ class WC_AJAX {
 
 			$has_additions = ! empty( $added_items ) && $order instanceof WC_Order;
 			$keep_costs    = $has_additions && null !== $original_costs && $order->has_status( OrderStatus::COMPLETED );
-			$has_coupons   = $has_additions && $order->get_items( 'coupon' );
+			$has_coupons   = $has_additions && $order->get_items( OrderItemType::COUPON );
 
 			// Coupons already on the order were applied before these items existed, so apply them again to include the new items.
 			if ( $keep_costs || $has_coupons ) {

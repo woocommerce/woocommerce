@@ -49,7 +49,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testdox A completed order keeps the correct cost on Update after adding a product or deleting an item refund.
 	 *
 	 * @testWith ["add", 50]
-	 *           ["add_adjusted", 56]
+	 *           ["add_adjusted", 56.1]
+	 *           ["add_serialized", 50]
 	 *           ["add_with_coupon", 50]
 	 *           ["add_changes_status", 60]
 	 *           ["add_with_edits", 50]
@@ -99,6 +100,21 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				),
 			);
 			if ( 'add_adjusted' === $action ) {
+				$rate = WC_Tax::_insert_tax_rate( array( 'tax_rate' => '10.0000' ) );
+				add_action(
+					'woocommerce_ajax_add_order_item_meta',
+					static function ( $id, $item ) use ( $rate ) {
+						$item->set_taxes(
+							array(
+								'total'    => array( $rate => '1' ),
+								'subtotal' => array( $rate => '1' ),
+							)
+						);
+						$item->save();
+					},
+					10,
+					2
+				);
 				add_filter(
 					'woocommerce_calculated_order_cogs_value',
 					static function ( $value, $current ) {
@@ -107,6 +123,17 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					10,
 					2
 				);
+			} elseif ( 'add_serialized' === $action ) {
+				$meta_id = wc_add_order_item_meta( $item_id, 'Acme\\Pickup', 'A\\B' );
+				// phpcs:disable WordPress.DB.SlowDBQuery -- Serialized order editor fields.
+				$_POST['items'] = http_build_query(
+					array(
+						'order_item_id' => array( $item_id ),
+						'meta_key'      => array( $item_id => array( $meta_id => 'Acme\\Pickup' ) ),
+						'meta_value'    => array( $item_id => array( $meta_id => 'A\\B' ) ),
+					)
+				);
+				// phpcs:enable WordPress.DB.SlowDBQuery
 			} elseif ( 'add_with_coupon' === $action ) {
 				add_filter( 'woocommerce_calculated_order_item_cogs_value', 'floatval' );
 			} elseif ( 'add_changes_status' === $action ) {
