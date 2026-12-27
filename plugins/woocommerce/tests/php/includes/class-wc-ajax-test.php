@@ -62,6 +62,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_partial_batch", 56]
 	 *           ["add_partial_coupon", 55.4]
 	 *           ["add_hook_error", 50]
+	 *           ["add_store_error", 50]
 	 *           ["add_coupon_error", 50]
 	 *           ["delete_hook_error", 40]
 	 *           ["delete_store_error", 40]
@@ -239,6 +240,18 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					},
 					10,
 					2
+				);
+			} elseif ( 'add_store_error' === $action ) {
+				add_filter(
+					'woocommerce_save_order_item_cogs_value',
+					static function ( $value ) {
+						static $first = true;
+						if ( $first ) {
+							$first = false;
+							throw new Exception( 'Interrupted while saving the new product.' );
+						}
+						return $value;
+					}
 				);
 			} elseif ( 'add_hook_error' === $action ) {
 				add_filter(

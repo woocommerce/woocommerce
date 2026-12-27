@@ -1417,6 +1417,8 @@ class WC_AJAX {
 		} catch ( Throwable $e ) {
 			// Each product is saved immediately, even if a later product fails validation.
 			if ( isset( $original_costs ) && $adding_items ) {
+				// A save callback can interrupt creation between the database insert and cache invalidation.
+				wp_cache_delete( 'order-items-' . $order_id, 'orders' );
 				$order = wc_get_order( $order_id );
 				if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && OrderItemCostInputs::capture_items( $order ) !== $original_costs['items'] ) {
 					self::calculate_added_item_totals( $order, $original_costs, $tax_location );
