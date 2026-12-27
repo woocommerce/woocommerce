@@ -1,4 +1,0 @@
-Significance: minor
-Type: add
-
-Run eligible PHPUnit jobs and QIT package checks locally before pushing extension changes.
