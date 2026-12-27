@@ -50,7 +50,7 @@
 		"automattic/jetpack-a8c-mc-stats": "^4.0.1",
 		"automattic/jetpack-autoloader": "6.0.4",
 		"automattic/jetpack-config": "4.0.1",
-		"automattic/jetpack-connection": "^9.13.0",
+		"automattic/jetpack-connection": "^9.24.0",
 		"automattic/jetpack-constants": "^4.0.1",
 		"automattic/tracks-shared-utils": "^1.1",
 		"composer/installers": "^1.9",

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "d33dd6d93e9f8e0ca3a6bfdf97979447",
+    "content-hash": "80eddae1df2416ce5899c23351ff60ef",
     "packages": [
         {
             "name": "automattic/block-delimiter",
@@ -110,25 +110,26 @@
         },
         {
             "name": "automattic/jetpack-admin-ui",
-            "version": "v0.14.14",
+            "version": "v0.18.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/jetpack-admin-ui.git",
-                "reference": "3383c3f37c9a3943d1f8f2798299f3376d123c30"
+                "reference": "c884a2d00e36373aa9d242b1cecfa4756e80e6eb"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/jetpack-admin-ui/zipball/3383c3f37c9a3943d1f8f2798299f3376d123c30",
-                "reference": "3383c3f37c9a3943d1f8f2798299f3376d123c30",
+                "url": "https://api.github.com/repos/Automattic/jetpack-admin-ui/zipball/c884a2d00e36373aa9d242b1cecfa4756e80e6eb",
+                "reference": "c884a2d00e36373aa9d242b1cecfa4756e80e6eb",
                 "shasum": ""
             },
             "require": {
+                "automattic/jetpack-feature-flags": "^0.2.1",
                 "automattic/jetpack-redirect": "^4.0.1",
-                "automattic/jetpack-status": "^7.1.1",
+                "automattic/jetpack-status": "^7.1.4",
                 "php": ">=7.4"
             },
             "require-dev": {
-                "automattic/jetpack-logo": "^4.0.2",
+                "automattic/jetpack-logo": "^4.0.4",
                 "automattic/phpunit-select-config": "^1.0.12",
                 "yoast/phpunit-polyfills": "^4.0.0"
             },
@@ -140,7 +141,7 @@
                 "textdomain": "jetpack-admin-ui",
                 "mirror-repo": "Automattic/jetpack-admin-ui",
                 "branch-alias": {
-                    "dev-trunk": "0.14.x-dev"
+                    "dev-trunk": "0.18.x-dev"
                 },
                 "changelogger": {
                     "link-template": "https://github.com/Automattic/jetpack-admin-ui/compare/${old}...${new}"
@@ -165,28 +166,28 @@
             ],
             "description": "Generic Jetpack wp-admin UI elements",
             "support": {
-                "source": "https://github.com/Automattic/jetpack-admin-ui/tree/v0.14.14"
+                "source": "https://github.com/Automattic/jetpack-admin-ui/tree/v0.18.3"
             },
-            "time": "2026-11-09T16:45:57+00:00",
-            "published-time": "2026-11-09T16:46:11+00:00"
+            "time": "2026-12-21T18:29:34+00:00",
+            "published-time": "2026-12-21T18:29:55+00:00"
         },
         {
             "name": "automattic/jetpack-assets",
-            "version": "v5.0.19",
+            "version": "v5.0.27",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/jetpack-assets.git",
-                "reference": "6749d7a375121e82a0d549f478bacf9d1fa86d07"
+                "reference": "22cb1fa81e341601da503e41b0b6c748fda9ae76"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/jetpack-assets/zipball/6749d7a375121e82a0d549f478bacf9d1fa86d07",
-                "reference": "6749d7a375121e82a0d549f478bacf9d1fa86d07",
+                "url": "https://api.github.com/repos/Automattic/jetpack-assets/zipball/22cb1fa81e341601da503e41b0b6c748fda9ae76",
+                "reference": "22cb1fa81e341601da503e41b0b6c748fda9ae76",
                 "shasum": ""
             },
             "require": {
                 "automattic/jetpack-constants": "^4.0.1",
-                "automattic/jetpack-status": "^7.1.1",
+                "automattic/jetpack-status": "^7.1.4",
                 "php": ">=7.4"
             },
             "require-dev": {
@@ -223,10 +224,10 @@
             ],
             "description": "Asset management utilities for Jetpack ecosystem packages",
             "support": {
-                "source": "https://github.com/Automattic/jetpack-assets/tree/v5.0.19"
+                "source": "https://github.com/Automattic/jetpack-assets/tree/v5.0.27"
             },
-            "time": "2026-11-04T18:42:25+00:00",
-            "published-time": "2026-11-04T18:42:41+00:00"
+            "time": "2026-12-21T18:29:30+00:00",
+            "published-time": "2026-12-21T18:29:50+00:00"
         },
         {
             "name": "automattic/jetpack-autoloader",
@@ -358,31 +359,32 @@
         },
         {
             "name": "automattic/jetpack-connection",
-            "version": "v9.13.0",
+            "version": "v9.24.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/jetpack-connection.git",
-                "reference": "e3d20434de7f74d0b0a97d14eddece2608d692bb"
+                "reference": "217704e75cf5272707007527cb6c3c49eca61149"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/jetpack-connection/zipball/e3d20434de7f74d0b0a97d14eddece2608d692bb",
-                "reference": "e3d20434de7f74d0b0a97d14eddece2608d692bb",
+                "url": "https://api.github.com/repos/Automattic/jetpack-connection/zipball/217704e75cf5272707007527cb6c3c49eca61149",
+                "reference": "217704e75cf5272707007527cb6c3c49eca61149",
                 "shasum": ""
             },
             "require": {
-                "automattic/jetpack-a8c-mc-stats": "^4.0.1",
-                "automattic/jetpack-admin-ui": "^0.14.8",
-                "automattic/jetpack-assets": "^5.0.14",
+                "automattic/jetpack-a8c-mc-stats": "^4.1.0",
+                "automattic/jetpack-admin-ui": "^0.18.3",
+                "automattic/jetpack-assets": "^5.0.27",
                 "automattic/jetpack-constants": "^4.0.1",
-                "automattic/jetpack-ip": "^0.7.1",
+                "automattic/jetpack-feature-flags": "^0.2.1",
+                "automattic/jetpack-ip": "^0.8.1",
                 "automattic/jetpack-redirect": "^4.0.1",
                 "automattic/jetpack-roles": "^4.0.1",
-                "automattic/jetpack-status": "^7.1.1",
+                "automattic/jetpack-status": "^7.1.4",
                 "php": ">=7.4"
             },
             "require-dev": {
-                "automattic/jetpack-wp-abilities": "^0.2.1",
+                "automattic/jetpack-wp-abilities": "^0.3.2",
                 "automattic/phpunit-select-config": "^1.0.12",
                 "brain/monkey": "^2.6.2",
                 "yoast/phpunit-polyfills": "^4.0.0"
@@ -395,7 +397,7 @@
                 "textdomain": "jetpack-connection",
                 "mirror-repo": "Automattic/jetpack-connection",
                 "branch-alias": {
-                    "dev-trunk": "9.13.x-dev"
+                    "dev-trunk": "9.24.x-dev"
                 },
                 "changelogger": {
                     "link-template": "https://github.com/Automattic/jetpack-connection/compare/v${old}...v${new}"
@@ -427,10 +429,10 @@
             ],
             "description": "Everything needed to connect to the Jetpack infrastructure",
             "support": {
-                "source": "https://github.com/Automattic/jetpack-connection/tree/v9.13.0"
+                "source": "https://github.com/Automattic/jetpack-connection/tree/v9.24.0"
             },
-            "time": "2026-10-20T16:03:36+00:00",
-            "published-time": "2026-10-20T16:03:57+00:00"
+            "time": "2026-12-21T18:29:49+00:00",
+            "published-time": "2026-12-21T18:30:09+00:00"
         },
         {
             "name": "automattic/jetpack-constants",
@@ -484,17 +486,72 @@
             "published-time": "2026-10-20T16:02:09+00:00"
         },
         {
-            "name": "automattic/jetpack-ip",
-            "version": "v0.7.1",
+            "name": "automattic/jetpack-feature-flags",
+            "version": "v0.2.1",
             "source": {
                 "type": "git",
-                "url": "https://github.com/Automattic/jetpack-ip.git",
-                "reference": "e98b142d62d5566a8f29db8494a4dd65f14571fb"
+                "url": "https://github.com/Automattic/jetpack-feature-flags.git",
+                "reference": "4d667c161a438b019d828477bc5169095b45b48a"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/jetpack-ip/zipball/e98b142d62d5566a8f29db8494a4dd65f14571fb",
-                "reference": "e98b142d62d5566a8f29db8494a4dd65f14571fb",
+                "url": "https://api.github.com/repos/Automattic/jetpack-feature-flags/zipball/4d667c161a438b019d828477bc5169095b45b48a",
+                "reference": "4d667c161a438b019d828477bc5169095b45b48a",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=7.4"
+            },
+            "require-dev": {
+                "automattic/phpunit-select-config": "^1.0.12",
+                "brain/monkey": "^2.6.2",
+                "yoast/phpunit-polyfills": "^4.0.0"
+            },
+            "suggest": {
+                "automattic/jetpack-autoloader": "Allow for better interoperability with other plugins that use this package."
+            },
+            "type": "jetpack-library",
+            "extra": {
+                "textdomain": "jetpack-feature-flags",
+                "mirror-repo": "Automattic/jetpack-feature-flags",
+                "branch-alias": {
+                    "dev-trunk": "0.2.x-dev"
+                },
+                "changelogger": {
+                    "link-template": "https://github.com/Automattic/jetpack-feature-flags/compare/v${old}...v${new}"
+                },
+                "version-constants": {
+                    "::PACKAGE_VERSION": "src/class-feature-flags.php"
+                }
+            },
+            "autoload": {
+                "classmap": [
+                    "src/"
+                ]
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "GPL-2.0-or-later"
+            ],
+            "description": "Shared utilities for registering and checking lightweight Jetpack feature flags.",
+            "support": {
+                "source": "https://github.com/Automattic/jetpack-feature-flags/tree/v0.2.1"
+            },
+            "time": "2026-10-20T16:02:00+00:00",
+            "published-time": "2026-10-20T16:02:14+00:00"
+        },
+        {
+            "name": "automattic/jetpack-ip",
+            "version": "v0.8.1",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/Automattic/jetpack-ip.git",
+                "reference": "3114d87ac71a8124af52d0197dc1d15432684eed"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/Automattic/jetpack-ip/zipball/3114d87ac71a8124af52d0197dc1d15432684eed",
+                "reference": "3114d87ac71a8124af52d0197dc1d15432684eed",
                 "shasum": ""
             },
             "require": {
@@ -513,7 +570,7 @@
                 "textdomain": "jetpack-ip",
                 "mirror-repo": "Automattic/jetpack-ip",
                 "branch-alias": {
-                    "dev-trunk": "0.7.x-dev"
+                    "dev-trunk": "0.8.x-dev"
                 },
                 "changelogger": {
                     "link-template": "https://github.com/automattic/jetpack-ip/compare/v${old}...v${new}"
@@ -533,10 +590,10 @@
             ],
             "description": "Utilities for working with IP addresses.",
             "support": {
-                "source": "https://github.com/Automattic/jetpack-ip/tree/v0.7.1"
+                "source": "https://github.com/Automattic/jetpack-ip/tree/v0.8.1"
             },
-            "time": "2026-10-20T16:02:03+00:00",
-            "published-time": "2026-10-20T16:02:17+00:00"
+            "time": "2026-12-09T16:21:39+00:00",
+            "published-time": "2026-12-09T16:21:54+00:00"
         },
         {
             "name": "automattic/jetpack-redirect",
@@ -643,21 +700,21 @@
         },
         {
             "name": "automattic/jetpack-status",
-            "version": "v7.1.1",
+            "version": "v7.1.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/jetpack-status.git",
-                "reference": "d5a860d3e13ab606d57625df0922b15d94454874"
+                "reference": "2308d41db83243c454353c88455f0120bc17a09e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/jetpack-status/zipball/d5a860d3e13ab606d57625df0922b15d94454874",
-                "reference": "d5a860d3e13ab606d57625df0922b15d94454874",
+                "url": "https://api.github.com/repos/Automattic/jetpack-status/zipball/2308d41db83243c454353c88455f0120bc17a09e",
+                "reference": "2308d41db83243c454353c88455f0120bc17a09e",
                 "shasum": ""
             },
             "require": {
                 "automattic/jetpack-constants": "^4.0.1",
-                "automattic/jetpack-ip": "^0.7.1",
+                "automattic/jetpack-ip": "^0.8.1",
                 "php": ">=7.4"
             },
             "require-dev": {
@@ -695,10 +752,10 @@
             ],
             "description": "Used to retrieve information about the current status of Jetpack and the site overall.",
             "support": {
-                "source": "https://github.com/Automattic/jetpack-status/tree/v7.1.1"
+                "source": "https://github.com/Automattic/jetpack-status/tree/v7.1.4"
             },
-            "time": "2026-10-20T16:02:30+00:00",
-            "published-time": "2026-10-20T16:02:45+00:00"
+            "time": "2026-12-16T16:57:07+00:00",
+            "published-time": "2026-12-16T16:57:26+00:00"
         },
         {
             "name": "automattic/tracks-shared-utils",
