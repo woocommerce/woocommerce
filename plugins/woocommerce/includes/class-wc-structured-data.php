@@ -347,7 +347,10 @@ class WC_Structured_Data {
 				$variation_prices = $product->get_variation_prices( true );
 
 				// Variations that are not on sale have the regular price as their sale price, so skip them.
-				$sale_prices       = $product->is_on_sale() ? array_diff_assoc( $variation_prices['sale_price'], $variation_prices['regular_price'] ) : array();
+				// Compare raw prices, because tax and rounding can make display prices equal.
+				$raw_prices        = $product->get_variation_prices(); // @phpstan-ignore method.notFound (The product is variable here.)
+				$raw_sale_prices   = $product->is_on_sale() ? array_diff_assoc( $raw_prices['sale_price'], $raw_prices['regular_price'] ) : array();
+				$sale_prices       = array_intersect_key( $variation_prices['sale_price'], $raw_sale_prices );
 				$lowest_sale_price = $sale_prices ? min( $sale_prices ) : null;
 				$variation_on_sale = $sale_prices ? wc_get_product( array_search( $lowest_sale_price, $sale_prices, true ) ) : null;
 				$date_on_sale_to   = $variation_on_sale ? $variation_on_sale->get_date_on_sale_to() : null;
