@@ -398,7 +398,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 
 			if ( $preserve_cogs ) {
 				$meta_keys   = (array) ( $items['meta_key'][ $item_id ] ?? array() );
-				$cost_inputs = $submitted_inputs[ $item_id ] ?? OrderItemCostInputs::capture( $item, $meta_keys );
+				$cost_inputs = $submitted_inputs[ $item_id ] ?? $original_cost_inputs['items'][ $item_id ]['inputs'] ?? OrderItemCostInputs::capture( $item, $meta_keys );
 			}
 
 			$item->set_props(
@@ -577,10 +577,10 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 	$costs_calculated = true;
 
 	// The items meta box runs before the status change, so also check the stored status.
-	if ( $preserve_cogs && $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) ) {
-		$costs_calculated = $order->calculate_totals_preserving_costs( $original_cost_inputs );
+	if ( null !== $original_cost_inputs && $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) ) {
+		$costs_calculated = $order->calculate_totals_for_editor( $original_cost_inputs, $preserve_cogs );
 		if ( ! $costs_calculated && ! $items_only ) {
-			wc_get_logger()->error( 'Could not calculate added product costs.', array( 'order_id' => $order_id ) );
+			wc_get_logger()->error( 'Could not calculate order costs.', array( 'order_id' => $order_id ) );
 		}
 	} else {
 		$order->calculate_totals( false );

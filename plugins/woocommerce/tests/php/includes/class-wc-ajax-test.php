@@ -49,6 +49,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testdox A completed order keeps the correct cost on Update after adding a product or deleting an item refund.
 	 *
 	 * @testWith ["add", 50]
+	 *           ["add_adjusted", 56]
 	 *           ["add_with_coupon", 50]
 	 *           ["add_changes_status", 60]
 	 *           ["add_with_edits", 50]
@@ -97,7 +98,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					'qty' => 1,
 				),
 			);
-			if ( 'add_with_coupon' === $action ) {
+			if ( 'add_adjusted' === $action ) {
+				add_filter(
+					'woocommerce_calculated_order_cogs_value',
+					static function ( $value, $current ) {
+						return $value + 0.1 * $current->get_total();
+					},
+					10,
+					2
+				);
+			} elseif ( 'add_with_coupon' === $action ) {
 				add_filter( 'woocommerce_calculated_order_item_cogs_value', 'floatval' );
 			} elseif ( 'add_changes_status' === $action ) {
 				add_action(
@@ -349,6 +359,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_order_item", "coupon_throw"]
 	 *           ["add_order_item", "coupon_order_throw"]
 	 *           ["add_order_item", "type_error"]
+	 *           ["add_order_item", "service_error"]
 	 *           ["add_order_item", "item_save"]
 	 *
 	 * @param string $action Order editor action.
@@ -376,6 +387,17 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				),
 			);
 		}
+		if ( 'service_error' === $error ) {
+			add_action(
+				'woocommerce_ajax_order_items_added',
+				static function ( $items, $current_order ) {
+					$current_order->add_item( new WC_Order_Item_Product() );
+					$current_order->save();
+				},
+				10,
+				2
+			);
+		}
 		$with_coupon = 0 === strpos( $error, 'coupon' );
 		if ( $with_coupon ) {
 			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
@@ -394,6 +416,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$hook = 'woocommerce_before_order_item_object_save';
 		}
 		$failure = static function ( $value, $item ) use ( $error ) {
+			if ( 'service_error' === $error && $item->get_product_id() ) {
+				return $value;
+			}
 			if ( 'item_save' === $error && 8.0 !== $value->get_cogs_value() ) {
 				return;
 			}

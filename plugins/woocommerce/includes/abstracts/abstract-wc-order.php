@@ -2919,16 +2919,18 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Recalculate totals after taxes have been updated, keeping the recorded costs.
+	 * Calculate editor totals and report cost failures even when submitted edits require a full recalculation.
 	 *
 	 * @since 11.5.0
 	 * @internal
 	 * @param array|null $original_cost_inputs Product details before the editor started saving items.
-	 * @return bool Whether all added products received a cost.
+	 * @param bool       $preserve_costs       Whether unchanged lines should keep their costs.
+	 * @return bool Whether the cost calculation succeeded.
 	 */
-	public function calculate_totals_preserving_costs( ?array $original_cost_inputs = null ): bool {
-		$previous                   = $this->original_cost_inputs;
-		$this->original_cost_inputs = $original_cost_inputs ?? OrderItemCostInputs::capture_order( $this );
+	public function calculate_totals_for_editor( ?array $original_cost_inputs = null, bool $preserve_costs = true ): bool {
+		$previous                              = $this->original_cost_inputs;
+		$this->original_cost_inputs            = $original_cost_inputs ?? OrderItemCostInputs::capture_order( $this );
+		$this->original_cost_inputs['reprice'] = ! $preserve_costs;
 
 		try {
 			$this->calculate_totals( false );
@@ -2944,16 +2946,19 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @since 11.5.0
 	 * @internal
 	 * @param array $original_cost_inputs Product details before the edit.
-	 * @param bool  $recalculate_coupons  Whether to reapply coupons to the new lines.
+	 * @param bool  $products_added       Whether to update totals after a successful product addition.
 	 * @return bool Whether the recalculated cost was saved.
 	 */
-	public function recalculate_costs_after_item_edit( array $original_cost_inputs, bool $recalculate_coupons = false ): bool {
+	public function recalculate_costs_after_item_edit( array $original_cost_inputs, bool $products_added = false ): bool {
 		$previous                   = $this->original_cost_inputs;
 		$this->original_cost_inputs = $original_cost_inputs;
 		try {
-			if ( $recalculate_coupons ) {
+			if ( $products_added && $this->get_items( 'coupon' ) ) {
 				// Reapplying coupons already calculates and saves totals.
 				$this->recalculate_coupons();
+			} elseif ( $products_added ) {
+				// Order cost filters can depend on the new total. Leave the editor's taxes as entered.
+				$this->calculate_totals( false );
 			} else {
 				$this->rebuild_costs_from_items();
 				$this->save();
@@ -3059,7 +3064,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		if ( $this->has_cogs() && $this->cogs_is_enabled() ) {
 			if ( null === $this->original_cost_inputs ) {
 				$this->calculate_cogs_total_value();
-			} elseif ( OrderItemCostInputs::capture_items( $this ) !== $this->original_cost_inputs['items'] ) {
+			} elseif ( ! empty( $this->original_cost_inputs['reprice'] ) || OrderItemCostInputs::capture_items( $this ) !== $this->original_cost_inputs['items'] ) {
 				$this->rebuild_costs_from_items();
 			}
 		}
@@ -3646,7 +3651,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		$cogs_value = $this->calculate_cogs_total_value_core();
-		if ( null !== $this->preserved_cost_inputs && ! empty( $this->original_cost_inputs['failed'] ) ) {
+		if ( ! empty( $this->original_cost_inputs['failed'] ) ) {
 			return $this->get_cogs_total_value();
 		}
 
@@ -3660,14 +3665,14 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		 */
 		$cogs_value = apply_filters( 'woocommerce_calculated_order_cogs_value', $cogs_value, $this );
 
-		if ( null !== $this->preserved_cost_inputs && ! is_numeric( $cogs_value ) ) {
+		if ( null !== $this->original_cost_inputs && ! is_numeric( $cogs_value ) ) {
 			$this->original_cost_inputs['failed'] = true;
 			return $this->get_cogs_total_value();
 		}
 		$this->set_cogs_total_value( $cogs_value );
 
 		// An explicit calculation in a totals hook already accounted for the changed line costs.
-		if ( null !== $this->original_cost_inputs && null === $this->preserved_cost_inputs ) {
+		if ( null !== $this->original_cost_inputs && null === $this->preserved_cost_inputs && empty( $this->original_cost_inputs['reprice'] ) ) {
 			$this->original_cost_inputs = OrderItemCostInputs::capture_order( $this );
 		}
 
@@ -3675,11 +3680,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Rebuild the order cost using the recorded costs of unchanged lines.
+	 * Rebuild the order cost, keeping unchanged line costs unless a submitted edit requires repricing.
 	 */
 	private function rebuild_costs_from_items(): void {
 		$previous                    = $this->preserved_cost_inputs;
-		$this->preserved_cost_inputs = $this->original_cost_inputs;
+		$this->preserved_cost_inputs = empty( $this->original_cost_inputs['reprice'] ) ? $this->original_cost_inputs : null;
 		try {
 			$this->calculate_cogs_total_value();
 		} catch ( Throwable $e ) {
@@ -3712,18 +3717,20 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					$value += $item->get_cogs_value();
 					continue;
 				}
-				if ( null !== $this->preserved_cost_inputs && $item instanceof WC_Order_Item_Product ) {
+				if ( null !== $this->original_cost_inputs && $item instanceof WC_Order_Item_Product ) {
 					// Finish the other lines and monetary totals even when a product has no cost.
 					try {
 						$calculated = $item->calculate_cogs_value();
 					} catch ( Throwable $e ) {
 						wc_get_logger()->error( 'Could not calculate the cost of an order item.', array( 'exception' => $e ) );
-						$calculated = false;
+						$this->original_cost_inputs['failed'] = true;
+						continue;
 					}
 					if ( ! $calculated ) {
 						// A new line can carry a cost supplied by an extension. A changed line's old cost is stale.
 						$has_product = $item->get_product_id( 'edit' ) || $item->get_variation_id( 'edit' );
-						if ( $original || ( $has_product && ! $item->get_cogs_value( 'edit' ) ) ) {
+						$previous    = $this->original_cost_inputs['items'][ $item->get_id() ] ?? null;
+						if ( ( $previous && OrderItemCostInputs::capture( $item, array() ) !== $previous['inputs'] ) || ( $has_product && ! $item->get_cogs_value( 'edit' ) ) ) {
 							$this->original_cost_inputs['failed'] = true;
 						}
 					}

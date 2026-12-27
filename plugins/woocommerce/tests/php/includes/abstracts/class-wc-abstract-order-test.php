@@ -1717,14 +1717,14 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 					$copy = clone $order;
 					$copy->calculate_totals( false );
 					$copy_cost = $copy->get_cogs_total_value();
-					$order->calculate_totals_preserving_costs();
+					$order->calculate_totals_for_editor();
 				}
 			},
 			10,
 			2
 		);
 
-		$order->calculate_totals_preserving_costs();
+		$order->calculate_totals_for_editor();
 		$this->assertSame( 40.0, $order->get_cogs_total_value() );
 		$this->assertSame( 50.0, $copy_cost );
 
@@ -1753,7 +1753,7 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 			2
 		);
 
-		$order->calculate_totals_preserving_costs();
+		$order->calculate_totals_for_editor();
 		$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 

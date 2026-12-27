@@ -584,6 +584,37 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Saving a submitted quantity early still recalculates all product costs.
+	 */
+	public function test_completed_order_quantity_saved_before_rows(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->add_product( $product, 1 );
+		$order->calculate_totals();
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_action(
+			'woocommerce_before_save_order_items',
+			static function () use ( $item_id ) {
+				$item = new WC_Order_Item_Product( $item_id );
+				$item->set_quantity( 3 );
+				$item->save();
+			}
+		);
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'   => OrderInternalStatus::COMPLETED,
+				'order_item_id'  => array( $item_id ),
+				'order_item_qty' => array( $item_id => '3' ),
+			)
+		);
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox Recalculating taxes keeps literal backslashes in shipping field names.
 	 */
 	public function test_recalculate_preserves_shipping_field_name(): void {
