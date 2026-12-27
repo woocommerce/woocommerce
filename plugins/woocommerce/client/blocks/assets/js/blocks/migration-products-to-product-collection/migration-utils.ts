@@ -1,10 +1,8 @@
 /**
  * External dependencies
  */
-import { getSettingWithCoercion } from '@woocommerce/settings';
 import { type BlockInstance } from '@wordpress/blocks';
 import { select } from '@wordpress/data';
-import { isBoolean } from '@woocommerce/types';
 
 /**
  * Internal dependencies
@@ -59,15 +57,8 @@ const checkIfBlockCanBeInserted = (
 	);
 };
 
-const postTemplateHasSupportForGridView = getSettingWithCoercion(
-	'postTemplateHasSupportForGridView',
-	false,
-	isBoolean
-);
-
 export {
 	getProductsBlockClientIds,
 	getProductCollectionBlockClientIds,
 	checkIfBlockCanBeInserted,
-	postTemplateHasSupportForGridView,
 };

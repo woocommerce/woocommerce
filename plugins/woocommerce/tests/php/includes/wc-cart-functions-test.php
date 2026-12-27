@@ -118,4 +118,24 @@ class WC_Cart_Functions_Test extends WC_Unit_Test_Case {
 		wc_cart_totals_coupon_html( $coupon );
 		return ob_get_clean();
 	}
+
+	/**
+	 * @testdox wc_get_raw_referer() returns the unvalidated referer from the request.
+	 */
+	public function test_wc_get_raw_referer(): void {
+		$_REQUEST['_wp_http_referer'] = 'https://example.org/from-field';
+		$_SERVER['HTTP_REFERER']      = 'https://example.org/from-header';
+
+		try {
+			$this->assertSame( 'https://example.org/from-field', wc_get_raw_referer(), 'The _wp_http_referer field should win over the HTTP header' );
+
+			unset( $_REQUEST['_wp_http_referer'] );
+			$this->assertSame( 'https://example.org/from-header', wc_get_raw_referer(), 'The HTTP header should be used when the field is missing' );
+
+			unset( $_SERVER['HTTP_REFERER'] );
+			$this->assertFalse( wc_get_raw_referer(), 'False should be returned when there is no referer' );
+		} finally {
+			unset( $_REQUEST['_wp_http_referer'] );
+		}
+	}
 }

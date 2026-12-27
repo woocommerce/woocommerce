@@ -104,7 +104,7 @@ class EmailColors {
 	 * @return array|null
 	 */
 	protected static function get_global_styles_data() {
-		if ( ! function_exists( 'wp_is_block_theme' ) || ! wp_is_block_theme() || ! function_exists( 'wp_get_global_styles' ) ) {
+		if ( ! wp_is_block_theme() ) {
 			return null;
 		}
 		return wp_get_global_styles( array(), array( 'transforms' => array( 'resolve-variables' ) ) );

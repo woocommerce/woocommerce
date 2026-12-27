@@ -2,28 +2,14 @@
  * External dependencies
  */
 import { PartialProduct, ProductDimensions } from '@woocommerce/data';
-import { isWpVersion } from '@woocommerce/settings';
 import { isEmpty } from '@woocommerce/types';
 import { __ } from '@wordpress/i18n';
 
-/**
- * Get accordion block names based on WordPress version
- */
-const getAccordionBlockNames = () => {
-	if ( isWpVersion( '6.9', '>=' ) ) {
-		return {
-			group: 'core/accordion',
-			item: 'core/accordion-item',
-			header: 'core/accordion-heading',
-			panel: 'core/accordion-panel',
-		};
-	}
-	return {
-		group: 'woocommerce/accordion-group',
-		item: 'woocommerce/accordion-item',
-		header: 'woocommerce/accordion-header',
-		panel: 'woocommerce/accordion-panel',
-	};
+export const ACCORDION_BLOCK_NAMES = {
+	group: 'core/accordion',
+	item: 'core/accordion-item',
+	header: 'core/accordion-heading',
+	panel: 'core/accordion-panel',
 };
 
 export const isAdditionalProductDataEmpty = (
@@ -56,7 +42,7 @@ export const getTemplate = (
 		isAdditionalProductDataEmpty( product ) &&
 		isInnerBlockOfSingleProductBlock;
 
-	const blockNames = getAccordionBlockNames();
+	const blockNames = ACCORDION_BLOCK_NAMES;
 
 	return [
 		[

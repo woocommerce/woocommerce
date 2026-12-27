@@ -117,17 +117,11 @@ abstract class WC_REST_Controller extends WP_REST_Controller {
 	 *
 	 * See @link https://core.trac.wordpress.org/changeset/48306
 	 *
-	 * We still use the 'mixed' type, since if we convert to composite type everywhere, it won't work in 5.4 anymore because they require to define the full schema.
-	 *
 	 * @param array $endpoint_args Schema with datatypes to convert.
 
 	 * @return mixed Schema with converted datatype.
 	 */
 	protected function adjust_wp_5_5_datatype_compatibility( $endpoint_args ) {
-		if ( version_compare( get_bloginfo( 'version' ), '5.5', '<' ) ) {
-			return $endpoint_args;
-		}
-
 		foreach ( $endpoint_args as $field_id => $params ) {
 
 			if ( ! isset( $params['type'] ) ) {
@@ -554,7 +548,7 @@ abstract class WC_REST_Controller extends WP_REST_Controller {
 	 * Gets an array of fields to be included on the response.
 	 *
 	 * Included fields are based on item schema and `_fields=` request argument.
-	 * Updated from WordPress 5.3, included into this class to support old versions.
+	 * Overrides the core method to cache the result for the current request.
 	 *
 	 * @since 3.5.0
 	 * @param WP_REST_Request $request Full details about the request.

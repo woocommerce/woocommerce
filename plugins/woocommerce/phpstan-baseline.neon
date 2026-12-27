@@ -29284,12 +29284,6 @@ parameters:
 			path: includes/wc-core-functions.php
 
 		-
-			message: '#^Parameter \#1 \$str of function sha1 expects string, int given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/wc-core-functions.php
-
-		-
 			message: '#^Parameter \#1 \$str of function trim expects string, string\|null given\.$#'
 			identifier: argument.type
 			count: 1
@@ -30258,12 +30252,6 @@ parameters:
 		-
 			message: '#^@param string \$price does not accept actual type of parameter\: float\|string\.$#'
 			identifier: parameter.phpDocType
-			count: 1
-			path: includes/wc-formatting-functions.php
-
-		-
-			message: '#^Call to function is_numeric\(\) with float will always evaluate to true\.$#'
-			identifier: function.alreadyNarrowedType
 			count: 1
 			path: includes/wc-formatting-functions.php
 
@@ -45780,12 +45768,6 @@ parameters:
 		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductQuery\:\:build_query\(\) should return array but returns WP_Query\.$#'
 			identifier: return.type
-			count: 1
-			path: src/Blocks/BlockTypes/ProductQuery.php
-
-		-
-			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductQuery\:\:check_if_post_template_has_support_for_grid_view\(\) has no return type specified\.$#'
-			identifier: missingType.return
 			count: 1
 			path: src/Blocks/BlockTypes/ProductQuery.php
 

@@ -24,7 +24,11 @@ import { getInnerBlockByName } from '@woocommerce/utils';
  * Internal dependencies
  */
 import { ProductDetailsEditProps } from './types';
-import { getTemplate, isAdditionalProductDataEmpty } from './utils';
+import {
+	ACCORDION_BLOCK_NAMES,
+	getTemplate,
+	isAdditionalProductDataEmpty,
+} from './utils';
 import { LegacyProductDetailsPreview } from './legacy-preview';
 import './editor.scss';
 
@@ -102,7 +106,7 @@ const Edit = ( {
 				blockEditorStore
 			).getBlockParentsByBlockName(
 				productSpecificationClientId ?? '',
-				'woocommerce/accordion-item'
+				ACCORDION_BLOCK_NAMES.item
 			)[ 0 ];
 
 			return {

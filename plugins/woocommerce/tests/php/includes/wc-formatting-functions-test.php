@@ -375,4 +375,22 @@ class WC_Formatting_Functions_Test extends \WC_Unit_Test_Case {
 
 		wp_clear_scheduled_hook( 'woocommerce_cancel_unpaid_orders' );
 	}
+
+	/**
+	 * @testdox wc_timezone_string() returns the WordPress site timezone.
+	 *
+	 * @testWith ["Europe/London", 0, "Europe/London"]
+	 *           ["", 5.5, "+05:30"]
+	 *           ["", 0, "+00:00"]
+	 *
+	 * @param string $timezone_string Value of the timezone_string option.
+	 * @param float  $gmt_offset      Value of the gmt_offset option.
+	 * @param string $expected        Expected timezone string.
+	 */
+	public function test_wc_timezone_string( string $timezone_string, $gmt_offset, string $expected ): void {
+		update_option( 'timezone_string', $timezone_string );
+		update_option( 'gmt_offset', $gmt_offset );
+
+		$this->assertSame( $expected, wc_timezone_string() );
+	}
 }

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Remove the empty Additional Information section when you add Product Details for a product without specifications.

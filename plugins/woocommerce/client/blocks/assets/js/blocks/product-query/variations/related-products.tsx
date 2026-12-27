@@ -6,8 +6,6 @@ import { Icon } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import { stacks } from '@woocommerce/icons';
 import { registerProductBlockType } from '@woocommerce/utils/register-product-block-type';
-import { getSettingWithCoercion } from '@woocommerce/settings';
-import { isBoolean } from '@woocommerce/types';
 
 /**
  * Internal dependencies
@@ -45,12 +43,6 @@ export const BLOCK_ATTRIBUTES = {
 	},
 };
 
-const postTemplateHasSupportForGridView = getSettingWithCoercion(
-	'postTemplateHasSupportForGridView',
-	false,
-	isBoolean
-);
-
 export const INNER_BLOCKS_TEMPLATE: InnerBlockTemplate[] = [
 	[
 		'core/heading',
@@ -64,9 +56,7 @@ export const INNER_BLOCKS_TEMPLATE: InnerBlockTemplate[] = [
 		'core/post-template',
 		{
 			__woocommerceNamespace: PRODUCT_TEMPLATE_ID,
-			...( postTemplateHasSupportForGridView && {
-				layout: { type: 'grid', columnCount: 5 },
-			} ),
+			layout: { type: 'grid', columnCount: 5 },
 		},
 		[
 			[
