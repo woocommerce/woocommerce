@@ -158,27 +158,51 @@ const setShippingRatesUpdateQueued = ( isQueued: boolean ) => {
 /**
  * Returns true when the dirty props are valid enough to be pushed to the server.
  */
-const canPushDirtyProps = (): boolean =>
+const canPushDirtyProps = (
+	dirtyProps = localState.dirtyProps,
+	customerData = localState.customerData
+): boolean =>
 	validateDirtyProps( {
 		billingAddress: getDirtyPropsToValidate(
-			localState.dirtyProps.billingAddress,
-			localState.customerData.billingAddress
+			dirtyProps.billingAddress,
+			customerData.billingAddress
 		),
 		shippingAddress: getDirtyPropsToValidate(
-			localState.dirtyProps.shippingAddress,
-			localState.customerData.shippingAddress
+			dirtyProps.shippingAddress,
+			customerData.shippingAddress
 		),
 	} );
 
 /**
  * Returns true when a rate field that could not be sent earlier can now go with the next push.
  */
-const hasSendableRateFieldWaiting = (): boolean =>
+const hasSendableRateFieldWaiting = (
+	customerData: typeof localState.customerData
+): boolean =>
 	! localState.doingPush &&
 	localState.dirtyProps.shippingAddress.some(
 		isAddressFieldForShippingRates
 	) &&
-	canPushDirtyProps();
+	// Include the latest changes, which are not in the dirty props yet.
+	canPushDirtyProps(
+		{
+			billingAddress: [
+				...localState.dirtyProps.billingAddress,
+				...getDirtyKeys(
+					localState.customerData.billingAddress,
+					customerData.billingAddress
+				),
+			],
+			shippingAddress: [
+				...localState.dirtyProps.shippingAddress,
+				...getDirtyKeys(
+					localState.customerData.shippingAddress,
+					customerData.shippingAddress
+				),
+			],
+		},
+		customerData
+	);
 
 /**
  * Function to dispatch an update to the server.
@@ -310,7 +334,7 @@ export const pushChanges = ( debounced = true ): void => {
 			localState.customerData.shippingAddress,
 			customerData.shippingAddress
 		).some( isAddressFieldForShippingRates ) ||
-			hasSendableRateFieldWaiting() )
+			hasSendableRateFieldWaiting( customerData ) )
 	) {
 		setShippingRatesUpdateQueued( true );
 	}

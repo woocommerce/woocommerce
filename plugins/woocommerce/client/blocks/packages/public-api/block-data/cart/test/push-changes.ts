@@ -1190,5 +1190,34 @@ describe( 'pushChanges', () => {
 			await Promise.resolve();
 			jest.advanceTimersByTime( 1500 );
 		} );
+
+		it( 'Does not queue an update when the latest change blocks a waiting rate field', async () => {
+			updateCustomerDataMock.mockRejectedValueOnce( 'error' );
+			const shippingAddress = {
+				...initialShippingAddress,
+				postcode: '10002',
+			};
+			getCustomerDataMock.mockReturnValue( {
+				billingAddress: { ...initialBillingAddress },
+				shippingAddress: { ...shippingAddress },
+			} );
+			// The request fails, so the postcode stays waiting.
+			pushChanges( false );
+			await Promise.resolve();
+			await Promise.resolve();
+
+			invalidFields( 'billing_email' );
+			getCustomerDataMock.mockReturnValue( {
+				billingAddress: { ...initialBillingAddress, email: 'jane@' },
+				shippingAddress: { ...shippingAddress },
+			} );
+			pushChanges();
+
+			expect( isShippingRatesUpdateQueued() ).toBe( false );
+
+			jest.advanceTimersByTime( 1500 );
+			expect( updateCustomerDataMock ).toHaveBeenCalledTimes( 1 );
+			getValidationErrorMock.mockReturnValue( undefined );
+		} );
 	} );
 } );
