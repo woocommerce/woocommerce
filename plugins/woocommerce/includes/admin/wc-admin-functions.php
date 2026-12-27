@@ -329,6 +329,7 @@ function wc_maybe_adjust_line_item_product_stock( $item, $item_quantity = -1 ) {
  * @param int   $order_id   Order ID.
  * @param array $items      Order items to save.
  * @param bool  $items_only Whether the order editor is saving items without submitting a status.
+ * @return false|void False if the editor could not save the order totals.
  */
 function wc_save_order_items( $order_id, $items, $items_only = false ) {
 	// An extension can save changes to other lines before the editor processes the submitted rows.
@@ -560,6 +561,10 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 	/* phpcs:disable WooCommerce.Commenting.CommentHooks.MissingHookComment */
 	do_action( 'woocommerce_saved_order_items', $order_id, $items );
 	/* phpcs: enable */
+
+	if ( $items_only && $order instanceof WC_Order && $order->get_last_save_error() ) {
+		return false;
+	}
 }
 
 /**

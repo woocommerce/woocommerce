@@ -1305,7 +1305,9 @@ class WC_AJAX {
 				$save_items = array();
 				parse_str( $items, $save_items );
 				wc_get_container()->get( ItemQuantityLimits::class )->validate_posted_item_quantities( $order, $save_items );
-				wc_save_order_items( $order->get_id(), $save_items, true );
+				if ( false === wc_save_order_items( $order->get_id(), $save_items, true ) ) {
+					throw new Exception( __( 'Order totals could not be saved. Reload the order before adding products.', 'woocommerce' ) );
+				}
 				$order = wc_get_order( $order_id );
 				if ( ! $order instanceof WC_Order ) {
 					throw new Exception( __( 'Invalid order', 'woocommerce' ) );
@@ -1455,7 +1457,8 @@ class WC_AJAX {
 	 */
 	private static function save_added_item_costs( WC_Order $order, array $original_costs ): void {
 		if ( ! $order->recalculate_costs_after_item_edit( $original_costs ) ) {
-			throw new Exception( esc_html__( 'Products were added, but the order cost could not be saved. Reload the order before making more changes.', 'woocommerce' ) );
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Sent as JSON for a plain text alert.
+			throw new Exception( __( 'Products were added, but the order cost could not be saved. Reload the order before making more changes.', 'woocommerce' ) );
 		}
 	}
 
@@ -1909,7 +1912,9 @@ class WC_AJAX {
 			}
 
 			// Save order items.
-			wc_save_order_items( $order_id, $items, true );
+			if ( false === wc_save_order_items( $order_id, $items, true ) ) {
+				wp_send_json_error( array( 'error' => __( 'Order totals could not be saved. Reload the order before making more changes.', 'woocommerce' ) ) );
+			}
 
 			// Return HTML items.
 			$order = wc_get_order( $order_id );
@@ -3149,6 +3154,7 @@ class WC_AJAX {
 	/**
 	 * Delete a refund.
 	 *
+	 * @throws Exception When a callback fails outside a cost update.
 	 * @return void
 	 */
 	public static function delete_refund() {
@@ -3160,6 +3166,7 @@ class WC_AJAX {
 
 		$refund_ids      = array_map( 'absint', is_array( $_POST['refund_id'] ) ? wp_unslash( $_POST['refund_id'] ) : array( wp_unslash( $_POST['refund_id'] ) ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$affected_orders = array();
+		$callback_failed = false;
 		foreach ( $refund_ids as $refund_id ) {
 			if ( $refund_id && 'shop_order_refund' === OrderUtil::get_order_type( $refund_id ) ) {
 				$refund = wc_get_order( $refund_id );
@@ -3175,7 +3182,17 @@ class WC_AJAX {
 					}
 				}
 				$refund->delete( true );
-				do_action( 'woocommerce_refund_deleted', $refund_id, $order_id );
+				try {
+					do_action( 'woocommerce_refund_deleted', $refund_id, $order_id );
+				} catch ( Exception $e ) {
+					if ( ! $affected_orders ) {
+						throw $e;
+					}
+					// Finish saving costs for refunds already deleted in this batch.
+					wc_get_logger()->error( $e->getMessage(), array( 'source' => 'woocommerce-refund' ) );
+					$callback_failed = true;
+					break;
+				}
 			}
 		}
 		$save_failed = false;
@@ -3189,6 +3206,9 @@ class WC_AJAX {
 		}
 		if ( $save_failed ) {
 			wp_send_json_error( array( 'error' => __( 'The refund was deleted, but the order cost could not be saved. Check the order cost before making more changes.', 'woocommerce' ) ) );
+		}
+		if ( $callback_failed ) {
+			wp_send_json_error( array( 'error' => __( 'Refund processing was interrupted. Reload the order and check the remaining refunds.', 'woocommerce' ) ) );
 		}
 		wp_die();
 	}

@@ -56,6 +56,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_partial_batch", 50]
 	 *           ["add_hook_error", 50]
 	 *           ["add_coupon_error", 50]
+	 *           ["delete_hook_error", 40]
 	 *           ["delete_replacement", 52]
 	 *           ["delete_refund", 40]
 	 *           ["delete_one_refund", 40]
@@ -152,7 +153,14 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$this->assertSame( 'delete_one_refund' === $action ? 30.0 : 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 			$product->set_cogs_value( 12 );
 			$product->save();
-			if ( 'delete_replacement' === $action ) {
+			if ( 'delete_hook_error' === $action ) {
+				add_action(
+					'woocommerce_refund_deleted',
+					static function () {
+						throw new Exception( 'Refund callback failed.' );
+					}
+				);
+			} elseif ( 'delete_replacement' === $action ) {
 				add_action(
 					'woocommerce_refund_deleted',
 					static function ( $refund_id, $order_id ) use ( $product ) {
@@ -164,7 +172,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 			$_POST['security']  = wp_create_nonce( 'order-item' );
 			$_POST['refund_id'] = $refund->get_id();
-			$this->do_ajax( 'woocommerce_delete_refund' );
+			$response           = $this->do_ajax( 'woocommerce_delete_refund' );
+			if ( 'delete_hook_error' === $action ) {
+				$this->assertFalse( $response['success'] ?? null );
+			}
 		}
 
 		$order = new WC_Order( $order->get_id() );
@@ -215,12 +226,52 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox The editor stops adding products when a pending quantity edit cannot save totals.
+	 */
+	public function test_pending_edit_save_failure_stops_add(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+
+		add_action(
+			'woocommerce_before_order_object_save',
+			static function ( $current ) {
+				if ( 24.0 === $current->get_cogs_total_value() ) {
+					throw new Exception( 'Cannot save totals.' );
+				}
+			}
+		);
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		$_POST['items']    = http_build_query(
+			array(
+				'order_item_id'  => array( $item_id ),
+				'order_item_qty' => array( $item_id => '3' ),
+			)
+		);
+		$_POST['data']     = array(
+			array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			),
+		);
+		$response          = $this->do_ajax( 'woocommerce_add_order_item' );
+		$this->assertFalse( $response['success'] );
+		$this->assertCount( 1, ( new WC_Order( $order->get_id() ) )->get_items() );
+	}
+
+	/**
 	 * @testdox The editor reports a failed cost save after the underlying item change has persisted.
 	 *
 	 * @testWith ["add_order_item", "save"]
 	 *           ["delete_refund", "save"]
 	 *           ["add_order_item", "throw"]
 	 *           ["add_order_item", "null"]
+	 *           ["add_order_item", "coupon"]
+	 *           ["add_order_item", "coupon_throw"]
 	 *
 	 * @param string $action Order editor action.
 	 * @param string $error  Failure during save or calculation.
@@ -247,18 +298,38 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				),
 			);
 		}
+		if ( 'coupon' === $error || 'coupon_throw' === $error ) {
+			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
+			$order->apply_coupon( 'discount' );
+		}
+		if ( 'null' === $error ) {
+			$_POST['data'][] = array(
+				'id'  => $product->get_id(),
+				'qty' => 2,
+			);
+		}
 		$hook    = 'save' === $error ? 'woocommerce_before_order_object_save' : 'woocommerce_calculated_order_item_cogs_value';
-		$failure = static function () use ( $error ) {
-			if ( 'null' === $error ) {
+		$failure = static function ( $value, $item ) use ( $error ) {
+			if ( 'null' === $error && 2 === $item->get_quantity() ) {
+				return $value;
+			}
+			if ( 'null' === $error || 'coupon' === $error ) {
 				return null;
 			}
 			throw new Exception( 'Cannot save cost.' );
 		};
-		add_action( $hook, $failure );
+		add_action( $hook, $failure, 10, 2 );
 		$response = $this->do_ajax( 'woocommerce_' . $action );
 		remove_action( $hook, $failure );
 		$this->assertFalse( $response['success'] ?? null );
-		$this->assertStringContainsString( 'order cost', $response['data']['error'] );
+		if ( 'coupon' === $error || 'coupon_throw' === $error ) {
+			$this->assertEquals( 50, ( new WC_Order( $order->get_id() ) )->get_total() );
+		}
+		if ( 'null' === $error ) {
+			$lines = ( new WC_Order( $order->get_id() ) )->get_items();
+			$this->assertSame( 16.0, end( $lines )->get_cogs_value() );
+		}
+		$this->assertStringContainsString( 'cost', $response['data']['error'] );
 		$this->assertStringNotContainsString( 'Cannot save cost.', $response['data']['error'] );
 
 		$product->set_cogs_value( 12 );
@@ -307,6 +378,37 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Deleting a repriced standard refund keeps two zero-cost refunds.
+	 */
+	public function test_delete_standard_refund_with_multiple_custom_refunds(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$standard = $this->refund_units( $order, $item_id );
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $value, $item ) {
+				return -2 === $item->get_quantity() ? 0 : $value;
+			},
+			10,
+			2
+		);
+		$this->refund_units( $order, $item_id, 2 );
+		$this->refund_units( $order, $item_id, 2 );
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+
+		$_POST['security']  = wp_create_nonce( 'order-item' );
+		$_POST['refund_id'] = $standard->get_id();
+		$this->do_ajax( 'woocommerce_delete_refund' );
+		$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox Standard refunds follow the repriced sale when saving edits or a hook updates its cost.
 	 *
 	 * @testWith [true]
@@ -328,7 +430,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$product->save();
 		$form = array( 'order_item_id' => array( $item_id ) );
 		if ( $add ) {
-			$form['order_item_qty'] = array( $item_id => '4' );
+			$form['order_item_qty'] = array( $item_id => '3' );
 			$_POST['items']         = http_build_query( $form );
 			$_POST['order_id']      = $order->get_id();
 			$_POST['security']      = wp_create_nonce( 'order-item' );
@@ -349,7 +451,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$form['order_status'] = OrderInternalStatus::COMPLETED;
 			wc_save_order_items( $order->get_id(), $form );
 		}
-		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( $add ? 30.0 : 50.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( $add ? 30.0 : 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
@@ -387,6 +490,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testdox Rebuilding costs uses the sale's unit cost for standard refunds and keeps custom refund costs.
 	 *
 	 * @testWith ["add", null, 52]
+	 *           ["adjusted", null, 54]
 	 *           ["delete", null, 40]
 	 *           ["add", 0, 62]
 	 *           ["delete", -3, 47]
@@ -404,6 +508,14 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->save();
 		$item_id = $order->add_product( $product, 5 );
 		$order->calculate_totals();
+		if ( 'adjusted' === $action ) {
+			add_filter(
+				'woocommerce_calculated_order_cogs_value',
+				static function ( $value ) {
+					return $value + 2;
+				}
+			);
+		}
 		$adjust_cost = static function ( $value, $item ) use ( $custom_cost ) {
 			return null !== $custom_cost && $item->get_meta( '_refunded_item_id' ) ? $custom_cost : $value;
 		};

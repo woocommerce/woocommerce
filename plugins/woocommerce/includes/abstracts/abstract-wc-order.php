@@ -2947,7 +2947,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function recalculate_costs_after_item_edit( array $original_cost_inputs, bool $recalculate_coupons = false ): bool {
 		$previous                   = $this->original_cost_inputs;
-		$this->original_cost_inputs = $original_cost_inputs + array( 'report_failure' => true );
+		$this->original_cost_inputs = $original_cost_inputs;
 		try {
 			if ( $recalculate_coupons ) {
 				// Reapplying coupons already calculates and saves totals.
@@ -2957,7 +2957,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$this->save();
 			}
 			if ( ! $this->get_last_save_error() ) {
-				return true;
+				return empty( $this->original_cost_inputs['failed'] );
 			}
 		} catch ( Exception $e ) {
 			$this->handle_exception( $e, 'Could not rebuild order costs.' );
@@ -3644,6 +3644,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		$cogs_value = $this->calculate_cogs_total_value_core();
+		if ( null !== $this->preserved_cost_inputs && ! empty( $this->original_cost_inputs['failed'] ) ) {
+			return $this->get_cogs_total_value();
+		}
 
 		/**
 		 * Filter to modify the Cost of Goods Sold value that gets calculated for a given order.
@@ -3682,7 +3685,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * Core method to calculate the Cost of Goods Sold value for this order:
 	 * it doesn't check if COGS is enabled at class or system level, doesn't fire hooks, and doesn't set the value as the current one for the order.
 	 *
-	 * @throws Exception When an added product has no calculable cost in the order editor.
 	 * @return float The calculated value.
 	 */
 	protected function calculate_cogs_total_value_core(): float {
@@ -3696,11 +3698,19 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				}
 
 				$original = $this->preserved_cost_inputs['products'][ $item->get_id() ] ?? null;
-				if ( ! $original || OrderItemCostInputs::capture( $item, array() ) !== $original['inputs'] ) {
-					$calculated = $item->calculate_cogs_value();
-					if ( ! $calculated && ! $original && $item instanceof WC_Order_Item_Product && ! empty( $this->preserved_cost_inputs['report_failure'] ) ) {
-						throw new Exception( 'Could not calculate the cost of an added product.' );
+				if ( null !== $this->preserved_cost_inputs && ! $original && $item instanceof WC_Order_Item_Product ) {
+					// Finish the other lines and monetary totals even when a new product has no cost.
+					try {
+						$calculated = $item->calculate_cogs_value();
+					} catch ( Exception $e ) {
+						$this->handle_exception( $e, 'Could not calculate the cost of an added product.' );
+						$calculated = false;
 					}
+					if ( ! $calculated ) {
+						$this->original_cost_inputs['failed'] = true;
+					}
+				} elseif ( ! $original || OrderItemCostInputs::capture( $item, array() ) !== $original['inputs'] ) {
+					$item->calculate_cogs_value();
 				}
 				$value += $item->get_cogs_value();
 			}

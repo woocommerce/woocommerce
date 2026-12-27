@@ -59,6 +59,11 @@ final class OrderItemCostInputs {
 	 * @param array             $refunds Original refunds.
 	 */
 	private static function custom_refund_costs( WC_Abstract_Order $order, array $refunds ): array {
+		// An order adjustment can mimic a custom refund. Without reliable evidence use the sale's unit cost.
+		if ( has_filter( 'woocommerce_calculated_order_cogs_value' ) ) {
+			return array();
+		}
+
 		$deduction = -$order->get_cogs_total_value();
 		$lines     = array();
 		foreach ( $order->get_items() as $line ) {
@@ -89,23 +94,33 @@ final class OrderItemCostInputs {
 			return array();
 		}
 
-		$custom  = array();
-		$matches = array();
+		// Check both directions: one custom refund among standard refunds, or one repriced
+		// standard refund among custom refunds. Never deduct an unexplained difference.
+		$saved_adjustment = array_sum( $saved ) - $deduction;
+		$custom           = array();
+		$single_custom    = array();
+		$single_standard  = array();
 		foreach ( $saved as $id => $cost ) {
 			$difference = $cost - $standard[ $id ];
-			if ( abs( $difference ) >= 0.000001 ) {
-				$custom[ $id ] = $cost;
-				if ( abs( $difference - $adjustment ) < 0.000001 ) {
-					$matches[ $id ] = $cost;
-				}
+			if ( abs( $difference ) < 0.000001 ) {
+				continue;
+			}
+			$custom[ $id ] = $cost;
+			if ( abs( $difference - $adjustment ) < 0.000001 ) {
+				$single_custom[ $id ] = $cost;
+			}
+			if ( abs( $difference - $saved_adjustment ) < 0.000001 ) {
+				$single_standard[ $id ] = $cost;
 			}
 		}
 
-		// Never charge an unexplained difference in the order total to a refund.
-		if ( abs( array_sum( $saved ) - $deduction ) < 0.000001 ) {
+		if ( abs( $saved_adjustment ) < 0.000001 ) {
 			return $custom;
 		}
-		return 1 === count( $matches ) ? $matches : array();
+		if ( 1 === count( $single_custom ) ) {
+			return $single_custom;
+		}
+		return 1 === count( $single_standard ) ? array_diff_key( $custom, $single_standard ) : array();
 	}
 
 	/**
