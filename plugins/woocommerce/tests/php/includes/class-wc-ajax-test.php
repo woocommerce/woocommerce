@@ -493,6 +493,50 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A product without its own cost still affects order-level cost adjustments.
+	 */
+	public function test_completed_order_add_product_without_cost_support(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$uncosted = new class() extends WC_Order_Item_Product {
+			/**
+			 * This product does not contribute an item cost.
+			 */
+			public function has_cogs(): bool {
+				return false;
+			}
+		};
+		add_filter(
+			'woocommerce_get_order_item_classname',
+			static function ( $classname ) use ( $uncosted ) {
+				return WC_Order_Item_Product::class === $classname ? get_class( $uncosted ) : $classname;
+			}
+		);
+		add_filter(
+			'woocommerce_calculated_order_cogs_value',
+			static function ( $value, $current ) {
+				return $value + 0.1 * $current->get_total();
+			},
+			10,
+			2
+		);
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$product = WC_Helper_Product::create_simple_product();
+		$this->add_items_to_order(
+			$order->get_id(),
+			array(
+				array(
+					'id'  => $product->get_id(),
+					'qty' => 1,
+				),
+			)
+		);
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertEquals( 10, $updated->get_total() );
+		$this->assertSame( 1.0, $updated->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox Adding a product does not restore a tax column just removed in the editor.
 	 */
 	public function test_completed_order_add_after_removing_tax(): void {

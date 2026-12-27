@@ -54,7 +54,8 @@ final class OrderItemCostInputs {
 			}
 		}
 		foreach ( $lines as $item ) {
-			if ( ! $item->has_cogs() ) {
+			// Even products without their own cost can affect order-level adjustments.
+			if ( ! $item instanceof WC_Order_Item_Product && ! $item->has_cogs() ) {
 				continue;
 			}
 			$items[ $item->get_id() ] = array(
