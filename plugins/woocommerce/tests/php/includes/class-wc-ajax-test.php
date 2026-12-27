@@ -89,7 +89,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					'qty' => 1,
 				),
 			);
-			if ( 'add_changes_status' === $action ) {
+			if ( 'add_with_coupon' === $action ) {
+				add_filter( 'woocommerce_calculated_order_item_cogs_value', 'floatval' );
+			} elseif ( 'add_changes_status' === $action ) {
 				add_action(
 					'woocommerce_ajax_order_items_added',
 					static function ( $items, $current_order ) {
@@ -215,14 +217,15 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	/**
 	 * @testdox The editor reports a failed cost save after the underlying item change has persisted.
 	 *
-	 * @testWith ["add_order_item", false]
-	 *           ["delete_refund", false]
-	 *           ["add_order_item", true]
+	 * @testWith ["add_order_item", "save"]
+	 *           ["delete_refund", "save"]
+	 *           ["add_order_item", "throw"]
+	 *           ["add_order_item", "null"]
 	 *
-	 * @param string $action    Order editor action.
-	 * @param bool   $on_filter Fail during the first item cost calculation.
+	 * @param string $action Order editor action.
+	 * @param string $error  Failure during save or calculation.
 	 */
-	public function test_editor_reports_failed_cost_save( string $action, bool $on_filter ): void {
+	public function test_editor_reports_failed_cost_save( string $action, string $error ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -244,8 +247,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				),
 			);
 		}
-		$hook    = $on_filter ? 'woocommerce_calculated_order_item_cogs_value' : 'woocommerce_before_order_object_save';
-		$failure = static function () {
+		$hook    = 'save' === $error ? 'woocommerce_before_order_object_save' : 'woocommerce_calculated_order_item_cogs_value';
+		$failure = static function () use ( $error ) {
+			if ( 'null' === $error ) {
+				return null;
+			}
 			throw new Exception( 'Cannot save cost.' );
 		};
 		add_action( $hook, $failure );
@@ -258,13 +264,18 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$product->set_cogs_value( 12 );
 		$product->save();
 		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
-		$this->assertSame( 'delete_refund' === $action ? 40.0 : 48.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( 'delete_refund' === $action ? 32.0 : 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
 	 * @testdox A repriced standard refund and a custom refund retain their combined deduction on Update.
+	 *
+	 * @testWith [1]
+	 *           [2]
+	 *
+	 * @param int $standard_refunds Number of refunds at the old unit cost.
 	 */
-	public function test_update_with_mixed_refund_costs(): void {
+	public function test_update_with_mixed_refund_costs( int $standard_refunds ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = new WC_Order();
@@ -272,7 +283,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->save();
 		$item_id = $order->add_product( $product, 5 );
 		$order->calculate_totals();
-		$this->refund_units( $order, $item_id );
+		for ( $i = 0; $i < $standard_refunds; $i++ ) {
+			$this->refund_units( $order, $item_id );
+		}
 		$product->set_cogs_value( 10 );
 		$product->save();
 		$custom = static function ( $value, $item ) {
@@ -282,14 +295,15 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$second = $this->refund_units( $order, $item_id, 2 );
 		remove_filter( 'woocommerce_calculated_order_item_cogs_value', $custom );
 
+		add_filter( 'woocommerce_calculated_order_cogs_value', 'floatval' );
 		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
-		$this->assertSame( 34.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( 44.0 - 10 * $standard_refunds, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 
 		$this->_setRole( 'administrator' );
 		$_POST['security']  = wp_create_nonce( 'order-item' );
 		$_POST['refund_id'] = $second->get_id();
 		$this->do_ajax( 'woocommerce_delete_refund' );
-		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( 50.0 - 10 * $standard_refunds, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**

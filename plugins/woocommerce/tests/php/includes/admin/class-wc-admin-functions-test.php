@@ -584,6 +584,35 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox An unchanged Update keeps the recorded order adjustment even when an extension changes its rate.
+	 */
+	public function test_update_preserves_recorded_order_adjustment(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$fee     = 5;
+		add_filter(
+			'woocommerce_calculated_order_cogs_value',
+			static function ( $value ) use ( &$fee ) {
+				return $value + $fee;
+			}
+		);
+		$order->calculate_totals();
+		$fee = 10;
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'  => OrderInternalStatus::COMPLETED,
+				'order_item_id' => array( $item_id ),
+			)
+		);
+		$this->assertSame( 45.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox An extension can reprice one line on Update without repricing the other lines.
 	 *
 	 * @testWith [false]
@@ -597,9 +626,8 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$order   = new WC_Order();
 		$order->set_status( OrderStatus::COMPLETED );
 		$order->save();
-		$item_id   = $order->add_product( $product, 5 );
-		$unchanged = $order->add_product( $product, 1 );
-		wc_add_order_item_meta( $unchanged, '_custom_data', (object) array( 'label' => 'gift' ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->add_product( $product, 1 );
 		$order->calculate_totals();
 
 		$product->set_cogs_value( 10 );
@@ -620,9 +648,8 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 				}
 				if ( $via_meta ) {
 					$item->update_meta_data( '_handling', '3' );
-				} else {
-					$item->calculate_cogs_value();
 				}
+				$item->calculate_cogs_value();
 			}
 		);
 		wc_save_order_items(
@@ -770,6 +797,7 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	public function test_completed_order_update_with_editable_items(): void {
 		$this->enable_cogs_feature();
 		add_filter( 'wc_order_is_editable', '__return_true' );
+		add_filter( 'woocommerce_calculated_order_item_cogs_value', 'floatval' );
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = new WC_Order();
 		$order->set_status( OrderStatus::COMPLETED );

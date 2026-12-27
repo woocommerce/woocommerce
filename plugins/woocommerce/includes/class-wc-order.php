@@ -2724,10 +2724,9 @@ class WC_Order extends WC_Abstract_Order {
 	protected function calculate_cogs_total_value_core(): float {
 		$value = parent::calculate_cogs_total_value_core();
 
-		$refunds    = $this->get_refunds();
-		$items      = array();
-		$deductions = array();
-		$recorded   = $this->preserved_cost_inputs['refunds'] ?? array();
+		$refunds  = $this->get_refunds();
+		$items    = array();
+		$recorded = $this->preserved_cost_inputs['refunds'] ?? array();
 		if ( null !== $this->preserved_cost_inputs && $refunds ) {
 			foreach ( $this->get_items() as $item ) {
 				$items[ $item->get_id() ] = $item;
@@ -2742,15 +2741,11 @@ class WC_Order extends WC_Abstract_Order {
 					$refund_item->calculate_cogs_value();
 					$value -= abs( $refund_item->get_cogs_value() );
 				} else {
-					$id                = $refund_item->get_id();
-					$deductions[ $id ] = $recorded['custom'][ $id ] ?? OrderItemCostInputs::refund_cost( $refund_item, $items );
+					$value -= $recorded[ $refund_item->get_id() ] ?? OrderItemCostInputs::refund_cost( $refund_item, $items );
 				}
 			}
 		}
 
-		if ( isset( $recorded['ids'] ) && count( $deductions ) === count( $recorded['ids'] ) && ! array_diff( $recorded['ids'], array_keys( $deductions ) ) ) {
-			return $value - $recorded['deduction'];
-		}
-		return $value - array_sum( $deductions );
+		return $value;
 	}
 }

@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\CostOfGoodsSold;
 
-use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
+use Automattic\WooCommerce\Enums\OrderItemType;
 use WC_Abstract_Order;
 use WC_Order;
 use WC_Order_Item;
@@ -25,21 +25,30 @@ final class OrderItemCostInputs {
 	 * @return array
 	 */
 	public static function capture_order( WC_Abstract_Order $order ): array {
-		$products = array();
-		$lines    = array();
-		foreach ( $order->get_items() as $item ) {
-			// Filters can renumber the collection. Unsaved items still need their first calculation.
-			if ( $item->get_id() ) {
-				$products[ $item->get_id() ] = self::capture_product( $item );
-				$lines[ $item->get_id() ]    = $item;
-			}
-		}
-
-		$refunds = $order instanceof WC_Order ? $order->get_refunds() : array();
+		$products = self::capture_products( $order );
+		$refunds  = $order instanceof WC_Order ? $order->get_refunds() : array();
 		return array(
 			'products' => $products,
-			'refunds'  => $refunds ? self::capture_refunds( $order, $lines, $refunds ) : array(),
+			'refunds'  => $refunds ? self::custom_refund_costs( $order, $refunds ) : array(),
 		);
+	}
+
+	/**
+	 * Compare saved costs separately from the inputs so a hook can reprice a line itself.
+	 *
+	 * @since 11.5.0
+	 * @param WC_Abstract_Order $order Order being edited.
+	 */
+	public static function capture_products( WC_Abstract_Order $order ): array {
+		$products = array();
+		foreach ( $order->get_items() as $item ) {
+			$products[ $item->get_id() ] = array(
+				'inputs' => self::capture( $item, array() ),
+				'cost'   => $item->get_cogs_value( 'edit' ),
+			);
+		}
+		ksort( $products );
+		return $products;
 	}
 
 	/**
@@ -47,16 +56,17 @@ final class OrderItemCostInputs {
 	 * possible deductions with the recorded total before deciding which refunds follow the sale.
 	 *
 	 * @param WC_Abstract_Order $order   Original order.
-	 * @param array             $lines   Sale lines by ID.
 	 * @param array             $refunds Original refunds.
 	 */
-	private static function capture_refunds( WC_Abstract_Order $order, array $lines, array $refunds ): array {
+	private static function custom_refund_costs( WC_Abstract_Order $order, array $refunds ): array {
 		$deduction = -$order->get_cogs_total_value();
-		foreach ( $lines as $line ) {
-			$deduction += $line->get_cogs_value( 'edit' );
+		$lines     = array();
+		foreach ( $order->get_items() as $line ) {
+			$lines[ $line->get_id() ] = $line;
+			$deduction               += $line->get_cogs_value( 'edit' );
 		}
 
-		foreach ( $order->get_items( array( 'fee', 'shipping', 'tax', 'coupon' ) ) as $item ) {
+		foreach ( $order->get_items( array( OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) ) as $item ) {
 			if ( $item->has_cogs() ) {
 				$deduction += $item->get_cogs_value( 'edit' );
 			}
@@ -91,20 +101,11 @@ final class OrderItemCostInputs {
 			}
 		}
 
-		// With mixed historical rates the total can be the only surviving record of the deduction.
-		// Do not attribute an order-level adjustment to refunds.
-		if ( $custom && abs( array_sum( $saved ) - $deduction ) >= 0.000001 && ! has_filter( 'woocommerce_calculated_order_cogs_value' ) ) {
-			// With two conflicting costs, one saved adjustment can explain the total exactly.
-			if ( 2 === count( $custom ) && 1 === count( $matches ) ) {
-				return array( 'custom' => $matches );
-			}
-			return array(
-				'ids'       => array_keys( $saved ),
-				'deduction' => $deduction,
-				'custom'    => $custom,
-			);
+		// Never charge an unexplained difference in the order total to a refund.
+		if ( abs( array_sum( $saved ) - $deduction ) < 0.000001 ) {
+			return $custom;
 		}
-		return array( 'custom' => $custom );
+		return 1 === count( $matches ) ? $matches : array();
 	}
 
 	/**
@@ -124,30 +125,6 @@ final class OrderItemCostInputs {
 		}
 
 		return abs( $line->get_cogs_value( 'edit' ) / $line->get_quantity( 'edit' ) * $item->get_quantity( 'edit' ) );
-	}
-
-	/**
-	 * Include extension fields when a cost filter can use them, excluding WooCommerce bookkeeping.
-	 *
-	 * @since 11.5.0
-	 * @param WC_Order_Item $item Product line.
-	 * @return array
-	 */
-	public static function capture_product( WC_Order_Item $item ): array {
-		$keys   = array();
-		$inputs = array();
-		if ( has_filter( 'woocommerce_calculated_order_item_cogs_value' ) ) {
-			if ( $item instanceof WC_Order_Item_Product ) {
-				$inputs['total']    = (float) $item->get_total( 'edit' );
-				$inputs['subtotal'] = (float) $item->get_subtotal( 'edit' );
-			}
-			foreach ( $item->get_meta_data() as $meta ) {
-				if ( ! in_array( $meta->key, array( '_reduced_stock', '_restock_refunded_items', EnteredLinePrice::META_KEY ), true ) ) {
-					$keys[ (int) $meta->id ] = true;
-				}
-			}
-		}
-		return $inputs + self::capture( $item, $keys );
 	}
 
 	/**
