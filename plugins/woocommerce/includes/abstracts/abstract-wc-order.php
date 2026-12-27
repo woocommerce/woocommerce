@@ -1796,7 +1796,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return true|WP_Error True if applied, error if not.
 	 */
 	public function apply_coupon( $raw_coupon ) {
-		if ( is_a( $raw_coupon, 'WC_Coupon' ) ) {
+		if ( $raw_coupon instanceof WC_Coupon ) {
 			$coupon = $raw_coupon;
 		} elseif ( is_string( $raw_coupon ) ) {
 			$code   = wc_format_coupon_code( $raw_coupon );
