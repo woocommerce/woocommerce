@@ -2817,23 +2817,34 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return void
 	 */
 	public function update_taxes() {
-		$this->update_tax_lines( false );
+		$this->update_tax_lines();
 		$this->save();
 	}
 
 	/**
 	 * Synchronize entered line taxes with the order's tax rows and totals.
 	 *
-	 * @param bool $preserve_rates Keep existing tax details and empty columns while adding products.
+	 * @param array|null $previous_items Line IDs before adding products, or null to update all rates.
 	 */
-	private function update_tax_lines( bool $preserve_rates ): void {
+	private function update_tax_lines( ?array $previous_items = null ): void {
+		$preserve_rates = null !== $previous_items;
 		$existing_taxes = $this->get_taxes();
 		$saved_rate_ids = array();
 		$cart_taxes     = array();
 		$shipping_taxes = array();
+		$editor_rates   = array();
+		if ( $preserve_rates ) {
+			// Removing a tax column leaves its amounts on the old lines until the item table is saved.
+			foreach ( $existing_taxes as $tax ) {
+				$editor_rates[ $tax->get_rate_id() ] = true;
+			}
+		}
 
 		foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $item_id => $item ) {
 			$taxes = $item->get_taxes();
+			if ( isset( $previous_items[ $item->get_id() ] ) ) {
+				$taxes['total'] = array_intersect_key( $taxes['total'], $editor_rates );
+			}
 			foreach ( $taxes['total'] as $tax_rate_id => $tax ) {
 				$tax_amount = (float) $this->round_line_tax( $tax, false );
 
@@ -2843,6 +2854,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		foreach ( $this->get_shipping_methods() as $item_id => $item ) {
 			$taxes = $item->get_taxes();
+			if ( isset( $previous_items[ $item->get_id() ] ) ) {
+				$taxes['total'] = array_intersect_key( $taxes['total'], $editor_rates );
+			}
 			foreach ( $taxes['total'] as $tax_rate_id => $tax ) {
 				$tax_amount = (float) $tax;
 
@@ -2974,7 +2988,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$this->recalculate_coupons();
 			} elseif ( $products_added ) {
 				// Order cost filters can depend on the new total, including taxes entered on the lines.
-				$this->update_tax_lines( true );
+				$this->update_tax_lines( $original_cost_inputs['taxable_items'] ?? $original_cost_inputs['items'] );
 				$this->calculate_totals( false );
 			} else {
 				$this->rebuild_costs_from_items();
@@ -3687,7 +3701,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->set_cogs_total_value( $cogs_value );
 
 		// Repeat an explicit calculation at the final total if an order filter can adjust the result.
-		if ( null !== $this->original_cost_inputs && null === $this->preserved_cost_inputs && empty( $this->original_cost_inputs['reprice'] ) ) {
+		if ( null !== $this->original_cost_inputs && null === $this->preserved_cost_inputs && empty( $this->original_cost_inputs['reprice'] ) && empty( $this->original_cost_inputs['failed'] ) ) {
 			if ( has_filter( 'woocommerce_calculated_order_cogs_value' ) ) {
 				$this->original_cost_inputs['reprice'] = true;
 			} else {

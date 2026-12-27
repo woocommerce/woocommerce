@@ -452,11 +452,96 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A pending quantity edit recalculates the custom refund deduction before adding products.
+	 */
+	public function test_completed_order_pending_edit_with_refund(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $cost, $item ) {
+				return $item->get_quantity() < 0 ? $cost / 2 : $cost;
+			},
+			10,
+			2
+		);
+		$this->refund_units( $order, $item_id );
+		$this->assertSame( 36.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$product->set_cogs_value( 10 );
+		$product->save();
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		$_POST['items']    = http_build_query(
+			array(
+				'order_item_id'  => array( $item_id ),
+				'order_item_qty' => array( $item_id => '4' ),
+			)
+		);
+		$_POST['data']     = array(
+			array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			),
+		);
+		$response          = $this->do_ajax( 'woocommerce_add_order_item' );
+		$this->assertTrue( $response['success'] );
+		$this->assertSame( 45.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Adding a product does not restore a tax column just removed in the editor.
+	 */
+	public function test_completed_order_add_after_removing_tax(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		add_filter( 'wc_order_is_editable', '__return_true' );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$rate    = WC_Tax::_insert_tax_rate( array( 'tax_rate' => '10.0000' ) );
+		$item    = new WC_Order_Item_Product( $item_id );
+		$item->set_taxes(
+			array(
+				'total'    => array( $rate => '5' ),
+				'subtotal' => array( $rate => '5' ),
+			)
+		);
+		$item->save();
+		$order = new WC_Order( $order->get_id() );
+		$order->update_taxes();
+		$order->calculate_totals( false );
+		$taxes             = $order->get_taxes();
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		$_POST['rate_id']  = reset( $taxes )->get_id();
+		$this->do_ajax( 'woocommerce_remove_order_tax' );
+		$this->assertEmpty( ( new WC_Order( $order->get_id() ) )->get_taxes() );
+		$this->add_items_to_order(
+			$order->get_id(),
+			array(
+				array(
+					'id'  => $product->get_id(),
+					'qty' => 1,
+				),
+			)
+		);
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertCount( 2, $updated->get_items() );
+		$this->assertCount( 0, $updated->get_taxes() );
+		$this->assertEquals( 60, $updated->get_total() );
+	}
+
+	/**
 	 * @testdox The editor reports a failed cost save after the underlying item change has persisted.
 	 *
 	 * @testWith ["add_order_item", "save"]
 	 *           ["delete_refund", "save"]
 	 *           ["add_order_item", "throw"]
+	 *           ["add_order_item", "explicit"]
 	 *           ["add_order_item", "null"]
 	 *           ["add_order_item", "coupon"]
 	 *           ["add_order_item", "coupon_throw"]
@@ -489,6 +574,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					'qty' => 1,
 				),
 			);
+		}
+		if ( 'explicit' === $error ) {
+			$calculate = static function ( $taxes, $current ) {
+				$current->calculate_cogs_total_value();
+			};
+			add_action( 'woocommerce_order_before_calculate_totals', $calculate, 10, 2 );
 		}
 		if ( 'service_error' === $error ) {
 			add_action(
@@ -539,6 +630,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		add_action( $hook, $failure, 10, 2 );
 		$response = $this->do_ajax( 'woocommerce_' . $action );
 		remove_action( $hook, $failure );
+		if ( isset( $calculate ) ) {
+			remove_action( 'woocommerce_order_before_calculate_totals', $calculate );
+		}
 		$this->assertFalse( $response['success'] ?? null );
 		if ( $with_coupon ) {
 			$this->assertEquals( 50, ( new WC_Order( $order->get_id() ) )->get_total() );

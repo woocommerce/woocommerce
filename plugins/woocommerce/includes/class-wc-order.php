@@ -2731,10 +2731,11 @@ class WC_Order extends WC_Abstract_Order {
 		}
 		$value = parent::calculate_cogs_total_value_core();
 
-		$refunds  = $this->get_refunds();
-		$items    = array();
-		$recorded = array();
-		if ( null !== $this->preserved_cost_inputs && $refunds ) {
+		$refunds          = $this->get_refunds();
+		$items            = array();
+		$recorded         = array();
+		$preserve_refunds = null !== $this->preserved_cost_inputs && empty( $this->preserved_cost_inputs['reprice_refunds'] );
+		if ( $preserve_refunds && $refunds ) {
 			$recorded = OrderItemCostInputs::custom_refund_costs( $this->preserved_cost_inputs['refunds'] );
 			foreach ( $this->get_items() as $item ) {
 				$items[ $item->get_id() ] = $item;
@@ -2745,7 +2746,7 @@ class WC_Order extends WC_Abstract_Order {
 				if ( ! $refund_item->has_cogs() ) {
 					continue;
 				}
-				if ( null === $this->preserved_cost_inputs ) {
+				if ( ! $preserve_refunds ) {
 					$this->calculate_order_item_cost( $refund_item );
 					$value -= abs( $refund_item->get_cogs_value() );
 				} else {
