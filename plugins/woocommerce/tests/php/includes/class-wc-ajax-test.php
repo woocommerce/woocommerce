@@ -162,7 +162,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					'woocommerce_ajax_order_item',
 					static function ( $item ) use ( $product ) {
 						if ( $item->get_product_id() === $product->get_id() ) {
-							throw new Exception( 'Failed to configure the saved product.' );
+							throw new TypeError( 'Failed to configure the saved product.' );
 						}
 						return $item;
 					}
@@ -349,6 +349,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_order_item", "coupon_throw"]
 	 *           ["add_order_item", "coupon_order_throw"]
 	 *           ["add_order_item", "type_error"]
+	 *           ["add_order_item", "item_save"]
 	 *
 	 * @param string $action Order editor action.
 	 * @param string $error  Failure during save or calculation.
@@ -380,7 +381,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
 			$order->apply_coupon( 'discount' );
 		}
-		if ( 'null' === $error ) {
+		if ( 'null' === $error || 'item_save' === $error ) {
 			$_POST['data'][] = array(
 				'id'  => $product->get_id(),
 				'qty' => 2,
@@ -389,8 +390,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$hook = 'save' === $error ? 'woocommerce_before_order_object_save' : 'woocommerce_calculated_order_item_cogs_value';
 		if ( 'coupon_order_throw' === $error ) {
 			$hook = 'woocommerce_calculated_order_cogs_value';
+		} elseif ( 'item_save' === $error ) {
+			$hook = 'woocommerce_before_order_item_object_save';
 		}
 		$failure = static function ( $value, $item ) use ( $error ) {
+			if ( 'item_save' === $error && 8.0 !== $value->get_cogs_value() ) {
+				return;
+			}
 			if ( 'null' === $error && 2 === $item->get_quantity() ) {
 				return $value;
 			}
@@ -409,7 +415,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		if ( $with_coupon ) {
 			$this->assertEquals( 50, ( new WC_Order( $order->get_id() ) )->get_total() );
 		}
-		if ( 'null' === $error ) {
+		if ( 'null' === $error || 'item_save' === $error ) {
 			$lines = ( new WC_Order( $order->get_id() ) )->get_items();
 			$this->assertSame( 16.0, end( $lines )->get_cogs_value() );
 		}
@@ -419,7 +425,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$product->set_cogs_value( 12 );
 		$product->save();
 		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
-		$this->assertSame( 'delete_refund' === $action ? 32.0 : 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$expected = 'delete_refund' === $action ? 32.0 : 40.0;
+		$this->assertSame( 'item_save' === $error ? 64.0 : $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**

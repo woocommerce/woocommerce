@@ -7927,12 +7927,6 @@ parameters:
 			path: includes/admin/wc-admin-functions.php
 
 		-
-			message: '#^Function wc_save_order_items\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: includes/admin/wc-admin-functions.php
-
-		-
 			message: '#^Function woocommerce_admin_fields\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1

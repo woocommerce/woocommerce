@@ -7,6 +7,7 @@
  */
 
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
+use Automattic\WooCommerce\Enums\OrderItemType;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 use Automattic\WooCommerce\Internal\Orders\OrderNoteGroup;
@@ -334,11 +335,20 @@ function wc_maybe_adjust_line_item_product_stock( $item, $item_quantity = -1 ) {
 function wc_save_order_items( $order_id, $items, $items_only = false ) {
 	// An extension can save changes to other lines before the editor processes the submitted rows.
 	$original_cost_inputs = null;
+	$submitted_inputs     = array();
 	if ( ( $items_only || OrderInternalStatus::COMPLETED === ( $items['order_status'] ?? null ) )
 		&& FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
 		$before = wc_get_order( $order_id );
 		if ( $before instanceof WC_Order && $before->has_status( OrderStatus::COMPLETED ) ) {
 			$original_cost_inputs = OrderItemCostInputs::capture_order( $before );
+			if ( ! empty( $items['meta_key'] ) ) {
+				foreach ( $before->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $line ) {
+					$id = $line->get_id();
+					if ( ! empty( $items['meta_key'][ $id ] ) ) {
+						$submitted_inputs[ $id ] = OrderItemCostInputs::capture( $line, (array) $items['meta_key'][ $id ] );
+					}
+				}
+			}
 		}
 	}
 
@@ -388,7 +398,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 
 			if ( $preserve_cogs ) {
 				$meta_keys   = (array) ( $items['meta_key'][ $item_id ] ?? array() );
-				$cost_inputs = OrderItemCostInputs::capture( $item, $meta_keys );
+				$cost_inputs = $submitted_inputs[ $item_id ] ?? OrderItemCostInputs::capture( $item, $meta_keys );
 			}
 
 			$item->set_props(
@@ -516,14 +526,15 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 
 			if ( $preserve_cogs ) {
 				$meta_keys   = (array) ( $items['meta_key'][ $item_id ] ?? array() );
-				$cost_inputs = OrderItemCostInputs::capture( $item, $meta_keys );
+				$cost_inputs = $submitted_inputs[ $item_id ] ?? OrderItemCostInputs::capture( $item, $meta_keys );
 			}
 
 			if ( isset( $items['meta_key'][ $item_id ], $items['meta_value'][ $item_id ] ) ) {
 				$reserved_meta_keys = OrderItemMetaUtil::get_reserved_keys( $item );
 
 				foreach ( $items['meta_key'][ $item_id ] as $meta_id => $meta_key ) {
-					$meta_key   = $items_only ? $meta_key : wp_unslash( $meta_key );
+					// Only the full order form submits slashed keys. AJAX sends a serialized item table.
+					$meta_key   = isset( $items['order_status'] ) ? wp_unslash( $meta_key ) : $meta_key;
 					$meta_value = isset( $items['meta_value'][ $item_id ][ $meta_id ] ) ? wp_unslash( $items['meta_value'][ $item_id ][ $meta_id ] ) : '';
 
 					// Skip reserved keys, which cannot be added or edited as custom meta.

@@ -2968,8 +2968,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		// Keep the calculated cost on lines already persisted by add_product().
-		try {
-			foreach ( $this->get_items() as $item ) {
+		foreach ( $this->get_items() as $item ) {
+			try {
 				if ( ! $item->get_id() || isset( $original_cost_inputs['items'][ $item->get_id() ] ) || ! isset( $item->get_changes()['cogs_value'] ) ) {
 					continue;
 				}
@@ -2980,9 +2980,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					$saved_item->set_cogs_value( $item->get_cogs_value( 'edit' ) );
 					$saved_item->save();
 				}
+			} catch ( Throwable $e ) {
+				wc_get_logger()->error( 'Could not save added item costs.', array( 'exception' => $e ) );
 			}
-		} catch ( Throwable $e ) {
-			wc_get_logger()->error( 'Could not save added item costs.', array( 'exception' => $e ) );
 		}
 		return false;
 	}

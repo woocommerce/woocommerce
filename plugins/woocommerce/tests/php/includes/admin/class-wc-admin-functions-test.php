@@ -584,6 +584,33 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Recalculating taxes keeps literal backslashes in shipping field names.
+	 */
+	public function test_recalculate_preserves_shipping_field_name(): void {
+		$order    = wc_create_order();
+		$shipping = new WC_Order_Item_Shipping();
+		$order->add_item( $shipping );
+		$order->save();
+		$id      = $shipping->get_id();
+		$key     = 'Acme\\Pickup';
+		$meta_id = wc_add_order_item_meta( $id, $key, 'Sam' );
+		// phpcs:disable WordPress.DB.SlowDBQuery -- These are order editor fields.
+		$fields = array(
+			'shipping_method_id' => array( $id ),
+			'meta_key'           => array( $id => array( $meta_id => $key ) ),
+			'meta_value'         => array( $id => array( $meta_id => 'Alex' ) ),
+		);
+		// phpcs:enable WordPress.DB.SlowDBQuery
+		( new Automattic\WooCommerce\Internal\Orders\TaxesController() )->calc_line_taxes(
+			array(
+				'order_id' => $order->get_id(),
+				'items'    => http_build_query( $fields ),
+			)
+		);
+		$this->assertSame( 'Alex', wc_get_order_item_meta( $id, $key, true ) );
+	}
+
+	/**
 	 * @testdox Shipping metadata triggers recalculation when changed or restored after deletion.
 	 *
 	 * @testWith [false]
@@ -864,6 +891,12 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$this->assertSame( 40.0, $saved->get_cogs_total_value() );
 		$this->assertEquals( 45, $saved->get_total() );
 
+		add_action(
+			'woocommerce_before_save_order_items',
+			static function () use ( $item_id ) {
+				wc_update_order_item_meta( $item_id, 'engraving', 'new engraving' );
+			}
+		);
 		$items['meta_value'][ $item_id ][ $meta_id ] = 'new engraving';
 		wc_save_order_items( $order->get_id(), $items );
 		$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );

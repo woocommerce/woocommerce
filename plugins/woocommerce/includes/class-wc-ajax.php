@@ -1288,6 +1288,7 @@ class WC_AJAX {
 	 *
 	 * @return array     Fragments to render and notes HTML.
 	 * @throws Exception When unable to add item.
+	 * @throws Throwable When a callback fails outside a cost update.
 	 */
 	private static function maybe_add_order_item( $order_id, $items, $items_to_add, $tax_location = array() ) {
 		$adding_items = true;
@@ -1436,12 +1437,17 @@ class WC_AJAX {
 				'html'       => $items_html,
 				'notes_html' => $notes_html,
 			);
-		} catch ( Exception $e ) {
+		} catch ( Throwable $e ) {
 			// Each product is saved immediately, even if a later product fails validation.
 			if ( isset( $original_costs ) && $adding_items ) {
 				$order = wc_get_order( $order_id );
 				if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && OrderItemCostInputs::capture_items( $order ) !== $original_costs['items'] ) {
 					self::save_added_item_costs( $order, $original_costs );
+				}
+				if ( ! $e instanceof Exception ) {
+					wc_get_logger()->error( 'Could not finish adding order items.', array( 'exception' => $e ) );
+					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Sent as JSON for a plain text alert.
+					throw new Exception( __( 'Adding products was interrupted. Reload the order and check the items before making more changes.', 'woocommerce' ) );
 				}
 			}
 			throw $e;
