@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Reject PHPUnit leg environment names that would be ignored, and stop minimum WordPress legs with the latest WooCommerce from always failing.
