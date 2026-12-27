@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Checkout block: keep Place order disabled when fixing another field unblocks an unsaved postcode or city.

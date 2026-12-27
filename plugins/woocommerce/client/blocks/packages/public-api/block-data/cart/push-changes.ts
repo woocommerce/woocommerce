@@ -156,6 +156,31 @@ const setShippingRatesUpdateQueued = ( isQueued: boolean ) => {
 };
 
 /**
+ * Returns true when the dirty props are valid enough to be pushed to the server.
+ */
+const canPushDirtyProps = (): boolean =>
+	validateDirtyProps( {
+		billingAddress: getDirtyPropsToValidate(
+			localState.dirtyProps.billingAddress,
+			localState.customerData.billingAddress
+		),
+		shippingAddress: getDirtyPropsToValidate(
+			localState.dirtyProps.shippingAddress,
+			localState.customerData.shippingAddress
+		),
+	} );
+
+/**
+ * Returns true when a rate field that could not be sent earlier can now go with the next push.
+ */
+const hasSendableRateFieldWaiting = (): boolean =>
+	! localState.doingPush &&
+	localState.dirtyProps.shippingAddress.some(
+		isAddressFieldForShippingRates
+	) &&
+	canPushDirtyProps();
+
+/**
  * Function to dispatch an update to the server.
  */
 const updateCustomerData = (): void => {
@@ -184,18 +209,7 @@ const updateCustomerData = (): void => {
 	}
 
 	// Check props are valid, or abort.
-	if (
-		! validateDirtyProps( {
-			billingAddress: getDirtyPropsToValidate(
-				localState.dirtyProps.billingAddress,
-				localState.customerData.billingAddress
-			),
-			shippingAddress: getDirtyPropsToValidate(
-				localState.dirtyProps.shippingAddress,
-				localState.customerData.shippingAddress
-			),
-		} )
-	) {
+	if ( ! canPushDirtyProps() ) {
 		localState.doingPush = false;
 		setShippingRatesUpdateQueued( false );
 		return;
@@ -292,10 +306,11 @@ export const pushChanges = ( debounced = true ): void => {
 
 	if (
 		! isShippingRatesUpdateQueued() &&
-		getDirtyKeys(
+		( getDirtyKeys(
 			localState.customerData.shippingAddress,
 			customerData.shippingAddress
-		).some( isAddressFieldForShippingRates )
+		).some( isAddressFieldForShippingRates ) ||
+			hasSendableRateFieldWaiting() )
 	) {
 		setShippingRatesUpdateQueued( true );
 	}
