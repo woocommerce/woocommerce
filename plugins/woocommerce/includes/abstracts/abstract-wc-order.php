@@ -2961,8 +2961,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			if ( ! $this->get_last_save_error() ) {
 				return empty( $this->original_cost_inputs['failed'] );
 			}
-		} catch ( Exception $e ) {
-			$this->handle_exception( $e, 'Could not rebuild order costs.' );
+		} catch ( Throwable $e ) {
+			wc_get_logger()->error( 'Could not rebuild order costs.', array( 'exception' => $e ) );
 		} finally {
 			$this->original_cost_inputs = $previous;
 		}
@@ -2981,8 +2981,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					$saved_item->save();
 				}
 			}
-		} catch ( Exception $e ) {
-			$this->handle_exception( $e, 'Could not save added item costs.' );
+		} catch ( Throwable $e ) {
+			wc_get_logger()->error( 'Could not save added item costs.', array( 'exception' => $e ) );
 		}
 		return false;
 	}
@@ -3660,6 +3660,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		 */
 		$cogs_value = apply_filters( 'woocommerce_calculated_order_cogs_value', $cogs_value, $this );
 
+		if ( null !== $this->preserved_cost_inputs && ! is_numeric( $cogs_value ) ) {
+			$this->original_cost_inputs['failed'] = true;
+			return $this->get_cogs_total_value();
+		}
 		$this->set_cogs_total_value( $cogs_value );
 
 		// An explicit calculation in a totals hook already accounted for the changed line costs.
@@ -3678,6 +3682,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->preserved_cost_inputs = $this->original_cost_inputs;
 		try {
 			$this->calculate_cogs_total_value();
+		} catch ( Throwable $e ) {
+			// A failed cost callback must not prevent the editor from saving discounts and taxes.
+			$this->original_cost_inputs['failed'] = true;
+			wc_get_logger()->error( 'Could not calculate order costs.', array( 'exception' => $e ) );
 		} finally {
 			$this->preserved_cost_inputs = $previous;
 		}
@@ -3704,11 +3712,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					// Finish the other lines and monetary totals even when a new product has no cost.
 					try {
 						$calculated = $item->calculate_cogs_value();
-					} catch ( Exception $e ) {
-						$this->handle_exception( $e, 'Could not calculate the cost of an added product.' );
+					} catch ( Throwable $e ) {
+						wc_get_logger()->error( 'Could not calculate the cost of an added product.', array( 'exception' => $e ) );
 						$calculated = false;
 					}
-					if ( ! $calculated ) {
+					if ( ! $calculated && ( $item->get_product_id() || $item->get_variation_id() ) ) {
 						$this->original_cost_inputs['failed'] = true;
 					}
 				} elseif ( ! $original || OrderItemCostInputs::capture( $item, array() ) !== $original['inputs'] ) {

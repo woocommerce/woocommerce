@@ -3191,11 +3191,15 @@ class WC_AJAX {
 					}
 					// Finish saving costs for refunds already deleted in this batch.
 					wc_get_logger()->error( $e->getMessage(), array( 'source' => 'woocommerce-refund' ) );
+					// A deleted_post callback can interrupt WordPress before it clears the refund cache.
+					if ( null !== $before && ! OrderUtil::custom_orders_table_usage_is_enabled() ) {
+						clean_post_cache( $refund_id );
+					}
 					$callback_failed = true;
 					break;
 				} finally {
-					// Both data stores clear the ID before firing their deletion hooks. A veto leaves it intact.
-					if ( null !== $before && ! $refund->get_id() ) {
+					// The posts data store clears the object's ID even when WordPress vetoes deletion.
+					if ( null !== $before && ! OrderUtil::is_order( $refund_id, array( 'shop_order_refund' ) ) ) {
 						$affected_orders[ $order_id ] = $before;
 					}
 				}

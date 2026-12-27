@@ -111,23 +111,35 @@ final class OrderItemCostInputs {
 		}
 
 		// Start with all refunds prorated. Each saved cost can replace its prorated cost once.
-		$matches = array( '0.000000' => array() );
+		$matches = array( '0.000000' => array( 0.0, array() ) );
 		foreach ( $refunds['saved'] as $id => $cost ) {
 			$difference = $cost - $refunds['standard'][ $id ];
 			if ( abs( $difference ) < 0.000001 ) {
 				continue;
 			}
 
-			foreach ( $matches as $amount => $items ) {
-				$key = sprintf( '%.6F', (float) $amount + $difference );
+			foreach ( $matches as list( $amount, $items ) ) {
+				// Round only the lookup key. Prorated costs can have repeating decimals.
+				$total = $amount + $difference;
+				$key   = sprintf( '%.6F', $total );
 				// Null means that more than one set of refunds gives the same amount.
-				$matches[ $key ] = null === $items || array_key_exists( $key, $matches ) ? null : $items + array( $id => $cost );
+				$unique          = null !== $items && ! isset( $matches[ $key ] );
+				$matches[ $key ] = array( $total, $unique ? $items + array( $id => $cost ) : null );
 				if ( count( $matches ) > 256 ) {
 					return array();
 				}
 			}
 		}
-		return $matches[ sprintf( '%.6F', $refunds['adjustment'] ) ] ?? array();
+		$match = null;
+		foreach ( $matches as list( $amount, $items ) ) {
+			if ( abs( $amount - $refunds['adjustment'] ) < 0.000001 ) {
+				if ( null === $items || null !== $match ) {
+					return array();
+				}
+				$match = $items;
+			}
+		}
+		return $match ?? array();
 	}
 
 	/**

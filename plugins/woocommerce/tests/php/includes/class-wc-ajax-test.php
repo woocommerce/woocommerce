@@ -53,12 +53,15 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_changes_status", 60]
 	 *           ["add_with_edits", 50]
 	 *           ["add_bundle", 60]
+	 *           ["add_service", 53]
 	 *           ["add_partial_batch", 50]
 	 *           ["add_hook_error", 50]
 	 *           ["add_coupon_error", 50]
 	 *           ["delete_hook_error", 40]
 	 *           ["delete_store_error", 40]
 	 *           ["delete_vetoed", 32]
+	 *           ["delete_post_vetoed", 32]
+	 *           ["delete_post_error", 40]
 	 *           ["delete_replacement", 52]
 	 *           ["delete_refund", 40]
 	 *           ["delete_one_refund", 40]
@@ -105,6 +108,19 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				);
 			} elseif ( 'add_with_edits' === $action ) {
 				$_POST['items'] = http_build_query( array( 'order_item_id' => array( $item_id ) ) );
+			} elseif ( 'add_service' === $action ) {
+				add_action(
+					'woocommerce_ajax_order_items_added',
+					static function ( $items, $current_order ) {
+						$service = new WC_Order_Item_Product();
+						$service->set_name( 'Service' );
+						$service->set_cogs_value( 3 );
+						$current_order->add_item( $service );
+						$current_order->save();
+					},
+					10,
+					2
+				);
 			} elseif ( 'add_bundle' === $action ) {
 				add_action(
 					'woocommerce_ajax_add_order_item_meta',
@@ -155,12 +171,20 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$this->assertSame( 'delete_one_refund' === $action ? 30.0 : 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 			$product->set_cogs_value( 12 );
 			$product->save();
-			if ( 'delete_vetoed' === $action ) {
-				add_filter( 'woocommerce_pre_delete_order_refund', '__return_false' );
+			if ( in_array( $action, array( 'delete_post_vetoed', 'delete_post_error' ), true ) && Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ) {
+				$this->markTestSkipped( 'Only the posts data store delegates refund deletion to WordPress.' );
+			}
+			$error_hooks = array(
+				'delete_hook_error'  => 'woocommerce_refund_deleted',
+				'delete_store_error' => 'woocommerce_delete_order_refund',
+				'delete_post_error'  => 'deleted_post',
+			);
+			if ( 'delete_vetoed' === $action || 'delete_post_vetoed' === $action ) {
+				add_filter( 'delete_vetoed' === $action ? 'woocommerce_pre_delete_order_refund' : 'pre_delete_post', '__return_false' );
 				add_filter( 'woocommerce_calculated_order_cogs_value', '__return_zero' );
-			} elseif ( 'delete_hook_error' === $action || 'delete_store_error' === $action ) {
+			} elseif ( isset( $error_hooks[ $action ] ) ) {
 				add_action(
-					'delete_hook_error' === $action ? 'woocommerce_refund_deleted' : 'woocommerce_delete_order_refund',
+					$error_hooks[ $action ],
 					static function () {
 						throw new Exception( 'Refund callback failed.' );
 					}
@@ -178,7 +202,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$_POST['security']  = wp_create_nonce( 'order-item' );
 			$_POST['refund_id'] = $refund->get_id();
 			$response           = $this->do_ajax( 'woocommerce_delete_refund' );
-			if ( 'delete_hook_error' === $action || 'delete_store_error' === $action ) {
+			if ( isset( $error_hooks[ $action ] ) ) {
 				$this->assertFalse( $response['success'] ?? null );
 			}
 		}
@@ -211,7 +235,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		add_filter(
 			'woocommerce_calculated_order_item_cogs_value',
 			static function ( $value, $item ) {
-				return $item->get_quantity() > 0 ? $value + 10 : $value;
+				return $item->get_quantity() > 0 ? $value + 1 : $value;
 			},
 			10,
 			2
@@ -220,14 +244,15 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order   = new WC_Order();
 		$order->set_status( OrderStatus::COMPLETED );
 		$order->save();
-		$item_id = $order->add_product( $product, 5 );
+		$item_id = $order->add_product( $product, 6 );
 		$order->calculate_totals();
+		$this->refund_units( $order, $item_id );
 		$this->refund_units( $order, $item_id );
 		$refund             = $this->refund_units( $order, $item_id );
 		$_POST['security']  = wp_create_nonce( 'order-item' );
 		$_POST['refund_id'] = $refund->get_id();
 		$this->do_ajax( 'woocommerce_delete_refund' );
-		$this->assertSame( 42.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( 33.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
@@ -292,6 +317,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_order_item", "null"]
 	 *           ["add_order_item", "coupon"]
 	 *           ["add_order_item", "coupon_throw"]
+	 *           ["add_order_item", "coupon_order_throw"]
+	 *           ["add_order_item", "type_error"]
 	 *
 	 * @param string $action Order editor action.
 	 * @param string $error  Failure during save or calculation.
@@ -318,7 +345,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				),
 			);
 		}
-		if ( 'coupon' === $error || 'coupon_throw' === $error ) {
+		$with_coupon = 0 === strpos( $error, 'coupon' );
+		if ( $with_coupon ) {
 			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
 			$order->apply_coupon( 'discount' );
 		}
@@ -328,7 +356,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				'qty' => 2,
 			);
 		}
-		$hook    = 'save' === $error ? 'woocommerce_before_order_object_save' : 'woocommerce_calculated_order_item_cogs_value';
+		$hook = 'save' === $error ? 'woocommerce_before_order_object_save' : 'woocommerce_calculated_order_item_cogs_value';
+		if ( 'coupon_order_throw' === $error ) {
+			$hook = 'woocommerce_calculated_order_cogs_value';
+		}
 		$failure = static function ( $value, $item ) use ( $error ) {
 			if ( 'null' === $error && 2 === $item->get_quantity() ) {
 				return $value;
@@ -336,13 +367,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			if ( 'null' === $error || 'coupon' === $error ) {
 				return null;
 			}
+			if ( 'type_error' === $error ) {
+				throw new TypeError( 'Cannot save cost.' );
+			}
 			throw new Exception( 'Cannot save cost.' );
 		};
 		add_action( $hook, $failure, 10, 2 );
 		$response = $this->do_ajax( 'woocommerce_' . $action );
 		remove_action( $hook, $failure );
 		$this->assertFalse( $response['success'] ?? null );
-		if ( 'coupon' === $error || 'coupon_throw' === $error ) {
+		if ( $with_coupon ) {
 			$this->assertEquals( 50, ( new WC_Order( $order->get_id() ) )->get_total() );
 		}
 		if ( 'null' === $error ) {
