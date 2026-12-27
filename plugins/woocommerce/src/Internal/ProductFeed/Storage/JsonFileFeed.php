@@ -236,8 +236,14 @@ class JsonFileFeed implements ResumableFeedInterface {
 		// OS and only then releases the lock. Unlocking first would open a window in which another process
 		// could acquire the lock and start writing while this process's buffered bytes are still pending,
 		// interleaving output — the exact corruption the lock prevents.
-		fclose( $handle );
-		$this->file_handle    = null;
+		// Before PHP 8.6 fclose() returns true even if that flush fails, so flush first to find out.
+		$flushed           = fflush( $handle );
+		$closed            = fclose( $handle );
+		$this->file_handle = null;
+		if ( ! $flushed || ! $closed ) {
+			throw $this->get_write_exception();
+		}
+
 		$this->file_completed = true;
 	}
 
@@ -345,7 +351,16 @@ class JsonFileFeed implements ResumableFeedInterface {
 
 		fclose( $handle );
 		$this->file_handle = null;
-		throw new Exception(
+		throw $this->get_write_exception();
+	}
+
+	/**
+	 * Builds the exception for a feed file that could not be fully written.
+	 *
+	 * @return Exception
+	 */
+	private function get_write_exception(): Exception {
+		return new Exception(
 			esc_html(
 				sprintf(
 					/* translators: %s: file path */

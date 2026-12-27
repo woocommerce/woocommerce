@@ -590,4 +590,67 @@ class JsonFileFeedTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 0, $feed->get_entry_count(), 'An entry that was not written must not be counted.' );
 		$this->assertNull( $feed->get_file_path(), 'A feed with a failed write must not be served as completed.' );
 	}
+
+	/**
+	 * @testdox A failed flush when closing the file throws and leaves the feed incomplete.
+	 */
+	public function test_failed_final_flush_throws_and_does_not_complete_the_feed(): void {
+		// Accepts every write, but fails to flush, as a stream wrapper for remote storage can.
+		$wrapper = new class() {
+			/**
+			 * The stream context, set by PHP.
+			 *
+			 * @var resource|null
+			 */
+			public $context;
+
+			/**
+			 * Opens the stream.
+			 *
+			 * @return bool
+			 */
+			public function stream_open(): bool {
+				return true;
+			}
+
+			/**
+			 * Accepts all the data.
+			 *
+			 * @param string $data The data to write.
+			 * @return int
+			 */
+			public function stream_write( string $data ): int {
+				return strlen( $data );
+			}
+
+			/**
+			 * Fails to flush.
+			 *
+			 * @return bool
+			 */
+			public function stream_flush(): bool {
+				return false;
+			}
+		};
+		stream_wrapper_register( 'wcfailedflush', get_class( $wrapper ) );
+
+		$feed    = new JsonFileFeed( 'test-feed' );
+		$message = '';
+		try {
+			$feed->start();
+			$file_handle = new \ReflectionProperty( $feed, 'file_handle' );
+			$file_handle->setAccessible( true );
+			fclose( $file_handle->getValue( $feed ) );
+			$file_handle->setValue( $feed, fopen( 'wcfailedflush://feed', 'w' ) );
+
+			$feed->end();
+		} catch ( \Exception $e ) {
+			$message = $e->getMessage();
+		} finally {
+			stream_wrapper_unregister( 'wcfailedflush' );
+		}
+
+		$this->assertStringContainsString( 'Unable to write to feed file', $message, 'A failed flush must be reported to the caller.' );
+		$this->assertNull( $feed->get_file_path(), 'A feed with a failed flush must not be served as completed.' );
+	}
 }
