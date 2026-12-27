@@ -28,7 +28,7 @@ class RoutesController {
 	/**
 	 * Namespace for the API.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	private static $api_namespace = 'wc/store';
 
@@ -173,8 +173,8 @@ class RoutesController {
 	/**
 	 * Register defined list of routes with WordPress.
 	 *
-	 * @param string $version API Version being registered..
-	 * @param string $namespace Overrides the default route namespace.
+	 * @param string           $version API Version being registered..
+	 * @param non-falsy-string $namespace Overrides the default route namespace.
 	 */
 	protected function register_routes( $version = 'v1', $namespace = 'wc/store/v1' ) {
 		if ( ! isset( $this->routes[ $version ] ) ) {
@@ -185,9 +185,14 @@ class RoutesController {
 			$route_instance = $this->get( $route, $version );
 			$route_instance->set_namespace( $namespace );
 
+			$path = $route_instance->get_path();
+			if ( ! $path ) {
+				continue;
+			}
+
 			register_rest_route(
-				$route_instance->get_namespace(),
-				$route_instance->get_path(),
+				$namespace,
+				$path,
 				$route_instance->get_args()
 			);
 		}

@@ -27,7 +27,7 @@ class WC_REST_Coupons_V1_Controller extends WC_REST_Posts_Controller {
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v1';
 

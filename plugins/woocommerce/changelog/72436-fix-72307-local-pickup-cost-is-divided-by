@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix shipping method costs in shipping zones being saved as much smaller amounts in stores using a period as the thousands separator.

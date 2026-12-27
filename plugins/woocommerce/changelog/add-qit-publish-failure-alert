@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Alert Slack when CI fails to publish the QIT test packages; no production change.
+

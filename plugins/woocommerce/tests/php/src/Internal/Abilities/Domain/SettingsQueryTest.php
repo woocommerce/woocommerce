@@ -567,7 +567,7 @@ class SettingsQueryTest extends \WC_Unit_Test_Case {
 	public function test_unknown_group(): void {
 		$result = wp_get_ability( 'woocommerce/settings-query' )->execute( array( 'group' => 'missing' ) );
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_group_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_group_not_found', $result->get_error_code() );
 	}
 
 	/**

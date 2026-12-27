@@ -10,6 +10,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\SubscriptionsEngine\Core\Entity;
 
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\ArgumentValidator;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\Coercion;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\InvalidInputException;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\ValidationErrorCode;
@@ -24,6 +25,11 @@ defined( 'ABSPATH' ) || exit;
  * for the unchecked view of a refused write.
  */
 final class Plan {
+
+	/**
+	 * Most characters allowed in a name: the width of its column.
+	 */
+	public const NAME_MAX_LENGTH = 255;
 
 	/**
 	 * Plan id, or null before it is persisted.
@@ -107,7 +113,8 @@ final class Plan {
 	}
 
 	/**
-	 * Build a new, unsaved plan. `extension_slug` and a non-empty `name` are required.
+	 * Build a new, unsaved plan. `extension_slug` and a non-empty `name` of at most
+	 * {@see self::NAME_MAX_LENGTH} characters are required.
 	 * Every invalid attribute is reported in one exception.
 	 *
 	 * @param array<string, mixed> $args Keys `name`, `status` (default {@see PlanStatus::ACTIVE}), `extension_slug`, `billing_policy`, `pricing_policy`, `delivery_policy`.
@@ -191,8 +198,8 @@ final class Plan {
 	/**
 	 * Set the display name.
 	 *
-	 * @param string $name Display name; must not be empty.
-	 * @throws InvalidInputException If the name is empty.
+	 * @param string $name Display name; must not be empty or longer than {@see self::NAME_MAX_LENGTH} characters.
+	 * @throws InvalidInputException If the name is empty or too long.
 	 */
 	public function set_name( string $name ): void {
 		$error = self::get_name_error( $name );
@@ -359,13 +366,19 @@ final class Plan {
 	}
 
 	/**
-	 * The error for an empty or whitespace-only name, or null.
+	 * The error for a name that is empty, whitespace-only or too long, or null.
 	 *
 	 * @param string $name Name to check.
 	 */
 	private static function get_name_error( string $name ): ?InvalidInputException {
 		if ( '' === trim( $name ) ) {
 			return new InvalidInputException( ValidationErrorCode::REQUIRED, 'name', 'Plan: name is required and must be a non-empty string.' );
+		}
+
+		try {
+			ArgumentValidator::validate_bounded_string( 'name', $name, self::NAME_MAX_LENGTH );
+		} catch ( InvalidInputException $e ) {
+			return $e;
 		}
 
 		return null;

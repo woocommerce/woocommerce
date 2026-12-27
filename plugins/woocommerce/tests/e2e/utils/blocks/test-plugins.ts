@@ -22,6 +22,7 @@ export const COOKIE_GATED_TEST_PLUGINS = [
 	'extension-cart-update',
 	'item-data-display',
 	'locale-hide-country',
+	'option-override',
 	'order-confirmation-filters',
 	'product-collection-compatibility-layer',
 	'quantity-constraints',
@@ -38,6 +39,25 @@ export async function enableTestPlugin(
 		{
 			name: `woocommerce-blocks-test-${ plugin }`,
 			value: '1',
+			url: BASE_URL,
+		},
+	] );
+}
+
+/**
+ * Overrides store options only for requests from this browser context, so a spec
+ * can run in `blocks-parallel` instead of writing options that other workers read.
+ * Each call replaces the overrides of the previous call. `option-override.php` has
+ * the list of allowed options. `requestUtils` and WP-CLI still get the stored values.
+ */
+export async function overrideOptions(
+	context: BrowserContext,
+	options: Record< string, unknown >
+) {
+	await context.addCookies( [
+		{
+			name: 'woocommerce-blocks-test-option-override',
+			value: encodeURIComponent( JSON.stringify( options ) ),
 			url: BASE_URL,
 		},
 	] );

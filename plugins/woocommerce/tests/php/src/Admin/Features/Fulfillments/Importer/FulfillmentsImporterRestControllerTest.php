@@ -85,6 +85,14 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 	);
 
 	/**
+	 * User option the controller remembers a completed import's mapping in.
+	 *
+	 * Pinned here on purpose: renaming the controller's private constant would silently
+	 * lose every merchant's stored mapping, and this is what catches that.
+	 */
+	private const MAPPING_OPTION = 'woocommerce_fulfillments_import_mapping';
+
+	/**
 	 * Bootstrap the fulfillments feature and create an admin user.
 	 */
 	public static function setUpBeforeClass(): void {
@@ -462,15 +470,17 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 	/**
 	 * Stage a CSV with one row per new order and open a session over it.
 	 *
-	 * @param int  $rows            Number of orders and data rows.
-	 * @param bool $with_attachment Whether the staged file gets an attachment post.
-	 * @param bool $notify          Value of notify_customer stored by the prepare step.
-	 * @param bool $update          Value of update_existing stored by the prepare step.
+	 * @param int        $rows            Number of orders and data rows.
+	 * @param bool       $with_attachment Whether the staged file gets an attachment post.
+	 * @param bool       $notify          Value of notify_customer stored by the prepare step.
+	 * @param bool       $update          Value of update_existing stored by the prepare step.
+	 * @param array|null $headers         Header cells of the staged file; the canonical names when null.
 	 * @return array{0: ImportSession, 1: array<int, int>} The session and the order IDs in file order.
 	 */
-	private function make_run_session( int $rows, bool $with_attachment = false, bool $notify = false, bool $update = true ): array {
+	private function make_run_session( int $rows, bool $with_attachment = false, bool $notify = false, bool $update = true, ?array $headers = null ): array {
+		$headers   = $headers ?? array( 'order_number', 'tracking_number', 'shipment_provider' );
 		$order_ids = array();
-		$csv       = "order_number,tracking_number,shipment_provider\n";
+		$csv       = implode( ',', $headers ) . "\n";
 		for ( $i = 1; $i <= $rows; $i++ ) {
 			$order_ids[] = $this->make_order();
 			$csv        .= end( $order_ids ) . ",RUN-{$i},ups\n";
@@ -480,7 +490,7 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 			get_current_user_id(),
 			$file,
 			',',
-			array( 'order_number', 'tracking_number', 'shipment_provider' ),
+			$headers,
 			$rows,
 			$notify,
 			$update,
@@ -2509,5 +2519,262 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 
 		$this->assertTrue( $last['done'] );
 		$this->assertSame( array(), $this->tracked, 'No event is recorded while tracking is off' );
+	}
+
+	/**
+	 * Headers of the unaliased file the mapping-memory tests stage.
+	 */
+	private const MEMORY_HEADERS = array( 'A', 'B', 'C' );
+
+	/**
+	 * Stage a CSV whose headers match no alias, so nothing is detected and a remembered
+	 * mapping is the only thing that can fill the response.
+	 *
+	 * @param string $headers Header line of the file.
+	 * @return string Staged file path.
+	 */
+	private function make_undetectable_file( string $headers = 'A,B,C' ): string {
+		return $this->make_staged_file( $headers . "\n1,CAP-1,ups\n" );
+	}
+
+	/**
+	 * Run handle_prepare over a staged unaliased file, with a mapping already remembered.
+	 *
+	 * @param mixed  $stored  Value to store in the mapping option, or null to store nothing.
+	 * @param string $headers Header line of the file to upload.
+	 * @return mixed Handler result.
+	 */
+	private function prepare_with_remembered( $stored, string $headers = 'A,B,C' ) {
+		if ( null !== $stored ) {
+			update_user_option( get_current_user_id(), self::MAPPING_OPTION, $stored );
+		}
+
+		return $this->prepare_with_staged_file( $this->make_undetectable_file( $headers ) );
+	}
+
+	/**
+	 * A remembered entry for the unaliased file.
+	 *
+	 * @param array<int, string>|null $headers Headers the mapping was made against.
+	 * @return array{headers: array<int, string>, mapping: array<int, string>}
+	 */
+	private function remembered_entry( ?array $headers = null ): array {
+		return array(
+			'headers' => $headers ?? self::MEMORY_HEADERS,
+			'mapping' => self::RUN_MAPPING,
+		);
+	}
+
+	/**
+	 * Read what is remembered for the current user.
+	 *
+	 * @return mixed
+	 */
+	private function remembered_option() {
+		return get_user_option( self::MAPPING_OPTION, get_current_user_id() );
+	}
+
+	/**
+	 * @testdox handle_run remembers the headers and mapping once the import completes.
+	 */
+	public function test_run_remembers_the_mapping_of_a_completed_import(): void {
+		list( $session, ) = $this->make_run_session( 1 );
+
+		$result = $this->run_chunk( $session->token(), 0 );
+
+		$this->assertTrue( $result['done'], 'The single chunk completes the import' );
+		$this->assertSame(
+			array(
+				'headers' => array( 'order_number', 'tracking_number', 'shipment_provider' ),
+				'mapping' => self::RUN_MAPPING,
+			),
+			$this->remembered_option()
+		);
+	}
+
+	/**
+	 * @testdox handle_run remembers a header exactly, including a backslash WordPress would strip.
+	 */
+	public function test_run_remembers_headers_with_a_backslash(): void {
+		$headers          = array( 'Order\\ID', 'Tracking', 'Carrier' );
+		list( $session, ) = $this->make_run_session( 1, false, false, true, $headers );
+
+		$this->run_chunk( $session->token(), 0 );
+
+		$remembered = $this->remembered_option();
+		$this->assertSame( $headers, $remembered['headers'], 'The stored headers still match the file' );
+	}
+
+	/**
+	 * Build a one-row run session from the given data row, so a test can decide what
+	 * the row does.
+	 *
+	 * @param string $row Data row of the file, without its newline.
+	 * @return ImportSession
+	 */
+	private function make_run_session_for_row( string $row ): ImportSession {
+		$headers = array( 'order_number', 'tracking_number', 'shipment_provider' );
+		$session = ImportSession::create(
+			get_current_user_id(),
+			$this->make_staged_file( implode( ',', $headers ) . "\n{$row}\n" ),
+			',',
+			$headers,
+			1,
+			false,
+			true,
+			0
+		);
+		$this->assertTrue( $session->persisted() );
+		return $session;
+	}
+
+	/**
+	 * @testdox handle_run does not remember the mapping when the import wrote nothing.
+	 */
+	public function test_run_does_not_remember_the_mapping_when_every_row_failed(): void {
+		$session = $this->make_run_session_for_row( 'no-such-order,RUN-1,ups' );
+
+		$result = $this->run_chunk( $session->token(), 0 );
+
+		$this->assertTrue( $result['done'], 'The import still finishes' );
+		$this->assertSame( 1, $result['counts'][ FulfillmentsCsvImporter::STATUS_FAILED ] );
+		$this->assertFalse( $this->remembered_option(), 'A mapping that read nothing is not worth offering again' );
+	}
+
+	/**
+	 * @testdox handle_run remembers the mapping when every row was skipped.
+	 */
+	public function test_run_remembers_the_mapping_when_every_row_was_skipped(): void {
+		list( $session, $order_ids ) = $this->make_run_session( 1 );
+		$this->run_chunk( $session->token(), 0 );
+		delete_user_option( get_current_user_id(), self::MAPPING_OPTION );
+		$again = $this->make_run_session_for_row( "{$order_ids[0]},RUN-1,ups" );
+
+		$result = $this->run_chunk( $again->token(), 0 );
+
+		$this->assertSame( 1, $result['counts'][ FulfillmentsCsvImporter::STATUS_SKIPPED ], 'The repeated row changes nothing' );
+		$remembered = $this->remembered_option();
+		$this->assertIsArray( $remembered, 'A skipped row still shows the mapping read the file' );
+		$this->assertSame( array( 'order_number', 'tracking_number', 'shipment_provider' ), $remembered['headers'] ?? null );
+		$this->assertSame( self::RUN_MAPPING, $remembered['mapping'] ?? null );
+	}
+
+	/**
+	 * @testdox handle_run does not remember the mapping of an import that has not finished.
+	 */
+	public function test_run_does_not_remember_the_mapping_of_an_unfinished_import(): void {
+		list( $session, ) = $this->make_run_session( 2 );
+
+		$first = $this->run_chunk( $session->token(), 0, 1 );
+
+		$this->assertFalse( $first['done'], 'The first of two chunks leaves the import running' );
+		$this->assertFalse( $this->remembered_option(), 'Freezing the mapping is not what remembers it' );
+	}
+
+	/**
+	 * Remembered values and uploaded header lines, with the mapping each should produce.
+	 *
+	 * @return array<string, array{0: mixed, 1: string, 2: bool}>
+	 */
+	public function provide_remembered_entries(): array {
+		return array(
+			'headers match'                 => array( 'entry', 'A,B,C', true ),
+			'nothing remembered'            => array( null, 'A,B,C', false ),
+			'a column was added'            => array( 'entry', 'A,B,C,D', false ),
+			'the columns were reordered'    => array( 'entry-reordered', 'A,B,C', false ),
+			'remembered value is a string'  => array( 'garbage', 'A,B,C', false ),
+			'remembered mapping is missing' => array( 'entry-no-mapping', 'A,B,C', false ),
+		);
+	}
+
+	/**
+	 * @testdox handle_prepare offers the last import's mapping only when the headers match.
+	 *
+	 * @dataProvider provide_remembered_entries
+	 *
+	 * @param mixed  $stored   Which remembered value to store: an entry name, 'garbage', or null.
+	 * @param string $headers  Header line of the uploaded file.
+	 * @param bool   $reused   Whether the remembered mapping should come back.
+	 */
+	public function test_prepare_offers_the_remembered_mapping_only_on_matching_headers( $stored, string $headers, bool $reused ): void {
+		$values = array(
+			'entry'            => $this->remembered_entry(),
+			'entry-reordered'  => $this->remembered_entry( array( 'B', 'A', 'C' ) ),
+			'entry-no-mapping' => array( 'headers' => self::MEMORY_HEADERS ),
+			'garbage'          => 'garbage',
+		);
+
+		$result = $this->prepare_with_remembered( null === $stored ? null : $values[ $stored ], $headers );
+
+		$this->assertSame(
+			$reused ? self::RUN_MAPPING : array(),
+			(array) $result['detected_mapping']
+		);
+	}
+
+	/**
+	 * @testdox handle_prepare tells woocommerce_fulfillments_csv_import_mapped_columns where the mapping came from.
+	 *
+	 * @dataProvider provide_mapping_sources
+	 *
+	 * @param bool $remember         Whether a matching entry is stored first.
+	 * @param bool $from_last_import Value the callback should receive for the third argument.
+	 */
+	public function test_prepare_tells_the_filter_where_the_mapping_came_from( bool $remember, bool $from_last_import ): void {
+		$seen = array();
+		add_filter(
+			'woocommerce_fulfillments_csv_import_mapped_columns',
+			function ( $mapping, $headers, $came_from_last_import ) use ( &$seen ) {
+				$seen[] = array( $mapping, $headers, $came_from_last_import );
+				return $mapping;
+			},
+			10,
+			3
+		);
+
+		$this->prepare_with_remembered( $remember ? $this->remembered_entry() : null );
+
+		$this->assertCount( 1, $seen, 'The filter runs once per prepare' );
+		$this->assertSame( $from_last_import ? self::RUN_MAPPING : array(), $seen[0][0], 'The callback receives the offered mapping' );
+		$this->assertSame( self::MEMORY_HEADERS, $seen[0][1], 'The callback receives the file headers' );
+		$this->assertSame( $from_last_import, $seen[0][2], 'The callback is told where the mapping came from' );
+	}
+
+	/**
+	 * Whether a mapping is remembered, with what the filter should be told about it.
+	 *
+	 * @return array<string, array{0: bool, 1: bool}>
+	 */
+	public function provide_mapping_sources(): array {
+		return array(
+			'detected'   => array( false, false ),
+			'remembered' => array( true, true ),
+		);
+	}
+
+	/**
+	 * @testdox handle_prepare keeps only the entries of a filtered mapping the mapping screen can show.
+	 */
+	public function test_prepare_drops_unusable_entries_from_a_filter_callback(): void {
+		add_filter(
+			'woocommerce_fulfillments_csv_import_mapped_columns',
+			function () {
+				return array(
+					0     => new \stdClass(),
+					1     => FulfillmentsCsvImporter::COL_TRACKING_NUMBER,
+					2     => 'not_a_column',
+					9     => FulfillmentsCsvImporter::COL_PROVIDER,
+					'two' => FulfillmentsCsvImporter::COL_ORDER_NUMBER,
+				);
+			}
+		);
+
+		$result = $this->prepare_with_remembered( null );
+
+		$this->assertSame(
+			array( 1 => FulfillmentsCsvImporter::COL_TRACKING_NUMBER ),
+			(array) $result['detected_mapping'],
+			'An object, an unknown column, a column the three-column file does not have and a non-numeric index are all dropped'
+		);
 	}
 }

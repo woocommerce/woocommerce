@@ -32,6 +32,7 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 		'woocommerce/product-attribute-delete'    => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/product-delete'              => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/product-term-delete'         => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/shipping-zone-delete'        => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/shipping-zone-method-delete' => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/tax-rate-delete'             => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/order-send-email'            => 'Sends an email and returns no object data.',
@@ -637,6 +638,27 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 				),
 			),
 			'hook'     => 'woocommerce_after_shipping_zone_object_save',
+			'write'    => static function ( \WC_Shipping_Zone $zone ): void {
+				$stored = new \WC_Shipping_Zone( $zone->get_id() );
+				$stored->set_zone_name( 'Stored' );
+				$stored->save();
+			},
+			'path'     => array( 'zone', 'name' ),
+			'expected' => 'Stored',
+		);
+	}
+
+	/**
+	 * Arrange shipping-zone-update.
+	 *
+	 * @return array
+	 */
+	private function arrange_shipping_zone_update(): array {
+		return array(
+			'input'    => array(
+				'id'   => $this->create_zone()->get_id(),
+				'name' => 'Input',
+			),
 			'write'    => static function ( \WC_Shipping_Zone $zone ): void {
 				$stored = new \WC_Shipping_Zone( $zone->get_id() );
 				$stored->set_zone_name( 'Stored' );

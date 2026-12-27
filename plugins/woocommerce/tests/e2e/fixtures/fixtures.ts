@@ -138,6 +138,8 @@ export const locks = {
 	// The `product-search-results` template. Tests that save it share the lock
 	// with the tests that open it in the Site Editor.
 	SEARCH_RESULTS_TEMPLATE: 'search-results-template',
+	// The shipping zones. Some tests add a zone, and others need a site without it.
+	SHIPPING_ZONES: 'shipping-zones',
 	// The Back in Stock feature flag and `woocommerce_customer_stock_notifications_*`.
 	// Concurrent writes of the same value make `e2e-options/update` return 400.
 	STOCK_NOTIFICATIONS: 'stock-notifications',
