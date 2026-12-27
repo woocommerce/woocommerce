@@ -1065,6 +1065,27 @@ class WC_Structured_Data_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A variation on sale is used even when its regular and sale price are the same after tax and rounding.
+	 */
+	public function test_variable_product_aggregate_offer_with_sale_price_rounded_to_regular_price(): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_tax_display_shop', 'excl' );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'yes' );
+		WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate'      => '20.0000',
+				'tax_rate_name' => 'VAT',
+			)
+		);
+
+		$offer = $this->get_variable_product_offer( array( array( '100.06', '100.05' ), array( '200', '120' ) ) );
+
+		$this->assertSame( 'https://schema.org/SalePrice', $offer['priceSpecification'][0]['priceType'] );
+		$this->assertSame( '83.38', $offer['priceSpecification'][0]['price'] );
+	}
+
+	/**
 	 * @testdox Grouped product offer ignores child sale prices whose sale has not started.
 	 */
 	public function test_grouped_product_offer_ignores_scheduled_child_sale_price(): void {
