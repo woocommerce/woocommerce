@@ -2812,17 +2812,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Update tax lines for the order based on the line item taxes themselves.
+	 * Sum entered taxes by rate without changing tax rows selected in the editor.
 	 *
-	 * @return void
+	 * @return array{array<array-key, float>, array<array-key, float>} Cart and shipping taxes, keyed by rate ID.
 	 */
-	public function update_taxes() {
+	private function get_entered_taxes_by_rate(): array {
 		$cart_taxes     = array();
 		$shipping_taxes = array();
-		$existing_taxes = $this->get_taxes();
-		$saved_rate_ids = array();
 
-		foreach ( $this->get_items( array( 'line_item', 'fee' ) ) as $item_id => $item ) {
+		foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $item_id => $item ) {
 			$taxes = $item->get_taxes();
 			foreach ( $taxes['total'] as $tax_rate_id => $tax ) {
 				$tax_amount = (float) $this->round_line_tax( $tax, false );
@@ -2843,6 +2841,20 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$shipping_taxes[ $tax_rate_id ] = isset( $shipping_taxes[ $tax_rate_id ] ) ? (float) $shipping_taxes[ $tax_rate_id ] + $tax_amount : $tax_amount;
 			}
 		}
+
+		return array( $cart_taxes, $shipping_taxes );
+	}
+
+	/**
+	 * Update tax lines for the order based on the line item taxes themselves.
+	 *
+	 * @return void
+	 */
+	public function update_taxes() {
+		$existing_taxes = $this->get_taxes();
+		$saved_rate_ids = array();
+
+		list( $cart_taxes, $shipping_taxes ) = $this->get_entered_taxes_by_rate();
 
 		$tax_rate_objects = wc_get_container()->get( TaxRateDataStore::class )->get_rate_objects_for_ids( array_keys( $cart_taxes + $shipping_taxes ) );
 
@@ -2947,19 +2959,22 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @since 11.5.0
 	 * @internal
 	 * @param array $original_cost_inputs Product details before the edit.
-	 * @param bool  $products_added       Whether to update totals after a successful product addition.
+	 * @param bool  $products_added       Whether products were persisted during the edit.
+	 * @param bool  $reapply_coupons      Whether to redistribute existing discounts.
 	 * @return bool Whether the recalculated cost was saved.
 	 */
-	public function recalculate_costs_after_item_edit( array $original_cost_inputs, bool $products_added = false ): bool {
+	public function recalculate_costs_after_item_edit( array $original_cost_inputs, bool $products_added = false, bool $reapply_coupons = false ): bool {
 		$previous                   = $this->original_cost_inputs;
 		$this->original_cost_inputs = $original_cost_inputs;
 		try {
-			if ( $products_added && $this->get_items( OrderItemType::COUPON ) ) {
+			if ( $reapply_coupons ) {
 				// Reapplying coupons already calculates and saves totals.
 				$this->recalculate_coupons();
 			} elseif ( $products_added ) {
 				// Order cost filters can depend on the new total, including taxes entered on the lines.
-				$this->update_taxes();
+				list( $cart_taxes, $shipping_taxes ) = $this->get_entered_taxes_by_rate();
+				$this->set_shipping_tax( wc_format_decimal( array_sum( $shipping_taxes ) ) );
+				$this->set_cart_tax( wc_format_decimal( array_sum( $cart_taxes ) ) );
 				$this->calculate_totals( false );
 			} else {
 				$this->rebuild_costs_from_items();
@@ -3719,32 +3734,40 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					$value += $item->get_cogs_value();
 					continue;
 				}
-				if ( null !== $this->original_cost_inputs && $item instanceof WC_Order_Item_Product ) {
-					// Finish the other lines and monetary totals even when a product has no cost.
-					try {
-						$calculated = $item->calculate_cogs_value();
-					} catch ( Throwable $e ) {
-						wc_get_logger()->error( 'Could not calculate the cost of an order item.', array( 'exception' => $e ) );
-						$this->original_cost_inputs['failed'] = true;
-
-						$value += $item->get_cogs_value();
-						continue;
-					}
-					// Deleted products and productless service lines keep their recorded cost.
-					if ( ! $calculated && $item->get_product() ) {
-						$previous = $this->original_cost_inputs['items'][ $item->get_id() ] ?? null;
-						if ( ! $item->get_cogs_value( 'edit' ) || ( $previous && OrderItemCostInputs::capture( $item, array() ) !== $previous['inputs'] ) ) {
-							$this->original_cost_inputs['failed'] = true;
-						}
-					}
-				} else {
-					$item->calculate_cogs_value();
-				}
+				$this->calculate_order_item_cost( $item );
 				$value += $item->get_cogs_value();
 			}
 		}
 
 		return $value;
+	}
+
+	/**
+	 * A failed editor calculation keeps the recorded line cost so the remaining lines can still be saved.
+	 *
+	 * @since 11.5.0
+	 * @param WC_Order_Item $item Sale or refund item.
+	 */
+	protected function calculate_order_item_cost( WC_Order_Item $item ): void {
+		if ( null === $this->original_cost_inputs ) {
+			$item->calculate_cogs_value();
+			return;
+		}
+
+		try {
+			// Deleted products and productless service lines keep their recorded cost.
+			if ( $item->calculate_cogs_value() || ! $item instanceof WC_Order_Item_Product || ! $item->get_product() ) {
+				return;
+			}
+
+			$previous = $this->original_cost_inputs['items'][ $item->get_id() ] ?? null;
+			if ( ! $item->get_cogs_value( 'edit' ) || ( $previous && OrderItemCostInputs::capture( $item, array() ) !== $previous['inputs'] ) ) {
+				$this->original_cost_inputs['failed'] = true;
+			}
+		} catch ( Throwable $e ) {
+			wc_get_logger()->error( 'Could not calculate the cost of an order item.', array( 'exception' => $e ) );
+			$this->original_cost_inputs['failed'] = true;
+		}
 	}
 
 	/**

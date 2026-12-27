@@ -584,6 +584,39 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The full order form reports a failed save after a cost calculation.
+	 */
+	public function test_completed_order_cost_save_error(): void {
+		$this->enable_cogs_feature();
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		add_action(
+			'woocommerce_before_order_object_save',
+			static function ( $current ) {
+				if ( 24.0 === $current->get_cogs_total_value() ) {
+					throw new Exception( 'Cannot save totals.' );
+				}
+			}
+		);
+		$errors = WC_Admin_Meta_Boxes::$meta_box_errors;
+		try {
+			wc_save_order_items(
+				$order->get_id(),
+				array(
+					'order_status'   => OrderInternalStatus::COMPLETED,
+					'order_item_id'  => array( $item_id ),
+					'order_item_qty' => array( $item_id => '3' ),
+				)
+			);
+			$this->assertCount( count( $errors ) + 1, WC_Admin_Meta_Boxes::$meta_box_errors );
+		} finally {
+			WC_Admin_Meta_Boxes::$meta_box_errors = $errors;
+		}
+	}
+
+	/**
 	 * @testdox A deleted product keeps its cost and a callback failure is reported when another line reprices.
 	 *
 	 * @testWith [true]
@@ -604,10 +637,24 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		if ( $deleted ) {
 			$product->delete( true );
 		} else {
+			wc_create_refund(
+				array(
+					'order_id'   => $order->get_id(),
+					'amount'     => 10,
+					'line_items' => array(
+						$item_id => array(
+							'qty'          => 1,
+							'refund_total' => 10,
+						),
+					),
+				)
+			);
+			$other->set_cogs_value( 12 );
+			$other->save();
 			add_filter(
 				'woocommerce_calculated_order_item_cogs_value',
-				static function ( $cost, $item ) use ( $item_id ) {
-					if ( $item_id === $item->get_id() ) {
+				static function ( $cost, $item ) use ( $product ) {
+					if ( $product->get_id() === $item->get_product_id() ) {
 						throw new Exception( 'Missing cost.' );
 					}
 					return $cost;
@@ -626,9 +673,9 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		try {
 			wc_save_order_items( $order->get_id(), $fields );
 			$this->assertCount( count( $errors ) + ( $deleted ? 0 : 1 ), WC_Admin_Meta_Boxes::$meta_box_errors );
-			$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			$this->assertSame( $deleted ? 50.0 : 44.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 			wc_save_order_items( $order->get_id(), $fields );
-			$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			$this->assertSame( $deleted ? 50.0 : 44.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 		} finally {
 			WC_Admin_Meta_Boxes::$meta_box_errors = $errors;
 		}

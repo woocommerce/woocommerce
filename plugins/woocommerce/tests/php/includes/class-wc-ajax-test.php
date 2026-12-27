@@ -57,7 +57,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_bundle", 60]
 	 *           ["add_service", 53]
 	 *           ["add_recorded", 53]
-	 *           ["add_partial_batch", 50]
+	 *           ["add_partial_batch", 56]
 	 *           ["add_hook_error", 50]
 	 *           ["add_coupon_error", 50]
 	 *           ["delete_hook_error", 40]
@@ -68,6 +68,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["delete_replacement", 52]
 	 *           ["delete_refund", 40]
 	 *           ["delete_on_update", 40]
+	 *           ["delete_amount_only", 40]
 	 *           ["delete_one_refund", 40]
 	 *
 	 * @param string $action   Order editor action.
@@ -100,6 +101,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				),
 			);
 			if ( 'add_adjusted' === $action ) {
+				$empty_tax = new WC_Order_Item_Tax();
+				$empty_tax->set_rate_id( WC_Tax::_insert_tax_rate( array( 'tax_rate' => '5.0000' ) ) );
+				$order->add_item( $empty_tax );
+				$order->save();
 				$rate = WC_Tax::_insert_tax_rate( array( 'tax_rate' => '10.0000' ) );
 				add_action(
 					'woocommerce_ajax_add_order_item_meta',
@@ -115,6 +120,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					10,
 					2
 				);
+			}
+			if ( 'add_adjusted' === $action || 'add_partial_batch' === $action ) {
 				add_filter(
 					'woocommerce_calculated_order_cogs_value',
 					static function ( $value, $current ) {
@@ -204,15 +211,36 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 						return $item;
 					}
 				);
-			} elseif ( 'add_partial_batch' === $action ) {
+			}
+			if ( 'add_partial_batch' === $action ) {
 				$_POST['data'][] = array(
 					'id'  => PHP_INT_MAX,
 					'qty' => 1,
 				);
 			}
 			$this->do_ajax( 'woocommerce_add_order_item' );
+			if ( 'add_adjusted' === $action ) {
+				$this->assertArrayHasKey( $empty_tax->get_id(), ( new WC_Order( $order->get_id() ) )->get_taxes() );
+			}
 		} else {
-			$refund = $this->refund_units( $order, $item_id );
+			if ( 'delete_amount_only' === $action ) {
+				add_filter(
+					'woocommerce_calculated_order_cogs_value',
+					static function ( $value, $current ) {
+						return $current instanceof WC_Order ? $value - 8 * count( $current->get_refunds() ) : $value;
+					},
+					10,
+					2
+				);
+				$refund = wc_create_refund(
+					array(
+						'order_id' => $order->get_id(),
+						'amount'   => 10,
+					)
+				);
+			} else {
+				$refund = $this->refund_units( $order, $item_id );
+			}
 			if ( 'delete_one_refund' === $action ) {
 				$product->set_cogs_value( 10 );
 				$product->save();

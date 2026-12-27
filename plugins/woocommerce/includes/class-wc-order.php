@@ -2739,7 +2739,7 @@ class WC_Order extends WC_Abstract_Order {
 					continue;
 				}
 				if ( null === $this->preserved_cost_inputs ) {
-					$refund_item->calculate_cogs_value();
+					$this->calculate_order_item_cost( $refund_item );
 					$value -= abs( $refund_item->get_cogs_value() );
 				} else {
 					$value -= $recorded[ $refund_item->get_id() ] ?? OrderItemCostInputs::refund_cost( $refund_item, $items );

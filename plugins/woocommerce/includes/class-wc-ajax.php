@@ -1405,7 +1405,7 @@ class WC_AJAX {
 
 					if ( $keep_costs ) {
 						$adding_items = $has_coupons;
-						if ( ! $order->recalculate_costs_after_item_edit( $original_costs, true ) ) {
+						if ( ! $order->recalculate_costs_after_item_edit( $original_costs, true, $has_coupons ) ) {
 							throw new Exception( __( 'Products were added, but the order totals could not be saved. Reload the order and check the discounts and costs.', 'woocommerce' ) );
 						}
 					} else {
@@ -1463,7 +1463,7 @@ class WC_AJAX {
 	 * @throws Exception When the new cost could not be saved.
 	 */
 	private static function save_added_item_costs( WC_Order $order, array $original_costs ): void {
-		if ( ! $order->recalculate_costs_after_item_edit( $original_costs ) ) {
+		if ( ! $order->recalculate_costs_after_item_edit( $original_costs, true ) ) {
 			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Sent as JSON for a plain text alert.
 			throw new Exception( __( 'Products were added, but the order cost could not be saved. Reload the order before making more changes.', 'woocommerce' ) );
 		}
@@ -3183,7 +3183,7 @@ class WC_AJAX {
 
 				$order_id = $refund->get_parent_id();
 				$before   = null;
-				if ( $order_id && ! isset( $affected_orders[ $order_id ] ) && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) && $refund->get_items() ) {
+				if ( $order_id && ! isset( $affected_orders[ $order_id ] ) && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) && ( $refund->get_items() || has_filter( 'woocommerce_calculated_order_cogs_value' ) ) ) {
 					$order = wc_get_order( $order_id );
 					if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() ) {
 						$before = OrderItemCostInputs::capture_order( $order );

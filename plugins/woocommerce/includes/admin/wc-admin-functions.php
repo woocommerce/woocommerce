@@ -581,10 +581,10 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 	// The items meta box runs before the status change, so also check the stored status.
 	if ( null !== $original_cost_inputs && $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) ) {
 		$costs_calculated = $order->calculate_totals_for_editor( $original_cost_inputs, $preserve_cogs );
-		if ( ! $costs_calculated && ! $items_only ) {
-			wc_get_logger()->error( 'Could not calculate order costs.', array( 'order_id' => $order_id ) );
+		if ( ! $items_only && ( ! $costs_calculated || $order->get_last_save_error() ) ) {
+			wc_get_logger()->error( 'Could not save order costs.', array( 'order_id' => $order_id ) );
 			if ( class_exists( 'WC_Admin_Meta_Boxes' ) ) {
-				WC_Admin_Meta_Boxes::add_error( __( 'Some costs could not be calculated. Check the order costs before making more changes.', 'woocommerce' ) );
+				WC_Admin_Meta_Boxes::add_error( __( 'Some costs could not be saved. Check the order costs before making more changes.', 'woocommerce' ) );
 			}
 		}
 	} else {
