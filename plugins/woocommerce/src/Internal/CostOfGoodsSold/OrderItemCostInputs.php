@@ -27,7 +27,7 @@ final class OrderItemCostInputs {
 	public static function capture_order( WC_Abstract_Order $order ): array {
 		$refunds = $order instanceof WC_Order ? $order->get_refunds() : array();
 		return array(
-			'items'   => self::capture_items( $order ),
+			'items'   => self::capture_items( $order, $refunds ),
 			'refunds' => $refunds ? self::capture_refunds( $order, $refunds ) : array(),
 		);
 	}
@@ -36,11 +36,20 @@ final class OrderItemCostInputs {
 	 * Compare saved costs separately from the inputs so a hook can reprice a line itself.
 	 *
 	 * @since 11.5.0
-	 * @param WC_Abstract_Order $order Order being edited.
+	 * @param WC_Abstract_Order $order   Order being edited.
+	 * @param array|null        $refunds Refunds already loaded for this order.
 	 */
-	public static function capture_items( WC_Abstract_Order $order ): array {
+	public static function capture_items( WC_Abstract_Order $order, ?array $refunds = null ): array {
+		$lines = $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) );
+		if ( $order instanceof WC_Order ) {
+			foreach ( $refunds ?? $order->get_refunds() as $refund ) {
+				foreach ( $refund->get_items() as $line ) {
+					$lines[] = $line;
+				}
+			}
+		}
 		$items = array();
-		foreach ( $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) ) as $item ) {
+		foreach ( $lines as $item ) {
 			if ( ! $item->has_cogs() ) {
 				continue;
 			}
@@ -151,7 +160,7 @@ final class OrderItemCostInputs {
 	 */
 	public static function refund_cost( WC_Order_Item $item, array $lines ): float {
 		$line = $lines[ absint( $item->get_meta( '_refunded_item_id', true, 'edit' ) ) ] ?? null;
-		if ( ! $line || WC_Order_Item_Product::class !== get_class( $item ) || WC_Order_Item_Product::class !== get_class( $line )
+		if ( ! $line instanceof WC_Order_Item_Product || ! $item instanceof WC_Order_Item_Product
 			|| $line->get_quantity( 'edit' ) <= 0
 			|| $line->get_product_id( 'edit' ) !== $item->get_product_id( 'edit' )
 			|| $line->get_variation_id( 'edit' ) !== $item->get_variation_id( 'edit' ) ) {

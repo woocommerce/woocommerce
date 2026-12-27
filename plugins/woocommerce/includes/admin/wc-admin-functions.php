@@ -523,6 +523,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 				$reserved_meta_keys = OrderItemMetaUtil::get_reserved_keys( $item );
 
 				foreach ( $items['meta_key'][ $item_id ] as $meta_id => $meta_key ) {
+					$meta_key   = $items_only ? $meta_key : wp_unslash( $meta_key );
 					$meta_value = isset( $items['meta_value'][ $item_id ][ $meta_id ] ) ? wp_unslash( $items['meta_value'][ $item_id ][ $meta_id ] ) : '';
 
 					// Skip reserved keys, which cannot be added or edited as custom meta.
@@ -538,6 +539,9 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 						$preserve_cogs = false;
 						$item->add_meta_data( $meta_key, $meta_value, false );
 					} else {
+						if ( $preserve_cogs && ! isset( $cost_inputs['meta'][ $meta_id ] ) ) {
+							$preserve_cogs = false;
+						}
 						$item->update_meta_data( $meta_key, $meta_value, $meta_id );
 					}
 				}

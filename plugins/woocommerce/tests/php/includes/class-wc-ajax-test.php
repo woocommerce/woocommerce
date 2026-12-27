@@ -54,6 +54,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_with_edits", 50]
 	 *           ["add_bundle", 60]
 	 *           ["add_service", 53]
+	 *           ["add_recorded", 53]
 	 *           ["add_partial_batch", 50]
 	 *           ["add_hook_error", 50]
 	 *           ["add_coupon_error", 50]
@@ -64,6 +65,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["delete_post_error", 40]
 	 *           ["delete_replacement", 52]
 	 *           ["delete_refund", 40]
+	 *           ["delete_on_update", 40]
 	 *           ["delete_one_refund", 40]
 	 *
 	 * @param string $action   Order editor action.
@@ -108,15 +110,26 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				);
 			} elseif ( 'add_with_edits' === $action ) {
 				$_POST['items'] = http_build_query( array( 'order_item_id' => array( $item_id ) ) );
-			} elseif ( 'add_service' === $action ) {
+			} elseif ( 'add_service' === $action || 'add_recorded' === $action ) {
 				add_action(
 					'woocommerce_ajax_order_items_added',
-					static function ( $items, $current_order ) {
+					static function ( $items, $current_order ) use ( $action, $product ) {
 						$service = new WC_Order_Item_Product();
+						if ( 'add_recorded' === $action ) {
+							$service->set_product( $product );
+						}
 						$service->set_name( 'Service' );
 						$service->set_cogs_value( 3 );
 						$current_order->add_item( $service );
 						$current_order->save();
+					},
+					10,
+					2
+				);
+				add_filter(
+					'woocommerce_calculated_order_item_cogs_value',
+					static function ( $value, $item ) {
+						return 'Service' === $item->get_name() ? null : $value;
 					},
 					10,
 					2
@@ -199,11 +212,21 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					2
 				);
 			}
-			$_POST['security']  = wp_create_nonce( 'order-item' );
-			$_POST['refund_id'] = $refund->get_id();
-			$response           = $this->do_ajax( 'woocommerce_delete_refund' );
-			if ( isset( $error_hooks[ $action ] ) ) {
-				$this->assertFalse( $response['success'] ?? null );
+			if ( 'delete_on_update' === $action ) {
+				add_action(
+					'woocommerce_before_save_order_items',
+					static function () use ( $refund ) {
+						$refund->delete( true );
+					}
+				);
+				wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+			} else {
+				$_POST['security']  = wp_create_nonce( 'order-item' );
+				$_POST['refund_id'] = $refund->get_id();
+				$response           = $this->do_ajax( 'woocommerce_delete_refund' );
+				if ( isset( $error_hooks[ $action ] ) ) {
+					$this->assertFalse( $response['success'] ?? null );
+				}
 			}
 		}
 
@@ -258,12 +281,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	/**
 	 * @testdox The editor stops adding products when a pending edit fails to calculate or save costs.
 	 *
-	 * @testWith [true]
-	 *           [false]
+	 * @testWith ["save"]
+	 *           ["added"]
+	 *           ["changed"]
 	 *
-	 * @param bool $save_failure Fail the save or the calculation.
+	 * @param string $failure Fail the save or the calculation of an added or changed line.
 	 */
-	public function test_pending_edit_save_failure_stops_add( bool $save_failure ): void {
+	public function test_pending_edit_save_failure_stops_add( string $failure ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -271,7 +295,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$item_id = $order->add_product( $product, 5 );
 		$order->calculate_totals();
 
-		if ( $save_failure ) {
+		if ( 'save' === $failure ) {
 			add_action(
 				'woocommerce_before_order_object_save',
 				static function ( $current ) {
@@ -283,8 +307,14 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		} else {
 			add_action(
 				'woocommerce_before_save_order_items',
-				static function ( $id ) use ( $product ) {
-					( new WC_Order( $id ) )->add_product( $product, 1 );
+				static function ( $id ) use ( $product, $failure, $item_id ) {
+					if ( 'added' === $failure ) {
+						( new WC_Order( $id ) )->add_product( $product, 1 );
+					} else {
+						$item = new WC_Order_Item_Product( $item_id );
+						$item->set_quantity( 3 );
+						$item->save();
+					}
 				}
 			);
 			add_filter( 'woocommerce_calculated_order_item_cogs_value', '__return_null' );
@@ -294,7 +324,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$_POST['items']    = http_build_query(
 			array(
 				'order_item_id'  => array( $item_id ),
-				'order_item_qty' => array( $item_id => $save_failure ? '3' : '5' ),
+				'order_item_qty' => array( $item_id => 'added' === $failure ? '5' : '3' ),
 			)
 		);
 		$_POST['data']     = array(
@@ -305,7 +335,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		);
 		$response          = $this->do_ajax( 'woocommerce_add_order_item' );
 		$this->assertFalse( $response['success'] );
-		$this->assertCount( $save_failure ? 1 : 2, ( new WC_Order( $order->get_id() ) )->get_items() );
+		$this->assertCount( 'added' === $failure ? 2 : 1, ( new WC_Order( $order->get_id() ) )->get_items() );
 	}
 
 	/**
@@ -545,6 +575,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testdox Rebuilding costs uses the sale's unit cost for standard refunds and keeps custom refund costs.
 	 *
 	 * @testWith ["add", null, 52]
+	 *           ["subclass", null, 52]
+	 *           ["subclass", -3, 59]
 	 *           ["adjusted", null, 54]
 	 *           ["delete", null, 40]
 	 *           ["add", 0, 62]
@@ -557,6 +589,15 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	public function test_editor_uses_recorded_costs_for_remaining_refund( string $action, ?float $custom_cost, float $expected ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
+		if ( 'subclass' === $action ) {
+			$extended = new class() extends WC_Order_Item_Product {};
+			add_filter(
+				'woocommerce_get_order_item_classname',
+				static function ( $classname ) use ( $extended ) {
+					return WC_Order_Item_Product::class === $classname ? get_class( $extended ) : $classname;
+				}
+			);
+		}
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = new WC_Order();
 		$order->set_status( OrderStatus::COMPLETED );

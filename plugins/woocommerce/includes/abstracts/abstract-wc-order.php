@@ -3708,18 +3708,26 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				}
 
 				$original = $this->preserved_cost_inputs['items'][ $item->get_id() ] ?? null;
-				if ( null !== $this->preserved_cost_inputs && ! $original && $item instanceof WC_Order_Item_Product ) {
-					// Finish the other lines and monetary totals even when a new product has no cost.
+				if ( $original && OrderItemCostInputs::capture( $item, array() ) === $original['inputs'] ) {
+					$value += $item->get_cogs_value();
+					continue;
+				}
+				if ( null !== $this->preserved_cost_inputs && $item instanceof WC_Order_Item_Product ) {
+					// Finish the other lines and monetary totals even when a product has no cost.
 					try {
 						$calculated = $item->calculate_cogs_value();
 					} catch ( Throwable $e ) {
-						wc_get_logger()->error( 'Could not calculate the cost of an added product.', array( 'exception' => $e ) );
+						wc_get_logger()->error( 'Could not calculate the cost of an order item.', array( 'exception' => $e ) );
 						$calculated = false;
 					}
-					if ( ! $calculated && ( $item->get_product_id() || $item->get_variation_id() ) ) {
-						$this->original_cost_inputs['failed'] = true;
+					if ( ! $calculated ) {
+						// A new line can carry a cost supplied by an extension. A changed line's old cost is stale.
+						$has_product = $item->get_product_id( 'edit' ) || $item->get_variation_id( 'edit' );
+						if ( $original || ( $has_product && ! $item->get_cogs_value( 'edit' ) ) ) {
+							$this->original_cost_inputs['failed'] = true;
+						}
 					}
-				} elseif ( ! $original || OrderItemCostInputs::capture( $item, array() ) !== $original['inputs'] ) {
+				} else {
 					$item->calculate_cogs_value();
 				}
 				$value += $item->get_cogs_value();

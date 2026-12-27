@@ -584,9 +584,14 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Submitted shipping metadata only triggers recalculation when the value changes.
+	 * @testdox Shipping metadata triggers recalculation when changed or restored after deletion.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $deleted Whether another save removed the field.
 	 */
-	public function test_completed_order_shipping_metadata_edit(): void {
+	public function test_completed_order_shipping_metadata_edit( bool $deleted ): void {
 		$this->enable_cogs_feature();
 		$product  = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order    = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
@@ -595,7 +600,7 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$order->add_product( $product, 5 );
 		$order->calculate_totals();
 		$id      = $shipping->get_id();
-		$meta_id = wc_add_order_item_meta( $id, 'packing', 'box' );
+		$meta_id = wc_add_order_item_meta( $id, "Recipient's name", 'Sam' );
 		$product->set_cogs_value( 10 );
 		$product->save();
 
@@ -603,14 +608,17 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$fields = array(
 			'order_status'       => OrderInternalStatus::COMPLETED,
 			'shipping_method_id' => array( $id ),
-			'meta_key'           => array( $id => array( $meta_id => 'packing' ) ),
-			'meta_value'         => array( $id => array( $meta_id => 'box' ) ),
+			'meta_key'           => array( $id => array( $meta_id => wp_slash( "Recipient's name" ) ) ),
+			'meta_value'         => array( $id => array( $meta_id => 'Sam' ) ),
 		);
 		// phpcs:enable WordPress.DB.SlowDBQuery
 		wc_save_order_items( $order->get_id(), $fields );
 		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 
-		$fields['meta_value'][ $id ][ $meta_id ] = 'envelope';
+		if ( $deleted ) {
+			wc_delete_order_item_meta( $id, "Recipient's name" );
+		}
+		$fields['meta_value'][ $id ][ $meta_id ] = 'Alex';
 		wc_save_order_items( $order->get_id(), $fields );
 		$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
