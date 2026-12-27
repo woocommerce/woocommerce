@@ -617,6 +617,33 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A product excluded from costs by a filter does not block edits to another line.
+	 */
+	public function test_edit_with_uncosted_product(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$other   = $order->add_product( WC_Helper_Product::create_simple_product(), 1 );
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $cost, $item ) use ( $other ) {
+				return $other === $item->get_id() ? null : $cost;
+			},
+			10,
+			2
+		);
+		$order->calculate_totals();
+
+		$fields = array(
+			'order_item_id'  => array( $item_id ),
+			'order_item_qty' => array( $item_id => '3' ),
+		);
+		$this->assertNotFalse( wc_save_order_items( $order->get_id(), $fields, true ) );
+		$this->assertSame( 24.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox A deleted product keeps its cost and a callback failure is reported when another line reprices.
 	 *
 	 * @testWith [true]

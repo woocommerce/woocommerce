@@ -1381,43 +1381,10 @@ class WC_AJAX {
 
 			$order = wc_get_order( $order_id );
 
-			$has_additions = ! empty( $added_items ) && $order instanceof WC_Order;
-			$keep_costs    = $has_additions && null !== $original_costs && $order->has_status( OrderStatus::COMPLETED );
-			$has_coupons   = $has_additions && $order->get_items( OrderItemType::COUPON );
-
-			// Coupons already on the order were applied before these items existed, so apply them again to include the new items.
-			if ( $keep_costs || $has_coupons ) {
-				// recalculate_coupons() uses the saved address for discounts and taxes, so give it the address typed in the editor without saving it.
-				$use_editor_tax_location = null;
-				if ( $has_coupons && ! empty( $tax_location['country'] ) ) {
-					$editor_tax_location     = $order->get_taxable_location( $tax_location );
-					$use_editor_tax_location = function ( $location, $location_order ) use ( $order, $editor_tax_location ) {
-						return $location_order->get_id() === $order->get_id() ? $editor_tax_location : $location;
-					};
-					add_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX, 2 );
-				}
-
-				try {
-					// When prices include tax, the discount is taken from the price with tax, so the new items need their tax first.
-					if ( $has_coupons && $order->get_prices_include_tax() ) {
-						$order->calculate_taxes();
-					}
-
-					if ( $keep_costs ) {
-						$adding_items = $has_coupons;
-						if ( ! $order->recalculate_costs_after_item_edit( $original_costs, true, $has_coupons ) ) {
-							throw new Exception( __( 'Products were added, but the order totals could not be saved. Reload the order and check the discounts and costs.', 'woocommerce' ) );
-						}
-					} else {
-						$order->recalculate_coupons();
-					}
-				} finally {
-					if ( $use_editor_tax_location ) {
-						remove_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX );
-					}
-				}
-			}
 			$adding_items = false;
+			if ( $added_items && $order instanceof WC_Order ) {
+				self::calculate_added_item_totals( $order, $order->has_status( OrderStatus::COMPLETED ) ? $original_costs : null, $tax_location );
+			}
 
 			// Get HTML to return.
 			ob_start();
@@ -1443,7 +1410,7 @@ class WC_AJAX {
 			if ( isset( $original_costs ) && $adding_items ) {
 				$order = wc_get_order( $order_id );
 				if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && OrderItemCostInputs::capture_items( $order ) !== $original_costs['items'] ) {
-					self::save_added_item_costs( $order, $original_costs );
+					self::calculate_added_item_totals( $order, $original_costs, $tax_location );
 				}
 				if ( ! $e instanceof Exception ) {
 					wc_get_logger()->error( 'Could not finish adding order items.', array( 'exception' => $e ) );
@@ -1456,17 +1423,63 @@ class WC_AJAX {
 	}
 
 	/**
-	 * Report a failed cost save even when a previous error interrupted the add request.
+	 * Apply discounts and calculate totals for persisted products, including incomplete batches.
 	 *
-	 * @param WC_Order $order          Completed order.
-	 * @param array    $original_costs Sale before the add request.
-	 * @throws Exception When the new cost could not be saved.
+	 * @param WC_Order   $order          Order with the added products.
+	 * @param array|null $original_costs Recorded costs to preserve on completed orders.
+	 * @param array      $tax_location   Address entered in the editor.
+	 * @throws Throwable When coupon processing fails outside cost preservation.
+	 * @throws Exception When the editor cannot save the totals.
 	 */
-	private static function save_added_item_costs( WC_Order $order, array $original_costs ): void {
-		if ( ! $order->recalculate_costs_after_item_edit( $original_costs, true ) ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Sent as JSON for a plain text alert.
-			throw new Exception( __( 'Products were added, but the order cost could not be saved. Reload the order before making more changes.', 'woocommerce' ) );
+	private static function calculate_added_item_totals( WC_Order $order, ?array $original_costs, array $tax_location ): void {
+		$has_coupons = (bool) $order->get_items( OrderItemType::COUPON );
+		if ( null === $original_costs && ! $has_coupons ) {
+			return;
 		}
+
+		// recalculate_coupons() uses the saved address for discounts and taxes, so give it the address typed in the editor without saving it.
+		$use_editor_tax_location = null;
+		if ( $has_coupons && ! empty( $tax_location['country'] ) ) {
+			$editor_tax_location     = $order->get_taxable_location( $tax_location );
+			$use_editor_tax_location = function ( $location, $location_order ) use ( $order, $editor_tax_location ) {
+				return $location_order->get_id() === $order->get_id() ? $editor_tax_location : $location;
+			};
+			add_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX, 2 );
+		}
+
+		try {
+			// When prices include tax, the discount is taken from the price with tax, so the new items need their tax first.
+			if ( $has_coupons && $order->get_prices_include_tax() ) {
+				$order->calculate_taxes();
+			}
+
+			if ( null === $original_costs ) {
+				$order->recalculate_coupons();
+				return;
+			}
+			if ( $order->recalculate_costs_after_item_edit( $original_costs, true, $has_coupons ) ) {
+				return;
+			}
+		} catch ( Throwable $e ) {
+			if ( null === $original_costs ) {
+				throw $e;
+			}
+			wc_get_logger()->error( 'Could not finish calculating order totals.', array( 'exception' => $e ) );
+		} finally {
+			if ( $use_editor_tax_location ) {
+				remove_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX );
+			}
+		}
+
+		// Recover costs from persisted lines without retrying an interrupted coupon calculation.
+		if ( $has_coupons ) {
+			$saved = wc_get_order( $order->get_id() );
+			if ( $saved instanceof WC_Order && $saved->has_status( OrderStatus::COMPLETED ) ) {
+				$saved->recalculate_costs_after_item_edit( $original_costs, true );
+			}
+		}
+		// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Sent as JSON for a plain text alert.
+		throw new Exception( __( 'Products were added, but the order totals could not be saved. Reload the order and check the discounts and costs.', 'woocommerce' ) );
 	}
 
 	/**

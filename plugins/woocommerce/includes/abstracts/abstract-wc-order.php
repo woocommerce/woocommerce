@@ -2824,9 +2824,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	/**
 	 * Synchronize entered line taxes with the order's tax rows and totals.
 	 *
-	 * @param bool $keep_empty_rates Keep empty tax columns while the merchant is adding products.
+	 * @param bool $preserve_rates Keep existing tax details and empty columns while adding products.
 	 */
-	private function update_tax_lines( bool $keep_empty_rates ): void {
+	private function update_tax_lines( bool $preserve_rates ): void {
 		$existing_taxes = $this->get_taxes();
 		$saved_rate_ids = array();
 		$cart_taxes     = array();
@@ -2859,7 +2859,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		foreach ( $existing_taxes as $tax ) {
 			$tax_rate_id = $tax->get_rate_id();
 			$unused      = ! array_key_exists( $tax_rate_id, $cart_taxes ) && ! array_key_exists( $tax_rate_id, $shipping_taxes );
-			if ( $keep_empty_rates && $unused && ! (float) $tax->get_tax_total() && ! (float) $tax->get_shipping_tax_total() ) {
+			if ( $preserve_rates && $unused && ! (float) $tax->get_tax_total() && ! (float) $tax->get_shipping_tax_total() ) {
 				continue;
 			}
 			if ( $unused || in_array( $tax_rate_id, $saved_rate_ids, true ) ) {
@@ -2867,13 +2867,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				continue;
 			}
 
-			$tax_rate_object_or_id = $tax_rate_objects[ $tax_rate_id ] ?? $tax_rate_id;
+			if ( ! $preserve_rates ) {
+				$tax_rate_object_or_id = $tax_rate_objects[ $tax_rate_id ] ?? $tax_rate_id;
 
-			$tax->set_rate_id( $tax_rate_id );
-			$tax->set_rate_code( WC_Tax::get_rate_code( $tax_rate_object_or_id ) );
-			$tax->set_label( WC_Tax::get_rate_label( $tax_rate_object_or_id ) );
-			$tax->set_compound( WC_Tax::is_compound( $tax_rate_object_or_id ) );
-			$tax->set_rate_percent( WC_Tax::get_rate_percent_value( $tax_rate_object_or_id ) );
+				$tax->set_rate_id( $tax_rate_id );
+				$tax->set_rate_code( WC_Tax::get_rate_code( $tax_rate_object_or_id ) );
+				$tax->set_label( WC_Tax::get_rate_label( $tax_rate_object_or_id ) );
+				$tax->set_compound( WC_Tax::is_compound( $tax_rate_object_or_id ) );
+				$tax->set_rate_percent( WC_Tax::get_rate_percent_value( $tax_rate_object_or_id ) );
+			}
 			$tax->set_tax_total( $cart_taxes[ $tax_rate_id ] ?? 0 );
 			$tax->set_shipping_tax_total( ! empty( $shipping_taxes[ $tax_rate_id ] ) ? $shipping_taxes[ $tax_rate_id ] : 0 );
 
@@ -3080,7 +3082,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			if ( null === $this->original_cost_inputs ) {
 				$this->calculate_cogs_total_value();
 			} elseif ( ! empty( $this->original_cost_inputs['reprice'] )
-				|| ( isset( $this->original_cost_inputs['calculated_total'] ) && $this->original_cost_inputs['calculated_total'] !== $this->get_total( 'edit' ) )
 				|| OrderItemCostInputs::capture_items( $this ) !== $this->original_cost_inputs['items'] ) {
 				$this->rebuild_costs_from_items();
 			}
@@ -3668,9 +3669,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		$cogs_value = $this->calculate_cogs_total_value_core();
-		if ( ! empty( $this->original_cost_inputs['failed'] ) && empty( $this->original_cost_inputs['reprice'] ) ) {
-			return $this->get_cogs_total_value();
-		}
 
 		/**
 		 * Filter to modify the Cost of Goods Sold value that gets calculated for a given order.
@@ -3688,11 +3686,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 		$this->set_cogs_total_value( $cogs_value );
 
-		// An explicit calculation in a totals hook already accounted for the changed line costs.
+		// Repeat an explicit calculation at the final total if an order filter can adjust the result.
 		if ( null !== $this->original_cost_inputs && null === $this->preserved_cost_inputs && empty( $this->original_cost_inputs['reprice'] ) ) {
-			$this->original_cost_inputs = OrderItemCostInputs::capture_order( $this );
 			if ( has_filter( 'woocommerce_calculated_order_cogs_value' ) ) {
-				$this->original_cost_inputs['calculated_total'] = $this->get_total( 'edit' );
+				$this->original_cost_inputs['reprice'] = true;
+			} else {
+				$this->original_cost_inputs = OrderItemCostInputs::capture_order( $this );
 			}
 		}
 
@@ -3764,7 +3763,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 
 			$previous = $this->original_cost_inputs['items'][ $item->get_id() ] ?? null;
-			if ( ! $item->get_cogs_value( 'edit' ) || ( $previous && OrderItemCostInputs::capture( $item, array() ) !== $previous['inputs'] ) ) {
+			if ( $previous && OrderItemCostInputs::capture( $item, array() ) !== $previous['inputs'] ) {
+				$this->original_cost_inputs['failed'] = true;
+			} elseif ( ! $previous && ! $item->get_cogs_value( 'edit' ) ) {
 				$this->original_cost_inputs['failed'] = true;
 			}
 		} catch ( Throwable $e ) {

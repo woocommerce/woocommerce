@@ -51,6 +51,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testWith ["add", 50]
 	 *           ["add_adjusted", 56.1]
 	 *           ["add_explicit", 66]
+	 *           ["add_explicit_refund", 63]
 	 *           ["add_serialized", 50]
 	 *           ["add_with_coupon", 50]
 	 *           ["add_changes_status", 60]
@@ -59,6 +60,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_service", 53]
 	 *           ["add_recorded", 53]
 	 *           ["add_partial_batch", 56]
+	 *           ["add_partial_coupon", 55.4]
 	 *           ["add_hook_error", 50]
 	 *           ["add_coupon_error", 50]
 	 *           ["delete_hook_error", 40]
@@ -90,6 +92,25 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			if ( in_array( $action, array( 'add_with_coupon', 'add_changes_status', 'add_coupon_error' ), true ) ) {
 				WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
 				$order->apply_coupon( 'discount' );
+			} elseif ( 'add_partial_coupon' === $action ) {
+				WC_Helper_Coupon::create_coupon(
+					'discount',
+					array(
+						'discount_type' => 'percent',
+						'coupon_amount' => '10',
+					)
+				);
+				$order->apply_coupon( 'discount' );
+			} elseif ( 'add_explicit_refund' === $action ) {
+				$this->refund_units( $order, $item_id );
+				add_filter(
+					'woocommerce_calculated_order_item_cogs_value',
+					static function ( $cost, $item ) {
+						return $item->get_quantity() < 0 ? -3 : $cost;
+					},
+					10,
+					2
+				);
 			}
 			$product->set_cogs_value( 10 );
 			$product->save();
@@ -107,7 +128,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				$empty_tax->set_rate_id( WC_Tax::_insert_tax_rate( array( 'tax_rate' => '5.0000' ) ) );
 				$order->add_item( $empty_tax );
 				$order->save();
-				$rate = WC_Tax::_insert_tax_rate( array( 'tax_rate' => '10.0000' ) );
+				$rate         = WC_Tax::_insert_tax_rate( array( 'tax_rate' => '10.0000' ) );
+				$historic_tax = new WC_Order_Item_Tax();
+				$historic_tax->set_rate_id( $rate );
+				$historic_tax->set_rate_percent( 7 );
+				$historic_tax->set_label( 'Original rate' );
+				$order->add_item( $historic_tax );
+				$order->save();
 				add_action(
 					'woocommerce_ajax_add_order_item_meta',
 					static function ( $id, $item ) use ( $rate ) {
@@ -123,7 +150,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					2
 				);
 			}
-			if ( 'add_explicit' === $action ) {
+			if ( 'add_explicit' === $action || 'add_explicit_refund' === $action ) {
 				add_action(
 					'woocommerce_order_before_calculate_totals',
 					static function ( $taxes, $current ) {
@@ -133,7 +160,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					2
 				);
 			}
-			if ( in_array( $action, array( 'add_adjusted', 'add_explicit', 'add_partial_batch' ), true ) ) {
+			if ( in_array( $action, array( 'add_adjusted', 'add_explicit', 'add_explicit_refund', 'add_partial_batch', 'add_partial_coupon' ), true ) ) {
 				add_filter(
 					'woocommerce_calculated_order_cogs_value',
 					static function ( $value, $current ) {
@@ -224,7 +251,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					}
 				);
 			}
-			if ( 'add_partial_batch' === $action ) {
+			if ( 'add_partial_batch' === $action || 'add_partial_coupon' === $action ) {
 				$_POST['data'][] = array(
 					'id'  => PHP_INT_MAX,
 					'qty' => 1,
@@ -234,7 +261,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			if ( 'add_adjusted' === $action ) {
 				$taxes = ( new WC_Order( $order->get_id() ) )->get_taxes();
 				$this->assertArrayHasKey( $empty_tax->get_id(), $taxes );
-				$this->assertContains( (int) $rate, array_map( static fn( $tax ) => (int) $tax->get_rate_id(), $taxes ) );
+				$this->assertEquals( 1, $taxes[ $historic_tax->get_id() ]->get_tax_total() );
+				$this->assertEquals( 7, $taxes[ $historic_tax->get_id() ]->get_rate_percent() );
+				$this->assertSame( 'Original rate', $taxes[ $historic_tax->get_id() ]->get_label() );
+			} elseif ( 'add_partial_coupon' === $action ) {
+				$this->assertEquals( 54, ( new WC_Order( $order->get_id() ) )->get_total() );
 			}
 		} else {
 			if ( 'delete_amount_only' === $action || 'delete_amount_on_update' === $action ) {
@@ -314,7 +345,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 		$order = new WC_Order( $order->get_id() );
 		$this->assertSame( $expected, $order->get_cogs_total_value() );
-		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_explicit' ), true );
+		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_explicit', 'add_explicit_refund' ), true );
 		$this->assertSame( $repriced ? 50.0 : 40.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
 		if ( 'add' === $action ) {
 			$_POST['items'] = http_build_query( array( 'order_item_id' => array_keys( $order->get_items() ) ) );
@@ -522,8 +553,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$product->set_cogs_value( 12 );
 		$product->save();
 		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
-		$expected = 'delete_refund' === $action ? 32.0 : 40.0;
-		$this->assertSame( 'item_save' === $error ? 64.0 : $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$expected = array(
+			'item_save'     => 64.0,
+			'null'          => 56.0,
+			'service_error' => 48.0,
+		);
+		$original = 'delete_refund' === $action ? 32.0 : 40.0;
+		$this->assertSame( $expected[ $error ] ?? $original, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
