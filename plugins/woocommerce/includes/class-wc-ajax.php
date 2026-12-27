@@ -1440,7 +1440,7 @@ class WC_AJAX {
 			// Each product is saved immediately, even if a later product fails validation.
 			if ( isset( $original_costs ) && $adding_items ) {
 				$order = wc_get_order( $order_id );
-				if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && OrderItemCostInputs::capture_products( $order ) !== $original_costs['products'] ) {
+				if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && OrderItemCostInputs::capture_items( $order ) !== $original_costs['items'] ) {
 					self::save_added_item_costs( $order, $original_costs );
 				}
 			}
@@ -3154,7 +3154,7 @@ class WC_AJAX {
 	/**
 	 * Delete a refund.
 	 *
-	 * @throws Exception When a callback fails outside a cost update.
+	 * @throws Throwable When a callback fails outside a cost update.
 	 * @return void
 	 */
 	public static function delete_refund() {
@@ -3175,23 +3175,29 @@ class WC_AJAX {
 				}
 
 				$order_id = $refund->get_parent_id();
+				$before   = null;
 				if ( $order_id && ! isset( $affected_orders[ $order_id ] ) && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) && $refund->get_items() ) {
 					$order = wc_get_order( $order_id );
 					if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() ) {
-						$affected_orders[ $order_id ] = OrderItemCostInputs::capture_order( $order );
+						$before = OrderItemCostInputs::capture_order( $order );
 					}
 				}
-				$refund->delete( true );
 				try {
+					$refund->delete( true );
 					do_action( 'woocommerce_refund_deleted', $refund_id, $order_id );
-				} catch ( Exception $e ) {
-					if ( ! $affected_orders ) {
+				} catch ( Throwable $e ) {
+					if ( ! $affected_orders && null === $before ) {
 						throw $e;
 					}
 					// Finish saving costs for refunds already deleted in this batch.
 					wc_get_logger()->error( $e->getMessage(), array( 'source' => 'woocommerce-refund' ) );
 					$callback_failed = true;
 					break;
+				} finally {
+					// Both data stores clear the ID before firing their deletion hooks. A veto leaves it intact.
+					if ( null !== $before && ! $refund->get_id() ) {
+						$affected_orders[ $order_id ] = $before;
+					}
 				}
 			}
 		}

@@ -2924,13 +2924,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @since 11.5.0
 	 * @internal
 	 * @param array|null $original_cost_inputs Product details before the editor started saving items.
+	 * @return bool Whether all added products received a cost.
 	 */
-	public function calculate_totals_preserving_costs( ?array $original_cost_inputs = null ): void {
+	public function calculate_totals_preserving_costs( ?array $original_cost_inputs = null ): bool {
 		$previous                   = $this->original_cost_inputs;
 		$this->original_cost_inputs = $original_cost_inputs ?? OrderItemCostInputs::capture_order( $this );
 
 		try {
 			$this->calculate_totals( false );
+			return empty( $this->original_cost_inputs['failed'] );
 		} finally {
 			$this->original_cost_inputs = $previous;
 		}
@@ -2968,7 +2970,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		// Keep the calculated cost on lines already persisted by add_product().
 		try {
 			foreach ( $this->get_items() as $item ) {
-				if ( ! $item->get_id() || isset( $original_cost_inputs['products'][ $item->get_id() ] ) || ! isset( $item->get_changes()['cogs_value'] ) ) {
+				if ( ! $item->get_id() || isset( $original_cost_inputs['items'][ $item->get_id() ] ) || ! isset( $item->get_changes()['cogs_value'] ) ) {
 					continue;
 				}
 
@@ -3057,7 +3059,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		if ( $this->has_cogs() && $this->cogs_is_enabled() ) {
 			if ( null === $this->original_cost_inputs ) {
 				$this->calculate_cogs_total_value();
-			} elseif ( OrderItemCostInputs::capture_products( $this ) !== $this->original_cost_inputs['products'] ) {
+			} elseif ( OrderItemCostInputs::capture_items( $this ) !== $this->original_cost_inputs['items'] ) {
 				$this->rebuild_costs_from_items();
 			}
 		}
@@ -3697,7 +3699,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					continue;
 				}
 
-				$original = $this->preserved_cost_inputs['products'][ $item->get_id() ] ?? null;
+				$original = $this->preserved_cost_inputs['items'][ $item->get_id() ] ?? null;
 				if ( null !== $this->preserved_cost_inputs && ! $original && $item instanceof WC_Order_Item_Product ) {
 					// Finish the other lines and monetary totals even when a new product has no cost.
 					try {

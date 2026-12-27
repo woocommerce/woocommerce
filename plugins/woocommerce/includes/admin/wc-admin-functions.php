@@ -514,6 +514,11 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 				)
 			);
 
+			if ( $preserve_cogs ) {
+				$meta_keys   = (array) ( $items['meta_key'][ $item_id ] ?? array() );
+				$cost_inputs = OrderItemCostInputs::capture( $item, $meta_keys );
+			}
+
 			if ( isset( $items['meta_key'][ $item_id ], $items['meta_value'][ $item_id ] ) ) {
 				$reserved_meta_keys = OrderItemMetaUtil::get_reserved_keys( $item );
 
@@ -530,6 +535,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 							$item->delete_meta_data_by_mid( $meta_id );
 						}
 					} elseif ( strstr( $meta_id, 'new-' ) ) {
+						$preserve_cogs = false;
 						$item->add_meta_data( $meta_key, $meta_value, false );
 					} else {
 						$item->update_meta_data( $meta_key, $meta_value, $meta_id );
@@ -538,6 +544,9 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 			}
 
 			$item->save();
+			if ( $preserve_cogs ) {
+				$preserve_cogs = OrderItemCostInputs::capture( $item, $meta_keys ) === $cost_inputs;
+			}
 		}
 	}
 
@@ -550,9 +559,14 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 
 	$order->update_taxes();
 
+	$costs_calculated = true;
+
 	// The items meta box runs before the status change, so also check the stored status.
 	if ( $preserve_cogs && $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) ) {
-		$order->calculate_totals_preserving_costs( $original_cost_inputs );
+		$costs_calculated = $order->calculate_totals_preserving_costs( $original_cost_inputs );
+		if ( ! $costs_calculated && ! $items_only ) {
+			wc_get_logger()->error( 'Could not calculate added product costs.', array( 'order_id' => $order_id ) );
+		}
 	} else {
 		$order->calculate_totals( false );
 	}
@@ -562,7 +576,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 	do_action( 'woocommerce_saved_order_items', $order_id, $items );
 	/* phpcs: enable */
 
-	if ( $items_only && $order instanceof WC_Order && $order->get_last_save_error() ) {
+	if ( $items_only && ( ! $costs_calculated || ( $order instanceof WC_Order && $order->get_last_save_error() ) ) ) {
 		return false;
 	}
 }

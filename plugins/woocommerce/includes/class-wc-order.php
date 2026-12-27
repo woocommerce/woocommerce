@@ -2726,8 +2726,9 @@ class WC_Order extends WC_Abstract_Order {
 
 		$refunds  = $this->get_refunds();
 		$items    = array();
-		$recorded = $this->preserved_cost_inputs['refunds'] ?? array();
+		$recorded = array();
 		if ( null !== $this->preserved_cost_inputs && $refunds ) {
+			$recorded = OrderItemCostInputs::custom_refund_costs( $this->preserved_cost_inputs['refunds'] );
 			foreach ( $this->get_items() as $item ) {
 				$items[ $item->get_id() ] = $item;
 			}

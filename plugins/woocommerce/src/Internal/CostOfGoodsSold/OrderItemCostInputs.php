@@ -25,11 +25,10 @@ final class OrderItemCostInputs {
 	 * @return array
 	 */
 	public static function capture_order( WC_Abstract_Order $order ): array {
-		$products = self::capture_products( $order );
-		$refunds  = $order instanceof WC_Order ? $order->get_refunds() : array();
+		$refunds = $order instanceof WC_Order ? $order->get_refunds() : array();
 		return array(
-			'products' => $products,
-			'refunds'  => $refunds ? self::custom_refund_costs( $order, $refunds ) : array(),
+			'items'   => self::capture_items( $order ),
+			'refunds' => $refunds ? self::capture_refunds( $order, $refunds ) : array(),
 		);
 	}
 
@@ -39,16 +38,19 @@ final class OrderItemCostInputs {
 	 * @since 11.5.0
 	 * @param WC_Abstract_Order $order Order being edited.
 	 */
-	public static function capture_products( WC_Abstract_Order $order ): array {
-		$products = array();
-		foreach ( $order->get_items() as $item ) {
-			$products[ $item->get_id() ] = array(
+	public static function capture_items( WC_Abstract_Order $order ): array {
+		$items = array();
+		foreach ( $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) ) as $item ) {
+			if ( ! $item->has_cogs() ) {
+				continue;
+			}
+			$items[ $item->get_id() ] = array(
 				'inputs' => self::capture( $item, array() ),
 				'cost'   => $item->get_cogs_value( 'edit' ),
 			);
 		}
-		ksort( $products );
-		return $products;
+		ksort( $items );
+		return $items;
 	}
 
 	/**
@@ -58,7 +60,7 @@ final class OrderItemCostInputs {
 	 * @param WC_Abstract_Order $order   Original order.
 	 * @param array             $refunds Original refunds.
 	 */
-	private static function custom_refund_costs( WC_Abstract_Order $order, array $refunds ): array {
+	private static function capture_refunds( WC_Abstract_Order $order, array $refunds ): array {
 		// An order adjustment can mimic a custom refund. Without reliable evidence use the sale's unit cost.
 		if ( has_filter( 'woocommerce_calculated_order_cogs_value' ) ) {
 			return array();
@@ -89,38 +91,43 @@ final class OrderItemCostInputs {
 			}
 		}
 
-		$adjustment = $deduction - array_sum( $standard );
-		if ( abs( $adjustment ) < 0.000001 ) {
+		return array(
+			'saved'      => $saved,
+			'standard'   => $standard,
+			'adjustment' => $deduction - array_sum( $standard ),
+		);
+	}
+
+	/**
+	 * Keep custom costs only when a unique combination of saved and prorated refund
+	 * costs explains the recorded total. Limit the number of candidate totals on large orders.
+	 *
+	 * @since 11.5.0
+	 * @param array $refunds Refund costs before the edit.
+	 */
+	public static function custom_refund_costs( array $refunds ): array {
+		if ( ! $refunds || abs( $refunds['adjustment'] ) < 0.000001 ) {
 			return array();
 		}
 
-		// Check both directions: one custom refund among standard refunds, or one repriced
-		// standard refund among custom refunds. Never deduct an unexplained difference.
-		$saved_adjustment = array_sum( $saved ) - $deduction;
-		$custom           = array();
-		$single_custom    = array();
-		$single_standard  = array();
-		foreach ( $saved as $id => $cost ) {
-			$difference = $cost - $standard[ $id ];
+		// Start with all refunds prorated. Each saved cost can replace its prorated cost once.
+		$matches = array( '0.000000' => array() );
+		foreach ( $refunds['saved'] as $id => $cost ) {
+			$difference = $cost - $refunds['standard'][ $id ];
 			if ( abs( $difference ) < 0.000001 ) {
 				continue;
 			}
-			$custom[ $id ] = $cost;
-			if ( abs( $difference - $adjustment ) < 0.000001 ) {
-				$single_custom[ $id ] = $cost;
-			}
-			if ( abs( $difference - $saved_adjustment ) < 0.000001 ) {
-				$single_standard[ $id ] = $cost;
-			}
-		}
 
-		if ( abs( $saved_adjustment ) < 0.000001 ) {
-			return $custom;
+			foreach ( $matches as $amount => $items ) {
+				$key = sprintf( '%.6F', (float) $amount + $difference );
+				// Null means that more than one set of refunds gives the same amount.
+				$matches[ $key ] = null === $items || array_key_exists( $key, $matches ) ? null : $items + array( $id => $cost );
+				if ( count( $matches ) > 256 ) {
+					return array();
+				}
+			}
 		}
-		if ( 1 === count( $single_custom ) ) {
-			return $single_custom;
-		}
-		return 1 === count( $single_standard ) ? array_diff_key( $custom, $single_standard ) : array();
+		return $matches[ sprintf( '%.6F', $refunds['adjustment'] ) ] ?? array();
 	}
 
 	/**
