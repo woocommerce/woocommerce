@@ -40,15 +40,19 @@ final class OrderItemCostInputs {
 	 * @param array|null        $refunds Refunds already loaded for this order.
 	 */
 	public static function capture_items( WC_Abstract_Order $order, ?array $refunds = null ): array {
+		$items = array();
 		$lines = $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) );
 		if ( $order instanceof WC_Order ) {
 			foreach ( $refunds ?? $order->get_refunds() as $refund ) {
+				if ( has_filter( 'woocommerce_calculated_order_cogs_value' ) ) {
+					// An order adjustment can depend on refunds without product lines.
+					$items[ 'refund_' . $refund->get_id() ] = $refund->get_amount( 'edit' );
+				}
 				foreach ( $refund->get_items() as $line ) {
 					$lines[] = $line;
 				}
 			}
 		}
-		$items = array();
 		foreach ( $lines as $item ) {
 			if ( ! $item->has_cogs() ) {
 				continue;

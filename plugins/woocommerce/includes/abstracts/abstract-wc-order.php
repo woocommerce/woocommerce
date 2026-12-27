@@ -2812,11 +2812,23 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Sum entered taxes by rate without changing tax rows selected in the editor.
+	 * Update tax lines for the order based on the line item taxes themselves.
 	 *
-	 * @return array{array<array-key, float>, array<array-key, float>} Cart and shipping taxes, keyed by rate ID.
+	 * @return void
 	 */
-	private function get_entered_taxes_by_rate(): array {
+	public function update_taxes() {
+		$this->update_tax_lines( false );
+		$this->save();
+	}
+
+	/**
+	 * Synchronize entered line taxes with the order's tax rows and totals.
+	 *
+	 * @param bool $keep_empty_rates Keep empty tax columns while the merchant is adding products.
+	 */
+	private function update_tax_lines( bool $keep_empty_rates ): void {
+		$existing_taxes = $this->get_taxes();
+		$saved_rate_ids = array();
 		$cart_taxes     = array();
 		$shipping_taxes = array();
 
@@ -2842,26 +2854,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 
-		return array( $cart_taxes, $shipping_taxes );
-	}
-
-	/**
-	 * Update tax lines for the order based on the line item taxes themselves.
-	 *
-	 * @return void
-	 */
-	public function update_taxes() {
-		$existing_taxes = $this->get_taxes();
-		$saved_rate_ids = array();
-
-		list( $cart_taxes, $shipping_taxes ) = $this->get_entered_taxes_by_rate();
-
 		$tax_rate_objects = wc_get_container()->get( TaxRateDataStore::class )->get_rate_objects_for_ids( array_keys( $cart_taxes + $shipping_taxes ) );
 
 		foreach ( $existing_taxes as $tax ) {
 			$tax_rate_id = $tax->get_rate_id();
-			// Remove taxes which no longer exist for cart/shipping.
-			if ( ( ! array_key_exists( $tax_rate_id, $cart_taxes ) && ! array_key_exists( $tax_rate_id, $shipping_taxes ) ) || in_array( $tax_rate_id, $saved_rate_ids, true ) ) {
+			$unused      = ! array_key_exists( $tax_rate_id, $cart_taxes ) && ! array_key_exists( $tax_rate_id, $shipping_taxes );
+			if ( $keep_empty_rates && $unused && ! (float) $tax->get_tax_total() && ! (float) $tax->get_shipping_tax_total() ) {
+				continue;
+			}
+			if ( $unused || in_array( $tax_rate_id, $saved_rate_ids, true ) ) {
 				$this->remove_item( $this->get_stored_item_key( $tax ) );
 				continue;
 			}
@@ -2900,7 +2901,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		$this->set_shipping_tax( array_sum( $shipping_taxes ) );
 		$this->set_cart_tax( array_sum( $cart_taxes ) );
-		$this->save();
 	}
 
 	/**
@@ -2972,9 +2972,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$this->recalculate_coupons();
 			} elseif ( $products_added ) {
 				// Order cost filters can depend on the new total, including taxes entered on the lines.
-				list( $cart_taxes, $shipping_taxes ) = $this->get_entered_taxes_by_rate();
-				$this->set_shipping_tax( wc_format_decimal( array_sum( $shipping_taxes ) ) );
-				$this->set_cart_tax( wc_format_decimal( array_sum( $cart_taxes ) ) );
+				$this->update_tax_lines( true );
 				$this->calculate_totals( false );
 			} else {
 				$this->rebuild_costs_from_items();
@@ -3081,7 +3079,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		if ( $this->has_cogs() && $this->cogs_is_enabled() ) {
 			if ( null === $this->original_cost_inputs ) {
 				$this->calculate_cogs_total_value();
-			} elseif ( ! empty( $this->original_cost_inputs['reprice'] ) || OrderItemCostInputs::capture_items( $this ) !== $this->original_cost_inputs['items'] ) {
+			} elseif ( ! empty( $this->original_cost_inputs['reprice'] )
+				|| ( isset( $this->original_cost_inputs['calculated_total'] ) && $this->original_cost_inputs['calculated_total'] !== $this->get_total( 'edit' ) )
+				|| OrderItemCostInputs::capture_items( $this ) !== $this->original_cost_inputs['items'] ) {
 				$this->rebuild_costs_from_items();
 			}
 		}
@@ -3691,6 +3691,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		// An explicit calculation in a totals hook already accounted for the changed line costs.
 		if ( null !== $this->original_cost_inputs && null === $this->preserved_cost_inputs && empty( $this->original_cost_inputs['reprice'] ) ) {
 			$this->original_cost_inputs = OrderItemCostInputs::capture_order( $this );
+			if ( has_filter( 'woocommerce_calculated_order_cogs_value' ) ) {
+				$this->original_cost_inputs['calculated_total'] = $this->get_total( 'edit' );
+			}
 		}
 
 		return $cogs_value;

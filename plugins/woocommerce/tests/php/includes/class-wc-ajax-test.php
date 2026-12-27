@@ -50,6 +50,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith ["add", 50]
 	 *           ["add_adjusted", 56.1]
+	 *           ["add_explicit", 66]
 	 *           ["add_serialized", 50]
 	 *           ["add_with_coupon", 50]
 	 *           ["add_changes_status", 60]
@@ -69,6 +70,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["delete_refund", 40]
 	 *           ["delete_on_update", 40]
 	 *           ["delete_amount_only", 40]
+	 *           ["delete_amount_on_update", 40]
 	 *           ["delete_one_refund", 40]
 	 *
 	 * @param string $action   Order editor action.
@@ -121,7 +123,17 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					2
 				);
 			}
-			if ( 'add_adjusted' === $action || 'add_partial_batch' === $action ) {
+			if ( 'add_explicit' === $action ) {
+				add_action(
+					'woocommerce_order_before_calculate_totals',
+					static function ( $taxes, $current ) {
+						$current->calculate_cogs_total_value();
+					},
+					10,
+					2
+				);
+			}
+			if ( in_array( $action, array( 'add_adjusted', 'add_explicit', 'add_partial_batch' ), true ) ) {
 				add_filter(
 					'woocommerce_calculated_order_cogs_value',
 					static function ( $value, $current ) {
@@ -220,14 +232,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 			$this->do_ajax( 'woocommerce_add_order_item' );
 			if ( 'add_adjusted' === $action ) {
-				$this->assertArrayHasKey( $empty_tax->get_id(), ( new WC_Order( $order->get_id() ) )->get_taxes() );
+				$taxes = ( new WC_Order( $order->get_id() ) )->get_taxes();
+				$this->assertArrayHasKey( $empty_tax->get_id(), $taxes );
+				$this->assertContains( (int) $rate, array_map( static fn( $tax ) => (int) $tax->get_rate_id(), $taxes ) );
 			}
 		} else {
-			if ( 'delete_amount_only' === $action ) {
+			if ( 'delete_amount_only' === $action || 'delete_amount_on_update' === $action ) {
 				add_filter(
 					'woocommerce_calculated_order_cogs_value',
 					static function ( $value, $current ) {
-						return $current instanceof WC_Order ? $value - 8 * count( $current->get_refunds() ) : $value;
+						return $current instanceof WC_Order ? $value - 0.8 * $current->get_total_refunded() : $value;
 					},
 					10,
 					2
@@ -277,7 +291,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					2
 				);
 			}
-			if ( 'delete_on_update' === $action ) {
+			if ( 'delete_amount_only' === $action || 'delete_amount_on_update' === $action ) {
+				$this->assertEquals( 10, $order->get_total_refunded() );
+			}
+			if ( 'delete_on_update' === $action || 'delete_amount_on_update' === $action ) {
 				add_action(
 					'woocommerce_before_save_order_items',
 					static function () use ( $refund ) {
@@ -297,7 +314,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 		$order = new WC_Order( $order->get_id() );
 		$this->assertSame( $expected, $order->get_cogs_total_value() );
-		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status' ), true );
+		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_explicit' ), true );
 		$this->assertSame( $repriced ? 50.0 : 40.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
 		if ( 'add' === $action ) {
 			$_POST['items'] = http_build_query( array( 'order_item_id' => array_keys( $order->get_items() ) ) );
