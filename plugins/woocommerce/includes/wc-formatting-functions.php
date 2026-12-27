@@ -120,7 +120,8 @@ function wc_get_filename_from_url( $file_url ) {
  * @return float
  */
 function wc_get_dimension( $dimension, $to_unit, $from_unit = '' ) {
-	$to_unit = strtolower( $to_unit );
+	$dimension = (float) $dimension;
+	$to_unit   = strtolower( $to_unit );
 
 	if ( empty( $from_unit ) ) {
 		$from_unit = strtolower( get_option( 'woocommerce_dimension_unit' ) );
@@ -160,7 +161,7 @@ function wc_get_dimension( $dimension, $to_unit, $from_unit = '' ) {
 		}
 	}
 
-	return ( $dimension < 0 ) ? 0 : $dimension;
+	return ( $dimension < 0 ) ? 0.0 : $dimension;
 }
 
 /**
