@@ -667,12 +667,18 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox A callback reading the parent after each filtered item save sees the latest line amounts.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $delete Whether the middle item is removed.
 	 */
-	public function test_filtered_item_save_parent_subtotal(): void {
+	public function test_filtered_item_save_parent_subtotal( bool $delete ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::PENDING ) );
 		$first   = $order->add_product( $product, 1 );
+		$middle  = $delete ? $order->add_product( $product, 1 ) : 0;
 		$second  = $order->add_product( $product, 1 );
 		$order->calculate_totals();
 		add_filter( 'woocommerce_load_order_item_cogs_value', 'floatval' );
@@ -692,12 +698,13 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		wc_save_order_items(
 			$order->get_id(),
 			array(
-				'order_item_id' => array( $first, $second ),
-				'line_total'    => $amounts,
-				'line_subtotal' => $amounts,
+				'order_item_id'  => array_filter( array( $first, $middle, $second ) ),
+				'order_item_qty' => $delete ? array( $middle => '0' ) : array(),
+				'line_total'     => $amounts,
+				'line_subtotal'  => $amounts,
 			)
 		);
-		$this->assertSame( array( 25.0, 35.0 ), array_slice( $totals, 0, 2 ) );
+		$this->assertSame( array( $delete ? 35.0 : 25.0, 35.0 ), array_slice( $totals, 0, 2 ) );
 	}
 
 	/**
