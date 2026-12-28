@@ -1029,6 +1029,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [false, "explicit"]
 	 *           [false, "discount"]
 	 *           [false, "carrier"]
+	 *           [false, "redistributed"]
 	 *
 	 * @param bool   $with_rows Whether the importer supplied tax rows.
 	 * @param string $scenario  Additional change to the order.
@@ -1058,7 +1059,29 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$order->add_item( $shipping );
 		}
 		$order->set_shipping_total( '15' );
-		$discount = 'discount' === $scenario ? 10 : 0;
+		$discount = in_array( $scenario, array( 'discount', 'redistributed' ), true ) ? 10 : 0;
+		if ( 'redistributed' === $scenario ) {
+			$shipping = new WC_Order_Item_Shipping();
+			$shipping->set_total( '15' );
+			$order->add_item( $shipping );
+			add_action(
+				'woocommerce_ajax_order_items_added',
+				static function ( $added, $current ) {
+					$lines = $current->get_items();
+					$line  = reset( $lines );
+					$line->set_total( '40' );
+					$line->set_taxes(
+						array(
+							'subtotal' => array( 1 => '7' ),
+							'total'    => array( 1 => '5' ),
+						)
+					);
+					$current->calculate_totals( false );
+				},
+				10,
+				2
+			);
+		}
 		$order->set_discount_total( (string) $discount );
 		$order->set_discount_tax( $discount ? '2' : '0' );
 		$order->set_total( (string) ( 70 - $discount ) );
@@ -1261,8 +1284,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 	/**
 	 * @testdox A deleted column removes the full unrounded tax from the order.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $multiple Whether the individual rows round independently.
 	 */
-	public function test_completed_order_remove_fractional_tax(): void {
+	public function test_completed_order_remove_fractional_tax( bool $multiple ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		add_filter( 'wc_order_is_editable', '__return_true' );
@@ -1270,7 +1298,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$id    = $order->add_product( WC_Helper_Product::create_simple_product(), 5 );
 		$item  = new WC_Order_Item_Product( $id );
-		$taxes = array( 1 => '1.236' );
+		$taxes = $multiple ? array(
+			1 => '1.0000006',
+			2 => '2.0000006',
+		) : array( 1 => '1.236' );
 		$item->set_taxes(
 			array(
 				'total'    => $taxes,
@@ -1284,14 +1315,14 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->add_item( $shipping );
 		$order->update_taxes();
 		$rows = $order->get_taxes();
-		$this->assertEquals( 1.236, $order->get_cart_tax() );
+		$this->assertEquals( $multiple ? 3.000001 : 1.236, $order->get_cart_tax() );
 		$_POST['security'] = wp_create_nonce( 'order-item' );
 		$_POST['order_id'] = $order->get_id();
 		$_POST['rate_id']  = reset( $rows )->get_id();
 		$this->do_ajax( 'woocommerce_remove_order_tax' );
 		$updated = new WC_Order( $order->get_id() );
-		$this->assertEquals( 0, $updated->get_cart_tax() );
-		$this->assertEquals( 0, $updated->get_shipping_tax() );
+		$this->assertEquals( $multiple ? 2 : 0, wc_round_tax_total( $updated->get_cart_tax() ) );
+		$this->assertEquals( $multiple ? 2 : 0, wc_round_tax_total( $updated->get_shipping_tax() ) );
 	}
 
 	/**

@@ -3207,8 +3207,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 
-		// An imported discount may not be allocated to individual lines.
-		$cart_total -= $extra_discount;
+		// An extension may already have distributed the imported discount across the lines.
+		if ( $extra_discount > 0 ) {
+			$allocated   = NumberUtil::round( $cart_subtotal - $cart_total, $price_decimals );
+			$cart_total -= min( $extra_discount, max( 0, (float) $this->get_discount_total( 'edit' ) - $allocated ) );
+		}
+		if ( $extra_discount_tax > 0 ) {
+			$allocated_tax      = wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax );
+			$extra_discount_tax = min( $extra_discount_tax, max( 0, (float) $this->get_discount_tax( 'edit' ) - $allocated_tax ) );
+		}
 		$this->set_discount_total( NumberUtil::round( $cart_subtotal - $cart_total, $price_decimals ) );
 		$this->set_discount_tax( wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax + $extra_discount_tax ) );
 		$this->set_total( NumberUtil::round( $cart_total + $fees_total + (float) $this->get_shipping_total() + (float) $this->get_cart_tax() + (float) $this->get_shipping_tax(), $price_decimals ) );
