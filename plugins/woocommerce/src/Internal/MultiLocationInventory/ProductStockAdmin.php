@@ -352,11 +352,17 @@ class ProductStockAdmin {
 	}
 
 	/**
-	 * Get the default POS location id, or 0 when there is none.
+	 * Get the default POS location id, or 0 when there is none. A failed lookup is logged and also
+	 * gives 0, so that the product screens still load, without the POS fields.
 	 */
 	private function get_pos_location_id(): int {
 		if ( null === $this->pos_location_id ) {
-			$this->pos_location_id = $this->locations_controller->get_default_location_id( LocationCapability::POS );
+			try {
+				$this->pos_location_id = $this->locations_controller->get_default_location_id( LocationCapability::POS );
+			} catch ( \Exception $e ) {
+				wc_get_logger()->error( 'Could not find the default POS location: ' . $e->getMessage(), array( 'source' => 'multi-location-inventory' ) );
+				$this->pos_location_id = 0;
+			}
 		}
 		return $this->pos_location_id;
 	}

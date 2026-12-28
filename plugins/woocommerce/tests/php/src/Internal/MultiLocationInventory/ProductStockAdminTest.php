@@ -111,6 +111,29 @@ class ProductStockAdminTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The product screen shows the standard stock fields when the POS location cannot be looked up.
+	 */
+	public function test_failed_location_lookup_shows_standard_fields(): void {
+		global $wpdb;
+		$product = $this->create_product();
+		$break   = function ( $query ) use ( $wpdb ) {
+			return false === strpos( $query, "{$wpdb->prefix}wc_location_capabilities" ) ? $query : 'SELECT * FROM wc_table_that_does_not_exist';
+		};
+
+		$suppress = $wpdb->suppress_errors( true );
+		add_filter( 'query', $break );
+		try {
+			$html = $this->render_inventory_tab( $product );
+		} finally {
+			remove_filter( 'query', $break );
+			$wpdb->suppress_errors( $suppress );
+		}
+
+		$this->assertStringNotContainsString( 'wc-stock-table', $html );
+		$this->assertStringContainsString( 'name="_stock"', $html );
+	}
+
+	/**
 	 * @testdox The Inventory tab shows the table when the feature is on, and the standard fields when it is off.
 	 */
 	public function test_inventory_tab_layout_follows_feature(): void {
