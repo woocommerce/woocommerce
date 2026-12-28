@@ -1813,6 +1813,48 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox An extension can set or raise the order discount independently of the new product discount.
+	 *
+	 * @testWith [0, 0]
+	 *           [10, 0]
+	 *           [10, 5]
+	 *
+	 * @param int $before Original order discount.
+	 * @param int $line   Discount applied directly to the new product.
+	 */
+	public function test_editor_discount_override( int $before, int $line ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( $product, 5 );
+		$order->set_discount_total( $before );
+		$order->set_discount_tax( $before / 10 );
+		$order->set_total( 50 - $before );
+		$order->save();
+		add_action(
+			'woocommerce_ajax_order_items_added',
+			static function ( $items, $current ) use ( $line ) {
+				$current->get_items()[ key( $items ) ]->set_total( 10 - $line );
+				$current->set_discount_total( 20 );
+				$current->set_discount_tax( 2 );
+				$current->save();
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertEquals( 20, $updated->get_discount_total() );
+		$this->assertEquals( 2, $updated->get_discount_tax() );
+		$this->assertEquals( 40, $updated->get_total() );
+	}
+
+	/**
 	 * @testdox Adding an untaxed product leaves imported tax totals and tax row details intact.
 	 *
 	 * @testWith [true]

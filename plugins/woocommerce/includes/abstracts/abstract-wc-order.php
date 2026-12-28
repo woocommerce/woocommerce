@@ -3217,8 +3217,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	private static function remaining_imported_discount( float $extra, float $before, float $recorded, float $existing, float $all ): float {
 		// A changed order discount can be distributed entirely onto new lines.
 		$original = $before + $extra;
-		$changed  = $existing > $before || 0.0 !== NumberUtil::round( $recorded - $original, wc_get_price_decimals() );
-		return min( $extra, max( 0, $changed ? $recorded - $all : $original - $existing ) );
+		if ( 0.0 !== NumberUtil::round( $recorded - $original, wc_get_price_decimals() ) ) {
+			return max( 0, $recorded - $all );
+		}
+		return min( $extra, max( 0, $original - ( $existing > $before ? $all : $existing ) ) );
 	}
 
 	/**
@@ -3341,22 +3343,23 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		// An extension can distribute the imported discount and include new line discounts in the saved totals.
-		if ( $extra_discount > 0 ) {
-			$cart_total -= self::remaining_imported_discount(
+		if ( $adding_products && isset( $this->original_cost_inputs['extra_discount'] ) ) {
+			$extra_discount = self::remaining_imported_discount(
 				$extra_discount,
 				$this->original_cost_inputs['line_discount'] ?? 0,
 				(float) $this->get_discount_total( 'edit' ),
 				NumberUtil::round( $cart_subtotal - $cart_total - $new_discount, $price_decimals ),
 				NumberUtil::round( $cart_subtotal - $cart_total, $price_decimals )
 			);
-			if ( $fee_totals ) {
+			$cart_total    -= $extra_discount;
+			if ( $extra_discount && $fee_totals ) {
 				list( $fees_total ) = $this->cap_negative_fees( $cart_total, $shipping_total, $fee_totals, true );
 			}
 		}
 		if ( $adding_products && ! $and_taxes && $fee_totals ) {
 			$this->adjust_capped_fee_taxes( $fee_totals );
 		}
-		if ( $extra_discount_tax > 0 ) {
+		if ( $adding_products && isset( $this->original_cost_inputs['extra_discount_tax'] ) ) {
 			$extra_discount_tax = self::remaining_imported_discount(
 				$extra_discount_tax,
 				$this->original_cost_inputs['line_discount_tax'] ?? 0,
