@@ -1472,9 +1472,14 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox Deleting a tax rate keeps a fully discounted rate on the same product.
+	 * @testdox Deleting a tax rate preserves the remaining rate even if only one tax array contains it.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $discounted Whether the remaining rate is fully discounted.
 	 */
-	public function test_delete_tax_with_discounted_rate(): void {
+	public function test_delete_tax_with_discounted_rate( bool $discounted ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		add_filter( 'wc_order_is_editable', '__return_true' );
@@ -1483,11 +1488,14 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$line  = $order->get_item( $id );
 		$line->set_taxes(
 			array(
-				'subtotal' => array(
+				'subtotal' => $discounted ? array(
+					1 => '5',
+					2 => '3',
+				) : array( 1 => '8' ),
+				'total'    => $discounted ? array( 1 => '5' ) : array(
 					1 => '5',
 					2 => '3',
 				),
-				'total'    => array( 1 => '5' ),
 			)
 		);
 		$line->save();
@@ -1495,7 +1503,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$tax->set_rate_id( 1 );
 		$tax->set_tax_total( '5' );
 		$order->add_item( $tax );
-		$order->set_cart_tax( '5' );
+		$order->set_cart_tax( $discounted ? '5' : '8' );
 		$order->save();
 		$_POST['security'] = wp_create_nonce( 'order-item' );
 		$_POST['order_id'] = $order->get_id();
@@ -1503,13 +1511,19 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->do_ajax( 'woocommerce_remove_order_tax' );
 		$taxes = ( new WC_Order_Item_Product( $id ) )->get_taxes();
 		$this->assertEquals( array( 2 => '3' ), $taxes['subtotal'] );
-		$this->assertEquals( 3, ( new WC_Order( $order->get_id() ) )->get_discount_tax() );
+		$this->assertEquals( array( 2 => $discounted ? '0' : '3' ), $taxes['total'] );
+		$this->assertEquals( $discounted ? 3 : 0, ( new WC_Order( $order->get_id() ) )->get_discount_tax() );
 	}
 
 	/**
 	 * @testdox Removing an untaxed item does not suppress tax on a newly added product.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $sync_row Whether the callback also saves the new rate row.
 	 */
-	public function test_new_product_tax_after_removing_untaxed_item(): void {
+	public function test_new_product_tax_after_removing_untaxed_item( bool $sync_row ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -1518,7 +1532,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->calculate_totals( false );
 		add_action(
 			'woocommerce_ajax_order_items_added',
-			static function ( $added, $current ) use ( $id ) {
+			static function ( $added, $current ) use ( $id, $sync_row ) {
 				$current->remove_item( $id );
 				$current->get_items()[ key( $added ) ]->set_taxes(
 					array(
@@ -1526,6 +1540,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 						'total'    => array( 1 => '1' ),
 					)
 				);
+				if ( $sync_row ) {
+					$tax = new WC_Order_Item_Tax();
+					$tax->set_rate_id( 1 );
+					$tax->set_tax_total( '1' );
+					$current->add_item( $tax );
+				}
 				$current->save();
 			},
 			10,
@@ -1537,6 +1557,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		);
 		$this->add_items_to_order( $order->get_id(), array( $addition ) );
 		$updated = new WC_Order( $order->get_id() );
+		$taxes   = $updated->get_taxes();
+		$this->assertCount( 1, $taxes );
+		$this->assertEquals( 1, reset( $taxes )->get_tax_total() );
 		$this->assertCount( 1, $updated->get_items() );
 		$this->assertEquals( 1, $updated->get_cart_tax() );
 		$this->assertEquals( 11, $updated->get_total() );

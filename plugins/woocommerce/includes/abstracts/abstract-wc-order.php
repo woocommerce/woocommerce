@@ -2953,21 +2953,26 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 
-		$this->apply_editor_tax_changes( $added, $original['line_taxes'] ?? array() );
+		$this->apply_editor_tax_changes( $added, $original['line_taxes'] ?? array(), $original['rate_taxes'] ?? array() );
 	}
 
 	/**
 	 * Adjust the order tax and affected rate rows without replacing imported amounts.
 	 *
-	 * @param array $added      Changes by tax rate.
-	 * @param array $line_taxes Original taxes by line and rate.
+	 * @param array      $added      Changes by tax rate.
+	 * @param array      $line_taxes Original taxes by line and rate.
+	 * @param array|null $rate_taxes Rate totals before product addition, if checking for synchronized rows.
 	 */
-	private function apply_editor_tax_changes( array $added, array $line_taxes ): void {
+	private function apply_editor_tax_changes( array $added, array $line_taxes, ?array $rate_taxes = null ): void {
 		$this->set_cart_tax( wc_format_decimal( (float) $this->get_cart_tax( 'edit' ) + array_sum( $added ) ) );
 		foreach ( $this->get_taxes() as $tax ) {
 			$id = $tax->get_rate_id();
 			if ( isset( $added[ $id ] ) ) {
-				$tax->set_tax_total( wc_format_decimal( (float) $tax->get_tax_total( 'edit' ) + $added[ $id ] ) );
+				// An extension can save the new line and its tax row without updating the cart tax.
+				$current = (float) $tax->get_tax_total( 'edit' );
+				if ( null === $rate_taxes || abs( $current - ( $rate_taxes[ $id ] ?? 0 ) - $added[ $id ] ) > 0.000001 ) {
+					$tax->set_tax_total( wc_format_decimal( $current + $added[ $id ] ) );
+				}
 				unset( $added[ $id ] );
 			}
 		}
@@ -3043,8 +3048,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$original                   = OrderItemCostInputs::capture_order( $this );
 		$original['cart_tax']       = (float) $this->get_cart_tax( 'edit' );
 		$original['shipping_lines'] = $this->sum_shipping_lines( wc_get_price_decimals() );
-		$discount_tax               = 0;
-		$custom_storage             = has_filter( 'woocommerce_load_order_item_cogs_value' ) && has_filter( 'woocommerce_save_order_item_cogs_value' );
+		foreach ( $this->get_taxes() as $tax ) {
+			$original['rate_taxes'][ $tax->get_rate_id() ] = (float) $tax->get_tax_total( 'edit' );
+		}
+		$discount_tax   = 0;
+		$custom_storage = has_filter( 'woocommerce_load_order_item_cogs_value' ) && has_filter( 'woocommerce_save_order_item_cogs_value' );
 		foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $line ) {
 			if ( ! $line instanceof WC_Order_Item_Product && ! $line instanceof WC_Order_Item_Fee ) {
 				continue;
@@ -3052,7 +3060,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$taxes                                     = $line->get_taxes();
 			$original['line_taxes'][ $line->get_id() ] = $taxes['total'];
 			if ( $line instanceof WC_Order_Item_Product ) {
-				$discount_tax += array_sum( $taxes['subtotal'] ) - array_sum( $taxes['total'] );
+				$discount_tax += NumberUtil::array_sum( $taxes['subtotal'] ) - NumberUtil::array_sum( $taxes['total'] );
 				// A registered save filter may convert this product's cost or simply pass it through.
 				if ( $custom_storage && ! isset( $original['cost_total'] ) && $line->has_cogs() ) {
 					$stored = wc_get_order_item_meta( $line->get_id(), '_cogs_value', true );
@@ -3278,7 +3286,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$subtotal          = self::round_item_subtotal( wc_add_number_precision( (float) $item->get_subtotal(), false ) );
 				$total             = self::round_item_subtotal( wc_add_number_precision( (float) $item->get_total(), false ) );
 				$new_discount     += wc_remove_number_precision( $subtotal - $total );
-				$new_discount_tax += array_sum( $taxes['subtotal'] ) - array_sum( $taxes['total'] );
+				$new_discount_tax += NumberUtil::array_sum( $taxes['subtotal'] ) - NumberUtil::array_sum( $taxes['total'] );
 			}
 
 			foreach ( $taxes['total'] as $tax_rate_id => $tax ) {

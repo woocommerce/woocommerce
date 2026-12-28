@@ -1947,9 +1947,11 @@ class WC_AJAX {
 				}
 			}
 			if ( $taxes !== $item->get_taxes( 'edit' ) ) {
-				// A product needs both arrays even when the remaining rates are fully discounted.
+				// Products require both tax arrays. A remaining rate can be fully discounted or imported with only a total.
 				if ( $item instanceof WC_Order_Item_Product && ! $taxes['total'] && ! empty( $taxes['subtotal'] ) ) {
 					$taxes['total'] = array_fill_keys( array_keys( $taxes['subtotal'] ), '0' );
+				} elseif ( $item instanceof WC_Order_Item_Product && ! $taxes['subtotal'] ) {
+					$taxes['subtotal'] = $taxes['total'];
 				}
 				$item->set_taxes( $taxes );
 			}
