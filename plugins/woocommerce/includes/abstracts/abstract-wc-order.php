@@ -3200,7 +3200,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		foreach ( $this->get_items() as $item ) {
 			$taxes = $item->get_taxes();
 			if ( ( $extra_discount || $extra_discount_tax ) && $item instanceof WC_Order_Item_Product && ! isset( $this->original_cost_inputs['line_taxes'][ $item->get_id() ] ) ) {
-				$new_discount     += (float) $item->get_subtotal() - (float) $item->get_total();
+				$subtotal          = self::round_item_subtotal( wc_add_number_precision( (float) $item->get_subtotal(), false ) );
+				$total             = self::round_item_subtotal( wc_add_number_precision( (float) $item->get_total(), false ) );
+				$new_discount     += wc_remove_number_precision( $subtotal - $total );
 				$new_discount_tax += array_sum( $taxes['subtotal'] ) - array_sum( $taxes['total'] );
 			}
 

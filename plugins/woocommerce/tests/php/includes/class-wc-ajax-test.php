@@ -1065,6 +1065,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [false, "carrier"]
 	 *           [false, "redistributed"]
 	 *           [false, "additional"]
+	 *           [false, "fractional"]
 	 *
 	 * @param bool   $with_rows Whether the importer supplied tax rows.
 	 * @param string $scenario  Additional change to the order.
@@ -1094,12 +1095,14 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$order->add_item( $shipping );
 		}
 		$order->set_shipping_total( '15' );
-		$discount = in_array( $scenario, array( 'discount', 'redistributed', 'additional' ), true ) ? 10 : 0;
-		if ( 'additional' === $scenario ) {
+		$discount = in_array( $scenario, array( 'discount', 'redistributed', 'additional', 'fractional' ), true ) ? 10 : 0;
+		if ( 'additional' === $scenario || 'fractional' === $scenario ) {
+			update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
 			add_action(
 				'woocommerce_ajax_add_order_item_meta',
-				static function ( $id, $item ) {
-					$item->set_total( 5 );
+				static function ( $id, $item ) use ( $scenario ) {
+					$item->set_subtotal( 'fractional' === $scenario ? '16.666667' : '10' );
+					$item->set_total( 'fractional' === $scenario ? '8.333333' : '5' );
 					$item->save();
 				},
 				10,
@@ -1158,10 +1161,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->assertEquals( 15, $after->get_shipping_total() );
 		if ( 'additional' === $scenario ) {
 			$discount += 5;
+		} elseif ( 'fractional' === $scenario ) {
+			$discount += 8.34;
 		}
 		$this->assertEquals( $discount, $after->get_discount_total() );
 		$this->assertEquals( $discount ? 2 : 0, $after->get_discount_tax() );
-		$this->assertEquals( 80 - $discount, $after->get_total() );
+		$this->assertEquals( 'fractional' === $scenario ? 68.33 : 80 - $discount, $after->get_total() );
 		$this->assertSame( array_keys( $before->get_taxes() ), array_keys( $after->get_taxes() ) );
 	}
 
