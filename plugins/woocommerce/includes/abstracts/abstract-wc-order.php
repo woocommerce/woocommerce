@@ -3021,7 +3021,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	/**
 	 * Capture the amounts that cannot be reconstructed from the new set of order lines.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 * @internal
 	 */
 	public function capture_editor_totals_before_addition(): array {
@@ -3061,7 +3061,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	/**
 	 * Calculate editor totals and report cost failures even when submitted edits require a full recalculation.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 * @internal
 	 * @param array|null $original_cost_inputs Product details before the editor started saving items.
 	 * @param bool       $preserve_costs       Whether unchanged lines should keep their costs.
@@ -3083,7 +3083,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	/**
 	 * Rebuild the order cost after adding products or deleting a refund. Only new lines need a current cost.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 * @internal
 	 * @param array $original_cost_inputs Product details before the edit.
 	 * @param bool  $products_added       Whether products were persisted during the edit.
@@ -4002,7 +4002,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	/**
 	 * Get the deduction used before the edit if recalculating this refund failed.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 * @param int $id Refund item ID.
 	 */
 	protected function get_previous_refund_cost( int $id ): ?float {
@@ -4013,7 +4013,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	/**
 	 * A failed editor calculation keeps the recorded line cost so the remaining lines can still be saved.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 * @param WC_Order_Item $item Sale or refund item.
 	 */
 	protected function calculate_order_item_cost( WC_Order_Item $item ): bool {

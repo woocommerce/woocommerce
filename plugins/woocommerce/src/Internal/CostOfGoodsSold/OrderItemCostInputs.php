@@ -15,21 +15,21 @@ use WC_Order_Item_Shipping;
  * Order item values that can affect costs during an admin update.
  *
  * @internal
- * @since 11.5.0
+ * @since 11.6.0
  */
 final class OrderItemCostInputs {
 
 	/**
 	 * Custom deductions used by the parent order, indexed by refund item ID.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	public const REFUND_COSTS_META_KEY = '_cogs_refund_costs';
 
 	/**
 	 * Capture the sale before the editor or an extension changes its items or refunds.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 * @param WC_Abstract_Order $order Order being edited.
 	 * @return array
 	 */
@@ -45,7 +45,7 @@ final class OrderItemCostInputs {
 	/**
 	 * A subclass or filter can adjust costs even for refunds without product lines.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 * @param WC_Abstract_Order $order Order being edited.
 	 */
 	public static function has_order_adjustment( WC_Abstract_Order $order ): bool {
@@ -58,7 +58,7 @@ final class OrderItemCostInputs {
 	/**
 	 * Compare saved costs separately from the inputs so a hook can reprice a line itself.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 * @param WC_Abstract_Order $order   Order being edited.
 	 * @param array|null        $refunds Refunds already loaded for this order.
 	 */
@@ -99,7 +99,7 @@ final class OrderItemCostInputs {
 	 * An unpaired load filter can change the value each time a saved line is reloaded.
 	 * Keep the recorded amount unless an extension also controls storage.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 * @param WC_Order_Item $item Sale or refund line.
 	 */
 	public static function recorded_item_cost( WC_Order_Item $item ): float {
@@ -168,7 +168,7 @@ final class OrderItemCostInputs {
 	 * Keep custom costs only when a unique combination of saved and prorated refund
 	 * costs explains the recorded total. Limit the number of candidate totals on large orders.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 * @param array $refunds Refund costs before the edit.
 	 */
 	public static function custom_refund_costs( array $refunds ): array {
@@ -211,7 +211,7 @@ final class OrderItemCostInputs {
 	/**
 	 * Identify the sale and quantity even when the catalog product no longer exists.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 * @param WC_Order_Item $item Refund item.
 	 */
 	public static function refund_inputs( WC_Order_Item $item ): array {
@@ -240,7 +240,7 @@ final class OrderItemCostInputs {
 	/**
 	 * Read a saved deduction for an unchanged refund line. JSON can turn whole amounts into integers.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 * @param WC_Order_Item $item     Refund item.
 	 * @param array         $recorded Deductions on the parent order.
 	 */
@@ -256,7 +256,7 @@ final class OrderItemCostInputs {
 	/**
 	 * Prorate only a standard refund of the same product and variation.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 * @param WC_Order_Item $item  Refund item.
 	 * @param array         $lines Sale lines by ID.
 	 */
@@ -274,7 +274,7 @@ final class OrderItemCostInputs {
 	/**
 	 * Capture the product details and submitted custom fields before or after save hooks run.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 * @param WC_Order_Item $item      Order item.
 	 * @param array         $meta_keys Submitted field names indexed by metadata ID.
 	 * @return array
