@@ -744,10 +744,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith [false]
 	 *           [true]
+	 *           [false, true]
 	 *
 	 * @param bool $adjusted Whether an extension already adjusted the cart tax.
+	 * @param bool $missing  Whether the aggregate never included the row.
 	 */
-	public function test_completed_order_remove_one_imported_tax( bool $adjusted ): void {
+	public function test_completed_order_remove_one_imported_tax( bool $adjusted, bool $missing = false ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		add_filter( 'wc_order_is_editable', '__return_true' );
@@ -756,7 +758,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$tax = new WC_Order_Item_Tax();
 		$tax->set_tax_total( '2' );
 		$order->add_item( $tax );
-		$order->set_cart_tax( '7' );
+		$order->set_cart_tax( $missing ? '0' : '7' );
 		$order->set_shipping_tax( '3' );
 		$order->save();
 		$_POST['security'] = wp_create_nonce( 'order-item' );
@@ -775,7 +777,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->do_ajax( 'woocommerce_remove_order_tax' );
 		$updated = new WC_Order( $order->get_id() );
 		$this->assertEmpty( $updated->get_taxes() );
-		$this->assertEquals( 5, $updated->get_cart_tax() );
+		$this->assertEquals( $missing ? 0 : 5, $updated->get_cart_tax() );
 		$this->assertEquals( 3, $updated->get_shipping_tax() );
 	}
 
@@ -784,10 +786,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith [false]
 	 *           [true]
+	 *           [false, true]
 	 *
-	 * @param bool $fee Whether the existing tax belongs to a fee.
+	 * @param bool $fee     Whether the existing tax belongs to a fee.
+	 * @param bool $replace Whether the callback replaces the original product.
 	 */
-	public function test_completed_order_hook_redistributes_tax( bool $fee ): void {
+	public function test_completed_order_hook_redistributes_tax( bool $fee, bool $replace = false ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		update_option( 'woocommerce_calc_taxes', 'yes' );
@@ -817,7 +821,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->assertEquals( 5, $order->get_cart_tax() );
 		add_action(
 			'woocommerce_ajax_order_items_added',
-			static function ( $added, $current ) {
+			static function ( $added, $current ) use ( $replace, $item, $product ) {
+				if ( $replace ) {
+					$current->remove_item( $item->get_id() );
+					$current->add_product( $product, 4 );
+				}
 				$current->calculate_taxes();
 			},
 			10,
@@ -905,21 +913,36 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 	/**
 	 * @testdox Fractional line prices do not create an extra discount on subsequent additions.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $filtered Whether an extension sets the discounted total.
 	 */
-	public function test_completed_order_fractional_discount(): void {
+	public function test_completed_order_fractional_discount( bool $filtered ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
 		$product = WC_Helper_Product::create_simple_product();
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$order->add_product(
+		$item_id = $order->add_product(
 			$product,
 			1,
 			array(
 				'subtotal' => '16.666667',
-				'total'    => '8.333333',
+				'total'    => $filtered ? '16.666667' : '8.333333',
 			)
 		);
+		if ( $filtered ) {
+			add_filter(
+				'woocommerce_order_item_get_total',
+				static function ( $value, $item ) use ( $item_id ) {
+					return $item->get_id() === $item_id ? '8.333333' : $value;
+				},
+				10,
+				2
+			);
+		}
 		$order->calculate_totals( false );
 		$this->assertEquals( 8.34, $order->get_discount_total() );
 		$products = array(
@@ -948,6 +971,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [false, "missing_row"]
 	 *           [true, "missing_row"]
 	 *           [true, "shipping"]
+	 *           [true, "external"]
 	 *
 	 * @param bool   $reuse_rate Whether the added product uses the original rate.
 	 * @param string $history    How the original tax was recorded or removed.
@@ -997,6 +1021,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 			$this->assertEmpty( ( new WC_Order( $order->get_id() ) )->get_taxes() );
 		}
+		if ( 'external' === $history ) {
+			$rate = 'EXT-STATE';
+		}
 		if ( $reuse_rate ) {
 			add_action(
 				'woocommerce_ajax_add_order_item_meta',
@@ -1015,7 +1042,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		}
 		// A missing row cannot distinguish an import from a column removed before completion.
 		$line_tax  = in_array( $history, array( 'pending', 'missing_row', 'shipping' ), true ) ? 5 : 0;
-		$initial   = 'removed' === $history ? 50 : 55;
+		$initial   = in_array( $history, array( 'removed', 'external' ), true ) ? 50 : 55;
 		$additions = array(
 			array(
 				'id'  => $product->get_id(),

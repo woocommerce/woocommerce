@@ -2920,24 +2920,27 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			return;
 		}
 
-		$added = array();
+		$added     = array();
+		$remaining = $original['line_taxes'] ?? array();
 		foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $item ) {
 			if ( ! $item instanceof WC_Order_Item_Product && ! $item instanceof WC_Order_Item_Fee ) {
 				continue;
 			}
-			if ( isset( $original['line_taxes'][ $item->get_id() ] ) ) {
+			if ( isset( $remaining[ $item->get_id() ] ) ) {
 				// An extension may have redistributed the original tax across the new lines.
-				if ( $original['line_taxes'][ $item->get_id() ] !== $item->get_taxes( 'edit' )['total'] ) {
+				if ( $remaining[ $item->get_id() ] !== $item->get_taxes()['total'] ) {
 					return;
 				}
+				unset( $remaining[ $item->get_id() ] );
 				continue;
 			}
 			foreach ( $item->get_taxes()['total'] as $id => $tax ) {
+				$id           = absint( $id );
 				$added[ $id ] = ( $added[ $id ] ?? 0 ) + (float) $this->round_line_tax( $tax, false );
 			}
 		}
 		$added = array_filter( $added );
-		if ( ! $added ) {
+		if ( $remaining || ! $added ) {
 			return;
 		}
 

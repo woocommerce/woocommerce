@@ -1439,11 +1439,11 @@ class WC_AJAX {
 			if ( ! $line instanceof WC_Order_Item_Product && ! $line instanceof WC_Order_Item_Fee ) {
 				continue;
 			}
-			$taxes                                     = $line->get_taxes( 'edit' );
+			$taxes                                     = $line->get_taxes();
 			$original['line_taxes'][ $line->get_id() ] = $taxes['total'];
 			if ( $line instanceof WC_Order_Item_Product ) {
-				$subtotals[]   = wc_add_number_precision( (float) $line->get_subtotal( 'edit' ), false );
-				$totals[]      = wc_add_number_precision( (float) $line->get_total( 'edit' ), false );
+				$subtotals[]   = wc_add_number_precision( (float) $line->get_subtotal(), false );
+				$totals[]      = wc_add_number_precision( (float) $line->get_total(), false );
 				$discount_tax += array_sum( $taxes['subtotal'] ) - array_sum( $taxes['total'] );
 			}
 		}
@@ -1952,10 +1952,10 @@ class WC_AJAX {
 	private static function remove_line_tax_rate( WC_Order $order, WC_Order_Item_Tax $removed, WC_Order $before ): void {
 		$rate_id = (int) $removed->get_rate_id();
 		// Deletion hooks can already have synchronized either aggregate.
-		if ( $before->get_cart_tax( 'edit' ) === $order->get_cart_tax( 'edit' ) ) {
+		if ( $before->get_cart_tax( 'edit' ) === $order->get_cart_tax( 'edit' ) && (float) $order->get_cart_tax( 'edit' ) >= (float) $removed->get_tax_total( 'edit' ) ) {
 			$order->set_cart_tax( wc_format_decimal( (float) $order->get_cart_tax( 'edit' ) - (float) $removed->get_tax_total( 'edit' ) ) );
 		}
-		if ( $before->get_shipping_tax( 'edit' ) === $order->get_shipping_tax( 'edit' ) ) {
+		if ( $before->get_shipping_tax( 'edit' ) === $order->get_shipping_tax( 'edit' ) && (float) $order->get_shipping_tax( 'edit' ) >= (float) $removed->get_shipping_tax_total( 'edit' ) ) {
 			$order->set_shipping_tax( wc_format_decimal( (float) $order->get_shipping_tax( 'edit' ) - (float) $removed->get_shipping_tax_total( 'edit' ) ) );
 		}
 		foreach ( $order->get_taxes() as $tax ) {
