@@ -53,6 +53,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_adjusted", 56.1]
 	 *           ["add_explicit", 66]
 	 *           ["add_nested", 60]
+	 *           ["add_nested_pass", 60]
 	 *           ["add_nested_item", 60]
 	 *           ["add_explicit_refund", 63]
 	 *           ["add_serialized", 50]
@@ -130,10 +131,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					'qty' => 1,
 				),
 			);
-			if ( 'add_nested' === $action || 'add_nested_item' === $action ) {
+			if ( in_array( $action, array( 'add_nested', 'add_nested_pass', 'add_nested_item' ), true ) ) {
 				add_filter(
-					'add_nested' === $action ? 'woocommerce_calculated_order_cogs_value' : 'woocommerce_calculated_order_item_cogs_value',
-					static function ( $value, $current ) {
+					'add_nested_item' === $action ? 'woocommerce_calculated_order_item_cogs_value' : 'woocommerce_calculated_order_cogs_value',
+					static function ( $value, $current ) use ( $action ) {
 						static $called = false;
 						if ( $called ) {
 							return $value;
@@ -143,7 +144,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 							$current->get_order()->calculate_cogs_total_value();
 							return $value;
 						}
-						return $current->calculate_cogs_total_value();
+						$result = $current->calculate_cogs_total_value();
+						return 'add_nested_pass' === $action ? $value : $result;
 					},
 					10,
 					2
@@ -408,7 +410,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 		$order = new WC_Order( $order->get_id() );
 		$this->assertSame( $expected, $order->get_cogs_total_value() );
-		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_totals_status', 'add_coupon_status', 'add_nested', 'add_nested_item', 'add_explicit', 'add_explicit_refund' ), true );
+		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_totals_status', 'add_coupon_status', 'add_nested', 'add_nested_pass', 'add_nested_item', 'add_explicit', 'add_explicit_refund' ), true );
 		$this->assertSame( 'delete_explicit' === $action ? 60.0 : ( $repriced ? 50.0 : 40.0 ), ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
 		if ( 'add' === $action ) {
 			$_POST['items'] = http_build_query( array( 'order_item_id' => array_keys( $order->get_items() ) ) );

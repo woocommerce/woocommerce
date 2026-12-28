@@ -4039,6 +4039,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$this->preserved_cost_inputs   = $previous;
 		}
 
+		$unfiltered = $cogs_value;
+		$preserving = $preserve && empty( $this->original_cost_inputs['reprice'] );
 		/**
 		 * Filter to modify the Cost of Goods Sold value that gets calculated for a given order.
 		 *
@@ -4052,6 +4054,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		if ( null !== $this->original_cost_inputs && ! is_numeric( $cogs_value ) ) {
 			$this->original_cost_inputs['failed'] = true;
 			return $this->get_cogs_total_value();
+		}
+		// A pass-through filter can explicitly reprice the same order before returning.
+		if ( $preserving && ! empty( $this->original_cost_inputs['reprice'] ) && $unfiltered === $cogs_value ) {
+			return (float) $this->get_prop( 'cogs_total_value', 'edit' );
 		}
 		$this->set_cogs_total_value( $cogs_value );
 		if ( null !== $refund_costs && ( ! $preserve || empty( $this->original_cost_inputs['reprice'] ) ) ) {
