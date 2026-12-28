@@ -603,9 +603,11 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
 		$this->assertSame( $expected_status, $result['status'], 'Files served through a rewritten path should be critical, and a failed or unavailable request for that path should mean the result could not be verified.' );
-		if ( 'critical' === $expected_status ) {
-			$this->assertStringContainsString( 'adding an extra folder name to their URL', $result['description'], 'The description should say the files are only reached through a rewritten URL.' );
+		if ( 'critical' === $expected_status && 404 === $canonical_code ) {
+			$this->assertStringContainsString( 'adding an extra folder name to the URL', $result['description'], 'The description should say the files are reached through a rewritten URL.' );
 			$this->assertStringContainsString( '#configurations-with-wordpress-multisite-rewrite-rules', $result['actions'], 'The result should link to the NGINX guide section on multisite rewrite rules.' );
+		} elseif ( 'critical' === $expected_status ) {
+			$this->assertStringNotContainsString( 'extra folder name', $result['description'], 'A file whose own URL could not be checked should not be described as blocked there.' );
 		}
 		foreach ( $requested_paths as $path ) {
 			$this->assertFileDoesNotExist( $path, 'Each temporary file should be deleted after its requests.' );

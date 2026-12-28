@@ -306,7 +306,11 @@ class SiteHealth {
 							return __( 'Your web server does not block direct access to the WooCommerce uploads directory. Your store has no downloadable products and nothing stored there is at risk right now, but files added later would be. Block direct access to this directory before you sell downloadable products.', 'woocommerce' ) . $this->get_uploads_exposure_hint( $context );
 						}
 
-						return __( 'Anyone with the URL of a file in the WooCommerce uploads directory, such as a downloadable product file, can download it. Configure your web server to block direct access to this directory.', 'woocommerce' ) . $this->get_uploads_exposure_hint( $context );
+						if ( ! empty( $context['rewritten'] ) ) {
+							return __( 'Your web server blocks the normal URLs of files in the WooCommerce uploads directory, but anyone can still download them, such as downloadable product files, by adding an extra folder name to the URL. The WordPress multisite rewrite rules in many NGINX configurations allow this. Configure your web server to block these URLs too.', 'woocommerce' );
+						}
+
+						return __( 'Anyone with the URL of a file in the WooCommerce uploads directory, such as a downloadable product file, can download it. Configure your web server to block direct access to this directory.', 'woocommerce' ) . $this->get_ignored_htaccess_hint();
 					},
 					'actions'     => array(
 						array(
@@ -911,7 +915,7 @@ class SiteHealth {
 			return $this->get_ignored_htaccess_hint();
 		}
 
-		return ' ' . __( 'Files there can only be reached by adding an extra folder name to their URL, which the WordPress multisite rewrite rules in many NGINX configurations allow.', 'woocommerce' );
+		return ' ' . __( 'Files there can only be reached by adding an extra folder name to the URL, which the WordPress multisite rewrite rules in many NGINX configurations allow.', 'woocommerce' );
 	}
 
 	/**
@@ -1086,8 +1090,8 @@ class SiteHealth {
 				$is_prefixed_served = $this->is_prefixed_url_serving_contents( $url, $segment, $contents );
 
 				if ( false !== $is_prefixed_served ) {
+					$is_rewritten = false === $is_served && true === $is_prefixed_served;
 					$is_served    = $is_prefixed_served;
-					$is_rewritten = true === $is_prefixed_served;
 				}
 			}
 		} finally {
