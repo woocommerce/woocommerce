@@ -1944,7 +1944,13 @@ jQuery( function ( $ ) {
 							wc_meta_boxes_order_items.reloaded_items();
 							wc_meta_boxes_order_items.unblock();
 						} else {
-							wc_meta_boxes_order_items.unblock();
+							if ( response.data.reload_items ) {
+								// A partial batch may have redistributed discounts. Don't submit stale line amounts.
+								$( '#woocommerce-order-items .inside :input' ).prop( 'disabled', true );
+								wc_meta_boxes_order_items.reload_items();
+							} else {
+								wc_meta_boxes_order_items.unblock();
+							}
 							window.alert( response.data.error );
 						}
 					},

@@ -3851,14 +3851,17 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		try {
-			// Deleted products and productless service lines keep their recorded cost.
-			$calculated = $item->calculate_cogs_value();
-			if ( $calculated || ( $item instanceof WC_Order_Item_Product && ! $item->get_product() ) ) {
-				return $calculated;
+			if ( $item->calculate_cogs_value() ) {
+				return true;
 			}
 
 			$previous = $this->original_cost_inputs['items'][ $item->get_id() ] ?? null;
-			$current  = isset( $previous['inputs']['sale_id'] ) ? OrderItemCostInputs::refund_inputs( $item ) : OrderItemCostInputs::capture( $item, array() );
+			// Deleted products and productless service lines keep their recorded cost.
+			if ( $item instanceof WC_Order_Item_Product && ( $previous || ! $item->get_product_id( 'edit' ) ) && ! $item->get_product() ) {
+				return false;
+			}
+
+			$current = isset( $previous['inputs']['sale_id'] ) ? OrderItemCostInputs::refund_inputs( $item ) : OrderItemCostInputs::capture( $item, array() );
 			if ( ! empty( $this->original_cost_inputs['changed'][ $item->get_id() ] ) || ( $previous && $current !== $previous['inputs'] ) ) {
 				$this->original_cost_inputs['failed'] = true;
 			} elseif ( ! $previous && ! $item->get_cogs_value( 'edit' ) ) {

@@ -1703,6 +1703,52 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox When part of a batch was saved, the editor must reload the redistributed coupon before Update.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $partial Whether a product was added before validation failed.
+	 */
+	public function test_editor_partial_addition_reload( bool $partial ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'regular_price' => '20',
+				'cogs_value'    => 8,
+			)
+		);
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 1 );
+		$order->calculate_totals();
+		WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
+		$order->apply_coupon( 'discount' );
+		$this->assertEquals( 10, $order->get_total() );
+
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		$_POST['data']     = array();
+		if ( $partial ) {
+			$_POST['data'][] = array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			);
+		}
+		$_POST['data'][] = array(
+			'id'  => PHP_INT_MAX,
+			'qty' => 1,
+		);
+
+		$response = $this->do_ajax( 'woocommerce_add_order_item' );
+		$this->assertFalse( $response['success'] ?? null );
+		$this->assertEquals( $partial ? 15 : 10, ( new WC_Order_Item_Product( $item_id ) )->get_total() );
+		$this->assertEquals( $partial ? 30 : 10, ( new WC_Order( $order->get_id() ) )->get_total() );
+		$this->assertSame( $partial, $response['data']['reload_items'] ?? false );
+	}
+
+	/**
 	 * @testdox The editor reports a failed cost save after the underlying item change has persisted.
 	 *
 	 * @testWith ["add_order_item", "coupon_import"]
@@ -1721,6 +1767,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_order_item", "type_error"]
 	 *           ["add_order_item", "service_error"]
 	 *           ["add_order_item", "item_save"]
+	 *           ["add_order_item", "unavailable"]
 	 *
 	 * @param string $action Order editor action.
 	 * @param string $error  Failure during save or calculation.
@@ -1810,7 +1857,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 			throw new Exception( 'Cannot save cost.' );
 		};
-		if ( 'snapshot' === $error ) {
+		if ( 'unavailable' === $error ) {
+			$hook    = 'woocommerce_order_item_product';
+			$failure = static fn( $value, $line ) => $line->get_id() === $item_id ? $value : false;
+			add_filter( $hook, $failure, 10, 2 );
+		} elseif ( 'snapshot' === $error ) {
 			$hook    = 'woocommerce_order_has_status';
 			$failure = static function () {
 				throw new TypeError( 'Cannot read order status.' );
@@ -1859,6 +1910,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			return;
 		}
 		$this->assertFalse( $response['success'] ?? null );
+		if ( 'add_order_item' === $action ) {
+			$this->assertTrue( $response['data']['reload_items'] ?? false );
+		}
 		if ( $with_coupon ) {
 			$this->assertSame( $before + 1, did_action( 'woocommerce_order_before_calculate_totals' ) );
 			$this->assertEquals( 'coupon_import' === $error ? 55 : 50, ( new WC_Order( $order->get_id() ) )->get_total() );

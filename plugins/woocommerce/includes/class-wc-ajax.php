@@ -1271,10 +1271,15 @@ class WC_AJAX {
 			$tax_location[ $key ] = isset( $_POST[ $key ] ) && is_string( $_POST[ $key ] ) ? wc_strtoupper( sanitize_text_field( wp_unslash( $_POST[ $key ] ) ) ) : '';
 		}
 
+		$reload_items = false;
 		try {
-			$response = self::maybe_add_order_item( $order_id, $items, $items_to_add, $tax_location );
+			$response = self::maybe_add_order_item( $order_id, $items, $items_to_add, $tax_location, $reload_items );
 		} catch ( Exception $e ) {
-			wp_send_json_error( array( 'error' => $e->getMessage() ) );
+			$error = array( 'error' => $e->getMessage() );
+			if ( $reload_items ) {
+				$error['reload_items'] = true;
+			}
+			wp_send_json_error( $error );
 		}
 		wp_send_json_success( $response );
 	}
@@ -1286,12 +1291,13 @@ class WC_AJAX {
 	 * @param string|array $items        Existing items in order. Empty string if no items to add.
 	 * @param array        $items_to_add Array of items to add.
 	 * @param array        $tax_location Tax location entered in the order editor, if available.
+	 * @param bool         $reload_items Whether a failed request left changes to display.
 	 *
 	 * @return array     Fragments to render and notes HTML.
 	 * @throws Exception When unable to add item.
 	 * @throws Throwable When a callback fails outside a cost update.
 	 */
-	private static function maybe_add_order_item( $order_id, $items, $items_to_add, $tax_location = array() ) {
+	private static function maybe_add_order_item( $order_id, $items, $items_to_add, $tax_location = array(), &$reload_items = false ) {
 		$adding_items = true;
 		try {
 			$order = wc_get_order( $order_id );
@@ -1382,6 +1388,7 @@ class WC_AJAX {
 			$order = wc_get_order( $order_id );
 
 			$adding_items = false;
+			$reload_items = $added_items && null !== $original_costs;
 			if ( $added_items && $order instanceof WC_Order ) {
 				self::update_added_item_costs_and_coupons( $order, $order->has_status( OrderStatus::COMPLETED ) ? $original_costs : null, $tax_location );
 			}
@@ -1412,6 +1419,7 @@ class WC_AJAX {
 				wp_cache_delete( 'order-items-' . $order_id, 'orders' );
 				$order = wc_get_order( $order_id );
 				if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && OrderItemCostInputs::capture_items( $order ) !== $original_costs['items'] ) {
+					$reload_items = true;
 					self::update_added_item_costs_and_coupons( $order, $original_costs, $tax_location );
 				}
 				if ( ! $e instanceof Exception ) {
