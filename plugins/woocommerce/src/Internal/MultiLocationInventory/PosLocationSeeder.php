@@ -9,6 +9,7 @@ namespace Automattic\WooCommerce\Internal\MultiLocationInventory;
 
 use Automattic\WooCommerce\Internal\Locations\Location;
 use Automattic\WooCommerce\Internal\Locations\LocationCapability;
+use Automattic\WooCommerce\Internal\Locations\LocationDataStore;
 use Automattic\WooCommerce\Internal\Locations\LocationsController;
 
 defined( 'ABSPATH' ) || exit;
@@ -41,12 +42,21 @@ class PosLocationSeeder {
 	/**
 	 * Seed the default pos location from store settings, if none exists yet. Idempotent.
 	 *
+	 * If there is a pos location but no default, for example because an earlier attempt failed
+	 * partway, make that location the default instead of creating a second one.
+	 *
 	 * The address is a one-time snapshot, not a live mirror of store settings.
 	 *
 	 * @throws \Exception When the location or its default mapping cannot be saved.
 	 */
 	public function maybe_seed(): void {
 		if ( $this->locations_controller->get_default_location_id( LocationCapability::POS ) > 0 ) {
+			return;
+		}
+
+		$pos_location_ids = ( new LocationDataStore() )->get_location_ids_with_capability( LocationCapability::POS );
+		if ( $pos_location_ids ) {
+			$this->locations_controller->set_default_location( LocationCapability::POS, $pos_location_ids[0] );
 			return;
 		}
 
@@ -68,12 +78,6 @@ class PosLocationSeeder {
 		$location->set_state( (string) ( $base['state'] ?? '' ) );
 		$location->save();
 
-		try {
-			$this->locations_controller->set_default_location( LocationCapability::POS, $location->get_id() );
-		} catch ( \Exception $e ) {
-			// Remove the new location, so the retry that the installer schedules does not create a second one.
-			$location->delete();
-			throw $e;
-		}
+		$this->locations_controller->set_default_location( LocationCapability::POS, $location->get_id() );
 	}
 }
