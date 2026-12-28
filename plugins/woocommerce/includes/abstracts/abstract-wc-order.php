@@ -3272,6 +3272,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	private function adjust_capped_fee_taxes( array $original ): void {
 		$changes = array();
+		$capped  = array();
 		foreach ( $this->get_fees() as $fee ) {
 			$before = $original[ spl_object_id( $fee ) ] ?? 0;
 			$after  = (float) $fee->get_total();
@@ -3286,9 +3287,32 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$adjusted              = (float) $amount * $after / $before;
 				$taxes['total'][ $id ] = wc_format_decimal( $adjusted );
 				$rate                  = absint( $id );
-				$changes[ $rate ]      = ( $changes[ $rate ] ?? 0 ) + $this->round_line_tax( $adjusted, false ) - (float) $this->round_line_tax( $amount, false );
+				if ( $adjusted < 0 ) {
+					$capped[ $rate ] = array( $fee, $id );
+				}
+				$changes[ $rate ] = ( $changes[ $rate ] ?? 0 ) + $this->round_line_tax( $adjusted, false ) - (float) $this->round_line_tax( $amount, false );
 			}
 			$fee->set_taxes( $taxes );
+		}
+		// Rounding several fee taxes separately can exceed the tax available at this rate.
+		if ( $capped && ! self::round_at_subtotal() ) {
+			$rows     = $this->get_taxes();
+			$cart     = self::sum_editor_tax_rows( $rows, false );
+			$shipping = self::sum_editor_tax_rows( $rows, true );
+			foreach ( $capped as $rate => list( $fee, $id ) ) {
+				if ( ! isset( $cart[ $rate ] ) ) {
+					continue;
+				}
+				$balance = wc_round_tax_total( $cart[ $rate ] + $shipping[ $rate ] + $changes[ $rate ] );
+				if ( $balance < 0 ) {
+					$taxes                 = $fee->get_taxes( 'edit' );
+					$tax                   = wc_round_tax_total( (float) $taxes['total'][ $id ] );
+					$credit                = min( -$tax, -$balance );
+					$taxes['total'][ $id ] = wc_format_decimal( $tax + $credit );
+					$fee->set_taxes( $taxes );
+					$changes[ $rate ] += $credit;
+				}
+			}
 		}
 		$changes = array_filter( $changes );
 		if ( $changes ) {

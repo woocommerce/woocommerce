@@ -1845,6 +1845,50 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Rounding two negative fees separately cannot leave a negative balance on a fully discounted order.
+	 */
+	public function test_capped_fee_tax_rounding(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '10.12' ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		add_action(
+			'woocommerce_ajax_order_items_added',
+			static function ( $items, $current ) {
+				$lines = $current->get_items();
+				reset( $lines )->set_taxes(
+					array(
+						'total'    => array( 1 => '1.012' ),
+						'subtotal' => array( 1 => '1.012' ),
+					)
+				);
+				foreach ( array( '-5.06', '-10' ) as $amount ) {
+					$fee = new WC_Order_Item_Fee();
+					$fee->set_total( $amount );
+					$fee->set_taxes( array( 'total' => array( 1 => wc_format_decimal( $amount / 10 ) ) ) );
+					$current->add_item( $fee );
+				}
+				$current->save();
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertEquals( 0, $updated->get_total() );
+		$this->assertEquals( 0, $updated->get_cart_tax() );
+		$rows = $updated->get_taxes();
+		$this->assertEquals( 0, reset( $rows )->get_tax_total() );
+		$updated->update_taxes();
+		$this->assertEquals( 0, $updated->get_cart_tax() );
+	}
+
+	/**
 	 * @testdox Negative fees cannot exceed the merchandise remaining with or without an imported discount.
 	 *
 	 * @testWith [[-60]]
