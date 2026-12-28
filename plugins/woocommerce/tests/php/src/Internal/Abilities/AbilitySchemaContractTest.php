@@ -251,7 +251,7 @@ class AbilitySchemaContractTest extends \WC_Unit_Test_Case {
 		if ( ! preg_match( '/^(.+)-(create|update)$/', $write_name, $matches ) ) {
 			return null;
 		}
-		foreach ( array( $matches[1] . 's-query', $matches[1] . '-query' ) as $query ) {
+		foreach ( array( $matches[1] . 's-query', $matches[1] . 'es-query', $matches[1] . '-query' ) as $query ) {
 			if ( in_array( $query, $names, true ) ) {
 				return $query;
 			}
