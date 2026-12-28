@@ -224,28 +224,37 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	 * Whether a location with this id exists.
 	 *
 	 * @param int $id Location id.
+	 * @throws \Exception When the query fails, so that a failure is not read as "no".
 	 */
 	public function location_exists( int $id ): bool {
 		global $wpdb;
 		$table = $this->get_table_name();
-		return (bool) $wpdb->get_var(
+		$found = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT 1 FROM {$table} WHERE id = %d LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
 				$id
 			)
 		);
+		if ( '' !== $wpdb->last_error ) {
+			throw new \Exception( esc_html__( 'Failed to read locations.', 'woocommerce' ) );
+		}
+		return (bool) $found;
 	}
 
 	/**
 	 * Get the ids of all locations.
 	 *
 	 * @return int[]
+	 * @throws \Exception When the query fails, so that a failure is not read as "no locations".
 	 */
 	public function get_location_ids(): array {
 		global $wpdb;
 		$table = $this->get_table_name();
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
 		$ids = $wpdb->get_col( "SELECT id FROM {$table} ORDER BY id ASC" );
+		if ( '' !== $wpdb->last_error ) {
+			throw new \Exception( esc_html__( 'Failed to read locations.', 'woocommerce' ) );
+		}
 		return array_map( 'intval', $ids );
 	}
 

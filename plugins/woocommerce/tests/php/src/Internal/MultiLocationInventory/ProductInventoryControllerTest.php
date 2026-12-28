@@ -20,6 +20,7 @@ use WC_Unit_Test_Case;
 class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 
 	private const FEATURE_OPTION = 'woocommerce_feature_multi_location_inventory_enabled';
+	private const LOCK_OPTION    = 'woocommerce_multi_location_inventory_installing';
 
 	/**
 	 * The System Under Test.
@@ -137,6 +138,38 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 		$sut->maybe_install();
 
 		$this->assertFalse( get_option( ProductInventoryController::TABLES_CREATED_OPTION ) );
+		$this->assertNull( $this->get_lock(), 'A failed install must release the lock.' );
+	}
+
+	/**
+	 * @testdox Only one request installs at a time, and a lock that was never released expires.
+	 * @testWith [0, 0]
+	 *           [3600, 1]
+	 *
+	 * @param int $lock_age Age in seconds of the lock that another request holds.
+	 * @param int $expected How many times the location is seeded.
+	 */
+	public function test_install_respects_lock( int $lock_age, int $expected ): void {
+		update_option( self::FEATURE_OPTION, 'yes' );
+		delete_option( ProductInventoryController::TABLES_CREATED_OPTION );
+		$other_lock = (string) ( time() - $lock_age );
+		add_option( self::LOCK_OPTION, $other_lock );
+		$seeder = $this->createMock( PosLocationSeeder::class );
+		$seeder->expects( $this->exactly( $expected ) )->method( 'maybe_seed' );
+		$sut = new ProductInventoryController();
+		$sut->init( wc_get_container()->get( LocationsController::class ), $seeder, wc_get_container()->get( DatabaseUtil::class ) );
+
+		$sut->maybe_install();
+
+		$this->assertSame( $expected ? null : $other_lock, $this->get_lock(), 'Only the request that holds the lock may release it.' );
+	}
+
+	/**
+	 * Read the install lock from the database, or null when there is none.
+	 */
+	private function get_lock(): ?string {
+		global $wpdb;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::LOCK_OPTION ) );
 	}
 
 	/**

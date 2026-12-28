@@ -330,6 +330,23 @@ class LocationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Looking up a location or all locations throws when the query fails.
+	 */
+	public function test_failed_location_lookup_throws(): void {
+		$id         = $this->create_location()->get_id();
+		$data_store = new LocationDataStore();
+
+		$this->assert_query_failure_throws(
+			'SELECT',
+			'wc_locations',
+			function () use ( $data_store, $id ) {
+				$data_store->location_exists( $id );
+			}
+		);
+		$this->assert_query_failure_throws( 'SELECT', 'wc_locations', array( $data_store, 'get_location_ids' ) );
+	}
+
+	/**
 	 * @testdox get_location_ids() returns existing ids and excludes deleted ones.
 	 */
 	public function test_get_location_ids_excludes_deleted(): void {
