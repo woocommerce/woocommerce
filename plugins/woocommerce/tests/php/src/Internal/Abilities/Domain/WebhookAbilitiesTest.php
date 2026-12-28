@@ -433,7 +433,6 @@ class WebhookAbilitiesTest extends WC_Unit_Test_Case {
 		$this->assertSame( array( $paused->get_id() ), $ids( array( 'status' => 'paused' ) ) );
 		$this->assertSame( array( $named->get_id() ), $ids( array( 'search' => 'paused' ) ) );
 		$this->assertSame( array( $paused->get_id() ), $ids( array( 'include' => array( $paused->get_id() ) ) ) );
-		$this->assertCount( 2, $ids( array( 'include' => array() ) ) );
 	}
 
 	/**

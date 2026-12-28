@@ -54,6 +54,7 @@ class WebhooksQuery extends AbstractDomainAbility implements AbilityDefinition {
 					'include'  => array(
 						'type'        => 'array',
 						'description' => __( 'Return only these webhook IDs, up to 100.', 'woocommerce' ),
+						'minItems'    => 1,
 						'maxItems'    => 100,
 						'items'       => array(
 							'type'    => 'integer',
