@@ -1595,6 +1595,19 @@ describe( 'getCurrentDates', () => {
 		expect( secondary.before.format( isoDateFormat ) ).toBe( '2023-03-31' );
 	} );
 
+	it.each( [ 'extra=x&extra[a]=b', 'period[a]=b' ] )(
+		'should keep the saved date range when it also contains %s',
+		( extra ) => {
+			const { primary, secondary } = getCurrentDates(
+				{},
+				`period=last_week&compare=previous_period&${ extra }`
+			);
+
+			expect( primary.label ).toBe( 'Last week' );
+			expect( secondary.label ).toBe( 'Previous period' );
+		}
+	);
+
 	it( 'should correctly apply default values', () => {
 		const query = {};
 		const today = moment().format( isoDateFormat );

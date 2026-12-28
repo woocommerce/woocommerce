@@ -1251,9 +1251,6 @@ importers:
       '@wordpress/i18n':
         specifier: catalog:wp-min
         version: 6.6.1
-      '@wordpress/url':
-        specifier: catalog:wp-min
-        version: 4.33.1
       date-fns-tz:
         specifier: ^3.2.0
         version: 3.2.0(date-fns@4.4.0)
