@@ -7,6 +7,7 @@ use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationStatus;
 use Automattic\WooCommerce\Internal\StockNotifications\Factory;
+use Automattic\WooCommerce\Internal\StockNotifications\Frontend\MyAccountEndpoint;
 use Automattic\WooCommerce\Internal\StockNotifications\Frontend\ProductPageIntegration;
 use Automattic\WooCommerce\Internal\StockNotifications\LegacyExtensionSupport;
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
@@ -163,6 +164,117 @@ class LegacyExtensionSupportTests extends \WC_Unit_Test_Case {
 
 		$this->assertTrue( $this->run_legacy_request( $query + array( 'bis_unsub_id' => '41' ) ) );
 		$this->assertSame( NotificationStatus::CANCELLED, Factory::get_notification( $id )->get_status() );
+	}
+
+	/**
+	 * Create a sign-up, optionally one moved from the extension.
+	 *
+	 * @param string $status    Sign-up status.
+	 * @param string $email     Shopper email, or '' for none.
+	 * @param int    $legacy_id The extension's sign-up id, or 0 when it wasn't moved.
+	 * @param int    $user_id   User ID.
+	 * @return int
+	 */
+	private function create_signup( string $status, string $email, int $legacy_id = 0, int $user_id = 0 ): int {
+		$notification = new Notification();
+		$notification->set_product_id( WC_Helper_Product::create_simple_product()->get_id() );
+		$notification->set_status( $status );
+		$notification->set_user_email( $email );
+		$notification->set_user_id( $user_id );
+		if ( $legacy_id ) {
+			$notification->update_meta_data( 'unsubscribe_action_key', wp_fast_hash( 'legacy-hash' ) );
+			$notification->update_meta_data( '_wc_bis_core_migration_legacy_id_' . $legacy_id, (string) $legacy_id );
+		}
+		return $notification->save();
+	}
+
+	/**
+	 * Open the unsubscribe link of one of the extension's emails.
+	 *
+	 * @param int    $legacy_id The extension's sign-up id.
+	 * @param string $key       The key in the link.
+	 * @param string $ref       The email the link is in: 'notification' (restock) or 'confirmation'.
+	 */
+	private function open_unsubscribe_link( int $legacy_id, string $key = 'legacy-hash', string $ref = 'notification' ): void {
+		$this->assertTrue(
+			$this->run_legacy_request(
+				array(
+					'bis_unsub'     => base64_encode( $key ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+					'bis_unsub_ref' => $ref,
+					'bis_unsub_id'  => (string) $legacy_id,
+				)
+			)
+		);
+	}
+
+	/**
+	 * @testdox The unsubscribe link in the extension's restock emails cancels all of a guest's open sign-ups.
+	 */
+	public function test_restock_unsubscribe_link_cancels_all_guest_signups(): void {
+		add_filter( 'wp_redirect', array( $this, 'intercept_redirect' ) );
+
+		$sent    = $this->create_signup( NotificationStatus::SENT, 'guest@example.com', 41 );
+		$active  = $this->create_signup( NotificationStatus::ACTIVE, 'guest@example.com' );
+		$pending = $this->create_signup( NotificationStatus::PENDING, 'guest@example.com' );
+		$other   = $this->create_signup( NotificationStatus::ACTIVE, 'other@example.com' );
+
+		$this->open_unsubscribe_link( 41, 'wrong-key' );
+		$this->assertSame( NotificationStatus::ACTIVE, Factory::get_notification( $active )->get_status() );
+
+		$this->open_unsubscribe_link( 41 );
+		$this->assertSame( NotificationStatus::SENT, Factory::get_notification( $sent )->get_status() );
+		$this->assertSame( NotificationStatus::CANCELLED, Factory::get_notification( $active )->get_status() );
+		$this->assertSame( NotificationStatus::CANCELLED, Factory::get_notification( $pending )->get_status() );
+		$this->assertSame( NotificationStatus::ACTIVE, Factory::get_notification( $other )->get_status() );
+	}
+
+	/**
+	 * @testdox The unsubscribe link in the extension's confirmation emails cancels only its own sign-up.
+	 */
+	public function test_confirmation_unsubscribe_link_cancels_only_its_signup(): void {
+		add_filter( 'wp_redirect', array( $this, 'intercept_redirect' ) );
+
+		$own   = $this->create_signup( NotificationStatus::ACTIVE, 'guest@example.com', 41 );
+		$other = $this->create_signup( NotificationStatus::ACTIVE, 'guest@example.com' );
+
+		$this->open_unsubscribe_link( 41, 'legacy-hash', 'confirmation' );
+		$this->assertSame( NotificationStatus::CANCELLED, Factory::get_notification( $own )->get_status() );
+		$this->assertSame( NotificationStatus::ACTIVE, Factory::get_notification( $other )->get_status() );
+	}
+
+	/**
+	 * @testdox The unsubscribe link in the extension's restock emails sends registered customers to My Account.
+	 */
+	public function test_restock_unsubscribe_link_sends_customers_to_my_account(): void {
+		$user_id = self::factory()->user->create( array( 'user_email' => 'customer@example.com' ) );
+		$active  = $this->create_signup( NotificationStatus::ACTIVE, 'customer@example.com', 41, $user_id );
+
+		$location = '';
+		add_filter(
+			'wp_redirect',
+			function ( $url ) use ( &$location ) {
+				$location = $url;
+				$this->intercept_redirect( $url );
+			}
+		);
+
+		$this->open_unsubscribe_link( 41 );
+		$this->assertSame( MyAccountEndpoint::get_endpoint_url(), $location );
+		$this->assertSame( NotificationStatus::ACTIVE, Factory::get_notification( $active )->get_status() );
+	}
+
+	/**
+	 * @testdox The unsubscribe link of a sign-up without an email leaves other shoppers' sign-ups alone.
+	 */
+	public function test_restock_unsubscribe_link_without_email_cancels_only_its_signup(): void {
+		add_filter( 'wp_redirect', array( $this, 'intercept_redirect' ) );
+
+		$own   = $this->create_signup( NotificationStatus::ACTIVE, '', 41, self::factory()->user->create() );
+		$other = $this->create_signup( NotificationStatus::ACTIVE, 'other@example.com' );
+
+		$this->open_unsubscribe_link( 41 );
+		$this->assertSame( NotificationStatus::CANCELLED, Factory::get_notification( $own )->get_status() );
+		$this->assertSame( NotificationStatus::ACTIVE, Factory::get_notification( $other )->get_status() );
 	}
 
 	/**

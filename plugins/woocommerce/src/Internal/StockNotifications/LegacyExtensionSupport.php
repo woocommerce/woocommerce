@@ -8,6 +8,9 @@ use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\DataStores\StockNotifications\StockNotificationsDataStore;
 use Automattic\WooCommerce\Internal\RegisterHooksInterface;
 use Automattic\WooCommerce\Internal\StockNotifications\Emails\EmailActionController;
+use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationCancellationSource;
+use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationStatus;
+use Automattic\WooCommerce\Internal\StockNotifications\Frontend\MyAccountEndpoint;
 
 /**
  * Transitional support for the Back In Stock Notifications extension.
@@ -156,6 +159,7 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 
 			$notification_id = $this->find_moved_notification_id( absint( wp_unslash( $_GET[ $id_arg ] ) ) );
 			$encoded_key     = sanitize_text_field( wp_unslash( $_GET[ $key_arg ] ) );
+			$unsubscribe_all = 'bis_unsub' === $key_arg && isset( $_GET['bis_unsub_ref'] ) && 'notification' === $_GET['bis_unsub_ref'];
 			// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
 			if ( ! $notification_id ) {
@@ -168,6 +172,10 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 			// An undecodable key fails the key check, so it gets the invalid-link notice.
 			if ( false === $action_key ) {
 				$action_key = $encoded_key;
+			}
+
+			if ( $unsubscribe_all ) {
+				$this->maybe_unsubscribe_from_all( $notification_id, $action_key );
 			}
 
 			wc_get_container()->get( EmailActionController::class )->validate_and_maybe_process_request( $notification_id, $action_key, $action );
@@ -211,6 +219,55 @@ final class LegacyExtensionSupport implements RegisterHooksInterface {
 		$was_installed = false !== get_option( 'wc_bis_version' );
 
 		return $was_installed || preg_match( '/wc_bis_(product|send)_form|woocommerce_bis_/', $contents ) ? $default : $template;
+	}
+
+	/**
+	 * Handle the unsubscribe link of the extension's restock emails, as the extension did.
+	 *
+	 * Guests are unsubscribed from everything, and customers with an account are sent to manage their sign-ups.
+	 * Returns when the key doesn't match or the sign-up has no email, to leave it to the regular handler.
+	 *
+	 * @param int    $notification_id The WooCommerce notification id.
+	 * @param string $action_key      The key from the link.
+	 */
+	private function maybe_unsubscribe_from_all( int $notification_id, string $action_key ): void {
+		$notification = Factory::get_notification( $notification_id );
+		$email        = $notification instanceof Notification && $notification->check_unsubscribe_key( $action_key ) ? (string) $notification->get_user_email() : '';
+
+		// An empty email would match every sign-up in the store.
+		if ( '' === $email ) {
+			return;
+		}
+
+		if ( get_user_by( 'email', $email ) ) {
+			wp_safe_redirect( MyAccountEndpoint::get_endpoint_url() );
+			exit;
+		}
+
+		$signups = NotificationQuery::get_notifications(
+			array(
+				'user_email' => $email,
+				'status'     => array( NotificationStatus::ACTIVE, NotificationStatus::PENDING ),
+				'return'     => 'objects',
+			)
+		);
+
+		foreach ( $signups as $signup ) {
+			$signup->set_status( NotificationStatus::CANCELLED );
+			$signup->set_cancellation_source( NotificationCancellationSource::USER );
+			$signup->set_date_cancelled( time() );
+			$signup->save();
+		}
+
+		// Notices need a session to survive the redirect.
+		if ( WC()->session instanceof \WC_Session_Handler && ! WC()->session->has_session() ) {
+			WC()->session->set_customer_session_cookie( true );
+		}
+
+		/* translators: %s: email address */
+		wc_add_notice( sprintf( esc_html__( 'Successfully unsubscribed %s from all stock notifications.', 'woocommerce' ), esc_html( $email ) ) );
+		wp_safe_redirect( wc_get_page_permalink( 'shop' ) );
+		exit;
 	}
 
 	/**
