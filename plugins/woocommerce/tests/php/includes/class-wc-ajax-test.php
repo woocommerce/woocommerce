@@ -1533,11 +1533,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testWith [[-60]]
 	 *           [[-50, -5]]
 	 *           [[-60], true]
+	 *           [[-60], true, "EXT-STATE"]
 	 *
-	 * @param array $amounts Negative fees applied by an extension.
-	 * @param bool  $taxed   Whether the new product and fee include tax.
+	 * @param array  $amounts Negative fees applied by an extension.
+	 * @param bool   $taxed   Whether the new product and fee include tax.
+	 * @param string $rate    Tax rate key supplied by the extension.
 	 */
-	public function test_added_product_with_negative_fee_and_imported_discount( array $amounts, bool $taxed = false ): void {
+	public function test_added_product_with_negative_fee_and_imported_discount( array $amounts, bool $taxed = false, string $rate = '1' ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -1547,7 +1549,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->set_discount_total( 10 );
 		if ( $taxed ) {
 			$tax = new WC_Order_Item_Tax();
-			$tax->set_rate_id( 1 );
+			$tax->set_rate_id( absint( $rate ) );
 			$tax->set_tax_total( '4' );
 			$order->add_item( $tax );
 		}
@@ -1556,13 +1558,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->save();
 		add_action(
 			'woocommerce_ajax_order_items_added',
-			static function ( $items, $current ) use ( $amounts, $taxed ) {
+			static function ( $items, $current ) use ( $amounts, $taxed, $rate ) {
 				if ( $taxed ) {
 					$new = reset( $items );
 					$new->set_taxes(
 						array(
-							'subtotal' => array( 1 => '1' ),
-							'total'    => array( 1 => '1' ),
+							'subtotal' => array( $rate => '1' ),
+							'total'    => array( $rate => '1' ),
 						)
 					);
 					$new->save();
@@ -1571,7 +1573,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					$fee = new WC_Order_Item_Fee();
 					$fee->set_total( $amount );
 					if ( $taxed ) {
-						$fee->set_taxes( array( 'total' => array( 1 => '-6' ) ) );
+						$fee->set_taxes( array( 'total' => array( $rate => '-6' ) ) );
 					}
 					$current->add_item( $fee );
 				}
@@ -1746,6 +1748,37 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->assertEquals( 'combined' === $scenario ? 3 : ( $discount && 'recalculated' !== $scenario ? 2 : 0 ), $after->get_discount_tax() );
 		$this->assertEquals( 'fractional' === $scenario ? 68.33 : 80 - $discount, $after->get_total() );
 		$this->assertSame( array_keys( $before->get_taxes() ), array_keys( $after->get_taxes() ) );
+	}
+
+	/**
+	 * @testdox A 0.64 line discount and 1.12 imported discount leave an independent new discount intact.
+	 */
+	public function test_decimal_imported_discount(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( $product, 1, array( 'total' => '9.36' ) );
+		$order->set_discount_total( '1.76' );
+		$order->set_total( '8.24' );
+		$order->save();
+		add_action(
+			'woocommerce_ajax_add_order_item_meta',
+			static function ( $id, $item ) {
+				$item->set_total( '9' );
+				$item->save();
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$after = new WC_Order( $order->get_id() );
+		$this->assertEquals( 2.76, $after->get_discount_total() );
+		$this->assertEquals( 17.24, $after->get_total() );
 	}
 
 	/**

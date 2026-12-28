@@ -3169,7 +3169,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	private static function remaining_imported_discount( float $extra, float $before, float $recorded, float $existing, float $all ): float {
 		// When old lines absorb part of the discount, the new lines can carry the rest.
 		$original  = $before + $extra;
-		$allocated = $existing > $before || $recorded < $original ? $all : $existing;
+		$allocated = $existing > $before || 0 > NumberUtil::round( $recorded - $original, wc_get_price_decimals() ) ? $all : $existing;
 		return min( $extra, max( 0, min( $original, $recorded ) - $allocated ) );
 	}
 
@@ -3193,7 +3193,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			foreach ( $taxes['total'] as $id => $amount ) {
 				$adjusted              = (float) $amount * $after / $before;
 				$taxes['total'][ $id ] = wc_format_decimal( $adjusted );
-				$changes[ $id ]        = ( $changes[ $id ] ?? 0 ) + $this->round_line_tax( $adjusted, false ) - (float) $this->round_line_tax( $amount, false );
+				$rate                  = absint( $id );
+				$changes[ $rate ]      = ( $changes[ $rate ] ?? 0 ) + $this->round_line_tax( $adjusted, false ) - (float) $this->round_line_tax( $amount, false );
 			}
 			$fee->set_taxes( $taxes );
 		}
