@@ -1599,7 +1599,10 @@ describe( 'getCurrentDates', () => {
 		'should keep the saved date range when it also contains %s',
 		( extra ) => {
 			const savedRange = 'period=last_week&compare=previous_period';
-			const expected = getCurrentDates( {}, savedRange );
+			const expected = getCurrentDates( {
+				period: 'last_week',
+				compare: 'previous_period',
+			} );
 
 			expect(
 				getCurrentDates( {}, `${ savedRange }&${ extra }` )
