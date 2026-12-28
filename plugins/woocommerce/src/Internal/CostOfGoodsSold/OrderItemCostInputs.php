@@ -9,6 +9,7 @@ use WC_Abstract_Order;
 use WC_Order;
 use WC_Order_Item;
 use WC_Order_Item_Product;
+use WC_Order_Item_Shipping;
 
 /**
  * Order item values that can affect costs during an admin update.
@@ -284,6 +285,9 @@ final class OrderItemCostInputs {
 			$inputs['product_id']   = $item->get_product_id( 'edit' );
 			$inputs['variation_id'] = $item->get_variation_id( 'edit' );
 			$inputs['quantity']     = $item->get_quantity( 'edit' );
+		} elseif ( $item instanceof WC_Order_Item_Shipping && $item->has_cogs() ) {
+			$inputs['method_id']   = $item->get_method_id( 'edit' );
+			$inputs['instance_id'] = $item->get_instance_id( 'edit' );
 		}
 
 		if ( $meta_keys ) {

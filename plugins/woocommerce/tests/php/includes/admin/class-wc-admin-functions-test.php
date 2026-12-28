@@ -801,6 +801,49 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A carrier with its own cost recalculates when only the shipping method changes.
+	 */
+	public function test_completed_order_shipping_method_cost(): void {
+		$this->enable_cogs_feature();
+		$shipping = new class() extends WC_Order_Item_Shipping {
+			/**
+			 * Enable costs on this carrier.
+			 */
+			public function has_cogs(): bool {
+				return true;
+			}
+
+			/**
+			 * Return the cost for the selected method.
+			 */
+			protected function calculate_cogs_value_core(): ?float {
+				return 'flat_rate' === $this->get_method_id() ? 8 : 4;
+			}
+		};
+		add_filter(
+			'woocommerce_get_order_item_classname',
+			static function ( $classname ) use ( $shipping ) {
+				return WC_Order_Item_Shipping::class === $classname ? get_class( $shipping ) : $classname;
+			}
+		);
+		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$shipping->set_method_id( 'flat_rate' );
+		$order->add_item( $shipping );
+		$order->calculate_totals();
+		$this->assertSame( 8.0, $order->get_cogs_total_value() );
+		$id = $shipping->get_id();
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'       => OrderInternalStatus::COMPLETED,
+				'shipping_method_id' => array( $id ),
+				'shipping_method'    => array( $id => 'local_pickup' ),
+			)
+		);
+		$this->assertSame( 4.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox Recalculating taxes keeps literal backslashes in shipping field names.
 	 */
 	public function test_recalculate_preserves_shipping_field_name(): void {
