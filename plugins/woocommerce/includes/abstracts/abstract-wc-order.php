@@ -3196,9 +3196,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	private static function remaining_imported_discount( float $extra, float $before, float $recorded, float $existing, float $all ): float {
 		// A changed order discount can be distributed entirely onto new lines.
-		$original  = $before + $extra;
-		$allocated = $existing > $before || 0.0 !== NumberUtil::round( $recorded - $original, wc_get_price_decimals() ) ? $all : $existing;
-		return min( $extra, max( 0, min( $original, $recorded ) - $allocated ) );
+		$original = $before + $extra;
+		$changed  = $existing > $before || 0.0 !== NumberUtil::round( $recorded - $original, wc_get_price_decimals() );
+		return min( $extra, max( 0, $changed ? $recorded - $all : $original - $existing ) );
 	}
 
 	/**
@@ -3285,7 +3285,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$cart_subtotal = $this->get_cart_subtotal_for_order();
 			$cart_total    = (float) $this->get_cart_total_for_order();
 
-			list( $fees_total, $capped ) = $this->cap_negative_fees( $cart_total, $shipping_total, $fee_totals );
+			list( $fees_total, $capped ) = $this->cap_negative_fees( $cart_total, $shipping_total, $fee_totals, $adding_products );
 
 			if ( $capped ) {
 				$this->calculate_taxes();

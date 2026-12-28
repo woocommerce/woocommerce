@@ -1653,6 +1653,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith [[-60]]
 	 *           [[-50, -5]]
+	 *           [[-50, -5], false, "1", 10, true]
 	 *           [[-60, -5], false, "1", 0]
 	 *           [[-60], true]
 	 *           [[-60], true, "EXT-STATE"]
@@ -1660,16 +1661,22 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @param array  $amounts  Negative fees applied by an extension.
 	 * @param bool   $taxed    Whether the new product and fee include tax.
 	 * @param string $rate     Tax rate key supplied by the extension.
-	 * @param int    $discount Order-only discount.
+	 * @param int    $discount Discount amount.
+	 * @param bool   $coupon   Whether to apply the discount through a coupon.
 	 */
-	public function test_added_product_with_negative_fee_and_imported_discount( array $amounts, bool $taxed = false, string $rate = '1', int $discount = 10 ): void {
+	public function test_added_product_with_negative_fee_and_imported_discount( array $amounts, bool $taxed = false, string $rate = '1', int $discount = 10, bool $coupon = false ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$order->add_product( $product, 5 );
 		$order->calculate_totals();
-		$order->set_discount_total( $discount );
+		if ( $coupon ) {
+			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => $discount ) );
+			$order->apply_coupon( 'discount' );
+		} else {
+			$order->set_discount_total( $discount );
+		}
 		if ( $taxed ) {
 			$tax = new WC_Order_Item_Tax();
 			$tax->set_rate_id( absint( $rate ) );
@@ -1739,6 +1746,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [false, "additional"]
 	 *           [false, "fractional"]
 	 *           [false, "combined"]
+	 *           [false, "partial"]
 	 *           [false, "proportional"]
 	 *           [false, "recalculated"]
 	 *           [false, "increased"]
@@ -1772,7 +1780,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		}
 		$order->set_shipping_total( '15' );
 		$recalculated = in_array( $scenario, array( 'recalculated', 'increased' ), true );
-		$discount     = $recalculated || in_array( $scenario, array( 'discount', 'redistributed', 'additional', 'fractional', 'combined', 'proportional' ), true ) ? 10 : 0;
+		$discount     = $recalculated || in_array( $scenario, array( 'discount', 'redistributed', 'additional', 'fractional', 'combined', 'partial', 'proportional' ), true ) ? 10 : 0;
 		if ( $recalculated ) {
 			$shipping = new WC_Order_Item_Shipping();
 			$shipping->set_total( '15' );
@@ -1801,7 +1809,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				2
 			);
 		}
-		if ( in_array( $scenario, array( 'redistributed', 'combined', 'proportional' ), true ) ) {
+		if ( in_array( $scenario, array( 'redistributed', 'combined', 'partial', 'proportional' ), true ) ) {
 			$shipping = new WC_Order_Item_Shipping();
 			$shipping->set_total( '15' );
 			$order->add_item( $shipping );
@@ -1811,14 +1819,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					$lines = $current->get_items();
 					$line  = reset( $lines );
 					$split = 'proportional' === $scenario;
-					$line->set_total( $split ? '41.67' : '40' );
-					$line->set_taxes(
-						array(
-							'subtotal' => array( 1 => $split ? '6.67' : '7' ),
-							'total'    => array( 1 => '5' ),
-						)
-					);
-					if ( $split || 'combined' === $scenario ) {
+					if ( 'partial' !== $scenario ) {
+						$line->set_total( $split ? '41.67' : '40' );
+						$line->set_taxes(
+							array(
+								'subtotal' => array( 1 => $split ? '6.67' : '7' ),
+								'total'    => array( 1 => '5' ),
+							)
+						);
+					}
+					if ( $split || 'combined' === $scenario || 'partial' === $scenario ) {
 						$new = end( $lines );
 						$new->set_total( $split ? '8.33' : '5' );
 						$new->set_taxes(
@@ -1828,7 +1838,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 							)
 						);
 					}
-					$current->calculate_totals( false );
+					if ( 'partial' === $scenario ) {
+						$current->set_discount_total( '15' );
+						$current->set_discount_tax( '3' );
+						$current->save();
+					} else {
+						$current->calculate_totals( false );
+					}
 				},
 				10,
 				2
@@ -1864,13 +1880,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->assertEquals( 15, $after->get_shipping_total() );
 		if ( $recalculated ) {
 			$discount = 'increased' === $scenario ? 15 : 5;
-		} elseif ( 'additional' === $scenario || 'combined' === $scenario ) {
+		} elseif ( in_array( $scenario, array( 'additional', 'combined', 'partial' ), true ) ) {
 			$discount += 5;
 		} elseif ( 'fractional' === $scenario ) {
 			$discount += 8.34;
 		}
 		$this->assertEquals( $discount, $after->get_discount_total() );
-		$this->assertEquals( 'combined' === $scenario ? 3 : ( $discount && ! $recalculated ? 2 : 0 ), $after->get_discount_tax() );
+		$this->assertEquals( in_array( $scenario, array( 'combined', 'partial' ), true ) ? 3 : ( $discount && ! $recalculated ? 2 : 0 ), $after->get_discount_tax() );
 		$subtotal = 'increased' === $scenario ? 90 : 80;
 		$this->assertEquals( 'fractional' === $scenario ? 68.33 : $subtotal - $discount, $after->get_total() );
 		$this->assertSame( array_keys( $before->get_taxes() ), array_keys( $after->get_taxes() ) );
