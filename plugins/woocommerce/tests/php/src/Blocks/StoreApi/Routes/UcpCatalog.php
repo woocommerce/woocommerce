@@ -133,6 +133,35 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox A store whose number of decimals isn't the currency's minor unit warns in a successful response, without changing the amounts, and not in an error.
+	 * @testWith ["USD", 2, 1450, null]
+	 *           ["USD", 0, 15, "Amounts in this response are in 0 decimals, but the minor unit of USD is 2 decimals, so they may be misread."]
+	 *           ["JPY", 2, 1450, "Amounts in this response are in 2 decimals, but the minor unit of JPY is 0 decimals, so they may be misread."]
+	 *           ["XYZ", 3, 14500, null]
+	 *
+	 * @param string      $currency Store currency.
+	 * @param int         $decimals Store's number of decimals.
+	 * @param int         $amount   Price amount expected, in the store's decimals.
+	 * @param string|null $expected Warning expected, or null for none.
+	 */
+	public function test_search_warns_when_decimals_differ_from_the_minor_unit( string $currency, int $decimals, int $amount, ?string $expected ): void {
+		update_option( 'woocommerce_currency', $currency );
+		update_option( 'woocommerce_price_num_decimals', $decimals );
+
+		$data     = $this->post( '/catalog/search', array( 'query' => 'Nebula Mug' ) )->get_data();
+		$warnings = array_values( wp_list_filter( $data['messages'] ?? array(), array( 'code' => 'amounts_not_in_minor_unit' ) ) );
+
+		$this->assertSame( 'success', $data['ucp']['status'] );
+		$this->assertSame( $amount, $this->find_product( $data['products'], end( self::$product_ids ) )['price_range']['min']['amount'], 'Amounts stay in the store\'s decimals' );
+		$this->assertSame( null === $expected ? array() : array( 'warning' ), array_column( $warnings, 'type' ) );
+		$this->assertSame( null === $expected ? array() : array( $expected ), array_column( $warnings, 'content' ) );
+
+		$error = $this->post( '/catalog/lookup' )->get_data();
+		$this->assertSame( 'error', $error['ucp']['status'] );
+		$this->assertSame( array(), wp_list_filter( $error['messages'], array( 'code' => 'amounts_not_in_minor_unit' ) ), 'A response without amounts has no warning' );
+	}
+
+	/**
 	 * Price bounds are taken in minor units and applied against the stored price.
 	 */
 	public function test_search_price_filter_takes_minor_units(): void {
@@ -433,6 +462,29 @@ class UcpCatalog extends ControllerTestCase {
 
 		$this->assertSame( 422, $response->get_status() );
 		$this->assertSame( 'version_unsupported', $response->get_data()['messages'][0]['code'] );
+	}
+
+	/**
+	 * @testdox Enabling multi-version support still serves only the implemented protocol version.
+	 *
+	 * @testWith ["2026-04-08", 200]
+	 *           ["2026-08-25", 422]
+	 *
+	 * @param string $version Version the agent names.
+	 * @param int    $status  Expected HTTP status.
+	 */
+	public function test_versions_served_with_multi_version_on( string $version, int $status ): void {
+		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'yes' );
+
+		$request = new \WP_REST_Request( 'POST', '/wc/ucp/v1/catalog/lookup' );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_header( 'UCP-Agent', 'profile="https://agent.example/profile.json"; version="' . $version . '"' );
+		$request->set_body( wp_json_encode( array( 'ids' => array( (string) self::$product_ids[0] ) ) ) );
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( $status, $response->get_status() );
+		$this->assertSame( '2026-04-08', $response->get_data()['ucp']['version'] );
 	}
 
 	/**

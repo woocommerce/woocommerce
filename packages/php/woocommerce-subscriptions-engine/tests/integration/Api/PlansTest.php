@@ -156,6 +156,7 @@ class PlansTest extends EngineIntegrationTestCase {
 			'non-string status'   => array( array( 'status' => 5 ), ValidationErrorCode::INVALID_TYPE, 'status' ),
 			'empty name'          => array( array( 'name' => '' ), ValidationErrorCode::REQUIRED, 'name' ),
 			'whitespace name'     => array( array( 'name' => '   ' ), ValidationErrorCode::REQUIRED, 'name' ),
+			'over-long name'      => array( array( 'name' => str_repeat( 'n', 256 ) ), ValidationErrorCode::TOO_LONG, 'name' ),
 			'non-string name'     => array( array( 'name' => 12 ), ValidationErrorCode::INVALID_TYPE, 'name' ),
 			'list policy'         => array( array( 'pricing_policy' => array( 'a', 'b' ) ), ValidationErrorCode::INVALID_TYPE, 'pricing_policy' ),
 			'scalar policy'       => array( array( 'billing_policy' => 'monthly' ), ValidationErrorCode::INVALID_TYPE, 'billing_policy' ),
@@ -214,6 +215,26 @@ class PlansTest extends EngineIntegrationTestCase {
 			array( array( ValidationErrorCode::REQUIRED, 'name' ) )
 		);
 		$this->assertSame( 'This field is required.', $e->get_errors()->get_error_message( ValidationErrorCode::REQUIRED ) );
+	}
+
+	/**
+	 * @testdox a name of 255 multibyte characters is stored whole on create and on update; spaces around it do not count.
+	 */
+	public function test_a_name_of_the_longest_length_is_stored(): void {
+		$longest = str_repeat( 'é', 255 );
+
+		$id = $this->create( array( 'name' => ' ' . $longest . ' ' ) );
+		$this->assertSame( $longest, $this->stored( $id )->get_name() );
+
+		$longest = str_repeat( 'ü', 255 );
+		Plans::update(
+			$id,
+			array(
+				'extension_slug' => self::OWNER,
+				'name'           => ' ' . $longest . ' ',
+			)
+		);
+		$this->assertSame( $longest, $this->stored( $id )->get_name() );
 	}
 
 	/**
@@ -592,6 +613,7 @@ class PlansTest extends EngineIntegrationTestCase {
 			'non-string status'   => array( array( 'status' => 5 ), ValidationErrorCode::INVALID_TYPE, 'status' ),
 			'empty name'          => array( array( 'name' => '' ), ValidationErrorCode::REQUIRED, 'name' ),
 			'whitespace name'     => array( array( 'name' => '   ' ), ValidationErrorCode::REQUIRED, 'name' ),
+			'over-long name'      => array( array( 'name' => str_repeat( 'n', 256 ) ), ValidationErrorCode::TOO_LONG, 'name' ),
 			'non-string name'     => array( array( 'name' => 12 ), ValidationErrorCode::INVALID_TYPE, 'name' ),
 			'list policy'         => array( array( 'pricing_policy' => array( 'a', 'b' ) ), ValidationErrorCode::INVALID_TYPE, 'pricing_policy' ),
 			'scalar policy'       => array( array( 'billing_policy' => 'monthly' ), ValidationErrorCode::INVALID_TYPE, 'billing_policy' ),
@@ -1107,22 +1129,38 @@ class PlansTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox meta writes report an empty owner and an empty key together.
+	 * @testdox meta writes report an empty owner together with an empty or over-long key, and store nothing.
 	 */
 	public function test_meta_writes_report_owner_and_key_errors_together(): void {
-		$id = $this->create();
+		$id   = $this->create();
+		$keys = array(
+			array( '', array( ValidationErrorCode::REQUIRED, 'key' ) ),
+			array( str_repeat( 'k', 256 ), array( ValidationErrorCode::TOO_LONG, 'key', array( 'max' => 255 ) ) ),
+		);
 
-		foreach ( array( 'add_meta', 'update_meta', 'delete_meta' ) as $method ) {
-			$this->assert_validation_errors(
-				static function () use ( $id, $method ): void {
-					Plans::{$method}( $id, '', '', 'x' );
-				},
-				array(
-					array( ValidationErrorCode::REQUIRED, 'extension_slug' ),
-					array( ValidationErrorCode::REQUIRED, 'key' ),
-				)
-			);
+		foreach ( $keys as list( $key, $key_error ) ) {
+			foreach ( array( 'add_meta', 'update_meta', 'delete_meta' ) as $method ) {
+				$this->assert_validation_errors(
+					static function () use ( $id, $method, $key ): void {
+						Plans::{$method}( $id, '', $key, 'x' );
+					},
+					array( array( ValidationErrorCode::REQUIRED, 'extension_slug' ), $key_error )
+				);
+			}
 		}
+		$this->assertSame( array(), Plans::get_meta( $id ) );
+	}
+
+	/**
+	 * @testdox a meta key of 255 multibyte characters is stored.
+	 */
+	public function test_a_meta_key_at_the_length_limit_is_stored(): void {
+		$id  = $this->create();
+		$key = str_repeat( 'é', 255 );
+
+		Plans::add_meta( $id, self::OWNER, $key, 'v' );
+
+		$this->assertSame( array( $key => array( 'v' ) ), Plans::get_meta( $id ) );
 	}
 
 	/**

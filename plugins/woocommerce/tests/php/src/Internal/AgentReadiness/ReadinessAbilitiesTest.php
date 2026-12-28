@@ -9,6 +9,7 @@ use Automattic\WooCommerce\Internal\AgentReadiness\AgentReadiness;
 use Automattic\WooCommerce\Internal\AgentReadiness\ReportAbility;
 use Automattic\WooCommerce\Internal\AgentReadiness\RunCheckAbility;
 use Automattic\WooCommerce\Internal\AgentReadiness\ScheduledScan;
+use Automattic\WooCommerce\Internal\AgentReadiness\StoreConditions;
 use Automattic\WooCommerce\Internal\AgentReadiness\UcpSwitch;
 use Automattic\WooCommerce\Internal\AgentReadiness\UcpSwitchAbility;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils as UcpUtils;
@@ -26,6 +27,13 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 	 * @var array<string, int|null>
 	 */
 	private array $action_counts = array();
+
+	/**
+	 * Abilities of this class that were registered before the test, which later tests rely on.
+	 *
+	 * @var string[]
+	 */
+	private array $registered_before = array();
 
 	/**
 	 * Register the abilities with the feature on, as an administrator.
@@ -52,17 +60,18 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 			remove_action( 'wp_abilities_api_categories_init', $category );
 		}
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->registered_before = array_values( array_filter( array( ReportAbility::NAME, RunCheckAbility::NAME, UcpSwitchAbility::NAME ), 'wp_has_ability' ) );
 		$this->register();
 	}
 
 	/**
-	 * Unregister the abilities and restore the action counts, which live outside the rollback.
+	 * Unregister the abilities that were not registered before and restore the action counts, which live outside the rollback.
 	 */
 	public function tearDown(): void {
 		global $wp_actions;
 		try {
 			foreach ( array( ReportAbility::NAME, RunCheckAbility::NAME, UcpSwitchAbility::NAME ) as $name ) {
-				if ( wp_has_ability( $name ) ) {
+				if ( wp_has_ability( $name ) && ! in_array( $name, $this->registered_before, true ) ) {
 					wp_unregister_ability( $name );
 				}
 			}
@@ -194,6 +203,32 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A store check keeps an http(s) address in seen_at and leaves out an empty or other one, so seen_at is always a URI.
+	 */
+	public function test_report_seen_at_is_a_uri_or_left_out(): void {
+		$ability = wp_get_ability( ReportAbility::NAME );
+		wc_get_container()->get( AgentReadiness::class )->refresh_report();
+		$report     = get_option( AgentReadiness::REPORT_OPTION );
+		$conditions = array_column( wc_get_container()->get( StoreConditions::class )->all(), 'id' );
+		$stored     = array_keys( array_filter( $report['store_checks'], static fn( array $check ): bool => ! in_array( $check['id'], $conditions, true ) ) );
+		$seen       = array( 'https://example.org/product/mug/', 'javascript:alert(1)', '' );
+		$ids        = array();
+		foreach ( array_slice( $stored, 0, 3 ) as $position => $index ) {
+			$report['store_checks'][ $index ]['seen_at'] = $seen[ $position ];
+			$ids[]                                       = $report['store_checks'][ $index ]['id'];
+		}
+		update_option( AgentReadiness::REPORT_OPTION, $report );
+
+		$output = $ability->execute();
+
+		$this->assertTrue( rest_validate_value_from_schema( $output, $ability->get_output_schema() ) );
+		$store_checks = array_column( $output['report']['store_checks'], null, 'id' );
+		$this->assertSame( $seen[0], $store_checks[ $ids[0] ]['seen_at'] );
+		$this->assertArrayNotHasKey( 'seen_at', $store_checks[ $ids[1] ], 'An address that is not http(s) is left out' );
+		$this->assertArrayNotHasKey( 'seen_at', $store_checks[ $ids[2] ], 'An empty address is left out' );
+	}
+
+	/**
 	 * @testdox A queued check that has stalled is reported as scan_stalled, so an agent stops waiting for it.
 	 */
 	public function test_report_says_when_the_scan_stalled(): void {
@@ -253,6 +288,12 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 		$this->assertFalse( $output['scan_stalled'] );
 		$this->assertArrayNotHasKey( 'report_generated_at', $output, 'Left out before the first check' );
 		$this->assertNull( get_option( AgentReadiness::REPORT_OPTION, null ), 'Nothing ran in the request' );
+
+		wc_get_container()->get( AgentReadiness::class )->refresh_report();
+		$after = $ability->execute();
+		$this->assertTrue( rest_validate_value_from_schema( $after, $ability->get_output_schema() ) );
+		$this->assertSame( 'date-time', $ability->get_output_schema()['properties']['report_generated_at']['format'] );
+		$this->assertNotFalse( rest_parse_date( $after['report_generated_at'] ), 'The report time should be a date-time' );
 	}
 
 	/**

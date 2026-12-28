@@ -583,6 +583,19 @@ class FeaturesController {
 				'skip_compatibility_checks'    => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 			),
+			'ucp_multi_version'                    => array(
+				'name'                         => __( 'Universal Commerce Protocol: multiple versions', 'woocommerce' ),
+				'description'                  => __(
+					'Serve UCP versions newer than 2026-04-08 to the agents that ask for them.',
+					'woocommerce'
+				),
+				'enabled_by_default'           => false,
+				// Hidden and temporary: removed once the newer versions are served by default.
+				'disable_ui'                   => true,
+				'is_experimental'              => true,
+				'skip_compatibility_checks'    => true,
+				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
+			),
 			'destroy-empty-sessions'               => array(
 				'name'                         => __( 'Clear Customer Sessions When Empty', 'woocommerce' ),
 				'description'                  => __(
@@ -1248,7 +1261,7 @@ class FeaturesController {
 	 */
 	public function process_updated_option( string $option, $old_value, $value ) {
 		$matches                   = array();
-		$is_default_key            = preg_match( '/^woocommerce_feature_([a-zA-Z0-9_]+)_enabled$/', $option, $matches );
+		$is_default_key            = preg_match( '/^woocommerce_feature_([a-zA-Z0-9_-]+)_enabled$/', $option, $matches );
 		$features_with_custom_keys = array_filter(
 			$this->get_feature_definitions(),
 			function ( $feature ) {
@@ -1265,11 +1278,10 @@ class FeaturesController {
 			return;
 		}
 
-		$feature_id = '';
-		if ( $is_default_key ) {
-			$feature_id = $matches[1];
-		} elseif ( in_array( $option, $custom_keys, true ) ) {
-			$feature_id = array_search( $option, $custom_keys, true );
+		// A custom key can look like the default key of another ID, so check the custom keys first.
+		$feature_id = array_search( $option, $custom_keys, true );
+		if ( false === $feature_id ) {
+			$feature_id = $matches[1] ?? '';
 		}
 
 		if ( ! $feature_id ) {

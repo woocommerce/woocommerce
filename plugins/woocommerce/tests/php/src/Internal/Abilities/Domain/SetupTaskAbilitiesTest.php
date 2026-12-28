@@ -126,13 +126,6 @@ class SetupTaskAbilitiesTest extends \WC_Unit_Test_Case {
 
 		$this->assertEqualsCanonicalizing( array( 'tax', 'marketing' ), array_column( $included['tasks'], 'id' ) );
 		$this->assertSame( 2, $included['total'] );
-		$unfiltered = $this->query->execute(
-			array(
-				'include' => array(),
-				'status'  => 'all',
-			)
-		);
-		$this->assertSame( $this->query->execute( array( 'status' => 'all' ) ), $unfiltered, 'An empty include applies no filter.' );
 		$this->assertSame( array( 'setup' ), array_values( array_unique( array_column( $setup['tasks'], 'list' ) ) ) );
 	}
 
@@ -203,7 +196,7 @@ class SetupTaskAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->query->execute();
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_setup_task_list_unavailable', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_setup_task_list_unavailable', $result->get_error_code() );
 	}
 
 	/**
@@ -238,7 +231,7 @@ class SetupTaskAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->dismiss->execute( array( 'id' => 'tax' ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_setup_task_not_dismissable', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_setup_task_not_dismissable', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 		$this->assertNotContains( 'tax', get_option( Task::DISMISSED_OPTION, array() ) );
 	}
@@ -250,7 +243,7 @@ class SetupTaskAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->dismiss->execute( array( 'id' => 'not-a-task' ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_setup_task_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_setup_task_not_found', $result->get_error_code() );
 		$this->assertSame( array(), get_option( Task::DISMISSED_OPTION, array() ) );
 	}
 

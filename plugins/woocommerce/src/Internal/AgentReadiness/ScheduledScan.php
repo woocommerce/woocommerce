@@ -49,6 +49,13 @@ class ScheduledScan implements RegisterHooksInterface {
 	public const GROUP = 'woocommerce-agent-readiness';
 
 	/**
+	 * Action Scheduler priority of a requested scan and of every scan's batches. Action Scheduler
+	 * runs lower numbers first, and most actions keep the default 10, so a scan the merchant waits
+	 * for doesn't wait behind an import's or a migration's queue.
+	 */
+	public const PRIORITY = 5;
+
+	/**
 	 * Option that holds whether the store is checked every day: 'no' when the merchant turned it off.
 	 */
 	public const DAILY_OPTION = 'woocommerce_agent_readiness_daily_scan';
@@ -78,6 +85,11 @@ class ScheduledScan implements RegisterHooksInterface {
 	 * queue run), so this frees Run checks even when that cleanup does not run.
 	 */
 	public const RUNNING_FOR = 10 * MINUTE_IN_SECONDS;
+
+	/**
+	 * Tracks event sent when a scan stores its report, without the wcadmin_ prefix.
+	 */
+	public const FINISHED_EVENT = 'sales_readiness_scan_finished';
 
 
 	/**
@@ -136,7 +148,15 @@ class ScheduledScan implements RegisterHooksInterface {
 		// A single action due now rather than an async one, which has no date to tell a stalled scan by.
 		// Unique, so two requests that both found nothing pending still queue one scan.
 		// Only for a scan this request queued: a waiting one already started the runner, and repeat clicks must not each send a loopback.
-		if ( ! as_schedule_single_action( time(), self::RUN_NOW_HOOK, array(), self::GROUP, true ) ) {
+		$queued = ActionSchedulerUtil::schedule_single(
+			time(),
+			self::RUN_NOW_HOOK,
+			array(),
+			self::GROUP,
+			true,
+			self::PRIORITY
+		);
+		if ( ! $queued ) {
 			return false;
 		}
 		self::start_queue_runner();
@@ -265,11 +285,79 @@ class ScheduledScan implements RegisterHooksInterface {
 			return;
 		}
 
+		$started = time();
+		$timing  = array(
+			'trigger' => self::DAILY_HOOK === current_action() ? 'daily' : 'requested',
+			'first'   => null === $this->agent_readiness->get_cached_report(),
+			'wait'    => self::seconds_since_due( $started ),
+			'started' => $started,
+		);
+
 		$this->sync_daily_run();
 
 		$this->remote_rules->refresh( array_keys( $this->agent_readiness->get_default_rules() ) );
 		as_unschedule_all_actions( self::NEXT_HOOK );
-		as_schedule_single_action( time(), self::NEXT_HOOK, array( $this->agent_readiness->start_refresh() ), self::GROUP );
+		$chain = $this->agent_readiness->start_refresh( $timing );
+		ActionSchedulerUtil::schedule_single(
+			time(),
+			self::NEXT_HOOK,
+			array( $chain ),
+			self::GROUP,
+			false,
+			self::PRIORITY
+		);
+	}
+
+	/**
+	 * Seconds the running scan action waited in the queue after it was due, or null when run() was not called by Action Scheduler.
+	 *
+	 * @param int $now The time the scan started.
+	 */
+	private static function seconds_since_due( int $now ): ?int {
+		$hook = current_action();
+		if ( self::RUN_NOW_HOOK !== $hook && self::DAILY_HOOK !== $hook ) {
+			return null;
+		}
+		$running  = as_get_scheduled_actions(
+			array(
+				'hook'     => $hook,
+				'group'    => self::GROUP,
+				'status'   => \ActionScheduler_Store::STATUS_RUNNING,
+				// The latest due: a scan killed mid-run stays running until Action Scheduler's cleanup, with an older date.
+				'orderby'  => 'date',
+				'order'    => 'DESC',
+				'per_page' => 1,
+			)
+		);
+		$action   = reset( $running );
+		$schedule = $action instanceof \ActionScheduler_Action ? $action->get_schedule() : null;
+		$due      = $schedule instanceof \ActionScheduler_Abstract_Schedule ? $schedule->get_date() : null;
+		return $due instanceof \DateTime ? max( 0, $now - $due->getTimestamp() ) : null;
+	}
+
+	/**
+	 * Send the finished event for the scan that just stored its report: how long it waited in the queue and how long it ran.
+	 * Not sent for a scan that gave up or was replaced, or when the store doesn't allow usage tracking.
+	 *
+	 * @param string                                                             $chain  Scan id.
+	 * @param array{trigger:string,first:bool,wait:int|null,started:int}|array{} $timing The scan's timing, read before its last batch. Empty when it has none.
+	 */
+	private function record_finished( string $chain, array $timing ): void {
+		$report = get_option( AgentReadiness::REPORT_OPTION );
+		if ( array() === $timing || ! is_array( $report ) || ( $report[ AgentReadiness::REPORT_SCAN_ID ] ?? '' ) !== $chain ) {
+			return;
+		}
+		\WC_Tracks::record_event(
+			self::FINISHED_EVENT,
+			array(
+				'trigger'      => $timing['trigger'],
+				'first_report' => $timing['first'] ? 'yes' : 'no',
+				'wait_seconds' => $timing['wait'] ?? '',
+				'run_seconds'  => max( 0, time() - $timing['started'] ),
+				'products'     => (int) ( $report['products'] ?? 0 ),
+				'truncated'    => empty( $report['truncated'] ) ? 'no' : 'yes',
+			)
+		);
 	}
 
 	/**
@@ -372,11 +460,29 @@ class ScheduledScan implements RegisterHooksInterface {
 	public function run_batch( $chain = '' ): void {
 		$chain = is_string( $chain ) ? $chain : '';
 		// Runs only if this action ends early, as on a timeout, and goes on from the last finished batch.
-		as_schedule_single_action( time() + self::RETRY_AFTER, self::NEXT_HOOK, array( $chain ), self::GROUP );
-		$more = $this->agent_readiness->continue_refresh( $chain );
+		ActionSchedulerUtil::schedule_single(
+			time() + self::RETRY_AFTER,
+			self::NEXT_HOOK,
+			array( $chain ),
+			self::GROUP,
+			false,
+			self::PRIORITY
+		);
+		// Read first: the last batch deletes the scan's progress, which holds it.
+		$timing = $this->agent_readiness->scan_timing( $chain );
+		$more   = $this->agent_readiness->continue_refresh( $chain );
 		as_unschedule_all_actions( self::NEXT_HOOK, array( $chain ), self::GROUP );
 		if ( $more ) {
-			as_schedule_single_action( time(), self::NEXT_HOOK, array( $chain ), self::GROUP );
+			ActionSchedulerUtil::schedule_single(
+				time(),
+				self::NEXT_HOOK,
+				array( $chain ),
+				self::GROUP,
+				false,
+				self::PRIORITY
+			);
+			return;
 		}
+		$this->record_finished( $chain, $timing );
 	}
 }

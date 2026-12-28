@@ -89,7 +89,7 @@ class ProductAttributeUpdate extends ActionableAbility {
 		$this->stored           = null;
 
 		if ( ! array_intersect( array_merge( self::FIELDS, array( 'extensions' ) ), array_keys( $input ) ) ) {
-			return new \WP_Error( 'woocommerce_ability_product_attribute_no_fields', __( 'No change was sent. The call has only the id.', 'woocommerce' ), array( 'status' => 400 ) );
+			return new \WP_Error( 'woocommerce_ability_no_fields', __( 'No change was sent. The call has only the id.', 'woocommerce' ), array( 'status' => 400 ) );
 		}
 
 		$attribute = self::get_product_attribute_or_error( $input['id'] );
@@ -114,7 +114,7 @@ class ProductAttributeUpdate extends ActionableAbility {
 		if ( isset( $sent['name'] ) ) {
 			$sent['name'] = sanitize_text_field( $sent['name'] );
 			if ( '' === $sent['name'] ) {
-				return new \WP_Error( 'woocommerce_ability_product_attribute_name_empty', __( 'The attribute name is empty.', 'woocommerce' ), array( 'status' => 400 ) );
+				return new \WP_Error( 'woocommerce_product_attribute_name_empty', __( 'The attribute name is empty.', 'woocommerce' ), array( 'status' => 400 ) );
 			}
 		}
 		if ( isset( $sent['slug'] ) ) {
@@ -144,7 +144,7 @@ class ProductAttributeUpdate extends ActionableAbility {
 		if ( isset( $changes['slug'] ) && true !== ( $input['confirm_slug_change'] ?? false ) ) {
 			$usage = self::count_product_attribute_usage( $subject->slug );
 			return new \WP_Error(
-				'woocommerce_ability_product_attribute_slug_change_unconfirmed',
+				'woocommerce_ability_slug_change_unconfirmed',
 				sprintf(
 					/* translators: 1: current attribute taxonomy, such as pa_colour, 2: new attribute taxonomy. */
 					__( 'Changing the slug renames the taxonomy %1$s to %2$s. Products and variations keep their values, but saved filter links, term archive URLs and code that use %1$s stop working.', 'woocommerce' ),

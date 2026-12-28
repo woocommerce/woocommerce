@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Let extensions add their own fields to the product and shipping lines of orders that AI agents create or change.

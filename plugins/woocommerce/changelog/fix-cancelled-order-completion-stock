@@ -1,4 +1,0 @@
-Significance: minor
-Type: fix
-
-Prevent admin order status changes from deducting unavailable stock and identify the items that need attention.

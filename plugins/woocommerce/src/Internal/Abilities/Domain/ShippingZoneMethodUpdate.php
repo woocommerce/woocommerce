@@ -85,7 +85,7 @@ class ShippingZoneMethodUpdate extends ActionableAbility {
 		$zone        = $method ? \WC_Shipping_Zones::get_zone_by( 'instance_id', $instance_id ) : false;
 		if ( ! $method instanceof \WC_Shipping_Method || ! $zone instanceof \WC_Shipping_Zone ) {
 			return new \WP_Error(
-				'woocommerce_ability_shipping_method_not_found',
+				'woocommerce_shipping_method_not_found',
 				/* translators: %d: shipping method instance ID. */
 				sprintf( __( 'There is no shipping method with instance ID %d.', 'woocommerce' ), $instance_id ),
 				array( 'status' => 404 )

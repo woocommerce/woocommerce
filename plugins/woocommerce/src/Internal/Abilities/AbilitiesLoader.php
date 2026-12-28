@@ -17,6 +17,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\OrderSendEmail;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderUpdateStatus;
+use Automattic\WooCommerce\Internal\Abilities\Domain\CustomerCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CustomersQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CustomerUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrdersQuery;
@@ -41,6 +42,9 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewReply;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewUpdate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ScheduledActionCancel;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ScheduledActionRun;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ScheduledActionsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodCreate;
@@ -123,6 +127,9 @@ class AbilitiesLoader {
 		SystemStatusGet::class,
 		SystemStatusToolsQuery::class,
 		SystemStatusToolRun::class,
+		ScheduledActionsQuery::class,
+		ScheduledActionRun::class,
+		ScheduledActionCancel::class,
 		ShippingZoneCreate::class,
 		ShippingZoneUpdate::class,
 		ShippingZoneDelete::class,
@@ -140,6 +147,7 @@ class AbilitiesLoader {
 		SettingsGroupsQuery::class,
 		SetupTasksQuery::class,
 		SetupTaskDismiss::class,
+		CustomerCreate::class,
 		CustomerUpdate::class,
 	);
 
