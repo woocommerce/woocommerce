@@ -1334,7 +1334,7 @@ class WC_AJAX {
 				if ( null === $original_costs ) {
 					throw new Exception( __( 'Could not load all order items. Check the order before adding products.', 'woocommerce' ) );
 				}
-				$order->start_tracking_added_item_costs();
+				$order->start_tracking_added_item_costs( $original_costs );
 			}
 
 			foreach ( $items_to_add as $item ) {
@@ -1465,9 +1465,7 @@ class WC_AJAX {
 
 		// A product hook can save an adjustment that only applies during its own calculation.
 		$explicit = $original_costs['explicit'] ?? null;
-		if ( ! $has_coupons && isset( $explicit['items'] )
-			&& (float) ( $order->get_base_data()['cogs_total_value'] ?? 0 ) === $explicit['total']
-			&& OrderItemCostInputs::capture_items( $order ) === $explicit['items'] ) {
+		if ( ! $has_coupons && null !== $explicit && OrderItemCostInputs::capture_calculation( $order, ! empty( $original_costs['use_getter'] ) ) === $explicit ) {
 			return;
 		}
 

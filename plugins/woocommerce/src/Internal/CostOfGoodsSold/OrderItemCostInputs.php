@@ -109,15 +109,40 @@ final class OrderItemCostInputs {
 	}
 
 	/**
+	 * Compare an explicit calculation with the persisted order at the precision used by metadata.
+	 * Include refund amounts even after a temporary order filter has been removed.
+	 *
+	 * @since 11.6.0
+	 * @param WC_Abstract_Order $order      Order receiving products.
+	 * @param bool              $use_getter Whether the getter converts stored costs to order units.
+	 */
+	public static function capture_calculation( WC_Abstract_Order $order, bool $use_getter ): ?array {
+		$items = self::capture_items( $order, null, $use_getter, true );
+		if ( null === $items ) {
+			return null;
+		}
+		foreach ( $items as $id => $line ) {
+			if ( is_array( $line ) ) {
+				$items[ $id ]['cost'] = (string) $line['cost'];
+			}
+		}
+		return array(
+			'total' => (string) self::recorded_order_cost( $order ),
+			'items' => $items,
+		);
+	}
+
+	/**
 	 * Compare saved costs separately from the inputs so a hook can reprice a line itself.
 	 *
 	 * @since 11.6.0
-	 * @param WC_Abstract_Order $order      Order being edited.
-	 * @param array|null        $refunds    Refunds already loaded for this order.
-	 * @param bool              $use_getter Whether to compare costs in filtered units.
+	 * @param WC_Abstract_Order $order           Order being edited.
+	 * @param array|null        $refunds         Refunds already loaded for this order.
+	 * @param bool              $use_getter      Whether to compare costs in filtered units.
+	 * @param bool              $include_amounts Always include refund amounts when comparing explicit calculations.
 	 * @return array|null Null when an item could not be loaded.
 	 */
-	public static function capture_items( WC_Abstract_Order $order, ?array $refunds = null, bool $use_getter = false ): ?array {
+	public static function capture_items( WC_Abstract_Order $order, ?array $refunds = null, bool $use_getter = false, bool $include_amounts = false ): ?array {
 		$items = array();
 		$lines = $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) );
 		if ( $order->has_item_read_error() ) {
@@ -125,7 +150,7 @@ final class OrderItemCostInputs {
 		}
 		if ( $order instanceof WC_Order ) {
 			$refunds = $refunds ?? $order->get_refunds();
-			$adjusts = $refunds && self::has_order_adjustment( $order );
+			$adjusts = $include_amounts || ( $refunds && self::has_order_adjustment( $order ) );
 			foreach ( $refunds as $refund ) {
 				if ( $adjusts ) {
 					// An order adjustment can depend on refunds without product lines.

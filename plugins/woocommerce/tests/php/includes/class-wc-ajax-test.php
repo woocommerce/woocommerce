@@ -1708,6 +1708,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testWith ["saved", 53]
 	 *           ["unsaved", 50]
 	 *           ["additional", 60]
+	 *           ["decimal", 46.3]
+	 *           ["refund", 43]
+	 *           ["inverse", 103]
+	 *           ["passthrough", 103]
+	 *           ["retry", 53]
+	 *           ["service", 53]
 	 *
 	 * @param string $scenario Changes made by the extension.
 	 * @param float  $expected Expected order cost.
@@ -1715,13 +1721,31 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	public function test_saved_cost_during_addition( string $scenario, float $expected ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
+		if ( in_array( $scenario, array( 'inverse', 'passthrough' ), true ) ) {
+			add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
+			add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => 'inverse' === $scenario ? $value / 2 : $value );
+		}
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$order->add_product( $product, 4 );
+		$item_id = $order->add_product( $product, 4 );
 		$order->calculate_totals();
+		if ( 'refund' === $scenario ) {
+			$this->refund_units( $order, $item_id );
+		}
+		if ( 'decimal' === $scenario ) {
+			$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 1.1 ) );
+		}
 		add_action(
 			'woocommerce_ajax_order_items_added',
 			static function ( $items, $current ) use ( $scenario, $product ) {
+				if ( 'retry' === $scenario ) {
+					add_filter( 'woocommerce_calculated_order_item_cogs_value', '__return_null' );
+					$current->calculate_totals( false );
+					remove_filter( 'woocommerce_calculated_order_item_cogs_value', '__return_null' );
+				} elseif ( 'service' === $scenario ) {
+					$current->add_item( new WC_Order_Item_Product() );
+					$current->save();
+				}
 				$adjust = static fn( $value ) => $value + 3;
 				add_filter( 'woocommerce_calculated_order_cogs_value', $adjust );
 				if ( 'unsaved' === $scenario ) {
@@ -1739,7 +1763,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		);
 		$addition = array(
 			'id'  => $product->get_id(),
-			'qty' => 1,
+			'qty' => 'decimal' === $scenario ? 3 : 1,
 		);
 		$this->add_items_to_order( $order->get_id(), array( $addition ) );
 		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
@@ -1966,6 +1990,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_order_item", "service_error"]
 	 *           ["add_order_item", "item_save"]
 	 *           ["add_order_item", "unavailable"]
+	 *           ["add_order_item", "explicit_unavailable"]
 	 *
 	 * @param string $action Order editor action.
 	 * @param string $error  Failure during save or calculation.
@@ -2055,7 +2080,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 			throw new Exception( 'Cannot save cost.' );
 		};
-		if ( 'unavailable' === $error ) {
+		if ( 'unavailable' === $error || 'explicit_unavailable' === $error ) {
+			if ( 'explicit_unavailable' === $error ) {
+				add_action( 'woocommerce_ajax_order_items_added', static fn( $items, $current ) => $current->calculate_totals( false ), 10, 2 );
+			}
 			$hook    = 'woocommerce_order_item_product';
 			$failure = static fn( $value, $line ) => $line->get_id() === $item_id ? $value : false;
 			add_filter( $hook, $failure, 10, 2 );

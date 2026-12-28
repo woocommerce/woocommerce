@@ -3000,9 +3000,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 *
 	 * @internal
 	 * @since 11.6.0
+	 * @param array $original_costs Costs before the editor added products.
 	 */
-	public function start_tracking_added_item_costs(): void {
-		$this->added_item_calculation = array();
+	public function start_tracking_added_item_costs( array $original_costs ): void {
+		$this->added_item_calculation = $original_costs;
 	}
 
 	/**
@@ -3012,7 +3013,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @since 11.6.0
 	 */
 	public function finish_tracking_added_item_costs(): ?array {
-		$calculation                  = $this->added_item_calculation;
+		$calculation                  = $this->added_item_calculation['result'] ?? null;
 		$this->added_item_calculation = null;
 		return $calculation;
 	}
@@ -3742,6 +3743,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		// Only the automatic invocation consumes the request to preserve line costs.
+		unset( $this->added_item_calculation['failed'] );
 		$preserve = ! empty( $this->original_cost_inputs['preserve_next'] );
 		unset( $this->original_cost_inputs['preserve_next'] );
 		$previous                    = $this->preserved_cost_inputs;
@@ -3794,10 +3796,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		if ( null !== $this->added_item_calculation && ! $preserve ) {
-			$this->added_item_calculation = array(
-				'total' => (float) $cogs_value,
-				'items' => OrderItemCostInputs::capture_items( $this ),
-			);
+			$this->added_item_calculation['result'] = empty( $this->added_item_calculation['failed'] )
+				? OrderItemCostInputs::capture_calculation( $this, ! empty( $this->added_item_calculation['use_getter'] ) )
+				: null;
 		}
 
 		return $cogs_value;
@@ -3918,7 +3919,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	protected function calculate_order_item_cost( WC_Order_Item $item ): bool {
 		if ( null === $this->original_cost_inputs ) {
-			return $item->calculate_cogs_value();
+			$calculated = $item->calculate_cogs_value();
+			if ( ! $calculated && null !== $this->added_item_calculation && $this->is_missing_item_cost( $item, $this->added_item_calculation ) ) {
+				$this->added_item_calculation['failed'] = true;
+			}
+			return $calculated;
 		}
 
 		try {
@@ -3926,18 +3931,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				return true;
 			}
 
-			$previous = $this->original_cost_inputs['items'][ $item->get_id() ] ?? null;
-			$current  = isset( $previous['inputs']['sale_id'] ) ? OrderItemCostInputs::refund_inputs( $item ) : OrderItemCostInputs::capture( $item, array() );
-			// Keep the cost of a deleted product or service, but report a failed replacement.
-			if ( $item instanceof WC_Order_Item_Product && ! $item->get_product()
-				&& ( $previous['inputs']['product_id'] ?? 0 ) === $current['product_id']
-				&& ( $previous['inputs']['variation_id'] ?? 0 ) === $current['variation_id'] ) {
-				return false;
-			}
-
-			if ( ! empty( $this->original_cost_inputs['changed'][ $item->get_id() ] ) || ( $previous && $current !== $previous['inputs'] ) ) {
-				$this->original_cost_inputs['failed'] = true;
-			} elseif ( ! $previous && ! $item->get_cogs_value( 'edit' ) ) {
+			if ( $this->is_missing_item_cost( $item, $this->original_cost_inputs ) ) {
 				$this->original_cost_inputs['failed'] = true;
 			}
 		} catch ( Throwable $e ) {
@@ -3945,6 +3939,27 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$this->original_cost_inputs['failed'] = true;
 		}
 		return false;
+	}
+
+	/**
+	 * Check whether a failed calculation left a new or changed line without a usable cost.
+	 *
+	 * @param WC_Order_Item $item   Sale or refund item.
+	 * @param array         $before Cost inputs before the edit.
+	 */
+	private function is_missing_item_cost( WC_Order_Item $item, array $before ): bool {
+		$previous = $before['items'][ $item->get_id() ] ?? null;
+		$current  = isset( $previous['inputs']['sale_id'] ) ? OrderItemCostInputs::refund_inputs( $item ) : OrderItemCostInputs::capture( $item, array() );
+		// Keep the cost of a deleted product or service, but report a failed replacement.
+		if ( $item instanceof WC_Order_Item_Product && ! $item->get_product()
+			&& ( $previous['inputs']['product_id'] ?? 0 ) === $current['product_id']
+			&& ( $previous['inputs']['variation_id'] ?? 0 ) === $current['variation_id'] ) {
+			return false;
+		}
+
+		return ! empty( $before['changed'][ $item->get_id() ] )
+			|| ( $previous && $current !== $previous['inputs'] )
+			|| ( ! $previous && ! $item->get_cogs_value( 'edit' ) );
 	}
 
 	/**
