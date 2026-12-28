@@ -175,26 +175,16 @@ trait CouponAbilityTrait {
 	 * @return \WC_Coupon|\WP_Error
 	 */
 	protected static function get_coupon_from_input( array $input ) {
-		$coupon_id = isset( $input['id'] ) ? (int) $input['id'] : 0;
-
-		if ( $coupon_id < 1 ) {
+		if ( 'shop_coupon' !== get_post_type( $input['id'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_coupon_id_required',
-				__( 'Coupon ID is required.', 'woocommerce' ),
-				array( 'status' => 400 )
-			);
-		}
-
-		if ( 'shop_coupon' !== get_post_type( $coupon_id ) ) {
-			return new \WP_Error(
-				'woocommerce_ability_coupon_not_found',
+				'woocommerce_coupon_not_found',
 				/* translators: %d: coupon ID. */
-				sprintf( __( 'Coupon %d does not exist. Use the woocommerce/coupons-query ability to find the coupon ID.', 'woocommerce' ), $coupon_id ),
+				sprintf( __( 'Coupon %d does not exist. Use the woocommerce/coupons-query ability to find the coupon ID.', 'woocommerce' ), $input['id'] ),
 				array( 'status' => 404 )
 			);
 		}
 
-		return new \WC_Coupon( $coupon_id );
+		return new \WC_Coupon( $input['id'] );
 	}
 
 	/**
@@ -228,12 +218,12 @@ trait CouponAbilityTrait {
 	 */
 	protected static function set_coupon_props_from_input( \WC_Coupon $coupon, array $input ) {
 		if ( 'future' === ( $input['status'] ?? null ) && ( ! $coupon->get_date_created() || $coupon->get_date_created()->getTimestamp() <= time() ) ) {
-			return new \WP_Error( 'woocommerce_ability_coupon_invalid_schedule', __( 'Scheduling requires an existing future publication date.', 'woocommerce' ), array( 'status' => 400 ) );
+			return new \WP_Error( 'woocommerce_coupon_invalid_schedule', __( 'Scheduling requires an existing future publication date.', 'woocommerce' ), array( 'status' => 400 ) );
 		}
 		if ( isset( $input['date_expires'] ) && '' !== $input['date_expires'] ) {
 			$date = date_parse( $input['date_expires'] );
 			if ( $date['error_count'] || $date['warning_count'] || ! $date['year'] || ! $date['month'] || ! $date['day'] ) {
-				return new \WP_Error( 'woocommerce_ability_coupon_invalid_expiry', __( 'Expiry must be a valid date or datetime.', 'woocommerce' ), array( 'status' => 400 ) );
+				return new \WP_Error( 'woocommerce_coupon_invalid_expiry', __( 'Expiry must be a valid date or datetime.', 'woocommerce' ), array( 'status' => 400 ) );
 			}
 			$input['date_expires'] = ( new \DateTimeImmutable( $input['date_expires'], wp_timezone() ) )->getTimestamp();
 		}
@@ -243,7 +233,7 @@ trait CouponAbilityTrait {
 
 			if ( '' === $code ) {
 				return new \WP_Error(
-					'woocommerce_ability_coupon_code_required',
+					'woocommerce_coupon_code_required',
 					__( 'Coupon code is required.', 'woocommerce' ),
 					array( 'status' => 400 )
 				);
@@ -251,7 +241,7 @@ trait CouponAbilityTrait {
 
 			if ( self::is_coupon_code_taken( $code, $coupon->get_id() ) ) {
 				return new \WP_Error(
-					'woocommerce_ability_coupon_code_exists',
+					'woocommerce_coupon_code_exists',
 					__( 'A coupon with this code already exists.', 'woocommerce' ),
 					array( 'status' => 400 )
 				);
@@ -264,7 +254,7 @@ trait CouponAbilityTrait {
 			$input['email_restrictions'] = array_map( 'trim', $input['email_restrictions'] );
 			foreach ( $input['email_restrictions'] as $email ) {
 				if ( ! is_email( $email ) ) {
-					return new \WP_Error( 'woocommerce_ability_coupon_email_invalid', __( 'Email restrictions must be valid email addresses.', 'woocommerce' ), array( 'status' => 400 ) );
+					return new \WP_Error( 'woocommerce_coupon_email_invalid', __( 'Email restrictions must be valid email addresses.', 'woocommerce' ), array( 'status' => 400 ) );
 				}
 			}
 		}
@@ -297,7 +287,7 @@ trait CouponAbilityTrait {
 			}
 		} catch ( \WC_Data_Exception $exception ) {
 			return new \WP_Error(
-				'woocommerce_ability_coupon_invalid_data',
+				'woocommerce_coupon_invalid_data',
 				$exception->getMessage(),
 				array( 'status' => 400 )
 			);
@@ -320,7 +310,7 @@ trait CouponAbilityTrait {
 		try {
 			$stored = new \WC_Coupon( $coupon );
 		} catch ( \Exception $e ) {
-			return new \WP_Error( 'woocommerce_ability_coupon_not_read_back', __( 'The coupon was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_coupon_not_read_back', __( 'The coupon was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
 		return self::format_coupon_for_response( $stored );

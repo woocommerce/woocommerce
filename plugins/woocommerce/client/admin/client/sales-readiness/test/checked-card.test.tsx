@@ -168,6 +168,26 @@ describe( 'CheckedCard', () => {
 		);
 	} );
 
+	it( 'replaces the last check’s message as soon as Check again is clicked', () => {
+		const slowPages =
+			'Some store pages took more than 5 seconds to respond, so some checks couldn’t run.';
+		render(
+			<CheckedCard
+				view={ {
+					...firstVisit,
+					run: { ...firstVisit.run, message: slowPages },
+				} }
+				running={ true }
+				onRun={ jest.fn() }
+				onDownloadError={ jest.fn() }
+			/>
+		);
+		expect( screen.getByRole( 'status' ) ).toHaveTextContent(
+			'Checking your store'
+		);
+		expect( screen.queryByText( slowPages ) ).toBeNull();
+	} );
+
 	it( 'offers the daily check switch once the store has been checked, and reports a change', () => {
 		const onDailyChecks = jest.fn();
 		const checked = {

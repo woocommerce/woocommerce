@@ -16,8 +16,13 @@ if [[ $# -eq 0 ]]; then
 	# A re-run builds trunk again, so an old run can hold the newest record. GitHub allows re-runs for 30 days; the
 	# extra day covers a re-run started at the end of them.
 	since="$(jq -nr 'now - 31 * 86400 | strftime( "%Y-%m-%d" )')"
-	run_ids="$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-builds.yml/runs" \
-		-f branch=trunk -f "created=>=$since" -F per_page=100 --jq '.workflow_runs[].id')"
+	run_ids=""
+	# By event: a fork's pull request can add its own trigger to nightly-builds.yml, and from a branch called trunk its
+	# runs are listed here too. The head repository can't rule them out: for a review's run, GitHub reports this one.
+	for event in schedule workflow_dispatch; do
+		run_ids+="$(gh api --method GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-builds.yml/runs" \
+			-f branch=trunk -f event="$event" -f "created=>=$since" -F per_page=100 --jq '.workflow_runs[].id')"$'\n'
+	done
 	records=""
 	for id in $run_ids; do
 		records+="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" \

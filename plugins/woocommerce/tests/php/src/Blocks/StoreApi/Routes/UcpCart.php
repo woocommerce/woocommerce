@@ -10,6 +10,7 @@ namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Routes;
 use Automattic\WooCommerce\StoreApi\Routes\V1\Ucp\AbstractCartRoute;
 use Automattic\WooCommerce\StoreApi\SessionHandler;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CartMapper;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
@@ -430,6 +431,21 @@ class UcpCart extends UcpCartTestCase {
 		// `tax` is always present, zero included (schema allows it); a zero `discount` is omitted.
 		$this->assertSame( 0, $this->total( $data['totals'], 'tax' ) );
 		$this->assertNull( $this->total( $data['totals'], 'discount' ) );
+	}
+
+	/**
+	 * @testdox A cart in a currency whose minor unit isn't the store's number of decimals carries a warning.
+	 */
+	public function test_cart_warns_when_decimals_differ_from_the_minor_unit(): void {
+		update_option( 'woocommerce_currency', 'JPY' );
+
+		$data = $this->create_cart( array( $this->line_item( 0, 1 ) ) );
+
+		$this->assertSame( 'success', $data['ucp']['status'] );
+		$this->assertSame(
+			array( 'Amounts in this response are in 2 decimals, but the minor unit of JPY is 0 decimals, so they may be misread.' ),
+			array_column( wp_list_filter( $data['messages'] ?? array(), array( 'code' => 'amounts_not_in_minor_unit' ) ), 'content' )
+		);
 	}
 
 	/**
@@ -1148,6 +1164,18 @@ class UcpCart extends UcpCartTestCase {
 			$this->simulate_new_request();
 			$this->assertSame( 'not_found', $this->request( 'GET', '/carts/' . $id )->get_data()['messages'][0]['code'] );
 		}
+	}
+
+	/**
+	 * @testdox The continue URL is for the bound session, even when the id has expired since the request was admitted.
+	 */
+	public function test_continue_url_survives_the_id_expiring_mid_request(): void {
+		$session_key = Utils::session_id_payload( $this->create_cart( array( $this->line_item( 0, 1 ) ) )['id'] )['user_id'];
+		$expired_id  = Utils::session_id( $session_key, time() - 1 );
+
+		$query = array();
+		wp_parse_str( (string) wp_parse_url( ( new CartMapper() )->continue_url( $expired_id ), PHP_URL_QUERY ), $query );
+		$this->assertSame( $session_key, CartTokenUtils::get_cart_link_customer_id( $query['session'] ?? '' ) );
 	}
 
 	/**

@@ -467,7 +467,7 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 	public function test_couldnt_check(): void {
 		$this->serve( array( '/' => null ) );
 		$this->assertSame( array_fill_keys( self::SERVED_CHECKS, null ), $this->results() );
-		$this->assertSame( array( '/' ), $this->requested, 'Nothing else is requested when the home page times out' );
+		$this->assertSame( array( '/', '/' ), $this->requested, 'The home page is tried once more with a longer timeout, then nothing else is requested' );
 
 		$this->serve(
 			array(
@@ -476,7 +476,7 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 			)
 		);
 		$this->assertSame( array_fill_keys( self::SERVED_CHECKS, null ), $this->results() );
-		$this->assertSame( array( '/', '/en/' ), $this->requested, 'Nothing else is requested when the redirected home page times out' );
+		$this->assertSame( array( '/', '/en/', '/en/' ), $this->requested, 'Nothing else is requested when the redirected home page times out, after one retry' );
 
 		$this->serve( array( '/' => $this->good_store()['/'] ) );
 		$results = $this->results();
@@ -565,6 +565,17 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 		$this->assertSame( '503 text/html', $checks['ucp_endpoints_live']['source'], 'Couldn\'t check keeps what came back too' );
 		$this->assertStringEndsWith( $search, $checks['ucp_endpoints_live']['seen_at'] );
 		$this->assertFalse( $checks['ucp_endpoints_live']['conflict'], 'The address is not a conflict, so the page doesn\'t link it' );
+		$answered_profile              = $responses['/.well-known/ucp'];
+		$responses['/.well-known/ucp'] = null;
+		$this->serve( $responses );
+		$checks = array_column( $this->sut->all(), null, 'id' );
+		$this->assertTrue( $checks['ucp_profile']['timed_out'], 'The profile itself timed out' );
+		$this->assertNull( $checks['ucp_endpoints_live']['ok'] );
+		$this->assertFalse( $checks['ucp_endpoints_live']['timed_out'], 'Catalog search answered 503, so the profile that timed out is not why' );
+		$responses[ 'POST ' . $search ] = null;
+		$this->serve( $responses );
+		$this->assertTrue( array_column( $this->sut->all(), 'timed_out', 'id' )['ucp_endpoints_live'], 'Catalog search itself timed out' );
+		$responses['/.well-known/ucp']  = $answered_profile;
 		$responses[ 'POST ' . $search ] = null;
 		$this->serve( $responses );
 		$this->assertSame( '', array_column( $this->sut->all(), 'source', 'id' )['ucp_endpoints_live'], 'No answer leaves nothing to show' );
@@ -603,6 +614,29 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 			3
 		);
 		$this->assertTrue( $this->results()['ucp_endpoints_live'], 'A refusal followed by the endpoint passes' );
+	}
+
+	/**
+	 * @testdox Product pages that time out don't stop the llms.txt and UCP checks, and results keep their order.
+	 */
+	public function test_slow_product_pages_leave_llms_txt_and_ucp_checked(): void {
+		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+		$responses                          = $this->good_store();
+		$responses[ $this->product_path() ] = null;
+		for ( $i = 0; $i < 3; $i++ ) {
+			$path               = substr( (string) WC_Helper_Product::create_simple_product()->get_permalink(), strlen( untrailingslashit( home_url() ) ) );
+			$responses[ $path ] = null;
+		}
+		$this->serve( $responses );
+
+		$checks = array_column( $this->sut->all(), null, 'id' );
+
+		$this->assertTrue( $checks['product_jsonld_present']['timed_out'] );
+		$this->assertTrue( $checks['llms_txt_present']['ok'] );
+		$this->assertTrue( $checks['llms_txt_valid']['ok'] );
+		$this->assertContains( '/.well-known/ucp', $this->requested );
+		$this->assertFalse( $checks['ucp_profile']['timed_out'] );
+		$this->assertSame( 'sitemap_lists_products', array_key_first( $checks ), 'Running a check first does not move its result' );
 	}
 
 	/**
@@ -690,7 +724,8 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 
 		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
 		$this->serve( $responses );
-		$answers = array( array( 403, '<html>Blocked</html>', array( 'content-type' => 'text/html' ) ), null );
+		// The scan's first timeout is tried once more with a longer timeout, so the retry times out twice.
+		$answers = array( array( 403, '<html>Blocked</html>', array( 'content-type' => 'text/html' ) ), null, null );
 		add_filter(
 			'pre_http_request',
 			function ( $pre, $args, $url ) use ( $search, &$answers ) {
@@ -718,6 +753,7 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 		$counts = StoreOutputChecks::search_counts();
 		$this->assertNull( $checks['ucp_endpoints_live']['ok'], 'A retry that times out is couldn\'t check' );
 		$this->assertSame( '403 text/html', $checks['ucp_endpoints_live']['source'], 'A retry that times out keeps the first answer' );
+		$this->assertTrue( $checks['ucp_endpoints_live']['timed_out'], 'and still says it timed out' );
 		$this->assertSame( array( 6, 5, 1, 3, '403 text/html', $today ), array( $counts['checks'], $counts['first_try_failed'], $counts['failed'], $counts['no_answer'], $counts['last_seen'], $counts['last_seen_on'] ) );
 		$this->assertSame( '403 text/html', $counts['last_recovered'], 'A later failure leaves the last recovery in place' );
 
@@ -726,6 +762,14 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 		$this->assertSame( '403', $counts['last_seen'], 'An unknown content type is left out' );
 		$this->assertSame( $today, $counts['last_seen_on'] );
 		$this->assertSame( array( 7, 6, 2 ), array( $counts['checks'], $counts['first_try_failed'], $counts['failed'] ) );
+
+		$slow                      = $responses;
+		$slow['/robots.txt']       = null;
+		$slow[ 'POST ' . $search ] = null;
+		$this->serve( $slow );
+		$this->sut->all();
+		$this->assertContains( 'POST ' . $search, $this->requested );
+		$this->assertSame( 8, StoreOutputChecks::search_counts()['checks'], 'A search that reaches the scan\'s timeout limit was still sent, so it is counted' );
 	}
 
 	/**

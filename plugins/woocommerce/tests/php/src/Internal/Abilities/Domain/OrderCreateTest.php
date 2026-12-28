@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
@@ -241,12 +242,12 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 
 		$this->assertEqualsCanonicalizing(
 			array(
-				'woocommerce_ability_order_customer_not_found',
-				'woocommerce_ability_order_billing_email_invalid',
-				'woocommerce_ability_order_payment_method_invalid',
-				'woocommerce_ability_order_product_not_found',
-				'woocommerce_ability_order_product_variable',
-				'woocommerce_ability_order_shipping_line_total_invalid',
+				'woocommerce_order_customer_not_found',
+				'woocommerce_order_billing_email_invalid',
+				'woocommerce_order_payment_method_invalid',
+				'woocommerce_order_product_not_found',
+				'woocommerce_order_product_variable',
+				'woocommerce_order_shipping_line_total_invalid',
 			),
 			$error->get_error_codes()
 		);
@@ -411,7 +412,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 			$this->assertSame( $customer, wc_get_order( $result['order']['id'] )->get_customer_id() );
 		} else {
 			$this->assertWPError( $result );
-			$this->assertSame( array( 'woocommerce_ability_order_customer_not_found' ), $result->get_error_codes() );
+			$this->assertSame( array( 'woocommerce_order_customer_not_found' ), $result->get_error_codes() );
 		}
 	}
 
@@ -433,7 +434,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( array( 'woocommerce_ability_order_shipping_line_total_invalid' ), $error->get_error_codes() );
+		$this->assertSame( array( 'woocommerce_order_shipping_line_total_invalid' ), $error->get_error_codes() );
 	}
 
 	/**
@@ -571,5 +572,63 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 		);
 		WC()->payment_gateways()->payment_gateways = array();
 		WC()->payment_gateways()->init();
+	}
+
+	/**
+	 * @testdox Should write the fields of a product line and a shipping line, and total the order after the field writes.
+	 */
+	public function test_writes_line_fields_before_the_totals(): void {
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order_item',
+						'namespace'      => 'test-ext',
+						'field'          => 'surcharge',
+						'object_types'   => array( 'include' => array( 'line_item' ) ),
+						'input_schema'   => array( 'type' => 'integer' ),
+						'stage_callback' => static function ( \WC_Order_Item_Product $item, int $value ) {
+							$item->set_total( (string) ( (float) $item->get_total() + $value ) );
+						},
+					)
+				);
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'order_item',
+						'namespace'      => 'test-ext',
+						'field'          => 'tracking',
+						'object_types'   => array( 'include' => array( 'shipping' ) ),
+						'input_schema'   => array( 'type' => 'string' ),
+						'stage_callback' => static fn( \WC_Order_Item_Shipping $item, string $value ) => $item->update_meta_data( '_test_tracking', $value ),
+					)
+				);
+			}
+		);
+		$this->register_abilities_again( 'woocommerce/order-create' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_regular_price( '10' );
+		$product->save();
+
+		$result = $this->execute(
+			array(
+				'line_items'     => array(
+					array(
+						'product_id' => $product->get_id(),
+						'extensions' => array( 'test-ext' => array( 'surcharge' => 5 ) ),
+					),
+				),
+				'shipping_lines' => array(
+					array(
+						'method_title' => 'Courier',
+						'total'        => '3',
+						'extensions'   => array( 'test-ext' => array( 'tracking' => 'TRK1' ) ),
+					),
+				),
+			)
+		);
+
+		$order = wc_get_order( $result['order']['id'] );
+		$this->assertEquals( 18, (float) $order->get_total(), 'The totals should include the price that the field gave the line.' );
+		$this->assertSame( 'TRK1', current( $order->get_items( 'shipping' ) )->get_meta( '_test_tracking' ) );
 	}
 }

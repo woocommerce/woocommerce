@@ -27,6 +27,11 @@ final class ProductFilterPrice extends AbstractBlock {
 	const MAX_PRICE_QUERY_VAR = 'max_price';
 
 	/**
+	 * The most price ranges the shop shows. The editor stops adding ranges at the same number.
+	 */
+	private const MAX_PRICE_RANGES = 10;
+
+	/**
 	 * Initialize this block type.
 	 *
 	 * - Hook into WP lifecycle.
@@ -277,6 +282,7 @@ final class ProductFilterPrice extends AbstractBlock {
 		$points = array_filter( is_array( $split_points ) ? $split_points : array(), 'is_numeric' );
 		$points = array_values( array_unique( array_filter( array_map( 'intval', $points ), fn( int $point ): bool => $point > 0 ) ) );
 		sort( $points );
+		$points = array_slice( $points, 0, self::MAX_PRICE_RANGES - 1 );
 
 		if ( empty( $points ) ) {
 			return array();

@@ -23,7 +23,7 @@ class ExtendStore extends Task {
 	 * @return string
 	 */
 	public function get_title() {
-		return __( 'Enhance your store with extensions', 'woocommerce' );
+		return __( 'Add payments, shipping and marketing extensions', 'woocommerce' );
 	}
 
 	/**

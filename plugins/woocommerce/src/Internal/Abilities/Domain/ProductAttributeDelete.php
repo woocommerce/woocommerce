@@ -199,7 +199,7 @@ class ProductAttributeDelete extends ActionableAbility {
 	protected function change( $subject, array $input ) {
 		if ( ( $this->usage['products'] > 0 || $this->usage['variations'] > 0 ) && ! ( $input['confirm_in_use'] ?? false ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_attribute_in_use',
+				'woocommerce_product_attribute_in_use',
 				sprintf(
 					/* translators: 1: attribute name, 2: number of products, such as "3 products", 3: number of variations, such as "1 variation". */
 					__( 'The attribute %1$s is used by %2$s and %3$s. Deleting it removes it and its terms from all of them, and the variations lose the option they were sold by.', 'woocommerce' ),
@@ -228,7 +228,7 @@ class ProductAttributeDelete extends ActionableAbility {
 	protected function save( $subject ) {
 		$this->deleted = true;
 		if ( ! wc_delete_attribute( $subject->id ) || wc_get_attribute( $subject->id ) ) {
-			return new \WP_Error( 'woocommerce_ability_product_attribute_delete_failed', __( 'The attribute could not be deleted.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_product_attribute_delete_failed', __( 'The attribute could not be deleted.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
 		return null;

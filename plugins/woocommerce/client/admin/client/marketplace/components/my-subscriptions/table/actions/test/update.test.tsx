@@ -9,6 +9,7 @@ jest.mock( '@woocommerce/tracks', () => ( { recordEvent: jest.fn() } ) );
 jest.mock( '~/utils/admin-settings', () => ( {
 	getAdminSetting: () => ( {
 		updatePhpUrl: 'https://wordpress.org/support/update-php/',
+		updatePluginsUrl: 'https://example.test/wp-admin/update-core.php',
 	} ),
 } ) );
 
@@ -42,6 +43,10 @@ const subscription = {
 } as unknown as Subscription;
 
 describe( 'Update', () => {
+	beforeEach( () => {
+		jest.clearAllMocks();
+	} );
+
 	it( 'explains the PHP requirement instead of updating when the site’s PHP is too old', () => {
 		render(
 			<Update subscription={ subscription } wooUpdateManagerActive />
@@ -73,4 +78,95 @@ describe( 'Update', () => {
 			} )
 		);
 	} );
+
+	it( 'explains the WooCommerce requirement instead of updating when the store’s WooCommerce is too old', () => {
+		render(
+			<Update
+				subscription={ {
+					...subscription,
+					update_requires_php_met: true,
+					update_requires_wc: '10.3',
+				} }
+				wooUpdateManagerActive
+			/>
+		);
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Update to 8.0.0' } )
+		);
+
+		expect( updateProduct ).not.toHaveBeenCalled();
+		expect( addNotice ).toHaveBeenCalledWith(
+			'product-key',
+			'Product Add-Ons couldn’t be updated. This version requires WooCommerce 10.3 or later.',
+			'error',
+			{
+				actions: [
+					{
+						label: 'Update WooCommerce',
+						url: 'https://example.test/wp-admin/update-core.php',
+					},
+				],
+			}
+		);
+		expect( recordEvent ).toHaveBeenCalledWith(
+			'marketplace_product_update_failed',
+			expect.objectContaining( {
+				error_code: 'incompatible_wc_required_version',
+			} )
+		);
+	} );
+
+	it( 'explains the WooCommerce requirement when the Update Manager is inactive', () => {
+		render(
+			<Update
+				subscription={ {
+					...subscription,
+					update_requires_php_met: true,
+					update_requires_wc: '10.3',
+				} }
+				wooUpdateManagerActive={ false }
+			/>
+		);
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Update to 8.0.0' } )
+		);
+
+		expect( updateProduct ).not.toHaveBeenCalled();
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+		expect( addNotice ).toHaveBeenCalledWith(
+			'product-key',
+			'Product Add-Ons couldn’t be updated. This version requires WooCommerce 10.3 or later.',
+			'error',
+			expect.anything()
+		);
+	} );
+
+	it.each( [
+		[ 'expired', { expired: true, order_id: 1 } ],
+		[ 'not connected', { active: false } ],
+	] )(
+		'opens a modal instead of the WooCommerce requirement when the subscription is %s',
+		( _state, overrides ) => {
+			render(
+				<Update
+					subscription={ {
+						...subscription,
+						update_requires_php_met: true,
+						update_requires_wc: '10.3',
+						...overrides,
+					} }
+					wooUpdateManagerActive={ false }
+				/>
+			);
+
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Update to 8.0.0' } )
+			);
+
+			expect( screen.getByRole( 'dialog' ) ).toBeInTheDocument();
+			expect( addNotice ).not.toHaveBeenCalled();
+		}
+	);
 } );

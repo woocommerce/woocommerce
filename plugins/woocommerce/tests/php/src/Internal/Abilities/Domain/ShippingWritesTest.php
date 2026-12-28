@@ -337,7 +337,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		remove_filter( 'query', $break_method_update );
 
 		$this->assertWPError( $updated );
-		$this->assertSame( 'woocommerce_ability_shipping_method_update_failed', $updated->get_error_code() );
+		$this->assertSame( 'woocommerce_shipping_method_update_failed', $updated->get_error_code() );
 		$this->assertSame( '5', get_option( "woocommerce_flat_rate_{$created['method']['instance_id']}_settings" )['cost'] );
 		WC()->cart->calculate_totals();
 		$this->assertSame( '5', WC()->shipping()->get_packages()[0]['rates'][ 'flat_rate:' . $created['method']['instance_id'] ]->get_cost() );
@@ -416,14 +416,14 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should refuse settings the method rejects, and leave no method behind.
-	 * @testWith ["flat_rate", {"min_amount": "50"}, "woocommerce_ability_shipping_method_setting_unknown"]
-	 *           ["flat_rate", {"cost": "10 +"}, "woocommerce_ability_shipping_method_setting_invalid"]
-	 *           ["flat_rate", {"cost": "5,50"}, "woocommerce_ability_shipping_method_setting_invalid"]
-	 *           ["local_pickup", {"cost": "5,50"}, "woocommerce_ability_shipping_method_setting_invalid"]
-	 *           ["free_shipping", {"min_amount": "5,50"}, "woocommerce_ability_shipping_method_setting_invalid"]
-	 *           ["free_shipping", {"min_amount": "-5"}, "woocommerce_ability_shipping_method_setting_invalid"]
-	 *           ["free_shipping", {"min_amount": ","}, "woocommerce_ability_shipping_method_setting_invalid"]
-	 *           ["free_shipping", {"min_amount": ""}, "woocommerce_ability_shipping_method_setting_invalid"]
+	 * @testWith ["flat_rate", {"min_amount": "50"}, "woocommerce_ability_setting_unknown"]
+	 *           ["flat_rate", {"cost": "10 +"}, "woocommerce_shipping_method_setting_invalid"]
+	 *           ["flat_rate", {"cost": "5,50"}, "woocommerce_shipping_method_setting_invalid"]
+	 *           ["local_pickup", {"cost": "5,50"}, "woocommerce_shipping_method_setting_invalid"]
+	 *           ["free_shipping", {"min_amount": "5,50"}, "woocommerce_shipping_method_setting_invalid"]
+	 *           ["free_shipping", {"min_amount": "-5"}, "woocommerce_shipping_method_setting_invalid"]
+	 *           ["free_shipping", {"min_amount": ","}, "woocommerce_shipping_method_setting_invalid"]
+	 *           ["free_shipping", {"min_amount": ""}, "woocommerce_shipping_method_setting_invalid"]
 	 *
 	 * @param string $method_id Method to add.
 	 * @param array  $settings  Settings to send.
@@ -477,7 +477,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_shipping_method_setting_invalid', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_shipping_method_setting_invalid', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 		$this->assertSame( '7.50', get_option( "woocommerce_{$method_id}_{$instance_id}_settings" )[ $field ] );
 
@@ -511,17 +511,17 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		remove_filter( 'woocommerce_shipping_methods', $unregister );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_shipping_method_create_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_shipping_method_create_failed', $result->get_error_code() );
 		$this->assertSame( array(), ( new \WC_Shipping_Zone( $zone_id ) )->get_shipping_methods( false, 'admin' ), 'The method should be removed again.' );
 	}
 
 	/**
 	 * @testdox Should refuse a zone or method that does not exist.
-	 * @testWith ["woocommerce/shipping-zone-method-create", {"zone_id": 999999, "method_id": "flat_rate"}, "woocommerce_ability_shipping_zone_not_found"]
-	 *           ["woocommerce/shipping-zone-method-update", {"instance_id": 999999, "enabled": true}, "woocommerce_ability_shipping_method_not_found"]
-	 *           ["woocommerce/shipping-zone-method-delete", {"instance_id": 999999}, "woocommerce_ability_shipping_method_not_found"]
-	 *           ["woocommerce/shipping-zone-update", {"id": 999999, "name": "Gone"}, "woocommerce_ability_shipping_zone_not_found"]
-	 *           ["woocommerce/shipping-zone-delete", {"id": 999999}, "woocommerce_ability_shipping_zone_not_found"]
+	 * @testWith ["woocommerce/shipping-zone-method-create", {"zone_id": 999999, "method_id": "flat_rate"}, "woocommerce_shipping_zone_not_found"]
+	 *           ["woocommerce/shipping-zone-method-update", {"instance_id": 999999, "enabled": true}, "woocommerce_shipping_method_not_found"]
+	 *           ["woocommerce/shipping-zone-method-delete", {"instance_id": 999999}, "woocommerce_shipping_method_not_found"]
+	 *           ["woocommerce/shipping-zone-update", {"id": 999999, "name": "Gone"}, "woocommerce_shipping_zone_not_found"]
+	 *           ["woocommerce/shipping-zone-delete", {"id": 999999}, "woocommerce_shipping_zone_not_found"]
 	 *
 	 * @param string $ability Ability name.
 	 * @param array  $input   Ability input.
@@ -549,7 +549,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_shipping_method_settings_unsupported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_settings_unsupported', $result->get_error_code() );
 		$this->assertFalse( get_option( "woocommerce_test_carrier_{$instance_id}_settings" ), 'Nothing should be written for the extension method.' );
 
 		$result = $this->run_ability(
@@ -562,7 +562,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_shipping_method_settings_unsupported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_settings_unsupported', $result->get_error_code() );
 		$this->assertCount( 1, ( new \WC_Shipping_Zone( 0 ) )->get_shipping_methods(), 'No method should be added.' );
 	}
 
@@ -913,7 +913,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$this->assertSame( array( $flat_rate_id ), array_keys( ( new \WC_Shipping_Zone( $zone_id ) )->get_shipping_methods() ) );
 		$this->assertSame( array( 'flat_rate' => '5' ), $this->rates_for_cart_of( 40 ), 'The flat rate should still be offered.' );
 		$this->assertWPError( $replay );
-		$this->assertSame( 'woocommerce_ability_shipping_method_not_found', $replay->get_error_code() );
+		$this->assertSame( 'woocommerce_shipping_method_not_found', $replay->get_error_code() );
 		$this->assertSame( 1, $deleted, 'The deleted hook should fire once.' );
 	}
 
@@ -1181,7 +1181,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_shipping_zone_location_invalid', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_shipping_zone_location_invalid', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 		$this->assertStringContainsString( "{$code} ({$type})", $result->get_error_message() );
 		$this->assertCount( $zone_count, \WC_Shipping_Zones::get_zones(), 'No zone should be created.' );
@@ -1210,7 +1210,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_shipping_zone_location_invalid', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_shipping_zone_location_invalid', $result->get_error_code() );
 		$this->assertCount( $zone_count, \WC_Shipping_Zones::get_zones(), 'No zone should be created.' );
 	}
 
@@ -1324,7 +1324,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_shipping_zone_name_empty', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_shipping_zone_name_empty', $result->get_error_code() );
 	}
 
 	/**
@@ -1371,7 +1371,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 
 		foreach ( $results as $result ) {
 			$this->assertWPError( $result );
-			$this->assertSame( 'woocommerce_ability_shipping_disabled', $result->get_error_code() );
+			$this->assertSame( 'woocommerce_shipping_disabled', $result->get_error_code() );
 		}
 		$this->assertStringNotContainsString( 'Turn it on', $results[3]->get_error_message(), 'A delete should not suggest turning shipping on for the whole store.' );
 		$this->assertStringNotContainsString( 'Turn it on', $results[5]->get_error_message(), 'A zone delete should not suggest turning shipping on for the whole store.' );
@@ -1544,9 +1544,9 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should refuse an update that sends no change, or a bad name or region, and save nothing.
-	 * @testWith [{}, "woocommerce_ability_shipping_zone_no_fields"]
-	 *           [{"name": " <b></b> "}, "woocommerce_ability_shipping_zone_name_empty"]
-	 *           [{"name": "Renamed", "locations": [{"code": "UK", "type": "country"}]}, "woocommerce_ability_shipping_zone_location_invalid"]
+	 * @testWith [{}, "woocommerce_ability_no_fields"]
+	 *           [{"name": " <b></b> "}, "woocommerce_shipping_zone_name_empty"]
+	 *           [{"name": "Renamed", "locations": [{"code": "UK", "type": "country"}]}, "woocommerce_shipping_zone_location_invalid"]
 	 *
 	 * @param array  $input Input besides the zone ID.
 	 * @param string $code  Expected error code.
@@ -1577,7 +1577,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$result = $this->run_ability( $ability, $input );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_shipping_zone_rest_of_world', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_shipping_zone_rest_of_world', $result->get_error_code() );
 		$this->assertSame( 403, $result->get_error_data()['status'] );
 		$this->assertSame( array( $instance_id ), array_keys( ( new \WC_Shipping_Zone( 0 ) )->get_shipping_methods() ) );
 	}
@@ -1609,7 +1609,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$this->assertFalse( get_option( "woocommerce_flat_rate_{$flat_rate_id}_settings" ), 'The method settings should be gone.' );
 		$this->assertSame( array(), $this->rates_for_cart_of( 40 ), 'Germany should fall back to the zone for uncovered locations, which has no methods.' );
 		$this->assertWPError( $replay );
-		$this->assertSame( 'woocommerce_ability_shipping_zone_not_found', $replay->get_error_code() );
+		$this->assertSame( 'woocommerce_shipping_zone_not_found', $replay->get_error_code() );
 		$this->assertSame( 1, $deleted, 'The deleted hook should fire once.' );
 	}
 

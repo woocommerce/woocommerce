@@ -35,6 +35,11 @@
 	}
 }
 
+.wc-block-mini-cart__label + .wc-block-mini-cart__amount::before {
+	content: "·";
+	margin-inline-end: em($gap-smaller);
+}
+
 .wc-block-mini-cart__tax-label {
 	margin-right: em($gap-smaller);
 }

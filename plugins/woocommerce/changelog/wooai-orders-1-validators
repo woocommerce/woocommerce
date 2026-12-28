@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Let extensions check and refuse an order status change that an AI agent makes.

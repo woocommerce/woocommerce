@@ -68,6 +68,31 @@ class ScheduledScanBatchTest extends ScheduledScanTestCase {
 	}
 
 	/**
+	 * @testdox A later batch of a scan is claimed before older actions of other plugins, so a long queue doesn't hold the rest of the scan back.
+	 */
+	public function test_later_batch_runs_ahead_of_a_queue_of_other_actions(): void {
+		$claim_next = static function (): string {
+			$claim = \ActionScheduler::store()->stake_claim( 1 );
+			$ids   = $claim->get_actions();
+			\ActionScheduler::store()->release_claim( $claim );
+			return array() === $ids ? '' : \ActionScheduler::store()->fetch_action( (int) $ids[0] )->get_hook();
+		};
+		foreach ( array( 3, 2, 1 ) as $hours ) {
+			as_schedule_single_action( time() - $hours * HOUR_IN_SECONDS, 'woocommerce_test_backlog_job', array( $hours ), 'test-backlog' );
+		}
+
+		try {
+			$this->sut->run();
+			$chain = get_option( AgentReadiness::SCAN_OPTION )['id'];
+			as_unschedule_all_actions( ScheduledScan::NEXT_HOOK );
+			$this->sut->run_batch( $chain );
+			$this->assertSame( ScheduledScan::NEXT_HOOK, $claim_next(), 'A later batch is claimed first' );
+		} finally {
+			as_unschedule_all_actions( 'woocommerce_test_backlog_job' );
+		}
+	}
+
+	/**
 	 * @testdox A batch that ends early is tried again from where the last finished batch stopped.
 	 */
 	public function test_stopped_batch_resumes(): void {

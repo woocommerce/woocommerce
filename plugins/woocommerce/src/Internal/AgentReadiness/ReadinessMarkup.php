@@ -77,6 +77,7 @@ trait ReadinessMarkup {
 			'guest_checkout' => array( __( 'Allow guest checkout', 'woocommerce' ), __( 'Guest checkout lets shoppers from AI assistants pay without creating an account.', 'woocommerce' ) ),
 			'order_emails'   => array( __( 'Turn on order confirmation emails', 'woocommerce' ), __( 'An email lets customers know their order went through.', 'woocommerce' ) ),
 			'payment_method' => array( __( 'Set up payments', 'woocommerce' ), __( 'A payment method is needed so shoppers can pay on your checkout.', 'woocommerce' ) ),
+			'price_decimals' => array( __( 'Use your currency’s number of decimals', 'woocommerce' ), $check['why'], (string) ( $check['fix'] ?? '' ) ),
 		);
 		$action  = $actions[ $check['id'] ] ?? array( $check['label'] ?? '', $check['why'] );
 		// Site Health says how to move to HTTPS, and offers to do it where the host allows.
@@ -110,6 +111,7 @@ trait ReadinessMarkup {
 			'payment_method' => __( 'View payment settings', 'woocommerce' ),
 			'order_emails'   => __( 'View email settings', 'woocommerce' ),
 			'search_visible' => __( 'Change Reading settings', 'woocommerce' ),
+			'price_decimals' => __( 'View general settings', 'woocommerce' ),
 			// Change permalinks, and only when permalinks are one of the fixes.
 			'ucp_discovery'  => $link,
 		);
