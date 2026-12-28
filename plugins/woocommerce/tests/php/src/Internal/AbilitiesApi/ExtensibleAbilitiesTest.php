@@ -4292,6 +4292,28 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return the schema error, and not crash, when $ability gets an object in $input_key next to an input it refuses.
+	 * @testWith ["woocommerce/product-update", "variations"]
+	 *           ["woocommerce/order-update", "line_items"]
+	 *           ["woocommerce/order-update", "shipping_lines"]
+	 *
+	 * @param string $ability   Ability name.
+	 * @param string $input_key Input that takes a list of items.
+	 */
+	public function test_an_object_item_in_a_refused_input_returns_the_schema_error( string $ability, string $input_key ): void {
+		$result = wp_get_ability( $ability )->execute(
+			array(
+				'id'       => 1,
+				'unknown'  => true,
+				$input_key => array( (object) array( 'id' => 1 ) ),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_input', $result->get_error_code() );
+	}
+
+	/**
 	 * @testdox Should suggest only the fields that apply to a variation.
 	 */
 	public function test_an_unknown_field_on_a_variation_suggests_only_variation_fields(): void {

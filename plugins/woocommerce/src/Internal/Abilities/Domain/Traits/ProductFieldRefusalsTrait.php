@@ -42,7 +42,7 @@ trait ProductFieldRefusalsTrait {
 		}
 		$refusals = array();
 		foreach ( $input['variations'] as $index => $item ) {
-			foreach ( self::describe_bad_fields( $item['extensions'] ?? null, 'product', array( self::class, 'field_applies_to_variations' ) ) as $message ) {
+			foreach ( self::describe_bad_fields( ( (array) $item )['extensions'] ?? null, 'product', array( self::class, 'field_applies_to_variations' ) ) as $message ) {
 				$refusals[] = 'variations[' . $index . ']: ' . $message;
 			}
 		}

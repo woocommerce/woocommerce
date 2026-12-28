@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Return an error instead of crashing when a plugin sends objects to the order and product abilities along with an invalid input.

@@ -379,7 +379,7 @@ trait OrderEditTrait {
 				continue;
 			}
 			foreach ( $input[ $key ] as $index => $line ) {
-				foreach ( self::describe_bad_fields( $line['extensions'] ?? null, 'order_item', self::order_item_field_filter( array( $item_type ) ) ) as $message ) {
+				foreach ( self::describe_bad_fields( ( (array) $line )['extensions'] ?? null, 'order_item', self::order_item_field_filter( array( $item_type ) ) ) as $message ) {
 					$refusals[] = $key . '[' . $index . ']: ' . $message;
 				}
 			}
