@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Notify extensions with the correct feature ID when a WooCommerce feature with a hyphen in its ID is turned on or off.
