@@ -57,6 +57,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_with_coupon", 50]
 	 *           ["add_changes_status", 60]
 	 *           ["add_totals_status", 60]
+	 *           ["add_coupon_status", 60]
 	 *           ["add_with_edits", 50]
 	 *           ["add_bundle", 60]
 	 *           ["add_service", 53]
@@ -92,7 +93,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->calculate_totals();
 
 		if ( 0 === strpos( $action, 'add' ) ) {
-			if ( in_array( $action, array( 'add_with_coupon', 'add_changes_status', 'add_totals_status', 'add_coupon_error' ), true ) ) {
+			if ( in_array( $action, array( 'add_with_coupon', 'add_changes_status', 'add_totals_status', 'add_coupon_status', 'add_coupon_error' ), true ) ) {
 				WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
 				$order->apply_coupon( 'discount' );
 			} elseif ( 'add_partial_coupon' === $action ) {
@@ -185,6 +186,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				// phpcs:enable WordPress.DB.SlowDBQuery
 			} elseif ( 'add_with_coupon' === $action ) {
 				add_filter( 'woocommerce_calculated_order_item_cogs_value', 'floatval' );
+			} elseif ( 'add_coupon_status' === $action ) {
+				add_filter(
+					'woocommerce_order_recalculate_coupons_coupon_object',
+					static function ( $coupon, $code, $item, $current ) {
+						$current->set_status( OrderStatus::PROCESSING );
+						return $coupon;
+					},
+					10,
+					4
+				);
 			} elseif ( 'add_changes_status' === $action || 'add_totals_status' === $action ) {
 				add_action(
 					'add_totals_status' === $action ? 'woocommerce_order_before_calculate_totals' : 'woocommerce_ajax_order_items_added',
@@ -360,7 +371,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 		$order = new WC_Order( $order->get_id() );
 		$this->assertSame( $expected, $order->get_cogs_total_value() );
-		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_totals_status', 'add_explicit', 'add_explicit_refund' ), true );
+		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_totals_status', 'add_coupon_status', 'add_explicit', 'add_explicit_refund' ), true );
 		$this->assertSame( $repriced ? 50.0 : 40.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
 		if ( 'add' === $action ) {
 			$_POST['items'] = http_build_query( array( 'order_item_id' => array_keys( $order->get_items() ) ) );
@@ -812,6 +823,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->set_shipping_total( '15' );
 		$discount = 'discount' === $scenario ? 10 : 0;
 		$order->set_discount_total( (string) $discount );
+		$order->set_discount_tax( $discount ? '2' : '0' );
 		$order->set_total( (string) ( 70 - $discount ) );
 		if ( 'explicit' === $scenario ) {
 			add_action(
@@ -839,8 +851,42 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$after = new WC_Order( $order->get_id() );
 		$this->assertEquals( 15, $after->get_shipping_total() );
 		$this->assertEquals( $discount, $after->get_discount_total() );
+		$this->assertEquals( $discount ? 2 : 0, $after->get_discount_tax() );
 		$this->assertEquals( 80 - $discount, $after->get_total() );
 		$this->assertSame( array_keys( $before->get_taxes() ), array_keys( $after->get_taxes() ) );
+	}
+
+	/**
+	 * @testdox Fractional line prices do not create an extra discount on subsequent additions.
+	 */
+	public function test_completed_order_fractional_discount(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+		$product = WC_Helper_Product::create_simple_product();
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product(
+			$product,
+			1,
+			array(
+				'subtotal' => '16.666667',
+				'total'    => '8.333333',
+			)
+		);
+		$order->calculate_totals( false );
+		$this->assertEquals( 8.34, $order->get_discount_total() );
+		$products = array(
+			array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			),
+		);
+		foreach ( array( 18.33, 28.33 ) as $total ) {
+			$this->add_items_to_order( $order->get_id(), $products );
+			$updated = new WC_Order( $order->get_id() );
+			$this->assertEquals( $total, $updated->get_total() );
+			$this->assertEquals( 8.34, $updated->get_discount_total() );
+		}
 	}
 
 	/**

@@ -3089,10 +3089,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function calculate_totals( $and_taxes = true ) {
 		// Only the editor's own call preserves costs. Hooks may explicitly recalculate this same order.
-		$editor          = null !== $this->original_cost_inputs && empty( $this->original_cost_inputs['totals_started'] );
-		$adding_products = $editor && ! empty( $this->original_cost_inputs['products_added'] );
-		$completed       = $editor && $this->has_status( OrderStatus::COMPLETED );
-		$extra_discount  = $adding_products ? ( $this->original_cost_inputs['extra_discount'] ?? 0 ) : 0;
+		$editor             = null !== $this->original_cost_inputs && empty( $this->original_cost_inputs['totals_started'] );
+		$adding_products    = $editor && ! empty( $this->original_cost_inputs['products_added'] );
+		$completed          = $editor && ! empty( $this->original_cost_inputs['completed'] );
+		$extra_discount     = $adding_products ? ( $this->original_cost_inputs['extra_discount'] ?? 0 ) : 0;
+		$extra_discount_tax = $adding_products ? ( $this->original_cost_inputs['extra_discount_tax'] ?? 0 ) : 0;
 		if ( $editor ) {
 			$this->original_cost_inputs['totals_started'] = true;
 		}
@@ -3161,7 +3162,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		// An imported discount may not be allocated to individual lines.
 		$cart_total -= $extra_discount;
 		$this->set_discount_total( NumberUtil::round( $cart_subtotal - $cart_total, $price_decimals ) );
-		$this->set_discount_tax( wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax ) );
+		$this->set_discount_tax( wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax + $extra_discount_tax ) );
 		$this->set_total( NumberUtil::round( $cart_total + $fees_total + (float) $this->get_shipping_total() + (float) $this->get_cart_tax() + (float) $this->get_shipping_tax(), $price_decimals ) );
 
 		if ( $this->has_cogs() && $this->cogs_is_enabled() ) {

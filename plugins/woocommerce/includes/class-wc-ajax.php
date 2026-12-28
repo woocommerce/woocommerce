@@ -1321,20 +1321,7 @@ class WC_AJAX {
 			$added_items    = array();
 			$original_costs = null;
 			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
-				$original_costs             = OrderItemCostInputs::capture_order( $order );
-				$original_costs['cart_tax'] = (float) $order->get_cart_tax( 'edit' );
-				$discount                   = (float) $order->get_discount_total( 'edit' );
-				foreach ( $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $line ) {
-					if ( $line instanceof WC_Order_Item_Product || $line instanceof WC_Order_Item_Fee ) {
-						$original_costs['line_taxes'][ $line->get_id() ] = $line->get_taxes( 'edit' )['total'];
-					}
-					if ( $line instanceof WC_Order_Item_Product ) {
-						$discount -= (float) $line->get_subtotal( 'edit' ) - (float) $line->get_total( 'edit' );
-					}
-				}
-				if ( ! $order->get_items( OrderItemType::COUPON ) ) {
-					$original_costs['extra_discount'] = max( 0, round( $discount, wc_get_price_decimals() ) );
-				}
+				$original_costs = self::capture_order_before_addition( $order );
 			}
 
 			foreach ( $items_to_add as $item ) {
@@ -1435,6 +1422,41 @@ class WC_AJAX {
 			}
 			throw $e;
 		}
+	}
+
+	/**
+	 * Capture the amounts that cannot be reconstructed from the new set of order lines.
+	 *
+	 * @param WC_Order $order Completed order before adding products.
+	 */
+	private static function capture_order_before_addition( WC_Order $order ): array {
+		$original             = OrderItemCostInputs::capture_order( $order );
+		$original['cart_tax'] = (float) $order->get_cart_tax( 'edit' );
+		$subtotals            = array();
+		$totals               = array();
+		$discount_tax         = 0;
+		foreach ( $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $line ) {
+			if ( ! $line instanceof WC_Order_Item_Product && ! $line instanceof WC_Order_Item_Fee ) {
+				continue;
+			}
+			$taxes                                     = $line->get_taxes( 'edit' );
+			$original['line_taxes'][ $line->get_id() ] = $taxes['total'];
+			if ( $line instanceof WC_Order_Item_Product ) {
+				$subtotals[]   = wc_add_number_precision( (float) $line->get_subtotal( 'edit' ), false );
+				$totals[]      = wc_add_number_precision( (float) $line->get_total( 'edit' ), false );
+				$discount_tax += array_sum( $taxes['subtotal'] ) - array_sum( $taxes['total'] );
+			}
+		}
+
+		if ( ! $order->get_items( OrderItemType::COUPON ) ) {
+			// Match calculate_totals() rounding so fractional prices never look like an imported discount.
+			$subtotal                       = wc_remove_number_precision( $order->get_rounded_items_total( $subtotals ) );
+			$total                          = wc_remove_number_precision( $order->get_rounded_items_total( $totals ) );
+			$discount                       = NumberUtil::round( $subtotal - $total, wc_get_price_decimals() );
+			$original['extra_discount']     = max( 0, (float) $order->get_discount_total( 'edit' ) - $discount );
+			$original['extra_discount_tax'] = max( 0, (float) $order->get_discount_tax( 'edit' ) - wc_round_tax_total( $discount_tax ) );
+		}
+		return $original;
 	}
 
 	/**

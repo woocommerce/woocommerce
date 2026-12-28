@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\CostOfGoodsSold;
 
 use Automattic\WooCommerce\Enums\OrderItemType;
+use Automattic\WooCommerce\Enums\OrderStatus;
 use WC_Abstract_Order;
 use WC_Order;
 use WC_Order_Item;
@@ -34,8 +35,9 @@ final class OrderItemCostInputs {
 	public static function capture_order( WC_Abstract_Order $order ): array {
 		$refunds = $order instanceof WC_Order ? $order->get_refunds() : array();
 		return array(
-			'items'   => self::capture_items( $order, $refunds ),
-			'refunds' => $refunds ? self::capture_refunds( $order, $refunds ) : array(),
+			'completed' => $order->has_status( OrderStatus::COMPLETED ),
+			'items'     => self::capture_items( $order, $refunds ),
+			'refunds'   => $refunds ? self::capture_refunds( $order, $refunds ) : array(),
 		);
 	}
 
