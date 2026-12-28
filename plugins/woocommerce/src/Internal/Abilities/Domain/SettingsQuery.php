@@ -204,7 +204,8 @@ class SettingsQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 	/**
 	 * Supplied values first, then the stored option and the field default.
-	 * A checkbox stored as true or "1" reads as "yes", as the admin save treats it, so the value can be sent back.
+	 * The Home screen stores the no sales tax choice as true, which reads as "yes" so the value can be sent back.
+	 * Other checkboxes stay as stored, because most of their readers treat only "yes" as on.
 	 *
 	 * @since 11.4.0
 	 * @param array $setting Field with a supplied value or a valid option name.
@@ -215,7 +216,7 @@ class SettingsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			return $setting['fixed_value'] ?? $setting['value'];
 		}
 		$value = self::get_stored_value( $setting );
-		return 'checkbox' === ( $setting['type'] ?? null ) && in_array( $value, array( true, 1, '1' ), true ) ? 'yes' : $value;
+		return 'woocommerce_no_sales_tax' === ( $setting['option_key'] ?? null ) && in_array( $value, array( true, 1, '1' ), true ) ? 'yes' : $value;
 	}
 
 	/**

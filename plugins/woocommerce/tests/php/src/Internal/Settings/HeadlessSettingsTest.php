@@ -167,6 +167,18 @@ class HeadlessSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should not report a checkbox stored as 1 as on when the store treats it as off.
+	 */
+	public function test_checkbox_stored_as_one_is_not_reported_as_on(): void {
+		update_option( 'woocommerce_coming_soon', '1' );
+		update_option( 'woocommerce_calc_taxes', '1' );
+		$this->assertFalse( wc_tax_enabled() );
+
+		$this->assertNotSame( 'yes', $this->query( 'site-visibility', array( 'woocommerce_coming_soon' ) )['settings'][0]['value'] );
+		$this->assertNotSame( 'yes', $this->query( 'general', array( 'woocommerce_calc_taxes' ) )['settings'][0]['value'] );
+	}
+
+	/**
 	 * @testdox Should keep the settings when another callback returns an invalid value for the group.
 	 */
 	public function test_tolerates_invalid_group_settings(): void {
