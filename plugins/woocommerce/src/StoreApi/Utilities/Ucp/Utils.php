@@ -59,6 +59,11 @@ class Utils {
 	const CAPABILITY_DISCOUNT = 'dev.ucp.shopping.discount';
 
 	/**
+	 * Extension of the checkout capability that ships to an address and takes a shipping option, from version 2026-08-25.
+	 */
+	const CAPABILITY_FULFILLMENT = 'dev.ucp.shopping.fulfillment';
+
+	/**
 	 * ISO 4217 minor unit of every currency in i18n/currencies.php, by code; a test checks none is missing.
 	 * Withdrawn codes keep their last minor unit, and codes ISO 4217 doesn't define are null.
 	 * These are not the num_decimals defaults in i18n/locale-info.php, which are per-country display
@@ -359,25 +364,29 @@ class Utils {
 	 * @return array
 	 */
 	public static function capability_declarations( string $version = self::VERSION ): array {
+		// Versions after VERSION publish these pages under `shopping/`, and the extensions under `shopping/extensions/`.
+		$moved = self::VERSION !== $version;
+		$spec  = 'https://ucp.dev/' . $version . '/specification/' . ( $moved ? 'shopping/' : '' );
+
 		$declarations = array(
 			self::CAPABILITY_CATALOG_SEARCH => array(
 				'version' => $version,
-				'spec'    => 'https://ucp.dev/' . $version . '/specification/catalog/search',
+				'spec'    => $spec . 'catalog/search',
 				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/catalog_search.json',
 			),
 			self::CAPABILITY_CATALOG_LOOKUP => array(
 				'version' => $version,
-				'spec'    => 'https://ucp.dev/' . $version . '/specification/catalog/lookup',
+				'spec'    => $spec . 'catalog/lookup',
 				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/catalog_lookup.json',
 			),
 			self::CAPABILITY_CART           => array(
 				'version' => $version,
-				'spec'    => 'https://ucp.dev/' . $version . '/specification/cart',
+				'spec'    => $spec . 'cart',
 				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/cart.json',
 			),
 			self::CAPABILITY_CHECKOUT       => array(
 				'version' => $version,
-				'spec'    => 'https://ucp.dev/' . $version . '/specification/checkout',
+				'spec'    => $spec . 'checkout',
 				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/checkout.json',
 			),
 		);
@@ -391,8 +400,17 @@ class Utils {
 			$declarations[ self::CAPABILITY_DISCOUNT ] = array(
 				'version' => $version,
 				'extends' => array_values( array_intersect( array( self::CAPABILITY_CART, self::CAPABILITY_CHECKOUT ), array_keys( $declarations ) ) ),
-				'spec'    => 'https://ucp.dev/' . $version . '/specification/discount',
+				'spec'    => $spec . ( $moved ? 'extensions/' : '' ) . 'discount',
 				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/discount.json',
+			);
+		}
+
+		if ( $moved && isset( $declarations[ self::CAPABILITY_CHECKOUT ] ) && wc_shipping_enabled() ) {
+			$declarations[ self::CAPABILITY_FULFILLMENT ] = array(
+				'version' => $version,
+				'extends' => array( self::CAPABILITY_CHECKOUT ),
+				'spec'    => $spec . 'extensions/fulfillment',
+				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/fulfillment.json',
 			);
 		}
 
@@ -467,7 +485,7 @@ class Utils {
 	 */
 	private static function later_versions(): array {
 		return array(
-			'2026-08-25' => array(),
+			'2026-08-25' => array( self::CAPABILITY_CHECKOUT ),
 		);
 	}
 
@@ -503,6 +521,17 @@ class Utils {
 	 */
 	public static function negotiated_version(): string {
 		return self::$negotiated_version;
+	}
+
+	/**
+	 * Whether the current request is served with the fulfillment extension.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @return bool
+	 */
+	public static function is_fulfillment_served(): bool {
+		return isset( self::capability_declarations( self::$negotiated_version )[ self::CAPABILITY_FULFILLMENT ] );
 	}
 
 	/**

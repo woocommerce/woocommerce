@@ -70,6 +70,10 @@ class CheckoutSessions extends AbstractCheckoutRoute {
 						'description' => __( 'Discount codes to apply, replacing any applied before.', 'woocommerce' ),
 						'type'        => 'object',
 					),
+					// No `type`: WordPress would then refuse a malformed value under the versions that do not read it.
+					'fulfillment'      => array(
+						'description' => __( 'Shipping address and selected shipping options, from UCP version 2026-08-25.', 'woocommerce' ),
+					),
 				),
 			),
 			'schema' => array( $this->schema, 'get_public_item_schema' ),
@@ -111,6 +115,12 @@ class CheckoutSessions extends AbstractCheckoutRoute {
 			return $codes;
 		}
 
+		$fulfillment = $this->parse_fulfillment( $request );
+
+		if ( $fulfillment instanceof \WP_REST_Response ) {
+			return $fulfillment;
+		}
+
 		if ( '' !== $checkout_id ) {
 			// The cart is the source of truth, so `line_items` is ignored; an update can change it.
 			$state = $this->checkout_state();
@@ -143,14 +153,17 @@ class CheckoutSessions extends AbstractCheckoutRoute {
 			}
 		}
 
-		$error = $this->update_customer( $request );
+		$error = $this->update_customer( $request, $fulfillment['destination'] );
 
 		if ( null !== $error ) {
 			return $error;
 		}
 
-		$context = array_merge( $this->apply_discount_codes( $codes ), array( 'buyer_fields' => $this->buyer_fields_set( $request ) ) );
-		$state   = array( 'created_at' => time() );
+		$context = $this->apply_checkout_extensions( $request, $codes, $fulfillment );
+		$state   = array(
+			'created_at'     => time(),
+			'destination_id' => $fulfillment['destination_id'],
+		);
 		$this->save_checkout_state( $state );
 
 		return $this->checkout_response( $checkout_id, $state, 201, null, $context );

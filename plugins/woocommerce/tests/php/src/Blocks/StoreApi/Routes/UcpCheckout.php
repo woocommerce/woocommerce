@@ -1186,6 +1186,156 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox The fulfillment extension returns the store's rates for the address, and selecting one updates the totals to the store's own.
+	 */
+	public function test_fulfillment_returns_rates_and_takes_a_selection(): void {
+		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'yes' );
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		$tax_rate_id = \WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => 'US',
+				'tax_rate_state'    => 'CA',
+				'tax_rate'          => '10.0000',
+				'tax_rate_name'     => 'Tax',
+				'tax_rate_priority' => '1',
+				'tax_rate_compound' => '0',
+				'tax_rate_shipping' => '1',
+				'tax_rate_order'    => '1',
+				'tax_rate_class'    => '',
+			)
+		);
+
+		$zone = new \WC_Shipping_Zone();
+		$zone->set_zone_name( 'UCP US only' );
+		$zone->add_location( 'US', 'country' );
+		$zone->save();
+		$rates = array();
+		foreach ( array(
+			'Standard'        => '5',
+			"Driver's choice" => '12',
+		) as $title => $cost ) {
+			$instance_id = $zone->add_shipping_method( 'flat_rate' );
+			update_option(
+				'woocommerce_flat_rate_' . $instance_id . '_settings',
+				array(
+					'title'      => $title,
+					'tax_status' => 'taxable',
+					'cost'       => $cost,
+				)
+			);
+			$rates[] = 'flat_rate:' . $instance_id;
+		}
+		\WC_Cache_Helper::get_transient_version( 'shipping', true );
+
+		$agent       = array( 'UCP-Agent' => 'profile="https://agent.example/profile.json"; version="2026-08-25"' );
+		$destination = array(
+			'id'               => 'home',
+			'street_address'   => '1 Main St',
+			'address_locality' => 'San Francisco',
+			'address_region'   => 'CA',
+			'postal_code'      => '94103',
+			'address_country'  => 'US',
+		);
+		$put         = function ( string $id, array $method ) use ( $agent ): array {
+			return $this->request( 'PUT', '/checkout-sessions/' . $id, array( 'fulfillment' => array( 'methods' => array( $method ) ) ), $agent )->get_data();
+		};
+
+		try {
+			$created = $this->request(
+				'POST',
+				'/checkout-sessions',
+				array(
+					'line_items' => array( $this->line_item( 0, 1 ) ),
+					'buyer'      => array(
+						'email'        => 'buyer@example.com',
+						'first_name'   => 'Ada',
+						'last_name'    => 'Buyer',
+						'phone_number' => '5550100',
+					),
+				),
+				$agent
+			)->get_data();
+
+			$this->assertSame( 'https://ucp.dev/2026-08-25/specification/shopping/extensions/fulfillment', $created['ucp']['capabilities']['dev.ucp.shopping.fulfillment'][0]['spec'] );
+			$this->assertContains( '$.fulfillment.methods[0].destinations', array_column( $created['messages'], 'path' ) );
+
+			$data   = $put(
+				$created['id'],
+				array(
+					'type'         => 'shipping',
+					'destinations' => array( $destination ),
+				)
+			);
+			$method = $data['fulfillment']['methods'][0];
+			$group  = $method['groups'][0];
+
+			$this->assertSame( 'ready_for_complete', $data['status'] );
+			$this->assertSame( 'home', $method['selected_destination_id'] );
+			// The name and phone the address takes from the buyer are left out, as this request did not send them.
+			$this->assertEqualsCanonicalizing( array_merge( array( 'type' ), array_keys( $destination ) ), array_keys( $method['destinations'][0] ) );
+			$this->assertSame( '1 Main St', $method['destinations'][0]['street_address'] );
+			$this->assertSame( array( $data['line_items'][0]['id'] ), $method['line_item_ids'] );
+			$this->assertSame( array( $data['line_items'][0]['id'] ), $group['line_item_ids'] );
+			$this->assertSame( $rates, array_column( $group['options'], 'id' ) );
+			$this->assertSame( array( 'Standard', 'Driver’s choice' ), array_column( $group['options'], 'title' ) );
+			$this->assertSame( array( 500, 50, 550 ), array_column( $group['options'][0]['totals'], 'amount' ) );
+			$this->assertSame( $rates[0], $group['selected_option_id'] );
+
+			$select   = array(
+				'selected_destination_id' => 'home',
+				'groups'                  => array(
+					array(
+						'id'                 => $group['id'],
+						'selected_option_id' => $rates[1],
+					),
+				),
+			);
+			$selected = $put( $created['id'], $select );
+			$totals   = array_column( $selected['totals'], 'amount', 'type' );
+
+			$this->assertSame( $rates[1], $selected['fulfillment']['methods'][0]['groups'][0]['selected_option_id'] );
+			$this->assertArrayNotHasKey( 'street_address', $selected['fulfillment']['methods'][0]['destinations'][0], 'The address goes only to a request that sent it.' );
+			$this->assertSame( 1200, $totals['fulfillment'] );
+			$this->assertSame( 320, $totals['tax'] );
+			$this->assertSame( 3519, $totals['total'] );
+
+			$select['groups'][0]['selected_option_id'] = 'flat_rate:0';
+
+			$refused = $put( $created['id'], $select );
+			$this->assertSame( $rates[1], $refused['fulfillment']['methods'][0]['groups'][0]['selected_option_id'] );
+			$this->assertSame( array( '$.fulfillment.methods[0].groups[0].selected_option_id' ), array_column( $refused['messages'], 'path' ) );
+
+			$unknown = $put( $created['id'], array( 'selected_destination_id' => 'elsewhere' ) );
+			$this->assertSame( 'home', $unknown['fulfillment']['methods'][0]['selected_destination_id'] );
+			$this->assertSame( array( '$.fulfillment.methods[0].selected_destination_id' ), array_column( $unknown['messages'], 'path' ) );
+
+			$pickup = $this->request( 'PUT', '/checkout-sessions/' . $created['id'], array( 'fulfillment' => array( 'methods' => array( array( 'type' => 'pickup' ) ) ) ), $agent );
+			$this->assertSame( 400, $pickup->get_status() );
+
+			// The default version neither reads nor returns the extension.
+			$select['groups'][0]['selected_option_id'] = $rates[0];
+
+			$default = $this->request( 'PUT', '/checkout-sessions/' . $created['id'], array( 'fulfillment' => array( 'methods' => array( $select ) ) ) )->get_data();
+			$this->assertArrayNotHasKey( 'fulfillment', $default );
+			$this->assertArrayNotHasKey( 'dev.ucp.shopping.fulfillment', $default['ucp']['capabilities'] );
+			$this->assertSame( 3519, array_column( $default['totals'], 'amount', 'type' )['total'] );
+
+			// A storefront cart with the same product, address and rate.
+			$this->simulate_new_request();
+			wc_load_cart();
+			WC()->customer->set_shipping_location( 'US', 'CA', '94103', 'San Francisco' );
+			WC()->cart->add_to_cart( self::$product_ids[0] );
+			WC()->cart->calculate_totals();
+			WC()->session->set( 'chosen_shipping_methods', array( $rates[1] ) );
+			WC()->cart->calculate_totals();
+			$this->assertSame( '35.19', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
+		} finally {
+			$zone->delete( true );
+			\WC_Tax::_delete_tax_rate( $tax_rate_id );
+		}
+	}
+
+	/**
 	 * @testdox The buyer is returned only to a request that set it, and an empty value reads nothing back.
 	 */
 	public function test_buyer_is_not_returned_to_a_request_that_did_not_set_it(): void {

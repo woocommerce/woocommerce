@@ -71,6 +71,10 @@ class CheckoutSessionsById extends AbstractCheckoutRoute {
 						'description' => __( 'Discount codes to apply, replacing any applied before.', 'woocommerce' ),
 						'type'        => 'object',
 					),
+					// No `type`: WordPress would then refuse a malformed value under the versions that do not read it.
+					'fulfillment'      => array(
+						'description' => __( 'Shipping address and selected shipping options, from UCP version 2026-08-25.', 'woocommerce' ),
+					),
 				),
 			),
 			'schema' => array( $this->schema, 'get_public_item_schema' ),
@@ -118,8 +122,19 @@ class CheckoutSessionsById extends AbstractCheckoutRoute {
 			return $codes;
 		}
 
-		$error   = $this->update_line_items( $request ) ?? $this->update_customer( $request );
-		$context = null === $error ? array_merge( $this->apply_discount_codes( $codes ), array( 'buyer_fields' => $this->buyer_fields_set( $request ) ) ) : array();
+		$fulfillment = $this->parse_fulfillment( $request, $state );
+
+		if ( $fulfillment instanceof \WP_REST_Response ) {
+			return $fulfillment;
+		}
+
+		$error   = $this->update_line_items( $request ) ?? $this->update_customer( $request, $fulfillment['destination'] );
+		$context = null === $error ? $this->apply_checkout_extensions( $request, $codes, $fulfillment ) : array();
+
+		if ( null === $error && ( $state['destination_id'] ?? null ) !== $fulfillment['destination_id'] ) {
+			$state['destination_id'] = $fulfillment['destination_id'];
+			$this->save_checkout_state( $state );
+		}
 
 		if ( ( $state['fingerprint'] ?? '' ) !== $this->hand_off_fingerprint() ) {
 			$state = $this->cancel_handed_off_order( $state, __( 'UCP checkout session changed after payment was handed off.', 'woocommerce' ) );
