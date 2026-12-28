@@ -986,7 +986,9 @@ class SiteHealth {
 		}
 
 		// A page in place of both, such as a firewall challenge, hides a listing from this check but not from visitors.
-		return 200 === $directory_code && 200 === $folder_code && '' !== $directory_body && '' !== $folder_body ? null : false;
+		$is_page = static fn( int $code, string $body ): bool => $code >= 200 && $code < 300 && '' !== $body;
+
+		return $is_page( $directory_code, $directory_body ) && $is_page( $folder_code, $folder_body ) ? null : false;
 	}
 
 	/**
