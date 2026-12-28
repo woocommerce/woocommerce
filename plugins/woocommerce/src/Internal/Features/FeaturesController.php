@@ -174,6 +174,13 @@ class FeaturesController {
 	 *     callback function, as long as that function returns the specified type.
 	 *
 	 *     @type string  $default_plugin_compatibility The default plugin compatibility for the feature: either 'compatible' or 'incompatible'. Required.
+	 *     @type array   $abilities                    Opt-in for changes by AI agents, not as a callback. By default an agent can only
+	 *                                                 read the feature. Set 'write' to true only when turning the feature on and off
+	 *                                                 changes no stored data, doesn't affect checkout, opens no public endpoint and
+	 *                                                 sends nothing to customers or third parties. If records are lost while the
+	 *                                                 feature is off, say which in 'lost_while_off'.
+	 *     @type bool    $compatibility_only           Set to true, not as a callback, if the feature only collects the compatibility
+	 *                                                 of plugins, so it has no state that can be turned on or off. Defaults to false.
 	 *     @type array[] $additional_settings          An array of definitions for additional settings controls related to
 	 *                                                 the feature that will display on the Features screen. See the Settings API
 	 *                                                 for the schema of these props.
@@ -338,6 +345,7 @@ class FeaturesController {
 				'description'                  => __( 'Optimize for faster checkout', 'woocommerce' ),
 				'is_experimental'              => false,
 				'disable_ui'                   => true,
+				'compatibility_only'           => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 			),
 			'rate_limit_checkout'                  => array(
@@ -375,6 +383,10 @@ class FeaturesController {
 				'skip_compatibility_checks'    => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 				'is_experimental'              => false,
+				'abilities'                    => array(
+					'write'          => true,
+					'lost_while_off' => __( 'Orders placed and customers registered while this is off never get a source.', 'woocommerce' ),
+				),
 			),
 			'site_visibility_badge'                => array(
 				'name'                         => __( 'Site visibility badge', 'woocommerce' ),
@@ -511,6 +523,7 @@ class FeaturesController {
 				'skip_compatibility_checks'    => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 				'is_experimental'              => false,
+				'abilities'                    => array( 'write' => true ),
 			),
 			'block_email_editor'                   => array(
 				'name'                         => __( 'Block Email Editor (alpha)', 'woocommerce' ),
