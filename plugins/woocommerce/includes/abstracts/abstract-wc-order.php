@@ -2964,19 +2964,16 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * A callback can settle one rate without settling the whole batch. Keep its amount even
 	 * when it differs from the sum of the lines, then count only subsequent line changes.
 	 *
-	 * @param array $original   Tax inputs before the callback.
-	 * @param bool  $shipping   Whether to check shipping taxes.
-	 * @param bool  $after_hook Whether to return changes after the totals hook.
+	 * @param array $original Tax inputs before the callback.
+	 * @param bool  $shipping Whether to check shipping taxes.
 	 */
-	private function record_editor_tax_updates( array &$original, bool $shipping, bool $after_hook = false ): array {
-		$total   = (float) ( $shipping ? $this->get_shipping_tax( 'edit' ) : $this->get_cart_tax( 'edit' ) );
-		$current = self::sum_editor_tax_rows( $this->get_taxes(), $shipping );
-		$rates   = $original['rates'];
-		$changed = $total !== $original['total'];
-		$matched = wc_round_tax_total( $total - $original['total'] ) === wc_round_tax_total( array_sum( $current ) - array_sum( $rates ) );
-		if ( ! $after_hook && ! $changed && ( ! $matched || $current === $rates ) ) {
-			return array();
-		}
+	private function record_editor_tax_updates( array &$original, bool $shipping ): array {
+		$total    = (float) ( $shipping ? $this->get_shipping_tax( 'edit' ) : $this->get_cart_tax( 'edit' ) );
+		$current  = self::sum_editor_tax_rows( $this->get_taxes(), $shipping );
+		$rates    = $original['rates'];
+		$changed  = $total !== $original['total'];
+		$expected = $original['total'] + array_sum( $current ) - array_sum( $rates );
+		$matched  = $changed ? wc_round_tax_total( $total ) === wc_round_tax_total( $expected ) : abs( $total - $expected ) < 1e-12;
 
 		$lines                    = $original['lines'] ?? array();
 		$before                   = self::sum_editor_line_taxes( $lines );
@@ -2985,7 +2982,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		foreach ( $added + $existing + $before + ( $original['synced'] ?? array() ) as $id => $unused ) {
 			$line_total  = ( $existing[ $id ] ?? 0 ) + ( $added[ $id ] ?? 0 );
 			$row_changed = ( $current[ $id ] ?? 0.0 ) !== ( $rates[ $id ] ?? 0.0 );
-			if ( ( $matched && $row_changed ) || ( ! $matched && $changed ) ) {
+			// A callback can split an existing tax across lines without changing the rate total.
+			$redistributed = ! isset( $original['synced'][ $id ] ) && abs( $line_total - ( $before[ $id ] ?? 0 ) ) < 1e-12;
+			if ( $redistributed || ( $matched && $row_changed ) || ( ! $matched && $changed ) ) {
 				$original['synced'][ $id ] = $line_total;
 			} elseif ( isset( $original['synced'][ $id ] ) ) {
 				$changes[ $id ] = $line_total - $original['synced'][ $id ];
@@ -3350,7 +3349,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		foreach ( $tax_inputs as $type => $inputs ) {
 			$shipping = 'shipping' === $type;
-			$added    = $this->record_editor_tax_updates( $inputs, $shipping, true );
+			$added    = $this->record_editor_tax_updates( $inputs, $shipping );
 			if ( $added ) {
 				$this->apply_editor_tax_changes( $added, $shipping, $inputs['rates'] );
 			}

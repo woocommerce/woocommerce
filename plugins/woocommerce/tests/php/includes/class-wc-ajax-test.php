@@ -1582,6 +1582,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["redistribute", 7, 7]
 	 *           ["swap_rate", 5, 5]
 	 *           ["redistribute_late", 5, 5]
+	 *           ["same_total", 6, 6]
+	 *           ["subcent", 1.008, 1.008]
 	 *           ["order_only", 3, 3]
 	 *           ["service", 3.05, 3.05]
 	 *           ["replaced", 1, 1]
@@ -1599,7 +1601,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$order->add_product( $product, 1 );
-		if ( in_array( $scenario, array( 'redistribute', 'swap_rate', 'redistribute_late' ), true ) ) {
+		if ( in_array( $scenario, array( 'redistribute', 'swap_rate', 'redistribute_late', 'same_total' ), true ) ) {
 			$lines = $order->get_items();
 			reset( $lines )->set_taxes(
 				array(
@@ -1609,8 +1611,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			);
 			$order->update_taxes();
 		}
-		if ( in_array( $scenario, array( 'shared', 'order_only', 'service', 'replaced' ), true ) ) {
+		if ( in_array( $scenario, array( 'shared', 'order_only', 'service', 'replaced', 'subcent' ), true ) ) {
 			$amounts = 'shared' === $scenario ? array( '3', '2' ) : array( '2' );
+			if ( 'subcent' === $scenario ) {
+				$amounts = array( '1.004' );
+			}
 			foreach ( $amounts as $amount ) {
 				$row = new WC_Order_Item_Tax();
 				$row->set_rate_id( 1 );
@@ -1627,6 +1632,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				$total = 'order_only' === $scenario ? array() : array( 1 => 'rounded' === $scenario ? '1.236' : '1' );
 				if ( 'swap_rate' === $scenario ) {
 					$total = array( 2 => '2' );
+				} elseif ( 'subcent' === $scenario ) {
+					$total = array( 1 => '0.004' );
 				}
 				$item->set_taxes(
 					array(
@@ -1634,9 +1641,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 						'subtotal' => $total,
 					)
 				);
-				if ( in_array( $scenario, array( 'redistribute', 'swap_rate', 'redistribute_late' ), true ) ) {
+				if ( in_array( $scenario, array( 'redistribute', 'swap_rate', 'redistribute_late', 'same_total' ), true ) ) {
 					$lines = $current->get_items();
-					$tax   = 'redistribute' === $scenario ? '4' : '3';
+					$tax   = in_array( $scenario, array( 'redistribute', 'same_total' ), true ) ? '4' : '3';
 					reset( $lines )->set_taxes(
 						array(
 							'total'    => array( 1 => $tax ),
@@ -1671,7 +1678,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					$rows = $current->get_taxes();
 					$row  = $rows ? reset( $rows ) : new WC_Order_Item_Tax();
 					$row->set_rate_id( 1 );
-					$row->set_tax_total( $rows ? '4' : '1.24' );
+					$row->set_tax_total( 'subcent' === $scenario ? '1.008' : ( $rows ? '4' : '1.24' ) );
 					$current->add_item( $row );
 				}
 				$current->save();
@@ -1679,7 +1686,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			10,
 			2
 		);
-		if ( in_array( $scenario, array( 'late', 'synced_late', 'partial_late', 'redistribute', 'redistribute_late' ), true ) ) {
+		if ( in_array( $scenario, array( 'late', 'synced_late', 'partial_late', 'redistribute', 'redistribute_late', 'same_total' ), true ) ) {
 			add_action(
 				'woocommerce_order_before_calculate_totals',
 				static function ( $and_taxes, $current ) use ( $scenario ) {
