@@ -65,6 +65,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	protected $preserved_cost_inputs = null;
 
 	/**
+	 * Custom refund deductions waiting for the order cost filter to finish.
+	 *
+	 * @var array|null
+	 */
+	protected $calculated_refund_costs = null;
+
+	/**
 	 * Clone mode. A clone of an order keeps the meta IDs, so a cached copy does not insert its meta again.
 	 *
 	 * @var string
@@ -3682,7 +3689,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			return 0;
 		}
 
-		$cogs_value = $this->calculate_cogs_total_value_core();
+		$cogs_value                    = $this->calculate_cogs_total_value_core();
+		$refund_costs                  = $this->calculated_refund_costs;
+		$this->calculated_refund_costs = null;
 
 		/**
 		 * Filter to modify the Cost of Goods Sold value that gets calculated for a given order.
@@ -3699,6 +3708,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			return $this->get_cogs_total_value();
 		}
 		$this->set_cogs_total_value( $cogs_value );
+		if ( null !== $refund_costs && empty( $this->original_cost_inputs['failed'] ) ) {
+			if ( $refund_costs ) {
+				$this->update_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY, $refund_costs );
+			} else {
+				$this->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+			}
+		}
 
 		// Repeat an explicit calculation at the final total if an order filter can adjust the result.
 		if ( null !== $this->original_cost_inputs && null === $this->preserved_cost_inputs && empty( $this->original_cost_inputs['reprice'] ) && empty( $this->original_cost_inputs['failed'] ) ) {

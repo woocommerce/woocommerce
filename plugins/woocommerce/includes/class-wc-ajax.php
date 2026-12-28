@@ -1307,8 +1307,7 @@ class WC_AJAX {
 				$save_items = array();
 				parse_str( $items, $save_items );
 				wc_get_container()->get( ItemQuantityLimits::class )->validate_posted_item_quantities( $order, $save_items );
-				$repriced = wc_save_order_items( $order->get_id(), $save_items, true );
-				if ( false === $repriced ) {
+				if ( false === wc_save_order_items( $order->get_id(), $save_items, true ) ) {
 					throw new Exception( __( 'Order totals could not be saved. Reload the order before adding products.', 'woocommerce' ) );
 				}
 				$order = wc_get_order( $order_id );
@@ -1326,10 +1325,6 @@ class WC_AJAX {
 				$original_costs['taxable_items'] = array();
 				foreach ( $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $line ) {
 					$original_costs['taxable_items'][ $line->get_id() ] = true;
-				}
-				// A pending edit can reprice refunds without saving the new deductions on their lines.
-				if ( ! empty( $repriced ) ) {
-					$original_costs['reprice_refunds'] = true;
 				}
 			}
 

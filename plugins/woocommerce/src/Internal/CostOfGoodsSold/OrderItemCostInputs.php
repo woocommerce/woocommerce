@@ -18,6 +18,13 @@ use WC_Order_Item_Product;
 final class OrderItemCostInputs {
 
 	/**
+	 * Custom deductions used by the parent order, indexed by refund item ID.
+	 *
+	 * @since 11.5.0
+	 */
+	public const REFUND_COSTS_META_KEY = '_cogs_refund_costs';
+
+	/**
 	 * Capture the sale before the editor or an extension changes its items or refunds.
 	 *
 	 * @since 11.5.0
@@ -68,13 +75,29 @@ final class OrderItemCostInputs {
 	}
 
 	/**
-	 * A full recalculation can reprice refunds without saving the new line costs. Compare both
-	 * possible deductions with the recorded total before deciding which refunds follow the sale.
+	 * Prefer the deductions used by the parent order. For older orders without a record,
+	 * compare saved and prorated deductions with the historical total.
 	 *
 	 * @param WC_Abstract_Order $order   Original order.
 	 * @param array             $refunds Original refunds.
 	 */
 	private static function capture_refunds( WC_Abstract_Order $order, array $refunds ): array {
+		$recorded = $order->get_meta( self::REFUND_COSTS_META_KEY, true, 'edit' );
+		if ( is_array( $recorded ) && $recorded ) {
+			$costs = array();
+			foreach ( $refunds as $refund ) {
+				foreach ( $refund->get_items() as $item ) {
+					$id    = $item->get_id();
+					$entry = $recorded[ $id ] ?? null;
+					$cost  = $entry['cost'] ?? null;
+					if ( is_float( $cost ) && is_finite( $cost ) && $cost >= 0 && ( $entry['inputs'] ?? null ) === self::refund_inputs( $item ) ) {
+						$costs[ $id ] = $cost;
+					}
+				}
+			}
+			return array( 'recorded' => $costs );
+		}
+
 		// An order adjustment can mimic a custom refund. Without reliable evidence use the sale's unit cost.
 		if ( has_filter( 'woocommerce_calculated_order_cogs_value' ) ) {
 			return array();
@@ -120,6 +143,9 @@ final class OrderItemCostInputs {
 	 * @param array $refunds Refund costs before the edit.
 	 */
 	public static function custom_refund_costs( array $refunds ): array {
+		if ( isset( $refunds['recorded'] ) ) {
+			return $refunds['recorded'];
+		}
 		if ( ! $refunds || abs( $refunds['adjustment'] ) < 0.000001 ) {
 			return array();
 		}
@@ -154,6 +180,16 @@ final class OrderItemCostInputs {
 			}
 		}
 		return $match ?? array();
+	}
+
+	/**
+	 * Identify the refunded product, quantity and original sale line.
+	 *
+	 * @since 11.5.0
+	 * @param WC_Order_Item $item Refund item.
+	 */
+	public static function refund_inputs( WC_Order_Item $item ): array {
+		return self::capture( $item, array() ) + array( 'sale_id' => absint( $item->get_meta( '_refunded_item_id', true, 'edit' ) ) );
 	}
 
 	/**

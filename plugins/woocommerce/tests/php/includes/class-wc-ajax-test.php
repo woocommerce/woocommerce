@@ -11,6 +11,7 @@ use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentsController;
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareUnitTestSuiteTrait;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 use Automattic\WooCommerce\Internal\Orders\CouponsController;
 use Automattic\WooCommerce\Internal\Orders\TaxesController;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
@@ -465,7 +466,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox A pending quantity edit recalculates the custom refund deduction before adding products.
+	 * @testdox A pending quantity edit keeps the recalculated refund deduction across separate additions.
 	 */
 	public function test_completed_order_pending_edit_with_refund(): void {
 		$this->_setRole( 'administrator' );
@@ -474,14 +475,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$item_id = $order->add_product( $product, 5 );
 		$order->calculate_totals();
-		add_filter(
-			'woocommerce_calculated_order_item_cogs_value',
-			static function ( $cost, $item ) {
-				return $item->get_quantity() < 0 ? $cost / 2 : $cost;
-			},
-			10,
-			2
-		);
+		$half_cost = static function ( $cost, $item ) {
+			return $item->get_quantity() < 0 ? $cost / 2 : $cost;
+		};
+		add_filter( 'woocommerce_calculated_order_item_cogs_value', $half_cost, 10, 2 );
 		$this->refund_units( $order, $item_id );
 		$this->assertSame( 36.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 		$product->set_cogs_value( 10 );
@@ -494,15 +491,37 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				'order_item_qty' => array( $item_id => '4' ),
 			)
 		);
-		$_POST['data']     = array(
+		$additions         = array(
 			array(
 				'id'  => $product->get_id(),
 				'qty' => 1,
 			),
 		);
+		$_POST['data']     = $additions;
 		$response          = $this->do_ajax( 'woocommerce_add_order_item' );
 		$this->assertTrue( $response['success'] );
 		$this->assertSame( 45.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$refunds = ( new WC_Order( $order->get_id() ) )->get_refunds();
+		$lines   = reset( $refunds )->get_items();
+		$this->assertSame( 4.0, abs( reset( $lines )->get_cogs_value( 'edit' ) ) );
+		remove_filter( 'woocommerce_calculated_order_item_cogs_value', $half_cost );
+		unset( $_POST['items'] );
+		$this->add_items_to_order( $order->get_id(), $additions );
+		$this->assertSame( 55.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+
+		$product->set_cogs_value( 12 );
+		$product->save();
+		add_filter( 'woocommerce_calculated_order_cogs_value', 'floatval' );
+		$this->add_items_to_order( $order->get_id(), $additions );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( 67.0, $updated->get_cogs_total_value() );
+
+		// Explicitly returning to standard costs must retire the custom deduction.
+		$updated->calculate_totals();
+		$this->assertSame( 72.0, $updated->get_cogs_total_value() );
+		$this->assertFalse( $updated->meta_exists( OrderItemCostInputs::REFUND_COSTS_META_KEY ) );
+		$this->add_items_to_order( $order->get_id(), $additions );
+		$this->assertSame( 84.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
@@ -753,9 +772,14 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox Deleting a repriced standard refund keeps two zero-cost refunds.
+	 * @testdox Deleting a repriced standard refund keeps two zero-cost refunds, including on older orders.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $legacy Whether the order predates stored refund deductions.
 	 */
-	public function test_delete_standard_refund_with_multiple_custom_refunds(): void {
+	public function test_delete_standard_refund_with_multiple_custom_refunds( bool $legacy ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -774,14 +798,27 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			10,
 			2
 		);
-		$this->refund_units( $order, $item_id, 2 );
-		$this->refund_units( $order, $item_id, 2 );
-		$this->assertSame( 80.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$first  = $this->refund_units( $order, $item_id, 2 );
+		$second = $this->refund_units( $order, $item_id, 2 );
+		$order  = new WC_Order( $order->get_id() );
+		$this->assertSame( 80.0, $order->get_cogs_total_value() );
+		$this->assertCount( 2, $order->get_meta( OrderItemCostInputs::REFUND_COSTS_META_KEY ) );
+		if ( $legacy ) {
+			$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+			$order->save();
+		}
 
 		$_POST['security']  = wp_create_nonce( 'order-item' );
 		$_POST['refund_id'] = $standard->get_id();
 		$this->do_ajax( 'woocommerce_delete_refund' );
 		$this->assertSame( 90.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		foreach ( array( $first, $second ) as $refund ) {
+			$_POST['refund_id'] = $refund->get_id();
+			$this->do_ajax( 'woocommerce_delete_refund' );
+		}
+		$order = new WC_Order( $order->get_id() );
+		$this->assertSame( 90.0, $order->get_cogs_total_value() );
+		$this->assertFalse( $order->meta_exists( OrderItemCostInputs::REFUND_COSTS_META_KEY ) );
 	}
 
 	/**

@@ -2731,28 +2731,44 @@ class WC_Order extends WC_Abstract_Order {
 		}
 		$value = parent::calculate_cogs_total_value_core();
 
-		$refunds          = $this->get_refunds();
-		$items            = array();
-		$recorded         = array();
-		$preserve_refunds = null !== $this->preserved_cost_inputs && empty( $this->preserved_cost_inputs['reprice_refunds'] );
-		if ( $preserve_refunds && $refunds ) {
-			$recorded = OrderItemCostInputs::custom_refund_costs( $this->preserved_cost_inputs['refunds'] );
-			foreach ( $this->get_items() as $item ) {
-				$items[ $item->get_id() ] = $item;
-			}
+		$refunds = $this->get_refunds();
+		if ( ! $refunds && empty( $this->preserved_cost_inputs['refunds'] ) ) {
+			return $value;
+		}
+
+		$recorded = OrderItemCostInputs::custom_refund_costs( $this->preserved_cost_inputs['refunds'] ?? array() );
+		$items    = array();
+		$custom   = array();
+		foreach ( $this->get_items() as $item ) {
+			$items[ $item->get_id() ] = $item;
 		}
 		foreach ( $refunds as $refund ) {
 			foreach ( $refund->get_items() as $refund_item ) {
 				if ( ! $refund_item->has_cogs() ) {
 					continue;
 				}
-				if ( ! $preserve_refunds ) {
+				$id       = $refund_item->get_id();
+				$standard = OrderItemCostInputs::refund_cost( $refund_item, $items );
+				if ( null === $this->preserved_cost_inputs ) {
 					$this->calculate_order_item_cost( $refund_item );
-					$value -= abs( $refund_item->get_cogs_value() );
+					$cost = abs( $refund_item->get_cogs_value() );
 				} else {
-					$value -= $recorded[ $refund_item->get_id() ] ?? OrderItemCostInputs::refund_cost( $refund_item, $items );
+					$cost = $recorded[ $id ] ?? $standard;
+				}
+				$value -= $cost;
+
+				// A full calculation can change the deduction without changing the historical refund.
+				if ( $id && abs( $cost - $standard ) > 0.000001 ) {
+					$custom[ $id ] = array(
+						'cost'   => $cost,
+						'inputs' => OrderItemCostInputs::refund_inputs( $refund_item ),
+					);
 				}
 			}
+		}
+		// Never turn an inferred deduction on an older order into a permanent record.
+		if ( null === $this->preserved_cost_inputs || isset( $this->preserved_cost_inputs['refunds']['recorded'] ) ) {
+			$this->calculated_refund_costs = $custom;
 		}
 
 		return $value;
