@@ -1598,13 +1598,12 @@ describe( 'getCurrentDates', () => {
 	it.each( [ 'extra=x&extra[a]=b', 'period[a]=b' ] )(
 		'should keep the saved date range when it also contains %s',
 		( extra ) => {
-			const { primary, secondary } = getCurrentDates(
-				{},
-				`period=last_week&compare=previous_period&${ extra }`
-			);
+			const savedRange = 'period=last_week&compare=previous_period';
+			const expected = getCurrentDates( {}, savedRange );
 
-			expect( primary.label ).toBe( 'Last week' );
-			expect( secondary.label ).toBe( 'Previous period' );
+			expect(
+				getCurrentDates( {}, `${ savedRange }&${ extra }` )
+			).toEqual( expected );
 		}
 	);
 
