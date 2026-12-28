@@ -2,6 +2,14 @@
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0](https://www.npmjs.com/package/@woocommerce/extension-tooling/v/1.7.0) - 2026-12-27 
+
+-   Patch - Defer coding standards on shallow checkouts to Actions and support PHP-only path filters in local CI. [#72314]
+-   Patch - Describe the private dependencies broker instead of ORG_DOWNLOADS in the config.woo privatePlugins schema descriptions. [#72456]
+-   Patch - Improve local CI diagnostics, support large pull request diffs, and run PHPStan with explicit public Packagist configuration. [#72315]
+-   Patch - Reject PHPUnit leg environment names that would be ignored, and stop minimum WordPress legs with the latest WooCommerce from always failing. [#72491]
+-   Minor - Run eligible PHPUnit jobs and QIT package checks locally before pushing extension changes. [#72491]
+
 ## [1.6.0](https://www.npmjs.com/package/@woocommerce/extension-tooling/v/1.6.0) - 2026-12-16 
 
 -   Patch - Keep extension browser test setup from overriding environment variables in lifecycle hooks. [#71719]

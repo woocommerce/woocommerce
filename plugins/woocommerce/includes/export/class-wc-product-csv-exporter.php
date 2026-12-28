@@ -742,7 +742,7 @@ class WC_Product_CSV_Exporter extends WC_CSV_Batch_Exporter {
 					/* translators: %s: attribute number */
 					$this->column_names[ 'attributes:taxonomy' . $i ] = sprintf( __( 'Attribute %d global', 'woocommerce' ), $i );
 
-					if ( is_a( $attribute, 'WC_Product_Attribute' ) ) {
+					if ( $attribute instanceof WC_Product_Attribute ) {
 						$row[ 'attributes:name' . $i ] = html_entity_decode( wc_attribute_label( $attribute->get_name(), $product ), ENT_QUOTES );
 
 						if ( $attribute->is_taxonomy() ) {

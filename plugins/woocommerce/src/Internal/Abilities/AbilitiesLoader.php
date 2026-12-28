@@ -17,13 +17,16 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\OrderSendEmail;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderUpdateStatus;
+use Automattic\WooCommerce\Internal\Abilities\Domain\CustomerCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CustomersQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CustomerUpdate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ExtensionsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrdersQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponDelete;
+use Automattic\WooCommerce\Internal\Abilities\Domain\MarketingChannelsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\PaymentGatewayUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\PaymentGatewaysQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeCreate;
@@ -41,6 +44,9 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewReply;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewUpdate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ScheduledActionCancel;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ScheduledActionRun;
+use Automattic\WooCommerce\Internal\Abilities\Domain\ScheduledActionsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodCreate;
@@ -48,9 +54,13 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZonesQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneUpdate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\StoreLogsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusGet;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusToolRun;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusToolsQuery;
+use Automattic\WooCommerce\Internal\Abilities\Domain\TaxClassCreate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\TaxClassDelete;
+use Automattic\WooCommerce\Internal\Abilities\Domain\TaxClassesQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\TaxRateCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\TaxRateDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\TaxRatesQuery;
@@ -121,12 +131,19 @@ class AbilitiesLoader {
 		SystemStatusGet::class,
 		SystemStatusToolsQuery::class,
 		SystemStatusToolRun::class,
+		ScheduledActionsQuery::class,
+		ScheduledActionRun::class,
+		ScheduledActionCancel::class,
+		StoreLogsQuery::class,
 		ShippingZoneCreate::class,
 		ShippingZoneUpdate::class,
 		ShippingZoneDelete::class,
 		ShippingZoneMethodCreate::class,
 		ShippingZoneMethodUpdate::class,
 		ShippingZoneMethodDelete::class,
+		TaxClassesQuery::class,
+		TaxClassCreate::class,
+		TaxClassDelete::class,
 		TaxRatesQuery::class,
 		TaxRateCreate::class,
 		TaxRateUpdate::class,
@@ -138,7 +155,10 @@ class AbilitiesLoader {
 		SettingsGroupsQuery::class,
 		SetupTasksQuery::class,
 		SetupTaskDismiss::class,
+		MarketingChannelsQuery::class,
+		CustomerCreate::class,
 		CustomerUpdate::class,
+		ExtensionsQuery::class,
 	);
 
 	/**

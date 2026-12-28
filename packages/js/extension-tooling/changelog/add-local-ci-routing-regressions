@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Cover extension CI routing for test fixtures, stubs, and a lint helper.
