@@ -683,8 +683,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 	/**
 	 * @testdox Deleting one tax column keeps aggregate-only cart and shipping tax.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $adjusted Whether an extension already adjusted the cart tax.
 	 */
-	public function test_completed_order_remove_one_imported_tax(): void {
+	public function test_completed_order_remove_one_imported_tax( bool $adjusted ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		add_filter( 'wc_order_is_editable', '__return_true' );
@@ -699,6 +704,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$_POST['security'] = wp_create_nonce( 'order-item' );
 		$_POST['order_id'] = $order->get_id();
 		$_POST['rate_id']  = $tax->get_id();
+		if ( $adjusted ) {
+			add_action(
+				'woocommerce_delete_order_item',
+				static function () use ( $order ) {
+					$current = new WC_Order( $order->get_id() );
+					$current->set_cart_tax( '5' );
+					$current->save();
+				}
+			);
+		}
 		$this->do_ajax( 'woocommerce_remove_order_tax' );
 		$updated = new WC_Order( $order->get_id() );
 		$this->assertEmpty( $updated->get_taxes() );

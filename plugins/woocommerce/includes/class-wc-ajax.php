@@ -1896,6 +1896,7 @@ class WC_AJAX {
 			if ( ! $tax instanceof WC_Order_Item_Tax || $tax->get_order_id() !== $order_id ) {
 				throw new Exception( __( 'Invalid tax rate.', 'woocommerce' ) );
 			}
+			$before = $order;
 			wc_delete_order_item( $rate_id );
 
 			// Need to load order again after deleting to have latest items before calculating.
@@ -1904,7 +1905,7 @@ class WC_AJAX {
 				throw new Exception( __( 'Invalid order', 'woocommerce' ) );
 			}
 			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
-				self::remove_line_tax_rate( $order, $tax );
+				self::remove_line_tax_rate( $order, $tax, $before );
 			}
 			$order->calculate_totals( false );
 
@@ -1924,11 +1925,17 @@ class WC_AJAX {
 	 *
 	 * @param WC_Order          $order   Order after deleting the tax row.
 	 * @param WC_Order_Item_Tax $removed Deleted tax row.
+	 * @param WC_Order          $before  Order before deletion hooks ran.
 	 */
-	private static function remove_line_tax_rate( WC_Order $order, WC_Order_Item_Tax $removed ): void {
+	private static function remove_line_tax_rate( WC_Order $order, WC_Order_Item_Tax $removed, WC_Order $before ): void {
 		$rate_id = (int) $removed->get_rate_id();
-		$order->set_cart_tax( wc_format_decimal( (float) $order->get_cart_tax( 'edit' ) - (float) $removed->get_tax_total( 'edit' ) ) );
-		$order->set_shipping_tax( wc_format_decimal( (float) $order->get_shipping_tax( 'edit' ) - (float) $removed->get_shipping_tax_total( 'edit' ) ) );
+		// Deletion hooks can already have synchronized either aggregate.
+		if ( $before->get_cart_tax( 'edit' ) === $order->get_cart_tax( 'edit' ) ) {
+			$order->set_cart_tax( wc_format_decimal( (float) $order->get_cart_tax( 'edit' ) - (float) $removed->get_tax_total( 'edit' ) ) );
+		}
+		if ( $before->get_shipping_tax( 'edit' ) === $order->get_shipping_tax( 'edit' ) ) {
+			$order->set_shipping_tax( wc_format_decimal( (float) $order->get_shipping_tax( 'edit' ) - (float) $removed->get_shipping_tax_total( 'edit' ) ) );
+		}
 		foreach ( $order->get_taxes() as $tax ) {
 			if ( (int) $tax->get_rate_id() === $rate_id ) {
 				return;

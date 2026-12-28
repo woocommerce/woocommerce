@@ -2879,14 +2879,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		// New taxes.
 		foreach ( $new_rate_ids as $tax_rate_id ) {
-			$tax_rate_object_or_id = $tax_rate_objects[ $tax_rate_id ] ?? $tax_rate_id;
-
-			$item = new WC_Order_Item_Tax();
-			$item->set_rate_id( $tax_rate_id );
-			$item->set_rate_code( WC_Tax::get_rate_code( $tax_rate_object_or_id ) );
-			$item->set_label( WC_Tax::get_rate_label( $tax_rate_object_or_id ) );
-			$item->set_compound( WC_Tax::is_compound( $tax_rate_object_or_id ) );
-			$item->set_rate_percent( WC_Tax::get_rate_percent_value( $tax_rate_object_or_id ) );
+			$item = $this->create_tax_item( $tax_rate_id, $tax_rate_objects );
 			$item->set_tax_total( $cart_taxes[ $tax_rate_id ] ?? 0 );
 			$item->set_shipping_tax_total( ! empty( $shipping_taxes[ $tax_rate_id ] ) ? $shipping_taxes[ $tax_rate_id ] : 0 );
 
@@ -2896,6 +2889,23 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->set_shipping_tax( array_sum( $shipping_taxes ) );
 		$this->set_cart_tax( array_sum( $cart_taxes ) );
 		$this->save();
+	}
+
+	/**
+	 * Initialize a new tax row from the rates already loaded for the order.
+	 *
+	 * @param int               $tax_rate_id Tax rate ID.
+	 * @param array<int,object> $rates       Tax rates indexed by ID.
+	 */
+	private function create_tax_item( int $tax_rate_id, array $rates ): WC_Order_Item_Tax {
+		$tax_rate_object_or_id = $rates[ $tax_rate_id ] ?? $tax_rate_id;
+		$item                  = new WC_Order_Item_Tax();
+		$item->set_rate_id( $tax_rate_id );
+		$item->set_rate_code( WC_Tax::get_rate_code( $tax_rate_object_or_id ) );
+		$item->set_label( WC_Tax::get_rate_label( $tax_rate_object_or_id ) );
+		$item->set_compound( WC_Tax::is_compound( $tax_rate_object_or_id ) );
+		$item->set_rate_percent( WC_Tax::get_rate_percent_value( $tax_rate_object_or_id ) );
+		return $item;
 	}
 
 	/**
@@ -2957,9 +2967,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$shipping_taxes[ $id ] = ( $shipping_taxes[ $id ] ?? 0 ) + $amount;
 			}
 		}
+		$rates = wc_get_container()->get( TaxRateDataStore::class )->get_rate_objects_for_ids( array_keys( $added ) );
 		foreach ( $added as $id => $amount ) {
-			$tax = new WC_Order_Item_Tax();
-			$tax->set_rate( $id );
+			$tax = $this->create_tax_item( $id, $rates );
 			$tax->set_tax_total( wc_format_decimal( $amount ) );
 			$tax->set_shipping_tax_total( wc_format_decimal( $shipping_taxes[ $id ] ?? 0 ) );
 			$this->add_item( $tax );
