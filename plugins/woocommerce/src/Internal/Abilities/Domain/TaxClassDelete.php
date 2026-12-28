@@ -41,7 +41,7 @@ class TaxClassDelete extends AbstractDomainAbility implements AbilityDefinition 
 	public static function get_registration_args(): array {
 		return array(
 			'label'               => __( 'Delete tax class', 'woocommerce' ),
-			'description'         => __( 'Permanently delete a tax class and all its tax rates. Products that use it are then taxed at the standard rates.', 'woocommerce' ),
+			'description'         => __( 'Permanently delete a tax class and all its tax rates. Products that use it are then taxed at the standard rates. They keep its slug, so they use a new class with the same slug. Get the rates from tax-rates-query first if they may be needed again.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => array(
 				'type'                 => 'object',
@@ -67,7 +67,7 @@ class TaxClassDelete extends AbstractDomainAbility implements AbilityDefinition 
 					'deleted_rates' => array( 'type' => 'integer' ),
 					'product_count' => array(
 						'type'        => 'integer',
-						'description' => __( 'Products and variations that used the class, without trashed ones.', 'woocommerce' ),
+						'description' => __( 'Products and variations that used the class, without trashed ones. Variations that take the class from their product are not counted.', 'woocommerce' ),
 					),
 				),
 				'additionalProperties' => false,
