@@ -92,7 +92,7 @@ class CustomerEffortScoreTracks {
 	/**
 	 * Preload the options the CES surveys read, so the admin client doesn't request them on every page.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param array $options Option names to preload.
 	 * @return array
