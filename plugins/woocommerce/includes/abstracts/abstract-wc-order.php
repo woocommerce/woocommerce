@@ -2921,18 +2921,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Add only taxes entered on new products. Existing tax rows and order totals
-	 * may include imported amounts that cannot be reconstructed from the lines.
+	 * Collect tax on new products and fees only while existing line taxes remain intact.
 	 *
-	 * @param array $original Item costs and cart tax before adding products.
+	 * @param array $original Taxes before adding products and any amounts already synchronized.
 	 */
-	private function add_product_taxes_for_editor( array $original ): void {
-		// Coupons and extensions can already have calculated and saved tax.
-		if ( ! isset( $original['cart_tax'] ) || $original['cart_tax'] !== (float) $this->get_cart_tax( 'edit' ) ) {
-			return;
-		}
-
-		$added     = array();
+	private function get_added_line_taxes( array $original ): array {
+		$added     = $original['synced_taxes'] ?? array();
 		$remaining = $original['line_taxes'] ?? array();
 		foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $item ) {
 			if ( ! $item instanceof WC_Order_Item_Product && ! $item instanceof WC_Order_Item_Fee ) {
@@ -2946,7 +2940,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				ksort( $before );
 				ksort( $after );
 				if ( $before !== $after ) {
-					return;
+					return array();
 				}
 				unset( $remaining[ $item->get_id() ] );
 				continue;
@@ -2956,17 +2950,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$added[ $id ] = ( $added[ $id ] ?? 0 ) + (float) $this->round_line_tax( $tax, false );
 			}
 		}
-		$added = array_filter( $added );
-		if ( ! $added ) {
-			return;
-		}
 		foreach ( $remaining as $removed_taxes ) {
 			if ( array_filter( array_map( 'floatval', $removed_taxes ) ) ) {
-				return;
+				return array();
 			}
 		}
 
-		$this->apply_editor_tax_changes( $added, $original['line_taxes'] ?? array(), $original['rate_taxes'] ?? array() );
+		return array_filter( $added );
 	}
 
 	/**
@@ -3275,10 +3265,20 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		if ( $editor ) {
 			$this->original_cost_inputs['totals_started'] = true;
 		}
+		$tax_inputs = $adding_products && ! $and_taxes ? $this->original_cost_inputs : null;
+		if ( isset( $tax_inputs['cart_tax'] ) && $tax_inputs['cart_tax'] !== (float) $this->get_cart_tax( 'edit' ) ) {
+			// An earlier callback already incorporated new lines. Only apply subsequent changes to their tax.
+			$tax_inputs['cart_tax']     = (float) $this->get_cart_tax( 'edit' );
+			$tax_inputs['rate_taxes']   = self::sum_editor_tax_rows( $this->get_taxes() );
+			$tax_inputs['synced_taxes'] = array_map( static fn( $amount ) => -$amount, $this->get_added_line_taxes( $tax_inputs ) );
+		}
 		do_action( 'woocommerce_order_before_calculate_totals', $and_taxes, $this );
 
-		if ( $adding_products && ! $and_taxes && null !== $this->original_cost_inputs ) {
-			$this->add_product_taxes_for_editor( $this->original_cost_inputs );
+		if ( isset( $tax_inputs['cart_tax'] ) && $tax_inputs['cart_tax'] === (float) $this->get_cart_tax( 'edit' ) ) {
+			$added = $this->get_added_line_taxes( $tax_inputs );
+			if ( $added ) {
+				$this->apply_editor_tax_changes( $added, $tax_inputs['line_taxes'] ?? array(), $tax_inputs['rate_taxes'] ?? array() );
+			}
 		}
 
 		$fees_total        = 0;
@@ -3355,6 +3355,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				NumberUtil::round( $cart_subtotal - $cart_total - $new_discount, $price_decimals ),
 				NumberUtil::round( $cart_subtotal - $cart_total, $price_decimals )
 			);
+			$extra_discount = min( $extra_discount, max( 0, $cart_total ) );
 			$cart_total    -= $extra_discount;
 			if ( $extra_discount && $fee_totals ) {
 				list( $fees_total ) = $this->cap_negative_fees( $cart_total, $shipping_total, $fee_totals, true );

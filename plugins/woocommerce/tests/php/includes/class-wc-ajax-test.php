@@ -1539,6 +1539,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith ["rounded", 1.236, 1.24]
 	 *           ["late", 2, 2]
+	 *           ["synced_late", 2, 2]
 	 *           ["shared", 6, 6]
 	 *
 	 * @param string $scenario How the extension updates taxes.
@@ -1573,7 +1574,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 						'subtotal' => $total,
 					)
 				);
-				if ( 'late' !== $scenario ) {
+				if ( 'synced_late' === $scenario ) {
+					$current->update_taxes();
+				} elseif ( 'late' !== $scenario ) {
 					$rows = $current->get_taxes();
 					$row  = $rows ? reset( $rows ) : new WC_Order_Item_Tax();
 					$row->set_rate_id( 1 );
@@ -1585,7 +1588,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			10,
 			2
 		);
-		if ( 'late' === $scenario ) {
+		if ( in_array( $scenario, array( 'late', 'synced_late' ), true ) ) {
 			add_action(
 				'woocommerce_order_before_calculate_totals',
 				static function ( $and_taxes, $current ) {
@@ -1818,23 +1821,30 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testWith [0, 0]
 	 *           [10, 0]
 	 *           [10, 5]
+	 *           [40, 0, true]
 	 *
-	 * @param int $before Original order discount.
-	 * @param int $line   Discount applied directly to the new product.
+	 * @param int  $before  Original order discount.
+	 * @param int  $line    Discount applied directly to the new product.
+	 * @param bool $replace Whether the callback removes the original line.
 	 */
-	public function test_editor_discount_override( int $before, int $line ): void {
+	public function test_editor_discount_override( int $before, int $line, bool $replace = false ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$order->add_product( $product, 5 );
+		$id      = $order->add_product( $product, 5 );
 		$order->set_discount_total( $before );
 		$order->set_discount_tax( $before / 10 );
 		$order->set_total( 50 - $before );
 		$order->save();
 		add_action(
 			'woocommerce_ajax_order_items_added',
-			static function ( $items, $current ) use ( $line ) {
+			static function ( $items, $current ) use ( $line, $id, $replace ) {
+				if ( $replace ) {
+					$current->remove_item( $id );
+					$current->save();
+					return;
+				}
 				$current->get_items()[ key( $items ) ]->set_total( 10 - $line );
 				$current->set_discount_total( 20 );
 				$current->set_discount_tax( 2 );
@@ -1849,6 +1859,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		);
 		$this->add_items_to_order( $order->get_id(), array( $addition ) );
 		$updated = new WC_Order( $order->get_id() );
+		if ( $replace ) {
+			$this->assertEquals( 10, $updated->get_discount_total() );
+			$this->assertEquals( 0, $updated->get_total() );
+			return;
+		}
 		$this->assertEquals( 20, $updated->get_discount_total() );
 		$this->assertEquals( 2, $updated->get_discount_tax() );
 		$this->assertEquals( 40, $updated->get_total() );
