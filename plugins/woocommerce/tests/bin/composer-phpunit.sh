@@ -30,6 +30,7 @@ jq '{repositories, require: {"test/tools": "*"}}' composer.json > "$legacy/compo
 rm vendor/bin/phpunit vendor/bin/php-parse
 composer bin phpunit install --quiet
 grep -q 'bin/composer/phpunit' vendor/bin/phpunit
+cp vendor/bin/phpunit old-proxy
 mv "$legacy/composer.json" local.json
 rm "$legacy/composer.lock"
 
@@ -43,6 +44,13 @@ composer install --quiet
 test "$(cat "$legacy/phpunit.xml")" = local
 test ! -e "$legacy/vendor"
 test ! -e "$legacy/composer.json"
+test "$(vendor/bin/phpunit)" = phpunit
+test "$(vendor/bin/php-parse)" = php-parse
+
+# Retry after an interruption between removing the old vendor directory and its proxies.
+cp old-proxy vendor/bin/phpunit
+ln -sf "../../$legacy/vendor/test/tools/php-parse" vendor/bin/php-parse
+composer install --quiet
 test "$(vendor/bin/phpunit)" = phpunit
 test "$(vendor/bin/php-parse)" = php-parse
 
