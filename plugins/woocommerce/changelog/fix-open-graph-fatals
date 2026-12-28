@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix fatals when generating Open Graph data if some filters returned missing descriptions, excerpts, etc.

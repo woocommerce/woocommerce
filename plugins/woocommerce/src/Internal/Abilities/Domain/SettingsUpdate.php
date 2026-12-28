@@ -65,9 +65,10 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 					'public' => true,
 					'type'   => 'tool',
 				),
+				// Not idempotent: the Abilities API run endpoint demands DELETE for destructive idempotent abilities.
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => true,
+					'idempotent'  => false,
 					'destructive' => true,
 				),
 			),
@@ -131,7 +132,7 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 		}
 		if ( $denied ) {
 			return new \WP_Error(
-				'woocommerce_ability_settings_not_writable',
+				'woocommerce_settings_not_writable',
 				/* translators: %s: comma-separated setting IDs. */
 				sprintf( __( 'These settings cannot be changed: %s. Nothing was saved.', 'woocommerce' ), implode( ', ', $denied ) ),
 				array(
@@ -162,7 +163,7 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 			}
 			$messages[] = __( 'Nothing was saved.', 'woocommerce' );
 			return new \WP_Error(
-				'woocommerce_ability_settings_invalid_value',
+				'woocommerce_settings_invalid_value',
 				implode( ' ', $messages ),
 				array(
 					'status'   => 400,
@@ -195,7 +196,7 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 		$conflicts = self::get_page_conflicts( $changes );
 		if ( $conflicts ) {
 			return new \WP_Error(
-				'woocommerce_ability_settings_page_conflict',
+				'woocommerce_settings_page_conflict',
 				/* translators: %s: comma-separated setting IDs. */
 				sprintf( __( 'These settings would share a page: %s. Cart, checkout and My account each need their own page, terms cannot use the checkout page, and the refund and returns policy cannot use the cart, checkout, shop or My account page. Nothing was saved.', 'woocommerce' ), implode( ', ', $conflicts ) ),
 				array(
@@ -270,7 +271,7 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 	 */
 	private static function validate_value( \WC_REST_Setting_Options_Controller $controller, array $setting, $value ) {
 		$type    = $setting['type'];
-		$invalid = new \WP_Error( 'woocommerce_ability_settings_invalid_value', __( 'An invalid setting value was passed.', 'woocommerce' ) );
+		$invalid = new \WP_Error( 'woocommerce_settings_invalid_value', __( 'An invalid setting value was passed.', 'woocommerce' ) );
 
 		// Stored options are strings: the admin save compares select values strictly and checkbox values as yes/no.
 		if ( is_bool( $value ) ) {
@@ -494,7 +495,7 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 		/* translators: %s: comma-separated setting IDs. */
 		$format ??= __( 'These settings have invalid values: %s. Nothing was saved.', 'woocommerce' );
 		return new \WP_Error(
-			'woocommerce_ability_settings_invalid_value',
+			'woocommerce_settings_invalid_value',
 			sprintf( $format, implode( ', ', $ids ) ),
 			array(
 				'status' => 400,

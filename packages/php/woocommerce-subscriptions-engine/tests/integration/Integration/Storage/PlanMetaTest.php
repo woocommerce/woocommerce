@@ -255,26 +255,13 @@ class PlanMetaTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox delete throws when the meta rows fail to delete, so a caller transaction can roll back.
+	 * @testdox delete throws when its statement fails, and keeps the plan and its meta.
 	 */
-	public function test_delete_throws_when_the_meta_delete_fails(): void {
-		$this->assert_write_throws_on_a_failed_query(
-			'DELETE FROM `' . SchemaInstaller::get_table_name( SchemaInstaller::TABLE_PLAN_META ) . '`',
-			'Failed to delete meta rows',
-			function (): void {
-				$this->sut->delete( $this->id );
-			}
-		);
-	}
-
-	/**
-	 * @testdox delete throws when the plan row fails to delete, and keeps the plan and its meta.
-	 */
-	public function test_delete_throws_when_the_plan_row_delete_fails(): void {
+	public function test_delete_throws_when_the_delete_fails(): void {
 		$this->sut->add_meta( $this->id, self::OWNER, 'note', 'kept' );
 
 		$this->assert_write_throws_on_a_failed_query(
-			'DELETE FROM `' . SchemaInstaller::get_table_name( SchemaInstaller::TABLE_PLANS ) . '`',
+			'DELETE p, m FROM ' . SchemaInstaller::get_table_name( SchemaInstaller::TABLE_PLANS ) . ' ',
 			'Failed to delete plan ' . $this->id,
 			function (): void {
 				$this->sut->delete( $this->id );

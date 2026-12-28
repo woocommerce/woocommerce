@@ -28,7 +28,7 @@ class MarketingCampaignTypes extends WC_REST_Controller {
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc-admin';
 

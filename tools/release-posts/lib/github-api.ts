@@ -41,7 +41,7 @@ export const getContributorData = async (
 			!! commit.author &&
 			!! commit.author.login &&
 			! commit.author.login.includes( 'bot' ) &&
-			'invalid-email-address' !== commit.author.login
+			commit.author.login !== 'invalid-email-address'
 		);
 	};
 	const octokit = new Octokit( {

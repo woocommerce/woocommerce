@@ -18,6 +18,7 @@ use Automattic\WooCommerce\SubscriptionsEngine\Api\ContractActions;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\Contracts;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\Rest\ContractsController;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\ContractView;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\ContractStatus;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Rest\ContractActionRegistry;
 
 /**
@@ -303,7 +304,7 @@ class ContractsControllerTest extends EngineIntegrationTestCase {
 		$this->assertSame(
 			array(
 				'id'     => $contract->get_id(),
-				'status' => 'on-hold',
+				'status' => ContractStatus::SUSPENDED,
 			),
 			$response->get_data()
 		);
@@ -410,7 +411,7 @@ class ContractsControllerTest extends EngineIntegrationTestCase {
 			'manage_woocommerce',
 			array(
 				'is_available' => static function ( ContractView $view ): bool {
-					return 'on-hold' !== $view->get_status();
+					return ContractStatus::SUSPENDED !== $view->get_status();
 				},
 			)
 		);
@@ -673,7 +674,7 @@ class ContractsControllerTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * Register a test-extension action whose callback records the call and puts the contract on hold.
+	 * Register a test-extension action whose callback records the call and suspends the contract.
 	 *
 	 * @param string               $action     Action slug.
 	 * @param string|callable      $permission Permission.
@@ -690,7 +691,7 @@ class ContractsControllerTest extends EngineIntegrationTestCase {
 						$contract->get_id(),
 						array(
 							'extension_slug' => self::EXTENSION_SLUG,
-							'status'         => 'on-hold',
+							'status'         => ContractStatus::SUSPENDED,
 						)
 					);
 				},

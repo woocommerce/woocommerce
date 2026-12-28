@@ -1,0 +1,3 @@
+Significance: patch
+Type: dev
+Comment: Add a plan delete to the facade and REST of the unreleased subscriptions engine; no changelog entry needed.

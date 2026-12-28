@@ -140,7 +140,7 @@ trait ProductReviewAbilityTrait {
 
 		if ( null === $review ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_review_not_found',
+				'woocommerce_product_review_not_found',
 				/* translators: %d: review ID. */
 				sprintf( __( 'Product review %d does not exist. Use the woocommerce/product-reviews-query ability to find the review ID.', 'woocommerce' ), $input['id'] ),
 				array( 'status' => 404 )
@@ -266,7 +266,7 @@ trait ProductReviewAbilityTrait {
 	protected static function get_stored_comment( \WP_Comment $comment ) {
 		$stored = get_comment( (int) $comment->comment_ID );
 		if ( ! $stored instanceof \WP_Comment ) {
-			return new \WP_Error( 'woocommerce_ability_product_review_not_read_back', __( 'The review was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_product_review_not_read_back', __( 'The review was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
 		return $stored;

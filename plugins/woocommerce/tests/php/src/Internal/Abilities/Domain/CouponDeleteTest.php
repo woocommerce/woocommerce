@@ -63,7 +63,7 @@ class CouponDeleteTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'trash', $first['status'] );
 		$this->assertSame( 'trash', $trashed );
 		$this->assertWPError( $second );
-		$this->assertSame( 'woocommerce_ability_coupon_already_trashed', $second->get_error_code() );
+		$this->assertSame( 'woocommerce_coupon_already_trashed', $second->get_error_code() );
 		$this->assertSame( 409, $second->get_error_data()['status'] );
 		$this->assertSame( 'deleted', $deleted['status'] );
 		$this->assertNull( get_post( $coupon->get_id() ) );
@@ -103,7 +103,7 @@ class CouponDeleteTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $refused );
-		$this->assertSame( 'woocommerce_ability_coupon_trash_not_supported', $refused->get_error_code() );
+		$this->assertSame( 'woocommerce_coupon_trash_not_supported', $refused->get_error_code() );
 		$this->assertSame( 'deleted', $deleted['status'] );
 	}
 
@@ -117,7 +117,7 @@ class CouponDeleteTest extends WC_Unit_Test_Case {
 		$refused = wp_get_ability( 'woocommerce/coupon-delete' )->execute( array( 'id' => $coupon->get_id() ) );
 
 		$this->assertWPError( $refused );
-		$this->assertSame( 'woocommerce_ability_coupon_trash_not_supported', $refused->get_error_code() );
+		$this->assertSame( 'woocommerce_coupon_trash_not_supported', $refused->get_error_code() );
 		$this->assertSame( 'publish', get_post_status( $coupon->get_id() ) );
 	}
 
@@ -130,7 +130,7 @@ class CouponDeleteTest extends WC_Unit_Test_Case {
 		$result = wp_get_ability( 'woocommerce/coupon-delete' )->execute( array( 'id' => $product->get_id() ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_coupon_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_coupon_not_found', $result->get_error_code() );
 		$this->assertInstanceOf( \WC_Product::class, wc_get_product( $product->get_id() ), 'A non-coupon ID should be left alone.' );
 	}
 
@@ -198,7 +198,7 @@ class CouponDeleteTest extends WC_Unit_Test_Case {
 		$result = wp_get_ability( 'woocommerce/coupon-delete' )->execute( array( 'id' => $coupon->get_id() ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_coupon_delete_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_coupon_delete_failed', $result->get_error_code() );
 		$this->assertSame( 'publish', get_post_status( $coupon->get_id() ) );
 	}
 

@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Add a Tracks event for how long AI shopping health scans wait in the queue and run; no merchant-facing change.
+

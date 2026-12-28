@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Enums\OrderStatus;
@@ -204,6 +205,34 @@ class OrderCreateEmailsTest extends WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $result, 'The response should fail.' );
+		$this->assertCount( count( $before ) + 1, $this->get_order_ids(), 'The order should stay saved.' );
+		$this->assertSame( 1, count( array_keys( $this->mails, self::CUSTOMER_EMAIL, true ) ), 'The customer should get the email of the saved order.' );
+	}
+
+	/**
+	 * @testdox Should send the customer email of a saved order when an after-complete callback fails.
+	 */
+	public function test_sends_the_email_when_an_after_complete_callback_fails(): void {
+		$this->arrange( false, OrderUtil::custom_orders_table_usage_is_enabled(), true );
+		$this->enable_extensible_abilities(
+			static function (): void {
+				ExtensibleAbilities::register_after_complete(
+					array(
+						'resource'  => 'order',
+						'namespace' => 'test-ext',
+						'callback'  => static function () {
+							throw new \RuntimeException( 'The service is down.' );
+						},
+					)
+				);
+			}
+		);
+
+		$before = $this->get_order_ids();
+
+		$result = wp_get_ability( OrderCreate::ABILITY_NAME )->execute( $this->get_input() );
+
+		$this->assertWPError( $result );
 		$this->assertCount( count( $before ) + 1, $this->get_order_ids(), 'The order should stay saved.' );
 		$this->assertSame( 1, count( array_keys( $this->mails, self::CUSTOMER_EMAIL, true ) ), 'The customer should get the email of the saved order.' );
 	}
