@@ -229,4 +229,26 @@ describe( 'customer effort score reducer', () => {
 		expect( state.queue[ 3 ] ).not.toBe( queue[ 2 ] );
 		expect( state.queue[ 4 ] ).not.toBe( queue[ 3 ] );
 	} );
+
+	it( 'skips queued surveys it already has for the same page when the queue arrives again', () => {
+		const queued = {
+			action: 'product_update',
+			pagenow: 'product',
+			adminpage: 'post-php',
+		};
+		const forAnotherPage = { ...queued, pagenow: 'edit-product' };
+
+		const state = reducer(
+			{ queue: [ queued ] },
+			{
+				type: TYPES.SET_CES_SURVEY_QUEUE,
+				queue: [ queued, forAnotherPage ],
+			}
+		);
+
+		expect( state.queue ).toEqual( [
+			queued,
+			expect.objectContaining( forAnotherPage ),
+		] );
+	} );
 } );
