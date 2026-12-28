@@ -722,12 +722,30 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 	/**
 	 * @testdox A load filter cannot compound a stored line cost on an unchanged Update.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $paired Whether the storage filter encodes the cost on save.
 	 */
-	public function test_completed_order_loaded_line_cost(): void {
+	public function test_completed_order_loaded_line_cost( bool $paired ): void {
+		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
+		if ( $paired ) {
+			add_filter(
+				'woocommerce_save_order_item_cogs_value',
+				static function ( $value ) {
+					return $value / 2;
+				}
+			);
+		}
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$item_id = $order->add_product( WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) ), 1 );
+		$item_id = $order->add_product( $product, 1 );
 		$order->calculate_totals();
+		$batch = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$batch->add_product( $product, 1 );
+		$batch->calculate_totals();
 		add_filter(
 			'woocommerce_load_order_item_cogs_value',
 			static function ( $value ) {
@@ -741,8 +759,17 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				'order_item_id' => array( $item_id ),
 			)
 		);
-		$this->assertSame( 8.0, (float) wc_get_order_item_meta( $item_id, '_cogs_value', true ) );
-		$this->assertSame( 16.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( $paired ? 4.0 : 8.0, (float) wc_get_order_item_meta( $item_id, '_cogs_value', true ) );
+		$this->assertSame( $paired ? 8.0 : 16.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $batch->get_id(), array( $addition, $addition ) );
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( 24.0, ( new WC_Order( $batch->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( 24.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
@@ -919,7 +946,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			 * Deduct the amount reimbursed by the merchant.
 			 */
 			protected function calculate_cogs_total_value_core(): float {
-				return parent::calculate_cogs_total_value_core() - $this->get_total_refunded();
+				$refunded = $this->get_total_refunded();
+				return parent::calculate_cogs_total_value_core() - $refunded;
 			}
 		};
 		$order->set_status( OrderStatus::COMPLETED );
@@ -934,6 +962,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		);
 		$order->calculate_totals( false );
 		$this->assertSame( 30.0, $order->get_cogs_total_value() );
+		$this->assertEquals( 10, $order->get_total_refunded() );
 		$inputs = OrderItemCostInputs::capture_order( $order );
 		$refund->delete( true );
 		$order->calculate_totals_for_editor( $inputs );
@@ -1650,8 +1679,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 	/**
 	 * @testdox Replacing a product on a sale does not transfer its new cost to the old product's refund.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $deleted Whether both products were removed from the catalog.
 	 */
-	public function test_refund_cost_after_replacing_product(): void {
+	public function test_refund_cost_after_replacing_product( bool $deleted ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product     = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -1666,6 +1700,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$item->set_product( $replacement );
 		$item->calculate_cogs_value();
 		$item->save();
+		if ( $deleted ) {
+			$product->delete( true );
+			$replacement->delete( true );
+			$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		}
 
 		$this->add_items_to_order(
 			$order->get_id(),

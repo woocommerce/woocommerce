@@ -3879,6 +3879,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				}
 			}
 		}
+		// Deleting a refund clears the refund IDs before the parent save clears its cached amounts.
+		if ( $this instanceof WC_Order && ! empty( $this->original_cost_inputs['refunds'] ) && OrderItemCostInputs::has_order_adjustment( $this ) ) {
+			$prefix = WC_Cache_Helper::get_cache_prefix( 'orders' );
+			foreach ( array( 'total_refunded', 'total_tax_refunded', 'total_shipping_tax_refunded', 'total_shipping_refunded' ) as $key ) {
+				wp_cache_delete( $prefix . $key . $this->get_id(), $this->cache_group );
+			}
+		}
 		$this->original_cost_inputs['preserve_next'] = empty( $this->original_cost_inputs['reprice'] );
 		try {
 			$this->calculate_cogs_total_value();
@@ -3922,7 +3929,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		// A new line's callback can explicitly reprice earlier lines on the same order.
 		foreach ( $deferred as $item ) {
-			$value += $item->get_cogs_value( isset( $item->get_changes()['cogs_value'] ) ? 'view' : 'edit' );
+			$value += isset( $item->get_changes()['cogs_value'] ) ? $item->get_cogs_value() : OrderItemCostInputs::recorded_item_cost( $item );
 		}
 		return $value;
 	}

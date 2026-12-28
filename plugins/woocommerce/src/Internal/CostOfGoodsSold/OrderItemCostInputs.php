@@ -84,11 +84,29 @@ final class OrderItemCostInputs {
 			}
 			$items[ $item->get_id() ] = array(
 				'inputs' => self::capture( $item, array() ),
-				'cost'   => $item->get_cogs_value( 'edit' ),
+				'cost'   => self::recorded_item_cost( $item ),
 			);
 		}
 		ksort( $items );
 		return $items;
+	}
+
+	/**
+	 * An unpaired load filter can change the value each time a saved line is reloaded.
+	 * Keep the recorded amount unless an extension also controls storage.
+	 *
+	 * @since 11.5.0
+	 * @param WC_Order_Item $item Sale or refund line.
+	 */
+	public static function recorded_item_cost( WC_Order_Item $item ): float {
+		if ( $item->get_id() && ! isset( $item->get_changes()['cogs_value'] )
+			&& has_filter( 'woocommerce_load_order_item_cogs_value' ) && ! has_filter( 'woocommerce_save_order_item_cogs_value' ) ) {
+			$stored = wc_get_order_item_meta( $item->get_id(), '_cogs_value', true );
+			if ( is_numeric( $stored ) ) {
+				return (float) $stored;
+			}
+		}
+		return $item->get_cogs_value( 'edit' );
 	}
 
 	/**
@@ -104,7 +122,7 @@ final class OrderItemCostInputs {
 		$lines     = array();
 		foreach ( $order->get_items() as $line ) {
 			$lines[ $line->get_id() ] = $line;
-			$deduction               += $line->get_cogs_value( 'edit' );
+			$deduction               += self::recorded_item_cost( $line );
 		}
 
 		$saved    = array();
@@ -113,7 +131,7 @@ final class OrderItemCostInputs {
 			foreach ( $refund->get_items() as $item ) {
 				if ( $item->has_cogs() ) {
 					$id              = $item->get_id();
-					$saved[ $id ]    = abs( $item->get_cogs_value( 'edit' ) );
+					$saved[ $id ]    = abs( self::recorded_item_cost( $item ) );
 					$standard[ $id ] = self::refund_cost( $item, $lines );
 				}
 			}
@@ -127,7 +145,7 @@ final class OrderItemCostInputs {
 
 		foreach ( $order->get_items( array( OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) ) as $item ) {
 			if ( $item->has_cogs() ) {
-				$deduction += $item->get_cogs_value( 'edit' );
+				$deduction += self::recorded_item_cost( $item );
 			}
 		}
 
@@ -193,13 +211,23 @@ final class OrderItemCostInputs {
 		$inputs = array( 'sale_id' => absint( $item->get_meta( '_refunded_item_id', true, 'edit' ) ) );
 		if ( $item instanceof WC_Order_Item_Product ) {
 			$inputs['quantity'] = (string) $item->get_quantity( 'edit' );
-			// The CRUD setters reject deleted catalog IDs even when the refund still stores them.
-			foreach ( array( 'product_id', 'variation_id' ) as $key ) {
-				$id             = $item->{"get_$key"}( 'edit' );
-				$inputs[ $key ] = $id || isset( $item->get_changes()[ $key ] ) ? $id : absint( wc_get_order_item_meta( $item->get_id(), '_' . $key, true ) );
-			}
+			$inputs            += self::product_ids( $item );
 		}
 		return $inputs;
+	}
+
+	/**
+	 * The CRUD setters reject deleted catalog IDs even when the line still stores them.
+	 *
+	 * @param WC_Order_Item_Product $item Sale or refund line.
+	 */
+	private static function product_ids( WC_Order_Item_Product $item ): array {
+		$ids = array();
+		foreach ( array( 'product_id', 'variation_id' ) as $key ) {
+			$id          = $item->{"get_$key"}( 'edit' );
+			$ids[ $key ] = $id || isset( $item->get_changes()[ $key ] ) ? $id : absint( wc_get_order_item_meta( $item->get_id(), '_' . $key, true ) );
+		}
+		return $ids;
 	}
 
 	/**
@@ -229,12 +257,11 @@ final class OrderItemCostInputs {
 		$line = $lines[ absint( $item->get_meta( '_refunded_item_id', true, 'edit' ) ) ] ?? null;
 		if ( ! $line instanceof WC_Order_Item_Product || ! $item instanceof WC_Order_Item_Product
 			|| $line->get_quantity( 'edit' ) <= 0
-			|| $line->get_product_id( 'edit' ) !== $item->get_product_id( 'edit' )
-			|| $line->get_variation_id( 'edit' ) !== $item->get_variation_id( 'edit' ) ) {
-			return abs( $item->get_cogs_value( 'edit' ) );
+			|| self::product_ids( $line ) !== self::product_ids( $item ) ) {
+			return abs( self::recorded_item_cost( $item ) );
 		}
 
-		return abs( $line->get_cogs_value( 'edit' ) / $line->get_quantity( 'edit' ) * $item->get_quantity( 'edit' ) );
+		return abs( self::recorded_item_cost( $line ) / $line->get_quantity( 'edit' ) * $item->get_quantity( 'edit' ) );
 	}
 
 	/**
