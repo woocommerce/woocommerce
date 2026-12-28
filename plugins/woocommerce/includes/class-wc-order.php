@@ -2738,12 +2738,18 @@ class WC_Order extends WC_Abstract_Order {
 
 		$recorded = $this->get_meta( OrderItemCostInputs::REFUND_COSTS_META_KEY, true, 'edit' );
 		$recorded = is_array( $recorded ) ? $recorded : array();
-		$inferred = $recorded ? array() : OrderItemCostInputs::custom_refund_costs( $this->preserved_cost_inputs['refunds'] ?? array(), $this );
+		$history  = $this->preserved_cost_inputs['refunds'] ?? array();
 		$items    = array();
 		$custom   = array();
 		foreach ( $this->get_items() as $item ) {
-			$items[ $item->get_id() ] = $item;
+			$id           = $item->get_id();
+			$items[ $id ] = $item;
+			// A hook can reprice the sale and leave the same total after adding a product.
+			if ( isset( $this->preserved_cost_inputs['items'][ $id ] ) && $this->preserved_cost_inputs['items'][ $id ]['cost'] !== $item->get_cogs_value( 'edit' ) ) {
+				$history = array();
+			}
 		}
+		$inferred = ! $recorded && isset( $history['total'] ) && $history['total'] === $this->get_cogs_total_value() ? OrderItemCostInputs::custom_refund_costs( $history ) : array();
 		foreach ( $refunds as $refund ) {
 			foreach ( $refund->get_items() as $refund_item ) {
 				if ( ! $refund_item->has_cogs() ) {
@@ -2753,7 +2759,7 @@ class WC_Order extends WC_Abstract_Order {
 				$standard = OrderItemCostInputs::refund_cost( $refund_item, $items );
 				if ( null === $this->preserved_cost_inputs ) {
 					$calculated = $this->calculate_order_item_cost( $refund_item );
-					$previous   = $calculated ? null : OrderItemCostInputs::recorded_refund_cost( $refund_item, $recorded );
+					$previous   = $calculated ? null : ( OrderItemCostInputs::recorded_refund_cost( $refund_item, $recorded ) ?? $this->get_previous_refund_cost( $id ) );
 					$cost       = $previous ?? abs( $refund_item->get_cogs_value() );
 				} else {
 					$cost = OrderItemCostInputs::recorded_refund_cost( $refund_item, $recorded ) ?? $inferred[ $id ] ?? $standard;

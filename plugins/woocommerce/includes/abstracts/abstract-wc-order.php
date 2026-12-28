@@ -3053,6 +3053,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return float calculated grand total.
 	 */
 	public function calculate_totals( $and_taxes = true ) {
+		// Only the editor's own call preserves costs. Hooks may explicitly recalculate this same order.
+		$editor = null !== $this->original_cost_inputs && empty( $this->original_cost_inputs['totals_started'] );
+		if ( $editor ) {
+			$this->original_cost_inputs['totals_started'] = true;
+		}
 		do_action( 'woocommerce_order_before_calculate_totals', $and_taxes, $this );
 
 		$fees_total        = 0;
@@ -3115,7 +3120,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->set_total( NumberUtil::round( $cart_total + $fees_total + (float) $this->get_shipping_total() + (float) $this->get_cart_tax() + (float) $this->get_shipping_tax(), $price_decimals ) );
 
 		if ( $this->has_cogs() && $this->cogs_is_enabled() ) {
-			if ( null === $this->original_cost_inputs ) {
+			if ( ! $editor || null === $this->original_cost_inputs ) {
 				$this->calculate_cogs_total_value();
 			} elseif ( ! empty( $this->original_cost_inputs['reprice'] )
 				|| OrderItemCostInputs::capture_items( $this ) !== $this->original_cost_inputs['items'] ) {
@@ -3736,7 +3741,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			if ( has_filter( 'woocommerce_calculated_order_cogs_value' ) ) {
 				$this->original_cost_inputs['reprice'] = true;
 			} else {
-				$this->original_cost_inputs = OrderItemCostInputs::capture_order( $this );
+				$this->original_cost_inputs = OrderItemCostInputs::capture_order( $this ) + array( 'totals_started' => true );
 			}
 		}
 
@@ -3787,6 +3792,17 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		return $value;
+	}
+
+	/**
+	 * Get the deduction used before the edit if recalculating this refund failed.
+	 *
+	 * @since 11.5.0
+	 * @param int $id Refund item ID.
+	 */
+	protected function get_previous_refund_cost( int $id ): ?float {
+		$refunds = $this->original_cost_inputs['refunds'] ?? array();
+		return OrderItemCostInputs::custom_refund_costs( $refunds )[ $id ] ?? $refunds['standard'][ $id ] ?? null;
 	}
 
 	/**

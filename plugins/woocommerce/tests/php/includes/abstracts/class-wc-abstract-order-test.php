@@ -1733,9 +1733,14 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox An explicit cost calculation inside a totals hook still uses current product costs.
+	 * @testdox An explicit calculation inside a totals hook still uses current product costs.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $totals Whether the extension also recalculates totals.
 	 */
-	public function test_explicit_cost_calculation_during_preservation(): void {
+	public function test_explicit_cost_calculation_during_preservation( bool $totals ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = new WC_Order();
@@ -1746,8 +1751,17 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 		$product->save();
 		add_action(
 			'woocommerce_order_before_calculate_totals',
-			static function ( $and_taxes, $current_order ) {
-				$current_order->calculate_cogs_total_value();
+			static function ( $and_taxes, $current_order ) use ( $totals ) {
+				static $called = false;
+				if ( $called ) {
+					return;
+				}
+				$called = true;
+				if ( $totals ) {
+					$current_order->calculate_totals( false );
+				} else {
+					$current_order->calculate_cogs_total_value();
+				}
 			},
 			10,
 			2

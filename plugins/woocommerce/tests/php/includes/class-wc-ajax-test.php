@@ -533,6 +533,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["partial", 55]
 	 *           ["legacy", 50]
 	 *           ["failed_refund", 55]
+	 *           ["failed_standard", 50]
+	 *           ["offset", 36]
 	 *
 	 * @param string $scenario Change before the editor finishes adding a product.
 	 * @param float  $expected Expected cost after adding the product.
@@ -548,9 +550,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$half_cost = static function ( $cost, $item ) {
 			return $item->get_quantity() < 0 ? $cost / 2 : $cost;
 		};
-		add_filter( 'woocommerce_calculated_order_item_cogs_value', $half_cost, 10, 2 );
+		if ( 'failed_standard' !== $scenario ) {
+			add_filter( 'woocommerce_calculated_order_item_cogs_value', $half_cost, 10, 2 );
+		}
 		$this->refund_units( $order, $item_id );
-		$product->set_cogs_value( 10 );
+		$product->set_cogs_value( 'offset' === $scenario ? 6.5 : 10 );
 		$product->save();
 		$order = new WC_Order( $order->get_id() );
 		if ( 'deleted' === $scenario ) {
@@ -559,9 +563,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$key = OrderItemCostInputs::REFUND_COSTS_META_KEY;
 			$order->update_meta_data( $key, json_decode( wp_json_encode( $order->get_meta( $key ) ), true ) );
 			$order->save();
-		} elseif ( 'failed_refund' === $scenario ) {
+		} elseif ( 'failed_refund' === $scenario || 'failed_standard' === $scenario ) {
 			$order->calculate_totals( false );
-			$this->assertSame( 45.0, $order->get_cogs_total_value() );
+			$this->assertSame( $expected - 10, $order->get_cogs_total_value() );
 			add_filter(
 				'woocommerce_calculated_order_item_cogs_value',
 				static function ( $cost, $item ) {
@@ -575,9 +579,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			);
 			$order = new WC_Order( $order->get_id() );
 			$this->assertFalse( $order->calculate_totals_for_editor( null, false ) );
-			$this->assertSame( 45.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
-		} elseif ( 'hook' === $scenario || 'legacy' === $scenario ) {
-			if ( 'legacy' === $scenario ) {
+			$this->assertSame( $expected - 10, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		} elseif ( in_array( $scenario, array( 'hook', 'legacy', 'offset' ), true ) ) {
+			if ( 'hook' !== $scenario ) {
 				$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
 				$order->save();
 				remove_filter( 'woocommerce_calculated_order_item_cogs_value', $half_cost );

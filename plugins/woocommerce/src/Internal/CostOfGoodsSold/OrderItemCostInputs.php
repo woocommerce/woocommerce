@@ -132,12 +132,10 @@ final class OrderItemCostInputs {
 	 * costs explains the recorded total. Limit the number of candidate totals on large orders.
 	 *
 	 * @since 11.5.0
-	 * @param array    $refunds Refund costs before the edit.
-	 * @param WC_Order $order   Current order.
+	 * @param array $refunds Refund costs before the edit.
 	 */
-	public static function custom_refund_costs( array $refunds, WC_Order $order ): array {
-		// A hook may have explicitly recalculated the order since these amounts were captured.
-		if ( ! isset( $refunds['adjustment'] ) || abs( $refunds['adjustment'] ) < 0.000001 || $refunds['total'] !== $order->get_cogs_total_value() ) {
+	public static function custom_refund_costs( array $refunds ): array {
+		if ( ! isset( $refunds['adjustment'] ) || abs( $refunds['adjustment'] ) < 0.000001 ) {
 			return array();
 		}
 
