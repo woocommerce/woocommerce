@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Clear cached pages when a coming soon setting is turned on for the first time.
