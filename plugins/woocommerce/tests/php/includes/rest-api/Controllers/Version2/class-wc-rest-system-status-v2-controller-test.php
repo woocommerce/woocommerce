@@ -282,6 +282,7 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 	 *           [{"WPCOM_IS_VIP_ENV": true}, "WordPress VIP"]
 	 *           [{"WPCOM_IS_VIP_ENV": true, "NEWSPACK_PLUGIN_FILE": "newspack.php"}, "WordPress VIP"]
 	 *           [{"IS_WPCOM": true, "NEWSPACK_PLUGIN_FILE": "newspack.php"}, "WordPress.com"]
+	 *           [{"NEWSPACK_PLUGIN_FILE": "newspack.php"}, ""]
 	 *           [{}, ""]
 	 *
 	 * @param array  $constants Constants the host defines.
