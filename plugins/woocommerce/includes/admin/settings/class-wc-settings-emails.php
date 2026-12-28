@@ -145,6 +145,10 @@ class WC_Settings_Emails extends WC_Settings_Page {
 					'title'             => __( '"From" address', 'woocommerce' ),
 					'desc'              => '',
 					'id'                => 'woocommerce_email_from_address',
+					'abilities'         => array(
+						'read'  => true,
+						'write' => true,
+					),
 					'type'              => 'email',
 					'custom_attributes' => array(
 						'multiple' => 'multiple',
@@ -189,14 +193,18 @@ class WC_Settings_Emails extends WC_Settings_Page {
 				),
 
 				array(
-					'title'    => __( '"Reply-to" address', 'woocommerce' ),
-					'desc'     => '',
-					'id'       => 'woocommerce_email_reply_to_address',
-					'type'     => 'email',
-					'css'      => 'min-width:400px;',
-					'default'  => '',
-					'autoload' => false,
-					'desc_tip' => true,
+					'title'     => __( '"Reply-to" address', 'woocommerce' ),
+					'desc'      => '',
+					'id'        => 'woocommerce_email_reply_to_address',
+					'abilities' => array(
+						'read'  => true,
+						'write' => true,
+					),
+					'type'      => 'email',
+					'css'       => 'min-width:400px;',
+					'default'   => '',
+					'autoload'  => false,
+					'desc_tip'  => true,
 				),
 			)
 		);

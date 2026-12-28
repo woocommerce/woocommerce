@@ -322,6 +322,8 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 			case 'single_select_page':
 			case 'single_select_page_with_search':
 				return self::validate_page( $value, $invalid );
+			case 'email':
+				return self::validate_email( $value, $setting['id'], $invalid );
 			case 'number':
 				if ( '' !== $value && ! is_numeric( $value ) ) {
 					return $invalid;
@@ -347,6 +349,22 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 			return $invalid;
 		}
 		return $validated;
+	}
+
+	/**
+	 * A single address, or an empty string to unset it. Store emails cannot be sent without a From address, so that one is required.
+	 *
+	 * @param string    $value   Requested address.
+	 * @param string    $id      Setting ID.
+	 * @param \WP_Error $invalid Error to return.
+	 * @return string|\WP_Error
+	 */
+	private static function validate_email( string $value, string $id, \WP_Error $invalid ) {
+		$value = trim( $value );
+		if ( '' === $value ) {
+			return 'woocommerce_email_from_address' === $id ? $invalid : '';
+		}
+		return is_email( $value ) ? $value : $invalid;
 	}
 
 	/**

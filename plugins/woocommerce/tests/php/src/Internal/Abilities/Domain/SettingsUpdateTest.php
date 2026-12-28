@@ -928,6 +928,59 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should update the sender and reply addresses of store emails and return the previous ones.
+	 * @testWith ["woocommerce_email_from_address", "hello@example.test", "hello@example.test"]
+	 *           ["woocommerce_email_from_address", " hello@example.test ", "hello@example.test"]
+	 *           ["woocommerce_email_from_address", "salt&pepper@example.test", "salt&pepper@example.test"]
+	 *           ["woocommerce_email_reply_to_address", "hello@example.test", "hello@example.test"]
+	 *           ["woocommerce_email_reply_to_address", "", ""]
+	 * @param string $id       Setting ID.
+	 * @param string $value    Requested address.
+	 * @param string $expected Stored address.
+	 */
+	public function test_updates_email_addresses( string $id, string $value, string $expected ): void {
+		update_option( $id, 'builder@example.test' );
+
+		$result = $this->sut->execute( $this->input( 'email', array( $id => $value ) ) );
+
+		$this->assertIsArray( $result );
+		$this->assertSame( 'builder@example.test', $result['settings'][0]['previous'] );
+		$this->assertSame( $expected, $result['settings'][0]['value'] );
+		$this->assertSame( $expected, get_option( $id ) );
+	}
+
+	/**
+	 * @testdox Should refuse values that are not a single email address, and save nothing else in the batch.
+	 * @testWith ["woocommerce_email_from_address", "Fernhill Goods"]
+	 *           ["woocommerce_email_from_address", "one@example.test, two@example.test"]
+	 *           ["woocommerce_email_from_address", ""]
+	 *           ["woocommerce_email_from_address", " "]
+	 *           ["woocommerce_email_reply_to_address", "Fernhill Goods"]
+	 * @param string $id    Setting ID.
+	 * @param string $value Requested address.
+	 */
+	public function test_refuses_invalid_email_addresses( string $id, string $value ): void {
+		update_option( 'woocommerce_email_from_name', 'Old name' );
+		update_option( $id, 'builder@example.test' );
+
+		$result = $this->sut->execute(
+			$this->input(
+				'email',
+				array(
+					'woocommerce_email_from_name' => 'New name',
+					$id                           => $value,
+				)
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_settings_invalid_value', $result->get_error_code() );
+		$this->assertSame( array( $id ), $result->get_error_data()['ids'] );
+		$this->assertSame( 'Old name', get_option( 'woocommerce_email_from_name' ) );
+		$this->assertSame( 'builder@example.test', get_option( $id ) );
+	}
+
+	/**
 	 * @testdox Should refuse an email recipient, which is not opted in to writes.
 	 */
 	public function test_refuses_email_recipient(): void {
