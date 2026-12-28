@@ -131,7 +131,7 @@ final class OrderItemCostInputs {
 	 * @param array             $refunds Original refunds.
 	 */
 	private static function capture_refunds( WC_Abstract_Order $order, array $refunds ): array {
-		$total     = $order->get_cogs_total_value();
+		$total     = (float) ( $order->get_changes()['cogs_total_value'] ?? $order->get_base_data()['cogs_total_value'] ?? 0 );
 		$deduction = -$total;
 		$lines     = array();
 		foreach ( $order->get_items() as $line ) {

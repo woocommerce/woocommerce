@@ -526,10 +526,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith [true]
 	 *           [false]
+	 *           [true, true]
 	 *
-	 * @param bool $legacy Whether the custom refund predates the parent record.
+	 * @param bool $legacy  Whether the custom refund predates the parent record.
+	 * @param bool $display Whether the order cost has a display conversion.
 	 */
-	public function test_unrelated_edit_preserves_refund( bool $legacy ): void {
+	public function test_unrelated_edit_preserves_refund( bool $legacy, bool $display = false ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$other   = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
@@ -548,6 +550,20 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		if ( $legacy ) {
 			$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
 			$order->save();
+			if ( $display ) {
+				$this->_setRole( 'administrator' );
+				$convert = static fn( $value ) => 2 * $value;
+				add_filter( 'woocommerce_order_get_cogs_total_value', $convert );
+				add_filter( 'woocommerce_save_order_cogs_value', static fn( $value ) => $value / 2 );
+				$addition = array(
+					'id'  => $other->get_id(),
+					'qty' => 1,
+				);
+				$this->add_items_to_order( $order->get_id(), array( $addition ) );
+				remove_filter( 'woocommerce_order_get_cogs_total_value', $convert );
+				$this->assertSame( 56.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+				return;
+			}
 			$inputs = OrderItemCostInputs::capture_order( $order );
 			$order->get_items()[ $second ]->set_cogs_value( 12 );
 			$this->assertTrue( $order->calculate_totals_for_editor( $inputs ) );

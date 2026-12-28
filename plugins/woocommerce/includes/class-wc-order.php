@@ -2746,7 +2746,7 @@ class WC_Order extends WC_Abstract_Order {
 		foreach ( $this->get_items() as $item ) {
 			$items[ $item->get_id() ] = $item;
 		}
-		$inferred = isset( $history['total'] ) && $history['total'] === $this->get_cogs_total_value() ? OrderItemCostInputs::custom_refund_costs( $history ) : array();
+		$inferred = isset( $history['total'] ) && $history['total'] === (float) $this->get_prop( 'cogs_total_value', 'edit' ) ? OrderItemCostInputs::custom_refund_costs( $history ) : array();
 		foreach ( $refunds as $refund ) {
 			foreach ( $refund->get_items() as $refund_item ) {
 				if ( ! $refund_item->has_cogs() ) {
