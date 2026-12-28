@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep the changes that an extension makes to a new order line when an AI agent adds it through the order-update ability.

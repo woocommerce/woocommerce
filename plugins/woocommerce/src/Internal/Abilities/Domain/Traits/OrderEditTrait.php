@@ -421,6 +421,7 @@ trait OrderEditTrait {
 				continue;
 			}
 			if ( null !== $preview && isset( $entry[3] ) ) {
+				$item->save();
 				self::become_saved_line( $preview, $item->get_id(), $entry[3] );
 				$order->add_item( $preview );
 				$item = $preview;

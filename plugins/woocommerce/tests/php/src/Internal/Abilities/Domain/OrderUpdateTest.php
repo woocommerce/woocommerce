@@ -1348,6 +1348,42 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should store what a woocommerce_new_order_item callback changes on a new line without saving it.
+	 *
+	 * @dataProvider feature_states
+	 * @param bool $enabled Whether the extensible abilities feature is on.
+	 */
+	public function test_stores_the_unsaved_changes_of_a_new_line_callback( bool $enabled ): void {
+		$this->set_feature( $enabled );
+		$order   = wc_create_order();
+		$product = WC_Helper_Product::create_simple_product();
+		add_action(
+			'woocommerce_new_order_item',
+			static function ( $item_id, $item ) {
+				if ( $item instanceof \WC_Order_Item_Product ) {
+					$item->set_total( '3' );
+					$item->add_meta_data( 'gift', 'yes' );
+				}
+			},
+			10,
+			2
+		);
+
+		$this->execute(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array( array( 'product_id' => $product->get_id() ) ),
+			)
+		);
+
+		$saved = wc_get_order( $order->get_id() );
+		$line  = array_values( $saved->get_items() )[0];
+		$this->assertSame( '3', $line->get_total() );
+		$this->assertSame( 'yes', $line->get_meta( 'gift' ) );
+		$this->assertSame( '3.00', $saved->get_total() );
+	}
+
+	/**
 	 * @testdox Should store each new line once when an extension saves the order while a line is added.
 	 */
 	public function test_stores_each_new_line_once_when_a_callback_saves_the_order(): void {
