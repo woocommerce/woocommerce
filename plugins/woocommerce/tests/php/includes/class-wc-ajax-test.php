@@ -1064,6 +1064,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [false, "discount"]
 	 *           [false, "carrier"]
 	 *           [false, "redistributed"]
+	 *           [false, "additional"]
 	 *
 	 * @param bool   $with_rows Whether the importer supplied tax rows.
 	 * @param string $scenario  Additional change to the order.
@@ -1093,7 +1094,18 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$order->add_item( $shipping );
 		}
 		$order->set_shipping_total( '15' );
-		$discount = in_array( $scenario, array( 'discount', 'redistributed' ), true ) ? 10 : 0;
+		$discount = in_array( $scenario, array( 'discount', 'redistributed', 'additional' ), true ) ? 10 : 0;
+		if ( 'additional' === $scenario ) {
+			add_action(
+				'woocommerce_ajax_add_order_item_meta',
+				static function ( $id, $item ) {
+					$item->set_total( 5 );
+					$item->save();
+				},
+				10,
+				2
+			);
+		}
 		if ( 'redistributed' === $scenario ) {
 			$shipping = new WC_Order_Item_Shipping();
 			$shipping->set_total( '15' );
@@ -1144,6 +1156,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		);
 		$after = new WC_Order( $order->get_id() );
 		$this->assertEquals( 15, $after->get_shipping_total() );
+		if ( 'additional' === $scenario ) {
+			$discount += 5;
+		}
 		$this->assertEquals( $discount, $after->get_discount_total() );
 		$this->assertEquals( $discount ? 2 : 0, $after->get_discount_tax() );
 		$this->assertEquals( 80 - $discount, $after->get_total() );

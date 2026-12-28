@@ -3194,9 +3194,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 
+		$new_discount     = 0;
+		$new_discount_tax = 0;
 		// Sum taxes again so we can work out how much tax was discounted. This uses original values, not those possibly rounded to 2dp.
 		foreach ( $this->get_items() as $item ) {
 			$taxes = $item->get_taxes();
+			if ( ( $extra_discount || $extra_discount_tax ) && $item instanceof WC_Order_Item_Product && ! isset( $this->original_cost_inputs['line_taxes'][ $item->get_id() ] ) ) {
+				$new_discount     += (float) $item->get_subtotal() - (float) $item->get_total();
+				$new_discount_tax += array_sum( $taxes['subtotal'] ) - array_sum( $taxes['total'] );
+			}
 
 			foreach ( $taxes['total'] as $tax_rate_id => $tax ) {
 				$cart_total_tax += (float) $tax;
@@ -3209,11 +3215,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		// An extension may already have distributed the imported discount across the lines.
 		if ( $extra_discount > 0 ) {
-			$allocated   = NumberUtil::round( $cart_subtotal - $cart_total, $price_decimals );
+			$allocated   = NumberUtil::round( $cart_subtotal - $cart_total - $new_discount, $price_decimals );
 			$cart_total -= min( $extra_discount, max( 0, (float) $this->get_discount_total( 'edit' ) - $allocated ) );
 		}
 		if ( $extra_discount_tax > 0 ) {
-			$allocated_tax      = wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax );
+			$allocated_tax      = wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax - $new_discount_tax );
 			$extra_discount_tax = min( $extra_discount_tax, max( 0, (float) $this->get_discount_tax( 'edit' ) - $allocated_tax ) );
 		}
 		$this->set_discount_total( NumberUtil::round( $cart_subtotal - $cart_total, $price_decimals ) );
