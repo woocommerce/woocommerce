@@ -71,6 +71,27 @@ class LogMessageMaskerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should shorten Windows paths like other paths.
+	 */
+	public function test_shortens_windows_paths(): void {
+		$this->assertSame(
+			'Failed in C:/…/acme.php:15',
+			$this->sut->mask( 'Failed in C:\\Users\\jsmith\\site\\plugins\\acme\\acme.php:15' )
+		);
+	}
+
+	/**
+	 * @testdox Should keep the location of a fatal error in a path with spaces.
+	 */
+	public function test_keeps_fatal_error_locations_with_spaces(): void {
+		$summary = $this->sut->mask_fatal_error( 'Uncaught Error: Could not sync John Smith in /Users/jsmith/Local Sites/shop/app/public/wp-content/plugins/acme/acme.php:15' );
+
+		$this->assertStringStartsWith( 'Uncaught Error in ', $summary );
+		$this->assertStringContainsString( 'acme.php:15 (message not returned', $summary );
+		$this->assertStringNotContainsString( 'jsmith', $summary );
+	}
+
+	/**
 	 * @testdox Should keep only the class and location of an exception that PHP did not raise itself.
 	 */
 	public function test_summarizes_exceptions_thrown_by_code(): void {

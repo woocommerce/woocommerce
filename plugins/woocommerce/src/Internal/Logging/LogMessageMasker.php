@@ -93,12 +93,14 @@ class LogMessageMasker {
 			$message = substr( $message, 0, $context_at );
 		}
 		$message = wp_check_invalid_utf8( substr( $message, 0, self::MAX_INPUT_BYTES ), true );
+		// Windows paths get forward slashes, so the rules below shorten them as well. Only backslashes change, so reading past the path is harmless.
+		$message = (string) preg_replace_callback( '#(?<![\w\\\\])[A-Za-z]:\\\\[^\n\'"()?&=,;:]*#', static fn( array $path ): string => wp_normalize_path( $path[0] ), $message );
 		if ( $is_fatal_error ) {
 			$message = $this->summarize_fatal_error( $message );
 		}
 
 		$message = str_replace(
-			array( untrailingslashit( WP_CONTENT_DIR ), untrailingslashit( ABSPATH ) . '/' ),
+			array( untrailingslashit( wp_normalize_path( WP_CONTENT_DIR ) ), untrailingslashit( wp_normalize_path( ABSPATH ) ) . '/' ),
 			array( 'wp-content', '' ),
 			$message
 		);
@@ -136,7 +138,8 @@ class LogMessageMasker {
 	 * @return string
 	 */
 	private function summarize_fatal_error( string $message ): string {
-		$has_location = (bool) preg_match( '/ in ((\S+):\d+)\s*$/', $message, $in );
+		// The greedy start finds the last " in ", and the path may contain spaces, as in Local's "Local Sites".
+		$has_location = (bool) preg_match( '#^.* in ((/[^\n]*|[A-Za-z]:/[^\n]*):\d+)\s*$#s', $message, $in );
 		$location     = $has_location ? ' in ' . $in[1] : '';
 		$file         = $has_location ? $in[2] : '';
 
@@ -174,6 +177,7 @@ class LogMessageMasker {
 			return false;
 		}
 		foreach ( array( WC_ABSPATH, ABSPATH . 'wp-includes/', ABSPATH . 'wp-admin/' ) as $directory ) {
+			$directory = wp_normalize_path( $directory );
 			if ( 0 === strpos( $file, $directory ) ) {
 				return true;
 			}
