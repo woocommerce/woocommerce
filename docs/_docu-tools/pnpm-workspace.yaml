@@ -16,3 +16,6 @@ overrides:
     'websocket-driver@<0.8.2': ^0.8.2
     # Remove after upgrading to a Docusaurus release whose webpack-bundle-analyzer uses ws 7.5.14 or later.
     'ws@>=7.0.0 <7.5.14': ^7.5.14
+    # Remove after upgrading to a Docusaurus release whose cheerio uses parse5 8.
+    'cheerio@1.0.0-rc.12>parse5': ^8.1.1
+    'parse5-htmlparser2-tree-adapter@7>parse5': ^8.1.1
