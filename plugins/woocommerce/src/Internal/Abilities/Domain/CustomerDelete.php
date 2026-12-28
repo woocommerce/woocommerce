@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
@@ -129,10 +130,10 @@ class CustomerDelete extends ActionableAbility {
 	/**
 	 * The resource the ability changes.
 	 *
-	 * @return string
+	 * @return ExtensibleAbilitiesResource::*
 	 */
 	public function get_resource(): string {
-		return 'customer';
+		return ExtensibleAbilitiesResource::CUSTOMER;
 	}
 
 	/**
