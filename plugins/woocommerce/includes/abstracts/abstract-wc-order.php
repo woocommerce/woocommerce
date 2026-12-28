@@ -2970,6 +2970,20 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Imported tax rows can share a rate ID.
+	 *
+	 * @param WC_Order_Item_Tax[] $rows Order tax rows.
+	 */
+	private static function sum_editor_tax_rows( array $rows ): array {
+		$totals = array();
+		foreach ( $rows as $row ) {
+			$id            = $row->get_rate_id();
+			$totals[ $id ] = ( $totals[ $id ] ?? 0 ) + (float) $row->get_tax_total( 'edit' );
+		}
+		return $totals;
+	}
+
+	/**
 	 * Adjust the order tax and affected rate rows without replacing imported amounts.
 	 *
 	 * @param array      $added      Changes by tax rate.
@@ -2988,17 +3002,27 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				}
 			}
 		}
-		foreach ( $this->get_taxes() as $tax ) {
+		$rows    = $this->get_taxes();
+		$current = self::sum_editor_tax_rows( $rows );
+		foreach ( $rows as $tax ) {
 			$id = $tax->get_rate_id();
-			if ( isset( $added[ $id ] ) ) {
-				// An extension can save the new line and its tax row without updating the cart tax.
-				$current  = (float) $tax->get_tax_total( 'edit' );
-				$previous = $rate_taxes[ $id ] ?? $historical[ $id ] ?? 0;
-				if ( null === $rate_taxes || abs( $current - $previous - $added[ $id ] ) > 0.000001 ) {
-					$tax->set_tax_total( wc_format_decimal( $current + $added[ $id ] ) );
-				}
-				unset( $added[ $id ] );
+			if ( ! isset( $added[ $id ] ) ) {
+				continue;
 			}
+
+			// Apply only the difference left after callbacks update one or more rows for this rate.
+			$change = $added[ $id ];
+			if ( null !== $rate_taxes ) {
+				$previous = $rate_taxes[ $id ] ?? $historical[ $id ] ?? 0;
+				$expected = $previous + $change;
+				if ( $current[ $id ] !== $previous && wc_round_tax_total( $current[ $id ] ) === wc_round_tax_total( $expected ) ) {
+					unset( $added[ $id ] );
+					continue;
+				}
+				$change = $expected - $current[ $id ];
+			}
+			$tax->set_tax_total( wc_format_decimal( (float) $tax->get_tax_total( 'edit' ) + $change ) );
+			unset( $added[ $id ] );
 		}
 
 		if ( ! $added ) {
@@ -3063,11 +3087,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$original                   = OrderItemCostInputs::capture_order( $this );
 		$original['cart_tax']       = (float) $this->get_cart_tax( 'edit' );
 		$original['shipping_lines'] = $this->sum_shipping_lines( wc_get_price_decimals() );
-		foreach ( $this->get_taxes() as $tax ) {
-			$original['rate_taxes'][ $tax->get_rate_id() ] = (float) $tax->get_tax_total( 'edit' );
-		}
-		$discount_tax   = 0;
-		$custom_storage = has_filter( 'woocommerce_load_order_item_cogs_value' ) && has_filter( 'woocommerce_save_order_item_cogs_value' );
+		$original['rate_taxes']     = self::sum_editor_tax_rows( $this->get_taxes() );
+		$discount_tax               = 0;
+		$custom_storage             = has_filter( 'woocommerce_load_order_item_cogs_value' ) && has_filter( 'woocommerce_save_order_item_cogs_value' );
 		foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $line ) {
 			if ( ! $line instanceof WC_Order_Item_Product && ! $line instanceof WC_Order_Item_Fee ) {
 				continue;
@@ -3136,8 +3158,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				// Reapplying coupons already calculates and saves totals.
 				$this->recalculate_coupons();
 			} elseif ( $products_added ) {
-				// Order cost filters can depend on the new total, including taxes entered on the lines.
-				$this->add_product_taxes_for_editor( $original_cost_inputs );
 				$this->calculate_totals( false );
 			} else {
 				$this->rebuild_costs_from_items();
@@ -3250,6 +3270,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$this->original_cost_inputs['totals_started'] = true;
 		}
 		do_action( 'woocommerce_order_before_calculate_totals', $and_taxes, $this );
+
+		if ( $adding_products && ! $and_taxes && null !== $this->original_cost_inputs ) {
+			$this->add_product_taxes_for_editor( $this->original_cost_inputs );
+		}
 
 		$fees_total        = 0;
 		$cart_subtotal_tax = 0;

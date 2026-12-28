@@ -1535,6 +1535,84 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Product additions count tax once across line changes and synchronized rate rows.
+	 *
+	 * @testWith ["rounded", 1.236, 1.24]
+	 *           ["late", 2, 2]
+	 *           ["shared", 6, 6]
+	 *
+	 * @param string $scenario How the extension updates taxes.
+	 * @param float  $cart_tax Expected cart tax.
+	 * @param float  $row_tax  Expected sum of tax rows.
+	 */
+	public function test_editor_tax_callback( string $scenario, float $cart_tax, float $row_tax ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		update_option( 'woocommerce_tax_round_at_subtotal', 'yes' );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( $product, 1 );
+		if ( 'shared' === $scenario ) {
+			foreach ( array( '3', '2' ) as $amount ) {
+				$row = new WC_Order_Item_Tax();
+				$row->set_rate_id( 1 );
+				$row->set_tax_total( $amount );
+				$order->add_item( $row );
+			}
+			$order->set_cart_tax( 5 );
+		}
+		$order->calculate_totals( false );
+		add_action(
+			'woocommerce_ajax_order_items_added',
+			static function ( $added, $current ) use ( $scenario ) {
+				$item  = $current->get_items()[ key( $added ) ];
+				$total = array( 1 => 'rounded' === $scenario ? '1.236' : '1' );
+				$item->set_taxes(
+					array(
+						'total'    => $total,
+						'subtotal' => $total,
+					)
+				);
+				if ( 'late' !== $scenario ) {
+					$rows = $current->get_taxes();
+					$row  = $rows ? reset( $rows ) : new WC_Order_Item_Tax();
+					$row->set_rate_id( 1 );
+					$row->set_tax_total( $rows ? '4' : '1.24' );
+					$current->add_item( $row );
+				}
+				$current->save();
+			},
+			10,
+			2
+		);
+		if ( 'late' === $scenario ) {
+			add_action(
+				'woocommerce_order_before_calculate_totals',
+				static function ( $and_taxes, $current ) {
+					$lines = $current->get_items();
+					end( $lines )->set_taxes(
+						array(
+							'subtotal' => array( 1 => '2' ),
+							'total'    => array( 1 => '2' ),
+						)
+					);
+				},
+				10,
+				2
+			);
+		}
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertEquals( $row_tax, array_sum( array_map( static fn( $tax ) => (float) $tax->get_tax_total(), $updated->get_taxes() ) ) );
+		$this->assertEquals( $cart_tax, $updated->get_cart_tax() );
+		$this->assertEquals( 20 + wc_round_tax_total( $cart_tax ), $updated->get_total() );
+	}
+
+	/**
 	 * @testdox Removing an untaxed item does not suppress tax on a newly added product.
 	 *
 	 * @testWith [false]
@@ -2018,6 +2096,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [false, "missing_row"]
 	 *           [true, "missing_row"]
 	 *           [true, "synced"]
+	 *           [true, "new_only"]
 	 *           [true, "shipping"]
 	 *           [true, "external"]
 	 *           [true, "external_import"]
@@ -2058,7 +2137,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$_POST['security'] = wp_create_nonce( 'order-item' );
 		$_POST['order_id'] = $order->get_id();
 		$_POST['rate_id']  = reset( $taxes )->get_id();
-		if ( in_array( $history, array( 'missing_row', 'synced', 'shipping', 'external_import' ), true ) ) {
+		if ( in_array( $history, array( 'missing_row', 'synced', 'new_only', 'shipping', 'external_import' ), true ) ) {
 			wc_delete_order_item( reset( $taxes )->get_id() );
 		} elseif ( 'formatted' === $history ) {
 			add_action(
@@ -2092,14 +2171,14 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 			$this->assertEmpty( ( new WC_Order( $order->get_id() ) )->get_taxes() );
 		}
-		if ( 'synced' === $history ) {
+		if ( in_array( $history, array( 'synced', 'new_only' ), true ) ) {
 			add_action(
 				'woocommerce_ajax_order_items_added',
-				static function ( $items, $current ) use ( $rate ) {
+				static function ( $items, $current ) use ( $rate, $history ) {
 					$rows = $current->get_taxes();
 					$tax  = $rows ? reset( $rows ) : new WC_Order_Item_Tax();
 					$tax->set_rate_id( $rate );
-					$tax->set_tax_total( (float) $current->get_cart_tax() + 1 );
+					$tax->set_tax_total( ! $rows && 'new_only' === $history ? 1 : (float) $current->get_cart_tax() + 1 );
 					$current->add_item( $tax );
 					$current->save();
 				},
@@ -2127,7 +2206,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			);
 		}
 		// A missing row cannot distinguish an import from a column removed before completion.
-		$line_tax  = in_array( $history, array( 'pending', 'missing_row', 'synced', 'shipping', 'external_import', 'formatted' ), true ) ? 5 : 0;
+		$line_tax  = in_array( $history, array( 'pending', 'missing_row', 'synced', 'new_only', 'shipping', 'external_import', 'formatted' ), true ) ? 5 : 0;
 		$initial   = in_array( $history, array( 'removed', 'external' ), true ) ? 50 : 55;
 		$additions = array(
 			array(
