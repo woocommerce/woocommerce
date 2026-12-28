@@ -32,6 +32,8 @@ jest.mock( '~/utils/admin-settings', () => ( {
 
 describe( 'hydratePreloadedOptions', () => {
 	it( 'serves preloaded options and the valid CES queue entries, and holds back queued notices, without requesting them', async () => {
+		// Order screens hydrate twice: the embedded page, then the exit script.
+		hydratePreloadedOptions();
 		hydratePreloadedOptions();
 
 		const { getOption } = resolveSelect( optionsStore );

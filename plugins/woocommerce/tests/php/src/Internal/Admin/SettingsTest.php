@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Admin;
 
+use Automattic\WooCommerce\Internal\Admin\CustomerEffortScoreTracks;
 use Automattic\WooCommerce\Internal\Admin\Schedulers\OrdersScheduler;
 use Automattic\WooCommerce\Internal\Admin\Settings;
 use WC_Helper_Order;
@@ -389,6 +390,31 @@ class SettingsTest extends WC_Unit_Test_Case {
 		$preloaded = $this->sut->add_component_settings( array() )['preloadOptions'];
 
 		$this->assertFalse( $preloaded['woocommerce_admin_install_timestamp'] );
+	}
+
+	/**
+	 * @testdox The CES survey options are preloaded, with their values only for users the options endpoint lets read them.
+	 *
+	 * @testWith ["administrator", true]
+	 *           ["editor", false]
+	 *
+	 * @param string $role     Role of the current user.
+	 * @param bool   $can_read Whether the endpoint lets that role read the CES options.
+	 */
+	public function test_component_settings_preload_ces_options( string $role, bool $can_read ): void {
+		$queue = array( array( 'action' => 'shop_order_update' ) );
+		update_option( CustomerEffortScoreTracks::CES_TRACKS_QUEUE_OPTION_NAME, $queue );
+		update_option( 'woocommerce_allow_tracking', 'yes' );
+		new CustomerEffortScoreTracks();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => $role ) ) );
+		set_current_screen( 'dashboard' );
+
+		$preloaded = $this->sut->add_component_settings( array() )['preloadOptions'];
+
+		$this->assertArrayHasKey( CustomerEffortScoreTracks::CES_TRACKS_QUEUE_OPTION_NAME, $preloaded, 'The CES queue should be preloaded so the client does not request it.' );
+		$this->assertArrayHasKey( 'woocommerce_allow_tracking', $preloaded, 'The tracking option should be preloaded so the client does not request it.' );
+		$this->assertSame( $can_read ? $queue : false, $preloaded[ CustomerEffortScoreTracks::CES_TRACKS_QUEUE_OPTION_NAME ] );
+		$this->assertSame( $can_read ? 'yes' : false, $preloaded['woocommerce_allow_tracking'] );
 	}
 
 	/**
