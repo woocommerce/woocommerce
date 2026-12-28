@@ -5,6 +5,8 @@
 
 namespace Automattic\WooCommerce\Database\Migrations;
 
+use Automattic\WooCommerce\Internal\Utilities\DatabaseUtil;
+
 /**
  * Base class for implementing migrations from the standard WordPress meta table
  * to custom structured tables.
@@ -136,10 +138,12 @@ abstract class MetaToCustomTableMigrator extends TableMigrator {
 	 *  ($value for row 1)
 	 *  ($value for row 2)
 	 * ...
+	 * AS new_row
 	 * ON DUPLICATE KEY UPDATE
-	 * $column1 = VALUES($column1)
-	 * $column2 = VALUES($column2)
+	 * $column1 = new_row.$column1
+	 * $column2 = new_row.$column2
 	 * ...
+	 * Servers without row alias support get VALUES($column1) and no alias.
 	 */
 	private function generate_update_sql_for_batch( array $batch, array $entity_row_mapping ): string {
 		$table = $this->schema_config['destination']['table_name'];
@@ -154,9 +158,11 @@ abstract class MetaToCustomTableMigrator extends TableMigrator {
 			$batch
 		);
 
-		$duplicate_update_key_statement = MigrationHelper::generate_on_duplicate_statement_clause( $columns );
+		$db_util                        = wc_get_container()->get( DatabaseUtil::class );
+		$row_alias_clause               = $db_util->get_insert_row_alias_clause();
+		$duplicate_update_key_statement = $db_util->generate_on_duplicate_statement_clause( $columns, true );
 
-		return "INSERT INTO $table (`$column_sql`) VALUES $value_sql $duplicate_update_key_statement;";
+		return "INSERT INTO $table (`$column_sql`) VALUES $value_sql$row_alias_clause $duplicate_update_key_statement;";
 	}
 
 	/**

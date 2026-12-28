@@ -83,8 +83,8 @@ When creating holds on product stock, this query is used again, but it also crea
 ```sql
 INSERT INTO wp_wc_reserved_stock ( `order_id`, `product_id`, `stock_quantity`, `timestamp`, `expires` )
 SELECT 99, 100, 1, NOW(), ( NOW() + INTERVAL 10 MINUTE ) FROM DUAL
-WHERE ( $query_for_stock FOR UPDATE ) - ( $query_for_reserved_stock FOR UPDATE ) >= 1
-ON DUPLICATE KEY UPDATE `expires` = VALUES( `expires` )
+WHERE ( $query_for_stock FOR UPDATE ) - ( $query_for_reserved_stock LOCK IN SHARE MODE ) >= 1
+ON DUPLICATE KEY UPDATE `expires` = ( NOW() + INTERVAL 10 MINUTE ), `stock_quantity` = 1
 ```
 
 In the above code snippet:

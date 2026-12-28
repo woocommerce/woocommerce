@@ -135,17 +135,19 @@ class QRLoginRateLimits extends WC_Rate_Limiter {
 					),
 					`rate_limit_remaining` = IF(
 						`rate_limit_expiry` < %d,
-						VALUES(`rate_limit_remaining`),
+						%d,
 						IF(`rate_limit_remaining` > 0, `rate_limit_remaining` - 1, 0)
 					),
-					`rate_limit_expiry` = IF(`rate_limit_expiry` < %d, VALUES(`rate_limit_expiry`), `rate_limit_expiry`);
+					`rate_limit_expiry` = IF(`rate_limit_expiry` < %d, %d, `rate_limit_expiry`);
 				",
 				$action_id,
 				$rate_limit_expiry,
 				$limit - 1,
 				$time,
 				$time,
-				$time
+				$limit - 1,
+				$time,
+				$rate_limit_expiry
 			)
 		);
 

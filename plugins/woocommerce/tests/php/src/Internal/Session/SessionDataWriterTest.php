@@ -32,7 +32,7 @@ class SessionDataWriterTest extends WC_Unit_Test_Case {
 	 */
 	public function setUp(): void {
 		parent::setUp();
-		$this->sut   = new SessionDataWriter();
+		$this->sut   = wc_get_container()->get( SessionDataWriter::class );
 		$this->table = $GLOBALS['wpdb']->prefix . 'woocommerce_sessions';
 	}
 
@@ -53,8 +53,21 @@ class SessionDataWriterTest extends WC_Unit_Test_Case {
 		$this->store( array( 'a' => 'theirs' ) );
 
 		$this->sut->replace( $this->table, self::SESSION_KEY, time() + 100, array( 'b' => 'mine' ) );
+		$warnings = $GLOBALS['wpdb']->get_col( 'SHOW WARNINGS', 1 );
 
 		$this->assertSame( array( 'b' => 'mine' ), $this->get_stored() );
+		$this->assertNotContains( '1287', $warnings, 'The upsert should not use the deprecated VALUES() function.' );
+	}
+
+	/**
+	 * @testdox A writer constructed directly, without init(), still saves.
+	 */
+	public function test_writer_constructed_without_container_saves(): void {
+		$sut = new SessionDataWriter();
+
+		$sut->replace( $this->table, self::SESSION_KEY, time() + 100, array( 'a' => 'mine' ) );
+
+		$this->assertSame( array( 'a' => 'mine' ), $this->get_stored(), 'Direct construction should keep working for backward compatibility' );
 	}
 
 	/**

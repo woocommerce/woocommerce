@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop MySQL 8 deprecation warnings when saving sessions, reserving stock, applying rate limits and syncing orders.

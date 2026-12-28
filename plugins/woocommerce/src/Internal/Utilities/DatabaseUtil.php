@@ -202,16 +202,88 @@ class DatabaseUtil {
 	}
 
 	/**
+	 * Alias given to the inserted row in INSERT ... ON DUPLICATE KEY UPDATE statements.
+	 */
+	private const INSERT_ROW_ALIAS = 'new_row';
+
+	/**
+	 * Whether the database server supports an alias on the inserted row (MySQL 8.0.19+), cached per request.
+	 *
+	 * @var bool|null
+	 */
+	private $supports_insert_row_alias = null;
+
+	/**
+	 * Whether the database server supports `INSERT ... VALUES (...) AS alias`, which replaces the VALUES() function deprecated in MySQL 8.0.20.
+	 *
+	 * Only core's own wpdb is trusted: drop-ins may split reads and writes across servers of different versions.
+	 *
+	 * @return bool
+	 */
+	private function supports_insert_row_alias(): bool {
+		global $wpdb;
+
+		if ( null === $this->supports_insert_row_alias ) {
+			$connection = $wpdb->dbh ?? null;
+
+			$this->supports_insert_row_alias = 'wpdb' === get_class( $wpdb )
+				&& $connection instanceof \mysqli
+				&& self::is_row_alias_server( (string) $wpdb->db_server_info() );
+		}
+
+		return $this->supports_insert_row_alias;
+	}
+
+	/**
+	 * Whether a server version string is MySQL 8.0.19 or later; MariaDB has no row alias and does not deprecate VALUES().
+	 *
+	 * @param string $server_info Server version string.
+	 * @return bool
+	 */
+	private static function is_row_alias_server( string $server_info ): bool {
+		return false === stripos( $server_info, 'mariadb' )
+			&& preg_match( '/^(\d+\.\d+\.\d+)/', $server_info, $matches )
+			&& version_compare( $matches[1], '8.0.19', '>=' );
+	}
+
+	/**
+	 * Clause to append after the VALUES list of an INSERT ... ON DUPLICATE KEY UPDATE statement.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return string The row alias clause, or an empty string when the server does not support it.
+	 */
+	public function get_insert_row_alias_clause(): string {
+		return $this->supports_insert_row_alias() ? ' AS ' . self::INSERT_ROW_ALIAS : '';
+	}
+
+	/**
+	 * Reference to a column's inserted value inside an ON DUPLICATE KEY UPDATE clause.
+	 *
+	 * Use together with get_insert_row_alias_clause().
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param string $column Column name.
+	 *
+	 * @return string
+	 */
+	public function get_inserted_value( string $column ): string {
+		return $this->supports_insert_row_alias() ? self::INSERT_ROW_ALIAS . ".`$column`" : "VALUES( `$column` )";
+	}
+
+	/**
 	 * Generates ON DUPLICATE KEY UPDATE clause to be used in migration.
 	 *
-	 * @param array $columns List of column names.
+	 * @param array $columns       List of column names.
+	 * @param bool  $use_row_alias Whether to reference the row alias where the server supports it. The statement must then end its VALUES list with get_insert_row_alias_clause().
 	 *
 	 * @return string SQL clause for INSERT...ON DUPLICATE KEY UPDATE
 	 */
-	public function generate_on_duplicate_statement_clause( array $columns ): string {
+	public function generate_on_duplicate_statement_clause( array $columns, bool $use_row_alias = false ): string {
 		$update_value_statements = array();
 		foreach ( $columns as $column ) {
-			$update_value_statements[] = "`$column` = VALUES( `$column` )";
+			$update_value_statements[] = "`$column` = " . ( $use_row_alias ? $this->get_inserted_value( $column ) : "VALUES( `$column` )" );
 		}
 		$update_value_clause = implode( ', ', $update_value_statements );
 
@@ -254,12 +326,13 @@ class DatabaseUtil {
 		}
 		$column_clause       = '`' . implode( '`, `', $columns ) . '`';
 		$value_format_clause = implode( ', ', $value_format );
-		$on_duplicate_clause = $this->generate_on_duplicate_statement_clause( $columns );
+		$row_alias_clause    = $this->get_insert_row_alias_clause();
+		$on_duplicate_clause = $this->generate_on_duplicate_statement_clause( $columns, true );
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Values are escaped in $wpdb->prepare.
 		$sql = $wpdb->prepare(
 			"
 INSERT INTO $table_name ( $column_clause )
-VALUES ( $value_format_clause )
+VALUES ( $value_format_clause )$row_alias_clause
 $on_duplicate_clause
 ",
 			$values

@@ -184,4 +184,100 @@ class DatabaseUtilTest extends \WC_Unit_Test_Case {
 			'Only the transients starting with a given prefix should be deleted'
 		);
 	}
+
+	/**
+	 * @testdox Only MySQL 8.0.19 and later count as supporting the row alias.
+	 *
+	 * @testWith ["8.4.13", true]
+	 *           ["8.0.19", true]
+	 *           ["8.0.36-0ubuntu0.22.04.1", true]
+	 *           ["8.0.18", false]
+	 *           ["5.7.44-log", false]
+	 *           ["11.8.9-MariaDB-ubu2404-log", false]
+	 *           ["5.5.5-10.11.6-MariaDB", false]
+	 *           ["", false]
+	 *
+	 * @param string $server_info Server version string.
+	 * @param bool   $expected    Whether the server supports the row alias.
+	 */
+	public function test_is_row_alias_server( string $server_info, bool $expected ): void {
+		$method = new \ReflectionMethod( DatabaseUtil::class, 'is_row_alias_server' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$method->setAccessible( true );
+		}
+
+		$this->assertSame( $expected, $method->invoke( null, $server_info ), "Unexpected result for server '{$server_info}'" );
+	}
+
+	/**
+	 * @testdox A wpdb drop-in keeps the VALUES() function, even on MySQL 8.
+	 */
+	public function test_wpdb_drop_in_keeps_values_function(): void {
+		global $wpdb;
+
+		$original_wpdb = $wpdb;
+		$wpdb          = $this->getMockBuilder( \wpdb::class )->disableOriginalConstructor()->onlyMethods( array( 'db_server_info' ) )->getMock(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$wpdb->method( 'db_server_info' )->willReturn( '8.4.13' );
+		$wpdb->dbh = $original_wpdb->dbh;
+
+		try {
+			$sut = new DatabaseUtil();
+			$this->assertSame( '', $sut->get_insert_row_alias_clause(), 'A drop-in should get no row alias' );
+			$this->assertSame( 'VALUES( `col` )', $sut->get_inserted_value( 'col' ), 'A drop-in should keep VALUES()' );
+		} finally {
+			$wpdb = $original_wpdb; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
+	}
+
+	/**
+	 * @testdox Core wpdb without an open connection keeps the VALUES() function.
+	 */
+	public function test_wpdb_without_connection_keeps_values_function(): void {
+		global $wpdb;
+
+		$original_wpdb = $wpdb;
+		$wpdb          = ( new \ReflectionClass( \wpdb::class ) )->newInstanceWithoutConstructor(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		try {
+			$sut = new DatabaseUtil();
+			$this->assertSame( 'VALUES( `col` )', $sut->get_inserted_value( 'col' ), 'A closed connection should keep VALUES() instead of reading the server version' );
+		} finally {
+			$wpdb = $original_wpdb; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
+	}
+
+	/**
+	 * @testdox generate_on_duplicate_statement_clause() keeps using VALUES() unless the row alias is asked for.
+	 */
+	public function test_generate_on_duplicate_statement_clause_defaults_to_values_function(): void {
+		$this->assertSame(
+			'ON DUPLICATE KEY UPDATE `a` = VALUES( `a` ), `b` = VALUES( `b` )',
+			$this->sut->generate_on_duplicate_statement_clause( array( 'a', 'b' ) ),
+			'The default clause is what MigrationHelper returns to third-party callers'
+		);
+	}
+
+	/**
+	 * @testdox insert_on_duplicate_key_update() updates an existing row without a VALUES() deprecation warning.
+	 */
+	public function test_insert_on_duplicate_key_update_updates_row_without_deprecation_warning(): void {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'wc_product_meta_lookup';
+		foreach ( array( 'first', 'second' ) as $sku ) {
+			$this->sut->insert_on_duplicate_key_update(
+				$table,
+				array(
+					'product_id' => 999999,
+					'sku'        => $sku,
+				),
+				array( '%d', '%s' )
+			);
+		}
+		$warnings = $wpdb->get_col( 'SHOW WARNINGS', 1 );
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Hardcoded table name.
+		$this->assertSame( 'second', $wpdb->get_var( "SELECT sku FROM $table WHERE product_id = 999999" ), 'The second call should update the existing row' );
+		$this->assertNotContains( '1287', $warnings, 'The upsert should not use the deprecated VALUES() function' );
+	}
 }

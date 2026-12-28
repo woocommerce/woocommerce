@@ -144,6 +144,7 @@ class RateLimits extends WC_Rate_Limiter {
 		$options           = self::get_options();
 		$time              = time();
 		$rate_limit_expiry = $time + (int) $options->seconds;
+		$remaining         = (int) $options->limit - 1;
 
 		$wpdb->query(
 			$wpdb->prepare(
@@ -152,14 +153,16 @@ class RateLimits extends WC_Rate_Limiter {
 				VALUES
 					(%s, %d, %d)
 				ON DUPLICATE KEY UPDATE
-					`rate_limit_remaining` = IF(`rate_limit_expiry` < %d, VALUES(`rate_limit_remaining`), GREATEST(`rate_limit_remaining` - 1, 0)),
-					`rate_limit_expiry` = IF(`rate_limit_expiry` < %d, VALUES(`rate_limit_expiry`), `rate_limit_expiry`);
+					`rate_limit_remaining` = IF(`rate_limit_expiry` < %d, %d, GREATEST(`rate_limit_remaining` - 1, 0)),
+					`rate_limit_expiry` = IF(`rate_limit_expiry` < %d, %d, `rate_limit_expiry`);
 				",
 				$action_id,
 				$rate_limit_expiry,
-				(int) $options->limit - 1,
+				$remaining,
 				$time,
-				$time
+				$remaining,
+				$time,
+				$rate_limit_expiry
 			)
 		);
 

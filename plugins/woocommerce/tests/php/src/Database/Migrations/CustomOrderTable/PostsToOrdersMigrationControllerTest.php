@@ -198,6 +198,29 @@ WHERE order_id = {$order_id} AND meta_key = 'non_unique_key_1' AND meta_value in
 	}
 
 	/**
+	 * Test that migrating an order again updates a changed single meta value in place.
+	 */
+	public function test_migration_updates_changed_meta_value_in_place() {
+		global $wpdb;
+		$order = wc_get_order( OrderHelper::create_complex_wp_post_order() );
+		$this->clear_all_orders();
+		$meta_table = $this->data_store::get_meta_table_name();
+
+		$this->sut->migrate_order( $order->get_id() );
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$meta_id = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM $meta_table WHERE order_id = %d AND meta_key = 'unique_key_1'", $order->get_id() ) );
+
+		update_post_meta( $order->get_id(), 'unique_key_1', 'changed_value' );
+		$this->sut->migrate_order( $order->get_id() );
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, meta_value FROM $meta_table WHERE order_id = %d AND meta_key = 'unique_key_1'", $order->get_id() ) );
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'changed_value', $rows[0]->meta_value );
+		$this->assertSame( $meta_id, $rows[0]->id, 'The existing meta row should be updated, not replaced.' );
+	}
+
+	/**
 	 * Test that the OrdersTableDataStore cache is properly refreshed after a migration.
 	 */
 	public function test_migration_for_existing_order_properly_clears_cache() {

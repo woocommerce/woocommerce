@@ -3,6 +3,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Session;
 
+use Automattic\WooCommerce\Internal\Utilities\DatabaseUtil;
+
 /**
  * Saves a session row without reverting changes another request saved after this one loaded the session.
  *
@@ -13,6 +15,24 @@ namespace Automattic\WooCommerce\Internal\Session;
  * @since 11.4.0
  */
 class SessionDataWriter {
+
+	/**
+	 * Database utilities.
+	 *
+	 * @var DatabaseUtil|null
+	 */
+	private $database_util = null;
+
+	/**
+	 * Initialize the class with its dependencies.
+	 *
+	 * @internal
+	 *
+	 * @param DatabaseUtil $database_util Database utilities.
+	 */
+	final public function init( DatabaseUtil $database_util ): void {
+		$this->database_util = $database_util;
+	}
 
 	/**
 	 * Overwrite the stored session with this request's data.
@@ -135,15 +155,22 @@ class SessionDataWriter {
 	private function upsert( string $table, string $session_key, int $expiry, array $data ): void {
 		global $wpdb;
 
+		// Falls back to the container for callers that construct this class directly.
+		$database_util    = $this->database_util ?? wc_get_container()->get( DatabaseUtil::class );
+		$row_alias_clause = $database_util->get_insert_row_alias_clause();
+		$new_value        = $database_util->get_inserted_value( 'session_value' );
+		$new_expiry       = $database_util->get_inserted_value( 'session_expiry' );
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- trusted table name and generated column references.
 		$wpdb->query(
 			$wpdb->prepare(
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- trusted table name.
-				"INSERT INTO {$table} (`session_key`, `session_value`, `session_expiry`) VALUES (%s, %s, %d)
-				ON DUPLICATE KEY UPDATE `session_value` = VALUES(`session_value`), `session_expiry` = VALUES(`session_expiry`)",
+				"INSERT INTO {$table} (`session_key`, `session_value`, `session_expiry`) VALUES (%s, %s, %d){$row_alias_clause}
+				ON DUPLICATE KEY UPDATE `session_value` = {$new_value}, `session_expiry` = {$new_expiry}",
 				$session_key,
 				maybe_serialize( $data ),
 				$expiry
 			)
 		);
+		// phpcs:enable
 	}
 }
