@@ -63,6 +63,7 @@ class ScheduledActionsQuery extends AbstractDomainAbility implements AbilityDefi
 					'include'          => array(
 						'type'        => 'array',
 						'description' => __( 'Return only these action IDs, at most 100. Cannot be combined with other filters.', 'woocommerce' ),
+						'minItems'    => 1,
 						'maxItems'    => 100,
 						'items'       => array(
 							'type'    => 'integer',

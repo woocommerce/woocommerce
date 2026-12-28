@@ -207,7 +207,7 @@ class ScheduledActionAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return the included actions, skip missing ones and refuse other filters next to include.
+	 * @testdox Should return the included actions, skip missing ones and refuse an empty include or other filters next to include.
 	 */
 	public function test_query_include(): void {
 		$id = $this->schedule( self::OTHER_HOOK );
@@ -220,17 +220,12 @@ class ScheduledActionAbilitiesTest extends \WC_Unit_Test_Case {
 				'status'  => 'failed',
 			)
 		);
-		$empty  = $this->query->execute(
-			array(
-				'include' => array(),
-				'group'   => self::GROUP,
-			)
-		);
+		$empty  = $this->query->execute( array( 'include' => array() ) );
 
 		$this->assertSame( array( $id ), array_column( $result['actions'], 'id' ) );
 		$this->assertSame( 1, $result['total'] );
 		$this->assertSame( 'woocommerce_ability_filters_with_include', $mixed->get_error_code() );
-		$this->assertSame( 2, $empty['total'], 'An empty include should not filter.' );
+		$this->assertSame( 'ability_invalid_input', $empty->get_error_code() );
 	}
 
 	/**
