@@ -1,7 +1,11 @@
 /**
  * External dependencies
  */
-import { _n } from '@wordpress/i18n';
+import type { JSX } from 'react';
+import { CART_URL } from '@woocommerce/block-settings';
+import { getSetting } from '@woocommerce/settings';
+import { cartItemErrorCodes } from '@woocommerce/blocks/checkout/checkout-order-error/constants';
+import { __, _n } from '@wordpress/i18n';
 import clsx from 'clsx';
 import { useRef, useEffect, RawHTML } from '@wordpress/element';
 import { sanitizeHTML } from '@woocommerce/sanitize';
@@ -32,7 +36,7 @@ import StoreNotice from '../store-notice';
 const StoreNoticeList = ( {
 	notices,
 }: {
-	notices: ( Pick< NoticeType, 'id' | 'content' > &
+	notices: ( Pick< NoticeType, 'id' | 'content' | 'status' > &
 		Partial< Pick< NoticeType, 'context' > > )[];
 } ): JSX.Element => (
 	// The role is not redundant here, see above.
@@ -41,6 +45,14 @@ const StoreNoticeList = ( {
 		{ notices.map( ( notice ) => (
 			<li key={ notice.id + '-' + notice.context } data-id={ notice.id }>
 				<RawHTML>{ notice.content }</RawHTML>
+				{ notice.status === 'error' &&
+					CART_URL &&
+					getSetting< boolean >( 'isCheckoutBlock', false ) &&
+					cartItemErrorCodes.includes( notice.id ) && (
+						<a href={ CART_URL }>
+							{ __( 'Edit your cart', 'woocommerce' ) }
+						</a>
+					) }
 			</li>
 		) ) }
 	</ul>

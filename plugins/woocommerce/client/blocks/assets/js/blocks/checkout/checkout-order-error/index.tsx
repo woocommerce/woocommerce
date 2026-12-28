@@ -14,13 +14,7 @@ import { reloadPage } from '@woocommerce/blocks/checkout/utils';
  * Internal dependencies
  */
 import './style.scss';
-import {
-	PRODUCT_OUT_OF_STOCK,
-	PRODUCT_NOT_PURCHASABLE,
-	PRODUCT_NOT_ENOUGH_STOCK,
-	PRODUCT_SOLD_INDIVIDUALLY,
-	GENERIC_CART_ITEM_ERROR,
-} from './constants';
+import { cartItemErrorCodes } from './constants';
 
 // Type definitions
 interface ErrorData {
@@ -30,14 +24,6 @@ interface ErrorData {
 interface ErrorComponentProps {
 	errorData: ErrorData;
 }
-
-const cartItemErrorCodes = [
-	PRODUCT_OUT_OF_STOCK,
-	PRODUCT_NOT_PURCHASABLE,
-	PRODUCT_NOT_ENOUGH_STOCK,
-	PRODUCT_SOLD_INDIVIDUALLY,
-	GENERIC_CART_ITEM_ERROR,
-];
 
 const preloadedCheckoutData = getSetting<
 	CheckoutResponse | Record< string, unknown >
