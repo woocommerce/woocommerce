@@ -84,7 +84,6 @@ class UcpSwitch {
 		if ( $is_enabled ) {
 			$this->ucp_discovery->maybe_sync_file();
 		}
-		\WC_Tracks::record_event( 'agentic_commerce_ucp_toggled', array( 'enabled' => $is_enabled ? 'yes' : 'no' ) );
 	}
 
 	/**
@@ -101,6 +100,10 @@ class UcpSwitch {
 			// Checked again: handle_feature_change() has written the file, and the address is only known to load once it is.
 			if ( $enable ) {
 				$failing = $this->store_conditions->failing_required();
+			}
+			// Only this switch sends the event; every other change has woocommerce_feature_enabled_changed.
+			if ( UcpUtils::is_enabled() === $enable ) {
+				\WC_Tracks::record_event( 'agentic_commerce_ucp_toggled', array( 'enabled' => $enable ? 'yes' : 'no' ) );
 			}
 		}
 
