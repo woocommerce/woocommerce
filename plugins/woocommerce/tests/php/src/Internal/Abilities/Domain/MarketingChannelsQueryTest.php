@@ -110,7 +110,7 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return only the included channels, leave out unknown slugs, and treat an empty list as no filter.
+	 * @testdox Should return only the included channels, leave out unknown slugs, and refuse an empty list.
 	 */
 	public function test_filters_by_include(): void {
 		$this->registry->register( $this->create_channel( 'google' ) );
