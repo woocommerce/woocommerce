@@ -1915,18 +1915,25 @@ class WC_AJAX {
 	 * @param WC_Order          $before  Order before deletion hooks ran.
 	 */
 	private static function remove_line_tax_rate( WC_Order $order, WC_Order_Item_Tax $removed, WC_Order $before ): void {
-		$rate_id = (int) $removed->get_rate_id();
-		// Deletion hooks can already have synchronized either aggregate.
-		if ( $before->get_cart_tax( 'edit' ) === $order->get_cart_tax( 'edit' ) && (float) $order->get_cart_tax( 'edit' ) >= (float) $removed->get_tax_total( 'edit' ) ) {
+		$rate_id      = (int) $removed->get_rate_id();
+		$cart_tax     = (float) $removed->get_tax_total( 'edit' );
+		$shipping_tax = (float) $removed->get_shipping_tax_total( 'edit' );
+		$rate_remains = false;
+		foreach ( $order->get_taxes() as $tax ) {
+			$cart_tax     += (float) $tax->get_tax_total( 'edit' );
+			$shipping_tax += (float) $tax->get_shipping_tax_total( 'edit' );
+			$rate_remains  = $rate_remains || (int) $tax->get_rate_id() === $rate_id;
+		}
+
+		// Preserve partial imports and aggregates already synchronized by deletion hooks.
+		if ( $before->get_cart_tax( 'edit' ) === $order->get_cart_tax( 'edit' ) && (float) $order->get_cart_tax( 'edit' ) >= wc_round_tax_total( $cart_tax ) ) {
 			$order->set_cart_tax( wc_format_decimal( (float) $order->get_cart_tax( 'edit' ) - (float) $removed->get_tax_total( 'edit' ) ) );
 		}
-		if ( $before->get_shipping_tax( 'edit' ) === $order->get_shipping_tax( 'edit' ) && (float) $order->get_shipping_tax( 'edit' ) >= (float) $removed->get_shipping_tax_total( 'edit' ) ) {
+		if ( $before->get_shipping_tax( 'edit' ) === $order->get_shipping_tax( 'edit' ) && (float) $order->get_shipping_tax( 'edit' ) >= wc_round_tax_total( $shipping_tax ) ) {
 			$order->set_shipping_tax( wc_format_decimal( (float) $order->get_shipping_tax( 'edit' ) - (float) $removed->get_shipping_tax_total( 'edit' ) ) );
 		}
-		foreach ( $order->get_taxes() as $tax ) {
-			if ( (int) $tax->get_rate_id() === $rate_id ) {
-				return;
-			}
+		if ( $rate_remains ) {
+			return;
 		}
 		foreach ( $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $item ) {
 			if ( ! $item instanceof WC_Order_Item_Product && ! $item instanceof WC_Order_Item_Fee && ! $item instanceof WC_Order_Item_Shipping ) {

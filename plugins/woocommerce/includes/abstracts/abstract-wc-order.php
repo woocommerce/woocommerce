@@ -2959,13 +2959,20 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		// A missing row can still have historical line tax already included in the order total.
 		foreach ( $original['line_taxes'] ?? array() as $taxes ) {
-			foreach ( array_intersect_key( $taxes, $added ) as $id => $amount ) {
-				$added[ $id ] += (float) $this->round_line_tax( $amount, false );
+			foreach ( $taxes as $id => $amount ) {
+				$id = absint( $id );
+				if ( isset( $added[ $id ] ) ) {
+					$added[ $id ] += (float) $this->round_line_tax( $amount, false );
+				}
 			}
 		}
 		$shipping_taxes = array();
 		foreach ( $this->get_shipping_methods() as $shipping ) {
-			foreach ( array_intersect_key( $shipping->get_taxes( 'edit' )['total'], $added ) as $id => $amount ) {
+			foreach ( $shipping->get_taxes( 'edit' )['total'] as $id => $amount ) {
+				$id = absint( $id );
+				if ( ! isset( $added[ $id ] ) ) {
+					continue;
+				}
 				$amount                = 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ? (float) $amount : wc_round_tax_total( (float) $amount );
 				$shipping_taxes[ $id ] = ( $shipping_taxes[ $id ] ?? 0 ) + $amount;
 			}

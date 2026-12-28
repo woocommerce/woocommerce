@@ -807,12 +807,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith [false]
 	 *           [true]
-	 *           [false, true]
+	 *           [false, 0]
+	 *           [false, 5]
 	 *
 	 * @param bool $adjusted Whether an extension already adjusted the cart tax.
-	 * @param bool $missing  Whether the aggregate never included the row.
+	 * @param int  $cart_tax Imported aggregate, which may exclude the deleted row.
 	 */
-	public function test_completed_order_remove_one_imported_tax( bool $adjusted, bool $missing = false ): void {
+	public function test_completed_order_remove_one_imported_tax( bool $adjusted, int $cart_tax = 7 ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		add_filter( 'wc_order_is_editable', '__return_true' );
@@ -821,8 +822,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$tax = new WC_Order_Item_Tax();
 		$tax->set_tax_total( '2' );
 		$order->add_item( $tax );
-		$order->set_cart_tax( $missing ? '0' : '7' );
+		$order->set_cart_tax( $cart_tax );
 		$order->set_shipping_tax( '3' );
+		if ( 5 === $cart_tax ) {
+			$remaining = new WC_Order_Item_Tax();
+			$remaining->set_rate_id( 1 );
+			$remaining->set_tax_total( '5' );
+			$remaining->set_shipping_tax_total( '3' );
+			$order->add_item( $remaining );
+			$tax->set_shipping_tax_total( '1' );
+		}
 		$order->save();
 		$_POST['security'] = wp_create_nonce( 'order-item' );
 		$_POST['order_id'] = $order->get_id();
@@ -839,8 +848,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		}
 		$this->do_ajax( 'woocommerce_remove_order_tax' );
 		$updated = new WC_Order( $order->get_id() );
-		$this->assertEmpty( $updated->get_taxes() );
-		$this->assertEquals( $missing ? 0 : 5, $updated->get_cart_tax() );
+		$this->assertCount( 5 === $cart_tax ? 1 : 0, $updated->get_taxes() );
+		$this->assertEquals( $cart_tax ? 5 : 0, $updated->get_cart_tax() );
 		$this->assertEquals( 3, $updated->get_shipping_tax() );
 	}
 
@@ -1035,6 +1044,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [true, "missing_row"]
 	 *           [true, "shipping"]
 	 *           [true, "external"]
+	 *           [true, "external_import"]
 	 *
 	 * @param bool   $reuse_rate Whether the added product uses the original rate.
 	 * @param string $history    How the original tax was recorded or removed.
@@ -1047,7 +1057,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$item_id = $order->add_product( $product, 5 );
 		$rate    = WC_Tax::_insert_tax_rate( array( 'tax_rate' => '10.0000' ) );
-		$item    = new WC_Order_Item_Product( $item_id );
+		if ( 'external_import' === $history ) {
+			$rate = 'EXT-STATE';
+		}
+		$item = new WC_Order_Item_Product( $item_id );
 		$item->set_taxes(
 			array(
 				'total'    => array( $rate => '5' ),
@@ -1068,7 +1081,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$_POST['security'] = wp_create_nonce( 'order-item' );
 		$_POST['order_id'] = $order->get_id();
 		$_POST['rate_id']  = reset( $taxes )->get_id();
-		if ( 'missing_row' === $history || 'shipping' === $history ) {
+		if ( in_array( $history, array( 'missing_row', 'shipping', 'external_import' ), true ) ) {
 			wc_delete_order_item( reset( $taxes )->get_id() );
 		} elseif ( 'row_only' === $history ) {
 			$item->set_taxes( array() );
@@ -1104,7 +1117,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			);
 		}
 		// A missing row cannot distinguish an import from a column removed before completion.
-		$line_tax  = in_array( $history, array( 'pending', 'missing_row', 'shipping' ), true ) ? 5 : 0;
+		$line_tax  = in_array( $history, array( 'pending', 'missing_row', 'shipping', 'external_import' ), true ) ? 5 : 0;
 		$initial   = in_array( $history, array( 'removed', 'external' ), true ) ? 50 : 55;
 		$additions = array(
 			array(
