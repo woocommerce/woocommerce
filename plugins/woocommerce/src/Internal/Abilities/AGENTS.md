@@ -42,6 +42,10 @@ Keep:
 - Calls that normalize a valid value, such as `sanitize_title()` on a slug or `wc_format_decimal()` on a price.
 - A cast that a WooCommerce function needs, such as `(int)` for `add_order_note()`.
 
+## Put an opt-in on the definition
+
+When an ability may read, change or run only some items of a registry, let each item opt in where it is defined, with an `abilities` key that counts only when it is exactly `true`. Settings use `read` and `write`, and status tools use `run`. Do not keep a list of IDs in the ability: whoever adds or changes an item does not see it, and extensions cannot opt in their own. Write the rule for opting in next to the definitions.
+
 ## Omit unavailable output fields
 
 Core ability output types are never nullable. Omit an unavailable field instead of returning `null`. Declare date fields as `string` with the `date-time` format.
