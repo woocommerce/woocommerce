@@ -198,7 +198,7 @@ class FeatureAbilitiesTest extends \WC_Unit_Test_Case {
 	public function test_query_marks_updatable_features(): void {
 		$updatable = array_filter( $this->query->execute()['features'], static fn( $feature ) => $feature['updatable'] );
 
-		$this->assertEqualsCanonicalizing( array( 'blueprint', 'cost_of_goods_sold', 'order_attribution' ), array_column( $updatable, 'id' ) );
+		$this->assertEqualsCanonicalizing( array( 'blueprint', 'cost_of_goods_sold', 'order_attribution', 'ucp' ), array_column( $updatable, 'id' ) );
 	}
 
 	/**
