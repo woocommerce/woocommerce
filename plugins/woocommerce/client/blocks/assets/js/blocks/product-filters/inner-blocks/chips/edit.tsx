@@ -50,7 +50,15 @@ const Edit = ( props: EditProps ): JSX.Element => {
 		'globalStylesColors',
 		{}
 	);
+	// Global Styles → Blocks → Chips → Button, used when the block has no Button colors of its own.
+	const globalButton = getSetting< { background?: string; text?: string } >(
+		'globalStylesChipsButtonColors',
+		{}
+	);
 	const colorVars = getColorVars( attributes );
+	const selectedBackground =
+		colorVars[ '--wc-product-filter-chips-selected-background' ] ||
+		globalButton.background;
 	// The border color reaches the chips through a variable, so the selected chip can override it.
 	const borderProps = useBorderProps( withoutBorderColor( attributes ) );
 	const spacingProps = useSpacingProps( attributes );
@@ -60,9 +68,18 @@ const Edit = ( props: EditProps ): JSX.Element => {
 			'is-loading': isLoading,
 			'is-style-swatch': hasVisualSwatches,
 			...getColorClasses( attributes ),
+			'has-selected-chip-border-color': selectedBackground,
 		} ),
 		style: {
 			...colorVars,
+			'--wc-product-filter-chips-selected-text':
+				colorVars[ '--wc-product-filter-chips-selected-text' ] ||
+				globalButton.text ||
+				undefined,
+			'--wc-product-filter-chips-selected-background':
+				selectedBackground || undefined,
+			'--wc-product-filter-chips-selected-border':
+				selectedBackground || undefined,
 			'--wc-product-filter-chips-text':
 				colorVars[ '--wc-product-filter-chips-text' ] ||
 				globalColors.text ||

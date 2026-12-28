@@ -33,6 +33,7 @@ final class ProductFilterChips extends AbstractBlock {
 
 		if ( is_admin() ) {
 			$this->asset_data_registry->add( 'globalStylesColors', StyleAttributesUtils::get_global_styles( array( 'color' ) ) );
+			$this->asset_data_registry->add( 'globalStylesChipsButtonColors', StyleAttributesUtils::get_global_styles()['blocks']['woocommerce/product-filter-chips']['elements']['button']['color'] ?? array() );
 		}
 	}
 
@@ -62,6 +63,15 @@ final class ProductFilterChips extends AbstractBlock {
 			$saved_style   = $tags->get_attribute( 'style' );
 			$classes       = is_string( $saved_classes ) ? $saved_classes : '';
 			$style         = is_string( $saved_style ) ? $saved_style : '';
+		}
+
+		$global_button_style = self::get_global_button_style( $style );
+		if ( $global_button_style ) {
+			// The saved variables come after these, so the block's own Button colors win.
+			$style = $global_button_style . $style;
+			if ( str_contains( $global_button_style, '-selected-border:' ) ) {
+				$classes .= ' has-selected-chip-border-color';
+			}
 		}
 
 		// The border color reaches the chips through a variable in the saved markup, so the selected chip can override it.
@@ -267,6 +277,41 @@ final class ProductFilterChips extends AbstractBlock {
 		</div>
 		<?php
 		return ob_get_clean();
+	}
+
+	/**
+	 * Get the selected chip variables from Global Styles → Blocks → Chips → Button.
+	 *
+	 * The selected border follows the background only when the saved markup has no
+	 * selected background, because markup saved before block supports falls back to
+	 * the text color for the selected border.
+	 *
+	 * @param string $saved_style Style attribute from the saved block markup.
+	 * @return string CSS variable declarations, each ending with a semicolon.
+	 */
+	private static function get_global_button_style( string $saved_style ): string {
+		$styles = StyleAttributesUtils::get_global_styles();
+		$button = $styles['blocks']['woocommerce/product-filter-chips']['elements']['button']['color'] ?? null;
+		if ( ! is_array( $button ) ) {
+			return '';
+		}
+
+		$vars = array();
+		if ( is_string( $button['text'] ?? null ) && '' !== $button['text'] ) {
+			$vars['--wc-product-filter-chips-selected-text'] = $button['text'];
+		}
+		if ( is_string( $button['background'] ?? null ) && '' !== $button['background'] ) {
+			$vars['--wc-product-filter-chips-selected-background'] = $button['background'];
+			if ( ! str_contains( $saved_style, '--wc-product-filter-chips-selected-background' ) ) {
+				$vars['--wc-product-filter-chips-selected-border'] = $button['background'];
+			}
+		}
+
+		$css = '';
+		foreach ( $vars as $name => $value ) {
+			$css .= $name . ':' . $value . ';';
+		}
+		return $css;
 	}
 
 	/**

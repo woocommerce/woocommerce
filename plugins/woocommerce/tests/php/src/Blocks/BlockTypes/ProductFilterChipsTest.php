@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Blocks\BlockTypes;
 
+use Automattic\WooCommerce\Blocks\Utils\StyleAttributesUtils;
 use WC_Unit_Test_Case;
 
 /**
@@ -110,18 +111,76 @@ class ProductFilterChipsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Global Styles Chips Button colors style the selected chip, unless the saved markup sets its own.
+	 * @covers \Automattic\WooCommerce\Blocks\BlockTypes\ProductFilterChips::render
+	 */
+	public function test_global_styles_button_colors_style_the_selected_chip(): void {
+		$add_button_colors = function ( $theme_json ) {
+			return $theme_json->update_with(
+				array(
+					'version' => 3,
+					'styles'  => array(
+						'blocks' => array(
+							'woocommerce/product-filter-chips' => array(
+								'elements' => array(
+									'button' => array(
+										'color' => array(
+											'background' => '#720eec',
+											'text'       => '#ffffff',
+										),
+									),
+								),
+							),
+						),
+					),
+				)
+			);
+		};
+		add_filter( 'wp_theme_json_data_user', $add_button_colors );
+		wp_clean_theme_json_cache();
+		StyleAttributesUtils::reset_global_styles_cache();
+
+		$items = array(
+			array(
+				'id'       => 'item-red',
+				'label'    => 'Red',
+				'value'    => 'red',
+				'selected' => true,
+			),
+		);
+
+		$plain       = $this->get_style( $this->render_chips( array(), $items ), 'wp-block-woocommerce-product-filter-chips' );
+		$old_markup  = $this->render_chips( array(), $items, '<div class="wc-block-product-filter-chips has-selected-chip-background-color" style="--wc-product-filter-chips-selected-background:#e63946"></div>' );
+		$old_style   = $this->get_style( $old_markup, 'wp-block-woocommerce-product-filter-chips' );
+		$plain_class = $this->render_chips( array(), $items );
+
+		remove_filter( 'wp_theme_json_data_user', $add_button_colors );
+		wp_clean_theme_json_cache();
+		StyleAttributesUtils::reset_global_styles_cache();
+
+		$this->assertStringContainsString( '--wc-product-filter-chips-selected-background:#720eec', $plain );
+		$this->assertStringContainsString( '--wc-product-filter-chips-selected-text:#ffffff', $plain );
+		$this->assertStringContainsString( '--wc-product-filter-chips-selected-border:#720eec', $plain );
+		$this->assertStringContainsString( 'has-selected-chip-border-color', $plain_class, 'The swatch rule needs this class to hide the inner circle border.' );
+
+		$this->assertMatchesRegularExpression( '/selected-background:#720eec;.*selected-background:#e63946/', $old_style, 'The saved color must come last so it wins.' );
+		$this->assertStringNotContainsString( 'selected-border', $old_style, 'Old markup keeps the text color as its selected border.' );
+	}
+
+	/**
 	 * Render the Chips block with the given attributes.
 	 *
-	 * @param array $attributes Block attributes.
-	 * @param array $items      Selectable items.
+	 * @param array  $attributes   Block attributes.
+	 * @param array  $items       Selectable items.
+	 * @param string $saved_markup Saved block markup.
 	 * @return string Rendered markup.
 	 */
-	private function render_chips( array $attributes, array $items ): string {
+	private function render_chips( array $attributes, array $items, string $saved_markup = '' ): string {
 		$block = new \WP_Block(
 			array(
 				'blockName'    => 'woocommerce/product-filter-chips',
 				'attrs'        => array_merge( $attributes, array( 'className' => 'wc-block-product-filter-chips' ) ),
-				'innerContent' => array(),
+				'innerContent' => array( $saved_markup ),
 			),
 			array(
 				'woocommerce/selectableItems' => array(
