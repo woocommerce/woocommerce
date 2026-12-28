@@ -217,8 +217,8 @@ jobs:
           rm -rf trunk/*
           cp -a ../release/woocommerce/. trunk
 
-          svn status | grep '^?' | awk '{print substr($0,9)"@"}' | tr '\n' '\0' | xargs -0 -r svn add
-          svn status | grep '^!' | awk '{print substr($0,9)"@"}' | tr '\n' '\0' | xargs -0 -r svn delete
+          svn status | grep '^?' | awk '{print $2"@"}' | xargs -r svn add
+          svn status | grep '^!' | awk '{print $2"@"}' | xargs -r svn delete
 
           # On a re-run where trunk already matches the release there are no local changes and the commit is a no-op.
           if [ -z "$( svn status )" ]; then
