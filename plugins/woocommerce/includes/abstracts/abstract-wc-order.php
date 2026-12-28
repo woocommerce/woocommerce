@@ -2927,9 +2927,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				continue;
 			}
 			if ( isset( $remaining[ $item->get_id() ] ) ) {
-				// Formatting and rate order can change without redistributing any tax.
-				$before = array_map( 'floatval', $remaining[ $item->get_id() ] );
-				$after  = array_map( 'floatval', $item->get_taxes()['total'] );
+				// Formatting, empty rates and rate order can change without redistributing any tax.
+				$before = array_filter( array_map( 'floatval', $remaining[ $item->get_id() ] ) );
+				$after  = array_filter( array_map( 'floatval', $item->get_taxes()['total'] ) );
 				ksort( $before );
 				ksort( $after );
 				if ( $before !== $after ) {
@@ -3232,7 +3232,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$allocated   = NumberUtil::round( $cart_subtotal - $cart_total - $new_discount, $price_decimals );
 			$cart_total -= min( $extra_discount, max( 0, (float) $this->get_discount_total( 'edit' ) - $allocated ) );
 			if ( $fee_totals ) {
-				list( $fees_total ) = $this->cap_negative_fees( $cart_total, $shipping_total, $fee_totals );
+				list( $fees_total ) = $this->cap_negative_fees( $cart_total, $shipping_total, $fee_totals, true );
 			}
 		}
 		if ( $extra_discount_tax > 0 ) {
@@ -3271,9 +3271,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @param float   $cart_total     Items total before tax.
 	 * @param float   $shipping_total Shipping total before tax.
 	 * @param float[] $fee_totals     Fee totals to cap from, keyed by spl_object_id(). Defaults to their current totals.
+	 * @param bool    $cap_at_zero    Whether to stop further discounts once the imported discount and fees exhaust the balance.
 	 * @return array The fees total, and whether a fee total changed.
 	 */
-	private function cap_negative_fees( float $cart_total, float $shipping_total, array $fee_totals = array() ): array {
+	private function cap_negative_fees( float $cart_total, float $shipping_total, array $fee_totals = array(), bool $cap_at_zero = false ): array {
 		$price_decimals = wc_get_price_decimals();
 		$fees_total     = 0;
 		$changed        = false;
@@ -3285,8 +3286,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			if ( 0 > $fee_total ) {
 				$max_discount = NumberUtil::round( $cart_total + $fees_total + $shipping_total, $price_decimals ) * -1;
 
-				if ( $fee_total < $max_discount && 0 > $max_discount ) {
-					$fee_total = $max_discount;
+				if ( $fee_total < $max_discount && ( 0 > $max_discount || $cap_at_zero ) ) {
+					$fee_total = min( 0.0, $max_discount );
 				}
 			}
 

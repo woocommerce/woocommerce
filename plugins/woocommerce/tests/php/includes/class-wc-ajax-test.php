@@ -1250,8 +1250,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 	/**
 	 * @testdox Negative fees cannot exceed the merchandise remaining after an imported discount.
+	 *
+	 * @testWith [[-60]]
+	 *           [[-50, -5]]
+	 *
+	 * @param array $amounts Negative fees applied by an extension.
 	 */
-	public function test_added_product_with_negative_fee_and_imported_discount(): void {
+	public function test_added_product_with_negative_fee_and_imported_discount( array $amounts ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -1263,10 +1268,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->save();
 		add_action(
 			'woocommerce_ajax_order_items_added',
-			static function ( $items, $current ) {
-				$fee = new WC_Order_Item_Fee();
-				$fee->set_total( -60 );
-				$current->add_item( $fee );
+			static function ( $items, $current ) use ( $amounts ) {
+				foreach ( $amounts as $amount ) {
+					$fee = new WC_Order_Item_Fee();
+					$fee->set_total( $amount );
+					$current->add_item( $fee );
+				}
 				$current->save();
 			},
 			10,
@@ -1507,7 +1514,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				'woocommerce_ajax_order_items_added',
 				static function () use ( $item_id, $rate ) {
 					$line  = new WC_Order_Item_Product( $item_id );
-					$taxes = array( $rate => '5.00' );
+					$taxes = array(
+						$rate     => '5.00',
+						$rate + 1 => '0',
+					);
 					$line->set_taxes(
 						array(
 							'total'    => $taxes,
