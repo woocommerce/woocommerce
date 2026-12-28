@@ -2921,43 +2921,27 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Collect new line taxes for rates that were not redistributed across existing lines.
+	 * Group taxes on the current lines by rate, keeping the original lines separate.
 	 *
-	 * @param array $original Original lines and amounts already counted by callbacks.
+	 * @param array $original Original taxes keyed by line ID.
 	 * @param bool  $shipping Whether to collect shipping taxes.
 	 */
-	private function get_added_line_taxes( array $original, bool $shipping ): array {
-		$changed   = array();
-		$added     = $original['synced_taxes'] ?? array();
-		$remaining = $original['lines'] ?? array();
-		$items     = $shipping ? $this->get_shipping_methods() : $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) );
+	private function get_editor_line_taxes( array $original, bool $shipping ): array {
+		$existing = array();
+		$added    = array();
+		$items    = $shipping ? $this->get_shipping_methods() : $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) );
 		foreach ( $items as $item ) {
 			if ( ! $item instanceof WC_Order_Item_Product && ! $item instanceof WC_Order_Item_Fee && ! $item instanceof WC_Order_Item_Shipping ) {
 				continue;
 			}
 			$taxes = self::normalize_editor_line_taxes( $item->get_taxes() )['total'];
-			if ( isset( $remaining[ $item->get_id() ] ) ) {
-				$before = $remaining[ $item->get_id() ];
-				foreach ( $before + $taxes as $id => $amount ) {
-					if ( (float) ( $before[ $id ] ?? 0 ) !== (float) ( $taxes[ $id ] ?? 0 ) ) {
-						$changed[ absint( $id ) ] = true;
-					}
-				}
-				unset( $remaining[ $item->get_id() ] );
-				continue;
-			}
-			foreach ( $taxes as $id => $tax ) {
-				$id           = absint( $id );
-				$added[ $id ] = ( $added[ $id ] ?? 0 ) + (float) $this->round_line_tax( $tax, false );
+			if ( isset( $original[ $item->get_id() ] ) ) {
+				$existing[] = $taxes;
+			} else {
+				$added[] = $taxes;
 			}
 		}
-		foreach ( $remaining as $removed_taxes ) {
-			foreach ( array_filter( array_map( 'floatval', $removed_taxes ) ) as $id => $amount ) {
-				$changed[ absint( $id ) ] = true;
-			}
-		}
-
-		return array_filter( array_diff_key( $added, $changed ), static fn( $amount ) => abs( $amount ) > 1e-12 );
+		return array( self::sum_editor_line_taxes( $existing ), self::sum_editor_line_taxes( $added ) );
 	}
 
 	/**
@@ -2980,26 +2964,40 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * A callback can settle one rate without settling the whole batch. Keep its amount even
 	 * when it differs from the sum of the lines, then count only subsequent line changes.
 	 *
-	 * @param array $original Tax inputs before the callback.
-	 * @param bool  $shipping Whether to check shipping taxes.
+	 * @param array $original   Tax inputs before the callback.
+	 * @param bool  $shipping   Whether to check shipping taxes.
+	 * @param bool  $after_hook Whether to return changes after the totals hook.
 	 */
-	private function record_editor_tax_updates( array &$original, bool $shipping ): void {
-		$total = (float) ( $shipping ? $this->get_shipping_tax( 'edit' ) : $this->get_cart_tax( 'edit' ) );
-		if ( $original['total'] === $total ) {
-			return;
-		}
-
+	private function record_editor_tax_updates( array &$original, bool $shipping, bool $after_hook = false ): array {
+		$total   = (float) ( $shipping ? $this->get_shipping_tax( 'edit' ) : $this->get_cart_tax( 'edit' ) );
 		$current = self::sum_editor_tax_rows( $this->get_taxes(), $shipping );
 		$rates   = $original['rates'];
-		// When only the order total is authoritative, there is no per-rate breakdown to infer.
+		$changed = $total !== $original['total'];
 		$matched = wc_round_tax_total( $total - $original['total'] ) === wc_round_tax_total( array_sum( $current ) - array_sum( $rates ) );
-		foreach ( $this->get_added_line_taxes( $original, $shipping ) as $id => $amount ) {
-			if ( ! $matched || ( $current[ $id ] ?? 0.0 ) !== ( $rates[ $id ] ?? 0.0 ) ) {
-				$original['synced_taxes'][ $id ] = ( $original['synced_taxes'][ $id ] ?? 0 ) - $amount;
+		if ( ! $after_hook && ! $changed && ( ! $matched || $current === $rates ) ) {
+			return array();
+		}
+
+		$lines                    = $original['lines'] ?? array();
+		$before                   = self::sum_editor_line_taxes( $lines );
+		list( $existing, $added ) = $this->get_editor_line_taxes( $lines, $shipping );
+		$changes                  = array();
+		foreach ( $added + $existing + $before + ( $original['synced'] ?? array() ) as $id => $unused ) {
+			$line_total  = ( $existing[ $id ] ?? 0 ) + ( $added[ $id ] ?? 0 );
+			$row_changed = ( $current[ $id ] ?? 0.0 ) !== ( $rates[ $id ] ?? 0.0 );
+			if ( ( $matched && $row_changed ) || ( ! $matched && $changed ) ) {
+				$original['synced'][ $id ] = $line_total;
+			} elseif ( isset( $original['synced'][ $id ] ) ) {
+				$changes[ $id ] = $line_total - $original['synced'][ $id ];
+			} elseif ( abs( ( $existing[ $id ] ?? 0 ) - ( $before[ $id ] ?? 0 ) ) < 1e-12 ) {
+				$changes[ $id ] = $added[ $id ] ?? 0;
 			}
 		}
-		$original['total'] = $total;
-		$original['rates'] = $current;
+		if ( $matched || $changed ) {
+			$original['total'] = $total;
+			$original['rates'] = $current;
+		}
+		return array_filter( $changes, static fn( $amount ) => abs( $amount ) > 1e-12 );
 	}
 
 	/**
@@ -3337,6 +3335,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$distributed_tax = wc_round_tax_total( $distributed_tax );
 			}
 		}
+		if ( $adding_products && isset( $this->original_cost_inputs['shipping_total'] ) ) {
+			$shipping_before = (float) $this->get_shipping_total( 'edit' );
+			$lines_before    = $this->sum_shipping_lines( wc_get_price_decimals() );
+			if ( $shipping_before === $this->original_cost_inputs['shipping_total'] && 0.0 !== NumberUtil::round( $shipping_before - $lines_before, wc_get_price_decimals() ) ) {
+				$lines_before = $this->original_cost_inputs['shipping_lines'];
+			}
+		}
 		$tax_inputs = $adding_products && ! $and_taxes ? ( $this->original_cost_inputs['taxes'] ?? array() ) : array();
 		foreach ( array_keys( $tax_inputs ) as $type ) {
 			$this->record_editor_tax_updates( $tax_inputs[ $type ], 'shipping' === $type );
@@ -3345,8 +3350,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		foreach ( $tax_inputs as $type => $inputs ) {
 			$shipping = 'shipping' === $type;
-			$this->record_editor_tax_updates( $inputs, $shipping );
-			$added = $this->get_added_line_taxes( $inputs, $shipping );
+			$added    = $this->record_editor_tax_updates( $inputs, $shipping, true );
 			if ( $added ) {
 				$this->apply_editor_tax_changes( $added, $shipping, $inputs['rates'] );
 			}
@@ -3361,13 +3365,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$cart_total    = (float) $this->get_cart_total_for_order();
 
 		$shipping_total = $this->sum_shipping_lines( $price_decimals );
-		if ( $adding_products && isset( $this->original_cost_inputs['shipping_total'] ) ) {
-			// Keep charges imported only on the order, unless a callback supplied a new total.
+		if ( isset( $shipping_before, $lines_before ) ) {
+			// A callback can distribute a recorded charge onto lines without changing the total.
 			$recorded = (float) $this->get_shipping_total( 'edit' );
-			if ( $recorded !== $this->original_cost_inputs['shipping_total'] ) {
+			if ( $recorded !== $shipping_before || 0.0 === NumberUtil::round( $recorded - $shipping_total, $price_decimals ) ) {
 				$shipping_total = $recorded;
 			} else {
-				$shipping_total = $recorded + ( $shipping_total - $this->original_cost_inputs['shipping_lines'] );
+				$shipping_total = max( 0, $recorded + ( $shipping_total - $lines_before ) );
 			}
 		}
 		$this->set_shipping_total( wc_format_decimal( $shipping_total ) );
