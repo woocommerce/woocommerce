@@ -11,12 +11,12 @@ The importer is part of [order fulfillments](./README.md) and is only available 
 
 ## Open the importer
 
-There are two ways to open the import wizard:
+The importer has its own screen, at `/wp-admin/admin.php?page=wc-fulfillments-importer`. There are two ways to reach it:
 
-- On the orders list, select **Import fulfillments** next to **Add order**. The button is shown only to users who can add orders.
-- Go to **Tools > Import** and select **Run Importer** under **WooCommerce fulfillments (CSV)**. This opens the orders list with the wizard already open.
+- On the orders list, select **Import fulfillments** next to **Add order**. The link is shown only to users who can add orders.
+- Go to **Tools > Import** and select **Run Importer** under **WooCommerce fulfillments (CSV)**.
 
-The user needs the `manage_woocommerce` capability and access to the orders list. The REST endpoints check `manage_woocommerce` too.
+The import screen and the REST endpoints both check the `manage_woocommerce` capability. The Tools > Import entry also asks for access to the orders list, since that is where the screen sends the user when they are done.
 
 The wizard has four steps:
 

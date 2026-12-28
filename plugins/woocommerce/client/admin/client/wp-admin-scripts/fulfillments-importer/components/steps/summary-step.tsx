@@ -177,6 +177,9 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 		heading = __( 'Import finished with errors', 'woocommerce' );
 		footerButtons = (
 			<>
+				<Button variant="tertiary" onClick={ onClose }>
+					{ __( 'Done', 'woocommerce' ) }
+				</Button>
 				<Button
 					variant="secondary"
 					onClick={ () => dispatch( { type: 'RESET' } ) }

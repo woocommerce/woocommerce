@@ -30,11 +30,16 @@ export interface ImporterSummary {
  * so numeric fields must be coerced before use.
  */
 export interface ImporterSettings {
-	importRoute: string;
+	importRoute?: string;
 	chunkSize?: number | string;
 	maxRows?: number | string;
-	// '1' when the wizard should open as the page loads.
-	autoOpen?: string;
+	// Orders list the import screen returns to.
+	ordersUrl?: string;
+	// Where the merchant came from, for the Tracks event. Read by the server from
+	// the `fulfillments_import_source` query argument.
+	source?: string;
+	// Import screen the orders list links to. Only sent on the orders list.
+	importerUrl?: string;
 }
 
 export type CanonicalColumnKey =

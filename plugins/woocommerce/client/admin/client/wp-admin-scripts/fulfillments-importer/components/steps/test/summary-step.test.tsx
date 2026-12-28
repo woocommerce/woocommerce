@@ -278,21 +278,23 @@ describe( 'SummaryStep', () => {
 		expect( onClose ).toHaveBeenCalled();
 	} );
 
-	it( 'offers "Download failed rows" as the main action when some rows failed', () => {
+	it( 'offers "Download failed rows" as the main action when some rows failed, and still a way out', () => {
 		const state = buildFailedState();
 		state.summary = { ...state.summary!, created: 2 };
+		const onClose = jest.fn();
 
-		renderStep( state );
+		renderStep( state, [], onClose );
 
 		expect(
 			screen.getByRole( 'button', { name: /download failed rows/i } )
 		).toBeEnabled();
 		expect(
-			screen.queryByRole( 'button', { name: /^done$/i } )
-		).not.toBeInTheDocument();
-		expect(
 			screen.queryByRole( 'button', { name: /back to mapping/i } )
 		).not.toBeInTheDocument();
+
+		// The screen is a page, so every summary needs its own way back.
+		fireEvent.click( screen.getByRole( 'button', { name: /^done$/i } ) );
+		expect( onClose ).toHaveBeenCalled();
 	} );
 
 	it( 'disables the download when the row details are missing', () => {
