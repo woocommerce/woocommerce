@@ -1703,20 +1703,126 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox A failed read of an existing product cannot make the new product the entire order cost.
+	 * @testdox A temporary adjustment saved by the product addition hook survives the automatic cost update.
+	 *
+	 * @testWith ["saved", 53]
+	 *           ["unsaved", 50]
+	 *           ["additional", 60]
+	 *
+	 * @param string $scenario Changes made by the extension.
+	 * @param float  $expected Expected order cost.
+	 */
+	public function test_saved_cost_during_addition( string $scenario, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( $product, 4 );
+		$order->calculate_totals();
+		add_action(
+			'woocommerce_ajax_order_items_added',
+			static function ( $items, $current ) use ( $scenario, $product ) {
+				$adjust = static fn( $value ) => $value + 3;
+				add_filter( 'woocommerce_calculated_order_cogs_value', $adjust );
+				if ( 'unsaved' === $scenario ) {
+					$current->calculate_cogs_total_value();
+				} else {
+					$current->calculate_totals( false );
+				}
+				if ( 'additional' === $scenario ) {
+					$current->add_product( $product );
+				}
+				remove_filter( 'woocommerce_calculated_order_cogs_value', $adjust );
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox The editor reports a deleted new product or a refund that becomes unreadable during cost calculation.
 	 *
 	 * @testWith [false]
 	 *           [true]
 	 *
-	 * @param bool $late Whether the read starts failing after the new product is saved.
+	 * @param bool $refund Whether a refund becomes unreadable instead of the added product.
 	 */
-	public function test_editor_unreadable_line_during_addition( bool $late ): void {
+	public function test_incomplete_cost_during_addition( bool $refund ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$other   = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		if ( $refund ) {
+			$lines = $this->refund_units( $order, $item_id )->get_items();
+			$id    = reset( $lines )->get_id();
+			$fail  = static function ( $cost, $line ) use ( $id ) {
+				if ( $line->get_id() === $id ) {
+					throw new Exception( 'Unreadable refund.' );
+				}
+				return $cost;
+			};
+			add_filter(
+				'woocommerce_calculated_order_item_cogs_value',
+				static function ( $cost ) use ( $fail ) {
+					add_filter( 'woocommerce_load_order_item_cogs_value', $fail, 10, 2 );
+					return $cost;
+				}
+			);
+		} else {
+			add_action( 'woocommerce_ajax_order_items_added', static fn() => $other->delete( true ) );
+		}
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		$_POST['data']     = array(
+			array(
+				'id'  => $other->get_id(),
+				'qty' => 1,
+			),
+		);
+
+		$response = $this->do_ajax( 'woocommerce_add_order_item' );
+		$updated  = new WC_Order( $order->get_id() );
+		$this->assertSame( $refund ? 32.0 : 40.0, $updated->get_cogs_total_value() );
+		$this->assertFalse( $response['success'] ?? null );
+		$this->assertTrue( $response['data']['reload_items'] ?? false );
+	}
+
+	/**
+	 * @testdox A failed read of an existing product cannot make the new product the entire order cost.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *           [true, true]
+	 *
+	 * @param bool $late   Whether the read starts failing after the new product is saved.
+	 * @param bool $coupon Whether tax-inclusive coupon processing would recalculate taxes.
+	 */
+	public function test_editor_unreadable_line_during_addition( bool $late, bool $coupon = false ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		if ( $coupon ) {
+			update_option( 'woocommerce_calc_taxes', 'yes' );
+			update_option( 'woocommerce_prices_include_tax', 'yes' );
+			WC_Tax::_insert_tax_rate( array( 'tax_rate' => '10.0000' ) );
+		}
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$item_id = $order->add_product( $product, 5 );
 		$order->calculate_totals();
+		if ( $coupon ) {
+			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
+			$order->apply_coupon( 'discount' );
+			$this->assertGreaterThan( 0, $order->get_cart_tax() );
+		}
 		$product->set_cogs_value( 10 );
 		$product->save();
 		$fail = static function ( $cost, $line ) use ( $item_id ) {
@@ -1742,6 +1848,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$response = $this->do_ajax( 'woocommerce_add_order_item' );
 		remove_filter( 'woocommerce_load_order_item_cogs_value', $fail );
 		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( $order->get_cart_tax(), $updated->get_cart_tax() );
 		$this->assertSame( 40.0, $updated->get_cogs_total_value() );
 		$this->assertFalse( $response['success'] ?? null );
 		$this->assertCount( $late ? 2 : 1, $updated->get_items() );

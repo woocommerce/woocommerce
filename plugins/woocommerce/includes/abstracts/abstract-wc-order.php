@@ -57,6 +57,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	private $item_read_failed = false;
 
 	/**
+	 * Last explicit calculation on the order receiving added products, while the editor is tracking it.
+	 *
+	 * @var array|null
+	 */
+	private $added_item_calculation = null;
+
+	/**
 	 * Product details before the current admin edit, or null for a full cost recalculation.
 	 *
 	 * @var array|null
@@ -277,8 +284,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function __clone() {
 		parent::__clone();
-		$this->original_cost_inputs  = null;
-		$this->preserved_cost_inputs = null;
+		$this->original_cost_inputs   = null;
+		$this->preserved_cost_inputs  = null;
+		$this->added_item_calculation = null;
 
 		foreach ( $this->items as $group => $items ) {
 			foreach ( $items as $key => $item ) {
@@ -2988,6 +2996,28 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Watch for an explicit calculation by an extension while products are added in the editor.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 */
+	public function start_tracking_added_item_costs(): void {
+		$this->added_item_calculation = array();
+	}
+
+	/**
+	 * Take the last explicit calculation for comparison with the persisted order.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 */
+	public function finish_tracking_added_item_costs(): ?array {
+		$calculation                  = $this->added_item_calculation;
+		$this->added_item_calculation = null;
+		return $calculation;
+	}
+
+	/**
 	 * Rebuild the order cost after adding products or deleting a refund. Only new lines need a current cost.
 	 *
 	 * @since 11.6.0
@@ -3761,6 +3791,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		// An explicit calculation may depend on the final order total, even at line level.
 		if ( null !== $this->original_cost_inputs && ! $preserve && empty( $this->original_cost_inputs['failed'] ) ) {
 			$this->original_cost_inputs['reprice'] = true;
+		}
+
+		if ( null !== $this->added_item_calculation && ! $preserve ) {
+			$this->added_item_calculation = array(
+				'total' => (float) $cogs_value,
+				'items' => OrderItemCostInputs::capture_items( $this ),
+			);
 		}
 
 		return $cogs_value;

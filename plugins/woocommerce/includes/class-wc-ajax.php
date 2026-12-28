@@ -1334,6 +1334,7 @@ class WC_AJAX {
 				if ( null === $original_costs ) {
 					throw new Exception( __( 'Could not load all order items. Check the order before adding products.', 'woocommerce' ) );
 				}
+				$order->start_tracking_added_item_costs();
 			}
 
 			foreach ( $items_to_add as $item ) {
@@ -1391,11 +1392,17 @@ class WC_AJAX {
 
 			$data = get_post_meta( $order_id );
 
-			$order = wc_get_order( $order_id );
-
-			$adding_items = false;
 			$reload_items = $reload_items || ( $added_items && null !== $original_costs );
-			if ( $added_items && $order instanceof WC_Order ) {
+			$saved_order  = wc_get_order( $order_id );
+			if ( ! $saved_order instanceof WC_Order ) {
+				throw new Exception( __( 'Reload the order and check costs and totals before adding products.', 'woocommerce' ) );
+			}
+			if ( null !== $original_costs ) {
+				$original_costs['explicit'] = $order->finish_tracking_added_item_costs();
+			}
+			$order        = $saved_order;
+			$adding_items = false;
+			if ( $added_items ) {
 				self::update_added_item_costs_and_coupons( $order, $order->has_status( OrderStatus::COMPLETED ) ? $original_costs : null, $tax_location );
 			}
 
@@ -1423,6 +1430,9 @@ class WC_AJAX {
 			if ( isset( $original_costs ) && $adding_items ) {
 				// A save callback can interrupt creation between the database insert and cache invalidation.
 				wp_cache_delete( 'order-items-' . $order_id, 'orders' );
+				if ( isset( $order ) && $order instanceof WC_Order ) {
+					$original_costs['explicit'] = $order->finish_tracking_added_item_costs();
+				}
 				$order = wc_get_order( $order_id );
 				if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && OrderItemCostInputs::capture_items( $order, null, ! empty( $original_costs['use_getter'] ) ) !== $original_costs['items'] ) {
 					$reload_items = true;
@@ -1451,6 +1461,23 @@ class WC_AJAX {
 		$has_coupons = (bool) $order->get_items( OrderItemType::COUPON );
 		if ( null === $original_costs && ! $has_coupons ) {
 			return;
+		}
+
+		// A product hook can save an adjustment that only applies during its own calculation.
+		$explicit = $original_costs['explicit'] ?? null;
+		if ( ! $has_coupons && isset( $explicit['items'] )
+			&& (float) ( $order->get_base_data()['cogs_total_value'] ?? 0 ) === $explicit['total']
+			&& OrderItemCostInputs::capture_items( $order ) === $explicit['items'] ) {
+			return;
+		}
+
+		if ( null !== $original_costs && $has_coupons ) {
+			// Tax and discount calculations save their results before the cost calculation runs.
+			$order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX ) );
+			if ( $order->has_item_read_error() ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Sent as JSON for a plain text alert.
+				throw new Exception( __( 'Products were added. Reload the order and check totals, discounts and costs before adding more products.', 'woocommerce' ) );
+			}
 		}
 
 		// recalculate_coupons() uses the saved address for discounts and taxes, so give it the address typed in the editor without saving it.

@@ -360,9 +360,8 @@ final class OrderItemCostInputs {
 	public static function capture( WC_Order_Item $item, array $meta_keys ): array {
 		$inputs = array();
 		if ( $item instanceof WC_Order_Item_Product ) {
-			$inputs['product_id']   = $item->get_product_id( 'edit' );
-			$inputs['variation_id'] = $item->get_variation_id( 'edit' );
-			$inputs['quantity']     = $item->get_quantity( 'edit' );
+			$inputs             = self::product_ids( $item );
+			$inputs['quantity'] = $item->get_quantity( 'edit' );
 		} elseif ( ( $item instanceof WC_Order_Item_Shipping || $item instanceof WC_Order_Item_Fee ) && $item->has_cogs() ) {
 			$inputs['total'] = (float) $item->get_total( 'edit' );
 			if ( $item instanceof WC_Order_Item_Shipping ) {

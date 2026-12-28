@@ -2719,6 +2719,7 @@ class WC_Order extends WC_Abstract_Order {
 	 * Calculate the Cost of Goods Sold value for this order
 	 * as the base cost minus the cost of the refunded items.
 	 *
+	 * @throws Exception If an editor calculation cannot load all refund items.
 	 * @return float The calculated value.
 	 */
 	protected function calculate_cogs_total_value_core(): float {
@@ -2748,7 +2749,11 @@ class WC_Order extends WC_Abstract_Order {
 		}
 		$inferred = isset( $history['total'] ) && $history['total'] === (float) $this->get_prop( 'cogs_total_value', 'edit' ) ? OrderItemCostInputs::custom_refund_costs( $history ) : array();
 		foreach ( $refunds as $refund ) {
-			foreach ( $refund->get_items() as $refund_item ) {
+			$refund_items = $refund->get_items();
+			if ( $before && $refund->has_item_read_error() ) {
+				throw new Exception( 'Could not read all refund items while calculating order costs.' );
+			}
+			foreach ( $refund_items as $refund_item ) {
 				if ( ! $refund_item->has_cogs() ) {
 					continue;
 				}
