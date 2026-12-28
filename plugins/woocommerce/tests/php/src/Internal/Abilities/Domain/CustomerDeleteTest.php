@@ -262,6 +262,19 @@ class CustomerDeleteTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should report a failure when an extension blocks the delete.
+	 */
+	public function test_reports_blocked_delete(): void {
+		add_filter( 'woocommerce_pre_delete_customer', '__return_false' );
+		list( $id, $user_id ) = $this->registered_customer();
+
+		$result = $this->execute( array( 'id' => $id ) );
+
+		$this->assertSame( 'woocommerce_customer_delete_failed', $result->get_error_code() );
+		$this->assertInstanceOf( \WP_User::class, get_userdata( $user_id ) );
+	}
+
+	/**
 	 * @testdox Should let a validator refuse the delete, with the customer marked as deleting.
 	 */
 	public function test_validator_refuses_delete(): void {
