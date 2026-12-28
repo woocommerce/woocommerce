@@ -323,6 +323,11 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 * rebuild through the forced token handler, whatever ran earlier in the request.
 	 */
 	private function discard_preloaded_cart_session(): void {
+		// The dropped cart stays hooked, and would write its own contents over the session that replaces it.
+		if ( WC()->cart instanceof \WC_Cart ) {
+			\WC_Cart_Session::set_updates_enabled_for_cart( WC()->cart, false );
+		}
+
 		WC()->session  = null; // @phpstan-ignore assign.propertyType (Defaults to null; reset so load_cart() rebuilds it.)
 		WC()->customer = null; // @phpstan-ignore assign.propertyType (Same.)
 		WC()->cart     = null; // @phpstan-ignore assign.propertyType (Same.)
