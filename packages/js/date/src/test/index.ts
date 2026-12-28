@@ -1610,6 +1610,20 @@ describe( 'getCurrentDates', () => {
 		}
 	);
 
+	it( 'should use the last value when the saved date range repeats a parameter', () => {
+		const expected = getCurrentDates( {
+			period: 'last_week',
+			compare: 'previous_period',
+		} );
+
+		expect(
+			getCurrentDates(
+				{},
+				'period=today&compare=previous_period&period=last_week'
+			)
+		).toEqual( expected );
+	} );
+
 	it( 'should correctly apply default values', () => {
 		const query = {};
 		const today = moment().format( isoDateFormat );
