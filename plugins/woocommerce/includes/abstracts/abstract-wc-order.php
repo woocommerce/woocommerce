@@ -3180,9 +3180,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @param float $all      Current discounts on all lines.
 	 */
 	private static function remaining_imported_discount( float $extra, float $before, float $recorded, float $existing, float $all ): float {
-		// When old lines absorb part of the discount, the new lines can carry the rest.
+		// A changed order discount can be distributed entirely onto new lines.
 		$original  = $before + $extra;
-		$allocated = $existing > $before || 0 > NumberUtil::round( $recorded - $original, wc_get_price_decimals() ) ? $all : $existing;
+		$allocated = $existing > $before || 0.0 !== NumberUtil::round( $recorded - $original, wc_get_price_decimals() ) ? $all : $existing;
 		return min( $extra, max( 0, min( $original, $recorded ) - $allocated ) );
 	}
 
@@ -3258,7 +3258,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$fee_totals[ spl_object_id( $fee ) ] = (float) $fee->get_total();
 		}
 
-		list( $fees_total ) = $this->cap_negative_fees( $cart_total, $shipping_total );
+		list( $fees_total ) = $this->cap_negative_fees( $cart_total, $shipping_total, array(), $adding_products );
 
 		// Calculate taxes for items, shipping, discounts. Note; this also triggers save().
 		if ( $and_taxes ) {
