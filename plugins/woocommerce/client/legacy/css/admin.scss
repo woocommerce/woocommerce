@@ -952,12 +952,23 @@ table.wc_status_table--tools {
 	transform: translateY(-50%);
 }
 
+// @todo Move to WC core.
+.inline-edit-col-left {
+	clear: left;
+}
+@media screen and (max-width: 782px) {
+	.inline-edit-row fieldset label span.title {
+		width: fit-content;
+	}
+}
+
 #woocommerce-fields.inline-edit-col {
 	clear: left;
 
-	label.featured,
-	label.manage_stock {
-		margin-left: 10px;
+	@media screen and (min-width: 782px) {
+		label.featured {
+			margin-left: 10px;
+		}
 	}
 
 	label.stock_status_field {
@@ -969,16 +980,24 @@ table.wc_status_table--tools {
 		display: block;
 		margin: 0.2em 0;
 
-		span.title {
-			display: block;
-			float: left;
-			width: 5em;
+		@media screen and (min-width: 782px) {
+			span.title {
+				display: block;
+				float: left;
+				width: 6em;
+			}
 		}
 
 		span.input-text-wrap {
-			display: block;
-			margin-left: 5em;
+			display: flex;
+			margin-left: 0;
 		}
+	}
+
+	.shipping_class_field span.title {
+		margin-right: 1em;
+		white-space: nowrap;
+		width: auto;
 	}
 
 	.text {
@@ -986,16 +1005,6 @@ table.wc_status_table--tools {
 		width: 99%;
 		float: left;
 		margin: 1px 1% 1px 1px;
-	}
-
-	.length,
-	.width,
-	.height {
-		width: 32.33%;
-	}
-
-	.height {
-		margin-right: 0;
 	}
 }
 
@@ -1019,14 +1028,22 @@ table.wc_status_table--tools {
 		}
 	}
 
+
+	@media screen and (min-width: 782px) {
+		.change-input {
+			padding-left: 6em;
+		}
+	}
+
 	.regular_price,
 	.sale_price,
 	.weight,
 	.stock,
 	.length {
 		box-sizing: border-box;
+		max-width: 12em;
 		width: 100%;
-		margin-left: 4.4em;
+		margin-left: 0;
 	}
 
 	.length,
