@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix Store API requests for variations returning no results when filtering by more than one attribute.
