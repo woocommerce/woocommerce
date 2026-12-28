@@ -3263,8 +3263,13 @@ class WC_AJAX {
 
 				$order_id = $refund->get_parent_id();
 				$before   = null;
-				if ( $order_id && ! isset( $affected_orders[ $order_id ] ) && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
-					$order = wc_get_order( $order_id );
+				if ( ! isset( $affected_orders[ $order_id ] ) && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
+					// A failed parent lookup during refund hydration can also leave the parent ID unset.
+					$order = $order_id ? wc_get_order( $order_id ) : false;
+					if ( ! $order ) {
+						$callback_failed = true;
+						break;
+					}
 					if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs()
 						&& ( $refund->get_items() || OrderItemCostInputs::has_order_adjustment( $order ) ) ) {
 						$before = OrderItemCostInputs::capture_order( $order );

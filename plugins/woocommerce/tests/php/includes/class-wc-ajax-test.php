@@ -76,6 +76,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["delete_post_error", 40]
 	 *           ["delete_replacement", 52]
 	 *           ["delete_refund", 40]
+	 *           ["delete_explicit", 60]
 	 *           ["delete_on_update", 40]
 	 *           ["delete_amount_only", 40]
 	 *           ["delete_amount_on_update", 40]
@@ -359,6 +360,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 						throw new Exception( 'Refund callback failed.' );
 					}
 				);
+			} elseif ( 'delete_explicit' === $action ) {
+				$recalculate = static function ( $parent_order ) use ( &$recalculate ) {
+					remove_action( 'woocommerce_before_order_object_save', $recalculate );
+					$parent_order->calculate_totals( false );
+				};
+				add_action( 'woocommerce_before_order_object_save', $recalculate );
 			} elseif ( 'delete_replacement' === $action ) {
 				$this->assertEquals( 10, $order->get_total_refunded() );
 				add_filter(
@@ -402,7 +409,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order = new WC_Order( $order->get_id() );
 		$this->assertSame( $expected, $order->get_cogs_total_value() );
 		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_totals_status', 'add_coupon_status', 'add_nested', 'add_nested_item', 'add_explicit', 'add_explicit_refund' ), true );
-		$this->assertSame( $repriced ? 50.0 : 40.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( 'delete_explicit' === $action ? 60.0 : ( $repriced ? 50.0 : 40.0 ), ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
 		if ( 'add' === $action ) {
 			$_POST['items'] = http_build_query( array( 'order_item_id' => array_keys( $order->get_items() ) ) );
 			$this->do_ajax( 'woocommerce_save_order_items' );
@@ -2345,6 +2352,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_order_item", "save"]
 	 *           ["delete_refund", "save"]
 	 *           ["delete_refund", "reload"]
+	 *           ["delete_refund", "load"]
+	 *           ["delete_refund", "parent"]
 	 *           ["add_order_item", "throw"]
 	 *           ["add_order_item", "explicit"]
 	 *           ["add_order_item", "null"]
@@ -2443,26 +2452,47 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 			throw new Exception( 'Cannot save cost.' );
 		};
-		if ( 'reload' === $error ) {
-			$hook    = 'woocommerce_order_class';
-			$failure = static function ( $order_class, $type, $id ) use ( $order ) {
+		if ( in_array( $error, array( 'load', 'parent', 'reload' ), true ) ) {
+			$hook           = 'woocommerce_order_class';
+			$failure        = static function ( $order_class, $type, $id ) use ( $order ) {
 				return $order->get_id() === (int) $id ? 'MissingOrderClass' : $order_class;
 			};
-			add_action(
-				'woocommerce_refund_deleted',
-				static function () use ( $hook, $failure, $order ) {
-					wc_get_container()->get( \Automattic\WooCommerce\Caches\OrderCache::class )->remove( $order->get_id() );
-					add_filter( $hook, $failure, 100, 3 );
-				}
-			);
+			$disable_parent = static function () use ( $hook, $failure, $order ) {
+				wc_get_container()->get( \Automattic\WooCommerce\Caches\OrderCache::class )->remove( $order->get_id() );
+				add_filter( $hook, $failure, 100, 3 );
+			};
+			if ( 'load' === $error ) {
+				add_action( 'wp_ajax_woocommerce_delete_refund', $disable_parent, 1 );
+			} elseif ( 'parent' === $error ) {
+				add_action(
+					'wp_ajax_woocommerce_delete_refund',
+					static function () use ( $disable_parent ) {
+						add_filter(
+							'woocommerce_order_refund_get_parent_id',
+							static function ( $id ) use ( $disable_parent ) {
+								$disable_parent();
+								return $id;
+							}
+						);
+					},
+					1
+				);
+			} else {
+				add_action( 'woocommerce_refund_deleted', $disable_parent );
+			}
 		} else {
 			add_action( $hook, $failure, 10, 2 );
 		}
 		$before   = did_action( 'woocommerce_order_before_calculate_totals' );
 		$response = $this->do_ajax( 'woocommerce_' . $action );
-		remove_action( $hook, $failure, 'reload' === $error ? 100 : 10 );
+		remove_action( $hook, $failure, isset( $disable_parent ) ? 100 : 10 );
 		if ( isset( $calculate ) ) {
 			remove_action( 'woocommerce_order_before_calculate_totals', $calculate );
+		}
+		if ( 'load' === $error || 'parent' === $error ) {
+			$this->assertFalse( $response['success'] ?? null );
+			$this->assertCount( 1, ( new WC_Order( $order->get_id() ) )->get_refunds() );
+			return;
 		}
 		$this->assertFalse( $response['success'] ?? null );
 		if ( $with_coupon ) {

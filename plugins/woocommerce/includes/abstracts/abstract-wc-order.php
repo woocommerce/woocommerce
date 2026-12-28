@@ -3151,6 +3151,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			} elseif ( $products_added ) {
 				$this->calculate_totals( false );
 			} else {
+				// Refund deletion rebuilds costs directly. Any totals call during the save is explicit.
+				$this->original_cost_inputs['totals_started'] = true;
 				$this->rebuild_costs_from_items();
 				$this->save();
 			}
