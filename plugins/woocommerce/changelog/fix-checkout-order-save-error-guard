@@ -1,0 +1,4 @@
+Significance: patch
+Type: security
+
+Improve the order check before payment starts at checkout and on the order payment page.

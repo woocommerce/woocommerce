@@ -2146,30 +2146,77 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Resuming a pending order adds back a cart item that failed to save on the previous attempt.
+	 * @testdox A resumed order is refused, and left as it was, when one of its items cannot be saved.
 	 */
-	public function test_create_order_resume_rebuilds_type_with_item_that_failed_to_save(): void {
+	public function test_create_order_resume_is_refused_when_an_item_cannot_be_saved(): void {
 		add_action(
 			'woocommerce_cart_calculate_fees',
 			function ( WC_Cart $cart ) {
 				$cart->add_fee( 'Gift wrap', 3 );
 			}
 		);
+		$order_id = $this->create_order_with_line_item_and_fee();
+		$this->assertCount( 2, wc_get_order( $order_id )->get_fees(), 'Both cart fees should be on the first order.' );
+
 		$fail_gift_wrap = function ( $item ) {
 			if ( $item instanceof WC_Order_Item_Fee && 'Gift wrap' === $item->get_name() ) {
 				throw new Exception( 'Simulated item save failure' );
 			}
 		};
 		add_action( 'woocommerce_before_order_item_object_save', $fail_gift_wrap );
-		$order_id = $this->create_order_with_line_item_and_fee();
+		$failed_resume = $this->resume_order( $order_id );
 		remove_action( 'woocommerce_before_order_item_object_save', $fail_gift_wrap );
-		$this->assertCount( 1, wc_get_order( $order_id )->get_fees(), 'The gift wrap fee should fail to save on the first attempt.' );
+
+		$this->assertInstanceOf( WP_Error::class, $failed_resume, 'Checkout should be refused when the order could not be saved.' );
+		$this->assertCount( 2, wc_get_order( $order_id )->get_fees(), 'The refused attempt should leave the stored fees as they were.' );
+		$this->assertTrue( wc_get_order( $order_id )->has_status( OrderStatus::PENDING ), 'The refused order should still be pending payment.' );
 
 		$this->resume_order( $order_id );
 		$order = wc_get_order( $order_id );
 
 		$this->assertCount( 2, $order->get_fees(), 'Both cart fees should be on the resumed order.' );
 		$this->assertSame( (float) WC()->cart->get_total( 'edit' ), (float) $order->get_total(), 'The order total should match the cart.' );
+	}
+
+	/**
+	 * @testdox create_order() refuses the checkout when the order could not be saved.
+	 */
+	public function test_create_order_fails_when_the_order_save_failed(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+		WC()->cart->calculate_totals();
+
+		$fail_save = function () {
+			throw new Exception( 'Simulated save failure' );
+		};
+		add_action( 'woocommerce_before_order_object_save', $fail_save );
+		$result = $this->sut->create_order( self::COD_POSTED_DATA );
+		remove_action( 'woocommerce_before_order_object_save', $fail_save );
+
+		$this->assertInstanceOf( WP_Error::class, $result, 'Checkout should be refused when the order could not be saved.' );
+		$this->assertSame( 'checkout-error', $result->get_error_code(), 'The refusal should use the checkout error code.' );
+	}
+
+	/**
+	 * @testdox A resumed order whose save failed keeps its stored payment method and is not handed to payment.
+	 */
+	public function test_create_order_resume_keeps_stored_payment_method_when_save_failed(): void {
+		$order_id = $this->create_order_with_line_item_and_fee();
+		$this->assertSame( WC_Gateway_BACS::ID, wc_get_order( $order_id )->get_payment_method(), 'The first attempt should store its own payment method.' );
+
+		$fail_save = function () {
+			throw new Exception( 'Simulated save failure' );
+		};
+		add_action( 'woocommerce_before_order_object_save', $fail_save );
+		$result = $this->resume_order( $order_id, array( 'payment_method' => WC_Gateway_COD::ID ) );
+		remove_action( 'woocommerce_before_order_object_save', $fail_save );
+
+		$this->assertInstanceOf( WP_Error::class, $result, 'A resumed order whose save failed should not reach payment.' );
+
+		$order = wc_get_order( $order_id );
+		$this->assertSame( WC_Gateway_BACS::ID, $order->get_payment_method(), 'The stored payment method should be left as it was.' );
+		$this->assertNull( $order->get_date_paid(), 'The order should not be marked paid.' );
+		$this->assertTrue( $order->has_status( OrderStatus::PENDING ), 'The order should still be pending payment.' );
 	}
 
 	/**

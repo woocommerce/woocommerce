@@ -883,6 +883,10 @@ class WC_Form_Handler {
 						$order->set_payment_method( $payment_method );
 						$order->save();
 
+						if ( null !== $order->get_last_save_error() ) {
+							throw new Exception( __( 'Your order could not be saved. Please try again.', 'woocommerce' ) );
+						}
+
 						$payment_method->validate_fields();
 
 						if ( 0 === wc_notice_count( 'error' ) ) {
