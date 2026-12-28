@@ -12,8 +12,7 @@ import {
  * Internal dependencies
  */
 import { getAdminSetting } from '~/utils/admin-settings';
-
-const TRANSIENT_NOTICES_QUEUE = 'woocommerce_admin_transient_notices_queue';
+import { QUEUE_OPTION as TRANSIENT_NOTICES_QUEUE } from '~/layout/transient-notices/constants';
 
 /**
  * Put the options the server preloaded into the data stores before anything reads them.
