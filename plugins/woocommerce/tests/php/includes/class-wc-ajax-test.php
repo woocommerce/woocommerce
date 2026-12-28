@@ -53,6 +53,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_adjusted", 56.1]
 	 *           ["add_explicit", 66]
 	 *           ["add_nested", 60]
+	 *           ["add_nested_item", 60]
 	 *           ["add_explicit_refund", 63]
 	 *           ["add_serialized", 50]
 	 *           ["add_with_coupon", 50]
@@ -128,15 +129,19 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					'qty' => 1,
 				),
 			);
-			if ( 'add_nested' === $action ) {
+			if ( 'add_nested' === $action || 'add_nested_item' === $action ) {
 				add_filter(
-					'woocommerce_calculated_order_cogs_value',
+					'add_nested' === $action ? 'woocommerce_calculated_order_cogs_value' : 'woocommerce_calculated_order_item_cogs_value',
 					static function ( $value, $current ) {
 						static $called = false;
 						if ( $called ) {
 							return $value;
 						}
 						$called = true;
+						if ( $current instanceof WC_Order_Item ) {
+							$current->get_order()->calculate_cogs_total_value();
+							return $value;
+						}
 						return $current->calculate_cogs_total_value();
 					},
 					10,
@@ -387,7 +392,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 		$order = new WC_Order( $order->get_id() );
 		$this->assertSame( $expected, $order->get_cogs_total_value() );
-		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_totals_status', 'add_coupon_status', 'add_nested', 'add_explicit', 'add_explicit_refund' ), true );
+		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_totals_status', 'add_coupon_status', 'add_nested', 'add_nested_item', 'add_explicit', 'add_explicit_refund' ), true );
 		$this->assertSame( $repriced ? 50.0 : 40.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
 		if ( 'add' === $action ) {
 			$_POST['items'] = http_build_query( array( 'order_item_id' => array_keys( $order->get_items() ) ) );
@@ -706,6 +711,64 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$updated = new WC_Order( $order->get_id() );
 		$this->assertEquals( 10, $updated->get_total() );
 		$this->assertSame( 1.0, $updated->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Order subclass discounts apply once and cost adjustments use the final total.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $discount Whether the order subclass applies a fixed discount.
+	 */
+	public function test_completed_order_subclass_totals( bool $discount ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = new class() extends WC_Order {
+			/**
+			 * Apply a fixed discount.
+			 */
+			protected function get_cart_total_for_order() {
+				return parent::get_cart_total_for_order() - (float) $this->get_meta( '_fixed_discount' );
+			}
+
+			/**
+			 * Add ten percent of the sale total to costs.
+			 */
+			protected function calculate_cogs_total_value_core(): float {
+				return parent::calculate_cogs_total_value_core() + 0.1 * $this->get_total();
+			}
+		};
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->update_meta_data( '_fixed_discount', $discount ? 5 : 0 );
+		$order->save();
+		$order->add_product( $product, 5 );
+		$order->calculate_totals( false );
+		add_filter(
+			'woocommerce_order_class',
+			static function ( $order_class, $type, $id ) use ( $order ) {
+				return $id === $order->get_id() ? get_class( $order ) : $order_class;
+			},
+			20,
+			3
+		);
+		add_action(
+			'woocommerce_order_before_calculate_totals',
+			static function ( $taxes, $current ) {
+				$current->calculate_cogs_total_value();
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertEquals( $discount ? 55 : 60, $updated->get_total() );
+		$this->assertSame( $discount ? 65.5 : 66.0, $updated->get_cogs_total_value() );
 	}
 
 	/**

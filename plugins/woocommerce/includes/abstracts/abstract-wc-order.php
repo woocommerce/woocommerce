@@ -3008,6 +3008,36 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Capture the amounts that cannot be reconstructed from the new set of order lines.
+	 *
+	 * @since 11.5.0
+	 * @internal
+	 */
+	public function capture_editor_totals_before_addition(): array {
+		$original             = OrderItemCostInputs::capture_order( $this );
+		$original['cart_tax'] = (float) $this->get_cart_tax( 'edit' );
+		$discount_tax         = 0;
+		foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $line ) {
+			if ( ! $line instanceof WC_Order_Item_Product && ! $line instanceof WC_Order_Item_Fee ) {
+				continue;
+			}
+			$taxes                                     = $line->get_taxes();
+			$original['line_taxes'][ $line->get_id() ] = $taxes['total'];
+			if ( $line instanceof WC_Order_Item_Product ) {
+				$discount_tax += array_sum( $taxes['subtotal'] ) - array_sum( $taxes['total'] );
+			}
+		}
+
+		if ( ! $this->get_items( OrderItemType::COUPON ) ) {
+			// Match calculate_totals() rounding so fractional prices never look like an imported discount.
+			$discount                       = NumberUtil::round( $this->get_cart_subtotal_for_order() - $this->get_cart_total_for_order(), wc_get_price_decimals() );
+			$original['extra_discount']     = max( 0, (float) $this->get_discount_total( 'edit' ) - $discount );
+			$original['extra_discount_tax'] = max( 0, (float) $this->get_discount_tax( 'edit' ) - wc_round_tax_total( $discount_tax ) );
+		}
+		return $original;
+	}
+
+	/**
 	 * Calculate editor totals and report cost failures even when submitted edits require a full recalculation.
 	 *
 	 * @since 11.5.0
@@ -3794,9 +3824,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 
-		// Repeat an explicit calculation at the final total if an order filter can adjust the result.
+		// Repeat an explicit calculation at the final total if an extension can adjust the result.
 		if ( null !== $this->original_cost_inputs && ! $preserve && empty( $this->original_cost_inputs['reprice'] ) && empty( $this->original_cost_inputs['failed'] ) ) {
-			if ( has_filter( 'woocommerce_calculated_order_cogs_value' ) ) {
+			if ( OrderItemCostInputs::has_order_adjustment( $this ) ) {
 				$this->original_cost_inputs['reprice'] = true;
 			} else {
 				$this->original_cost_inputs = OrderItemCostInputs::capture_order( $this ) + array( 'totals_started' => true );
@@ -3830,7 +3860,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	protected function calculate_cogs_total_value_core(): float {
 
-		$value = 0;
+		$value    = 0;
+		$deferred = array();
 		foreach ( array_keys( $this->item_types_to_group ) as $item_type ) {
 			$order_items = $this->get_items( $item_type );
 			foreach ( $order_items as $item ) {
@@ -3839,15 +3870,21 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				}
 
 				$original = $this->preserved_cost_inputs['items'][ $item->get_id() ] ?? null;
-				if ( $original && OrderItemCostInputs::capture( $item, array() ) === $original['inputs'] ) {
-					$value += $item->get_cogs_value();
-					continue;
+				if ( ! $original || OrderItemCostInputs::capture( $item, array() ) !== $original['inputs'] ) {
+					$this->calculate_order_item_cost( $item );
 				}
-				$this->calculate_order_item_cost( $item );
-				$value += $item->get_cogs_value();
+				if ( null === $this->preserved_cost_inputs ) {
+					$value += $item->get_cogs_value();
+				} else {
+					$deferred[] = $item;
+				}
 			}
 		}
 
+		// A new line's callback can explicitly reprice earlier lines on the same order.
+		foreach ( $deferred as $item ) {
+			$value += $item->get_cogs_value();
+		}
 		return $value;
 	}
 
