@@ -595,6 +595,7 @@ class FeaturesController {
 				'is_experimental'              => true,
 				'skip_compatibility_checks'    => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
+				'abilities'                    => array( 'write' => true ),
 			),
 			'ucp_multi_version'                    => array(
 				'name'                         => __( 'Universal Commerce Protocol: multiple versions', 'woocommerce' ),
