@@ -19,3 +19,7 @@ export function getSelectionSummary(
 		? `${ labels } +${ selected.length - 2 }`
 		: labels;
 }
+
+export function getOptionText( label: string, count?: number ): string {
+	return count === undefined ? label : `${ label } (${ count })`;
+}

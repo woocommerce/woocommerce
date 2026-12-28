@@ -12,7 +12,7 @@ import {
  * Internal dependencies
  */
 import type { SelectableItem } from '@woocommerce/types';
-import { getSelectionSummary } from './utils';
+import { getOptionText, getSelectionSummary } from './utils';
 import {
 	getVisualAttributeTermStyleString,
 	isVisualAttributeTermEmpty,
@@ -87,6 +87,14 @@ store(
 				return isVisualAttributeTermEmpty(
 					getContext< DropdownContext >().item.visual
 				);
+			},
+			get optionText(): string {
+				// The option loop runs in the parent store, so its item lives in that context.
+				const { storeNamespace } = getContext< DropdownContext >();
+				const { item } = getContext< {
+					item: { label: string; count?: number };
+				} >( storeNamespace );
+				return getOptionText( item.label, item.count );
 			},
 			get selectValue(): string {
 				const { storeNamespace } = getContext< DropdownContext >();
