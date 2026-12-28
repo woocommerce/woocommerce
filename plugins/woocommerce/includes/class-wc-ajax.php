@@ -3255,14 +3255,19 @@ class WC_AJAX {
 		$affected_orders = array();
 		$callback_failed = false;
 		foreach ( $refund_ids as $refund_id ) {
-			if ( $refund_id && 'shop_order_refund' === OrderUtil::get_order_type( $refund_id ) ) {
+			$order_id = 0;
+			$before   = null;
+			try {
+				if ( ! $refund_id || 'shop_order_refund' !== OrderUtil::get_order_type( $refund_id ) ) {
+					continue;
+				}
 				$refund = wc_get_order( $refund_id );
 				if ( ! $refund instanceof WC_Order_Refund ) {
-					continue;
+					$callback_failed = true;
+					break;
 				}
 
 				$order_id = $refund->get_parent_id();
-				$before   = null;
 				if ( ! isset( $affected_orders[ $order_id ] ) && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
 					// A failed parent lookup during refund hydration can also leave the parent ID unset.
 					$order = $order_id ? wc_get_order( $order_id ) : false;
@@ -3275,37 +3280,40 @@ class WC_AJAX {
 						$before = OrderItemCostInputs::capture_order( $order );
 					}
 				}
-				try {
-					$refund->delete( true );
-					do_action( 'woocommerce_refund_deleted', $refund_id, $order_id );
-				} catch ( Throwable $e ) {
-					if ( ! $affected_orders && null === $before ) {
-						throw $e;
-					}
-					// Finish saving costs for refunds already deleted in this batch.
-					wc_get_logger()->error( $e->getMessage(), array( 'source' => 'woocommerce-refund' ) );
-					// A deleted_post callback can interrupt WordPress before it clears the refund cache.
-					if ( null !== $before && ! OrderUtil::custom_orders_table_usage_is_enabled() ) {
-						clean_post_cache( $refund_id );
-					}
-					$callback_failed = true;
-					break;
-				} finally {
-					// The posts data store clears the object's ID even when WordPress vetoes deletion.
-					if ( null !== $before && ! OrderUtil::is_order( $refund_id, array( 'shop_order_refund' ) ) ) {
-						$affected_orders[ $order_id ] = $before;
-					}
+				$refund->delete( true );
+				do_action( 'woocommerce_refund_deleted', $refund_id, $order_id );
+			} catch ( Throwable $e ) {
+				if ( ! $affected_orders && null === $before ) {
+					throw $e;
+				}
+				// Finish saving costs for refunds already deleted in this batch.
+				wc_get_logger()->error( $e->getMessage(), array( 'source' => 'woocommerce-refund' ) );
+				// A deleted_post callback can interrupt WordPress before it clears the refund cache.
+				if ( null !== $before && ! OrderUtil::custom_orders_table_usage_is_enabled() ) {
+					clean_post_cache( $refund_id );
+				}
+				$callback_failed = true;
+				break;
+			} finally {
+				// The posts data store clears the object's ID even when WordPress vetoes deletion.
+				if ( null !== $before && ! OrderUtil::is_order( $refund_id, array( 'shop_order_refund' ) ) ) {
+					$affected_orders[ $order_id ] = $before;
 				}
 			}
 		}
 		$save_failed = false;
 		foreach ( $affected_orders as $order_id => $original_costs ) {
-			$order = wc_get_order( $order_id );
-			if ( ! $order instanceof WC_Order ) {
-				$save_failed = true;
-				continue;
-			}
-			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && ! $order->recalculate_costs_after_item_edit( $original_costs ) ) {
+			try {
+				$order = wc_get_order( $order_id );
+				if ( ! $order instanceof WC_Order ) {
+					$save_failed = true;
+					continue;
+				}
+				if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && ! $order->recalculate_costs_after_item_edit( $original_costs ) ) {
+					$save_failed = true;
+				}
+			} catch ( Throwable $e ) {
+				wc_get_logger()->error( $e->getMessage(), array( 'source' => 'woocommerce-refund' ) );
 				$save_failed = true;
 			}
 		}

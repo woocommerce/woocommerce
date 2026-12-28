@@ -2387,6 +2387,47 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A failed refund lookup still reconciles refunds already deleted in the same request.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $throws Whether a callback throws while reading the second refund.
+	 */
+	public function test_interrupted_refund_lookup( bool $throws ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$first  = $this->refund_units( $order, $item_id );
+		$second = $this->refund_units( $order, $item_id );
+		add_action(
+			'woocommerce_refund_deleted',
+			static function () use ( $second, $throws ) {
+				wc_get_container()->get( \Automattic\WooCommerce\Caches\OrderCache::class )->remove( $second->get_id() );
+				$fail_once = static function ( $order_class, $type, $id ) use ( $second, $throws, &$fail_once ) {
+					if ( $second->get_id() !== (int) $id ) {
+						return $order_class;
+					}
+					remove_filter( 'woocommerce_order_class', $fail_once );
+					if ( $throws ) {
+						throw new TypeError( 'Cannot load refund.' );
+					}
+					return 'MissingOrderClass';
+				};
+				add_filter( 'woocommerce_order_class', $fail_once, 10, 3 );
+			}
+		);
+		$_POST['security']  = wp_create_nonce( 'order-item' );
+		$_POST['refund_id'] = array( $first->get_id(), $second->get_id() );
+		$response           = $this->do_ajax( 'woocommerce_delete_refund' );
+		$this->assertFalse( $response['success'] ?? null );
+		$this->assertSame( 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox The editor reports a failed cost save after the underlying item change has persisted.
 	 *
 	 * @testWith ["add_order_item", "coupon_import"]
