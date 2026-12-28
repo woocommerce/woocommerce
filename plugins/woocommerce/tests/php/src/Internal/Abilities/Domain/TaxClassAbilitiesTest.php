@@ -135,12 +135,11 @@ class TaxClassAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return only the included slugs, and every class for an empty include.
+	 * @testdox Should return only the included slugs.
 	 *
 	 * @testWith [["reduced-rate", "missing"], ["reduced-rate"]]
 	 *           [["standard"], ["standard"]]
 	 *           [["missing"], []]
-	 *           [[], ["standard", "reduced-rate"]]
 	 *
 	 * @param string[] $slugs    Slugs to include.
 	 * @param string[] $expected Returned slugs.

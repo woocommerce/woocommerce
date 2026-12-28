@@ -47,7 +47,8 @@ class TaxClassesQuery extends AbstractDomainAbility implements AbilityDefinition
 				'properties'           => array(
 					'include' => array(
 						'type'        => 'array',
-						'description' => __( 'Up to 50 slugs. Empty applies no filter.', 'woocommerce' ),
+						'description' => __( 'Up to 50 slugs.', 'woocommerce' ),
+						'minItems'    => 1,
 						'maxItems'    => 50,
 						'items'       => array(
 							'type'      => 'string',
