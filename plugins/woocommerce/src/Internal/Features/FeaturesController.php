@@ -583,6 +583,19 @@ class FeaturesController {
 				'skip_compatibility_checks'    => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 			),
+			'ucp_multi_version'                    => array(
+				'name'                         => __( 'Universal Commerce Protocol: multiple versions', 'woocommerce' ),
+				'description'                  => __(
+					'Serve UCP versions newer than 2026-04-08 to the agents that ask for them.',
+					'woocommerce'
+				),
+				'enabled_by_default'           => false,
+				// Hidden and temporary: removed once the newer versions are served by default.
+				'disable_ui'                   => true,
+				'is_experimental'              => true,
+				'skip_compatibility_checks'    => true,
+				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
+			),
 			'destroy-empty-sessions'               => array(
 				'name'                         => __( 'Clear Customer Sessions When Empty', 'woocommerce' ),
 				'description'                  => __(

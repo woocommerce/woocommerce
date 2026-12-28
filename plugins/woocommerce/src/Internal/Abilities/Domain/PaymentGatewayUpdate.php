@@ -81,7 +81,7 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 		$id       = $input['id'];
 
 		if ( ! isset( $gateways[ $id ] ) ) {
-			return self::payment_gateway_not_found( 'woocommerce_ability_payment_gateway_not_found' );
+			return self::payment_gateway_not_found();
 		}
 
 		$gateway   = $gateways[ $id ];
@@ -154,7 +154,7 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 			$data['settings_url'] = $settings_url;
 		}
 
-		return new \WP_Error( 'woocommerce_ability_payment_gateway_needs_setup', $message, $data );
+		return new \WP_Error( 'woocommerce_payment_gateway_needs_setup', $message, $data );
 	}
 
 	/**
@@ -169,7 +169,7 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 
 		if ( ! is_array( $field ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_payment_gateway_title_unsupported',
+				'woocommerce_payment_gateway_title_unsupported',
 				__( 'This payment gateway has no title setting.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -180,7 +180,7 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 			$value = (string) $gateway->get_field_value( 'title', $field, array( $gateway->get_field_key( 'title' ) => wp_slash( $title ) ) );
 		} catch ( \Exception $e ) {
 			return new \WP_Error(
-				'woocommerce_ability_payment_gateway_title_invalid',
+				'woocommerce_payment_gateway_title_invalid',
 				$e->getMessage(),
 				array( 'status' => 400 )
 			);
@@ -189,7 +189,7 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 		// minLength runs before sanitizing. Stripping the raw title also drops script and style contents, which kses keeps as text.
 		if ( '' === trim( wp_strip_all_tags( $title ) ) || '' === trim( wp_strip_all_tags( $value ) ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_payment_gateway_title_invalid',
+				'woocommerce_payment_gateway_title_invalid',
 				__( 'The title is empty once markup and whitespace are removed. Send a title with visible text.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);

@@ -38,6 +38,10 @@ final class ExtensibleAbilitiesResource {
 	 * order type, such as `shop_order` or `shop_subscription`. The list ability runs `meta_query`, `include_ids`
 	 * and `exclude_ids`.
 	 *
+	 * A field that changes the coupons of an order calls `apply_coupon()` or `remove_coupon()` on it in
+	 * `after_save_callback`. A coupon line that a `stage_callback` adds, removes or changes is refused, because the
+	 * line alone does not update the usage of the coupon.
+	 *
 	 * @var string
 	 */
 	public const ORDER = 'order';
@@ -45,6 +49,13 @@ final class ExtensibleAbilitiesResource {
 	/**
 	 * The lines of an order: line items, shipping, fee, tax and coupon lines. The ID is the item ID, and the type
 	 * is the item type, such as `line_item` or `shipping`. No list ability runs query filters on it.
+	 *
+	 * A field that sets the price of a line item sets its subtotal and its total. When the coupons of the order are applied
+	 * again, such as after a product is added, WooCommerce calculates the total from the subtotal.
+	 *
+	 * The lines of a refund only return the values of the fields. Validators and save callbacks do not run for them, and
+	 * `get_order()` returns the refund, a `WC_Order_Refund`, so a `get_callback` cannot expect a `WC_Order`.
+	 * In a validator of a new refund, `get_order()` returns false, because the refund has no ID yet. Use the refund from the context.
 	 *
 	 * @var string
 	 */
@@ -101,7 +112,8 @@ final class ExtensibleAbilitiesResource {
 
 	/**
 	 * The shipping zones. The ID is the zone ID, and every zone has the type `shipping_zone`. No list ability runs
-	 * query filters on it.
+	 * query filters on it. The zone abilities neither accept nor return extension fields; validators and save
+	 * callbacks run.
 	 *
 	 * @var string
 	 */

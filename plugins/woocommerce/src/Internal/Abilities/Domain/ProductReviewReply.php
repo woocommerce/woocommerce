@@ -96,7 +96,7 @@ class ProductReviewReply extends ActionableAbility {
 
 		if ( 'approved' !== self::get_review_status( $review ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_review_not_approved',
+				'woocommerce_product_review_not_approved',
 				__( 'Only approved reviews can get a reply. Approve the review with the woocommerce/product-review-update ability first.', 'woocommerce' ),
 				array( 'status' => 409 )
 			);
@@ -124,7 +124,7 @@ class ProductReviewReply extends ActionableAbility {
 		$content = trim( wp_kses_post( $input['content'] ) );
 		if ( '' === $content ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_review_reply_empty',
+				'woocommerce_product_review_reply_empty',
 				__( 'The reply has no text left after removing unsafe HTML.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -182,7 +182,7 @@ class ProductReviewReply extends ActionableAbility {
 			$data = is_wp_error( $reply_id ) ? $reply_id->get_error_data() : null;
 
 			return new \WP_Error(
-				'woocommerce_ability_product_review_reply_failed',
+				'woocommerce_product_review_reply_failed',
 				// WordPress escapes these messages for HTML; the agent reads plain text.
 				is_wp_error( $reply_id ) ? html_entity_decode( $reply_id->get_error_message(), ENT_QUOTES, 'UTF-8' ) : __( 'Failed to add the reply.', 'woocommerce' ),
 				array( 'status' => is_int( $data ) ? $data : 500 )
@@ -194,13 +194,13 @@ class ProductReviewReply extends ActionableAbility {
 		if ( ! $stored instanceof \WP_Comment ) {
 			if ( DatabaseTransaction::is_enabled() ) {
 				return new \WP_Error(
-					'woocommerce_ability_product_review_reply_failed',
+					'woocommerce_product_review_reply_failed',
 					__( 'The reply could not be read back after it was added, so it was not saved.', 'woocommerce' ),
 					array( 'status' => 500 )
 				);
 			}
 			return new \WP_Error(
-				'woocommerce_ability_product_review_reply_failed',
+				'woocommerce_product_review_reply_failed',
 				/* translators: %d: comment ID. */
 				sprintf( __( 'Reply %d was added, but it could not be read back.', 'woocommerce' ), (int) $reply_id ),
 				array(
@@ -221,7 +221,7 @@ class ProductReviewReply extends ActionableAbility {
 			// A transaction undoes the comment with the error; on a site or table without one, the delete does.
 			if ( ! wp_delete_comment( (int) $reply_id, true ) && ! DatabaseTransaction::is_enabled() ) {
 				return new \WP_Error(
-					'woocommerce_ability_product_review_reply_failed',
+					'woocommerce_product_review_reply_failed',
 					/* translators: %d: comment ID. */
 					sprintf( __( 'The review was moderated while the reply was being added, and the reply was saved as a separate comment %d that could not be removed.', 'woocommerce' ), (int) $reply_id ),
 					array(
@@ -232,7 +232,7 @@ class ProductReviewReply extends ActionableAbility {
 				);
 			}
 			return new \WP_Error(
-				'woocommerce_ability_product_review_not_approved',
+				'woocommerce_product_review_not_approved',
 				__( 'The review was moderated while the reply was being added, so no reply was published.', 'woocommerce' ),
 				array( 'status' => 409 )
 			);
