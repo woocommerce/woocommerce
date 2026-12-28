@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix InPost tracking links in order fulfillments so they open the right shipment on the InPost site.
