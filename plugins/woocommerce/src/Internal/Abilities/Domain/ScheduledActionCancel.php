@@ -66,7 +66,7 @@ class ScheduledActionCancel extends AbstractDomainAbility implements AbilityDefi
 				),
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => true,
+					'idempotent'  => false,
 					'destructive' => true,
 				),
 			),
