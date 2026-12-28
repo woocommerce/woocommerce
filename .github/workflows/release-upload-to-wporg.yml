@@ -214,7 +214,7 @@ jobs:
             --set-depth infinity \
             trunk/
 
-          find trunk -mindepth 1 -maxdepth 1 ! -name '.svn' -exec rm -rf {} +
+          rm -rf trunk/*
           cp -a ../release/woocommerce/. trunk
 
           svn status | grep '^?' | awk '{print $2"@"}' | xargs -r svn add
@@ -279,8 +279,6 @@ jobs:
           baseline_tag=""
           if [[ "$patch" =~ ^[0-9]+$ ]] && [ "$patch" -gt 0 ] && [[ -e "tags/$major_minor.$((patch - 1))" ]]; then
             baseline_tag="$major_minor.$((patch - 1))"
-          elif [[ ! "$patch" =~ ^[0-9]+$ ]]; then
-            echo "::notice::Release tag '$RELEASE_TAG' has a non-numeric patch component; importing instead of copying."
           fi
 
           if [ -n "$baseline_tag" ]; then
@@ -296,11 +294,11 @@ jobs:
             # Copy locally so the tag isn't created in SVN until it's ready.
             svn copy "tags/$baseline_tag" "tags/$RELEASE_TAG"
 
-            find "tags/$RELEASE_TAG" -mindepth 1 -maxdepth 1 ! -name '.svn' -exec rm -rf {} +
+            rm -rf "tags/$RELEASE_TAG"/*
             cp -a ../release/woocommerce/. "tags/$RELEASE_TAG"
 
-            svn status "tags/$RELEASE_TAG" | grep '^?' | awk '{print substr($0,9)"@"}' | tr '\n' '\0' | xargs -0 -r svn add
-            svn status "tags/$RELEASE_TAG" | grep '^!' | awk '{print substr($0,9)"@"}' | tr '\n' '\0' | xargs -0 -r svn delete
+            svn status "tags/$RELEASE_TAG" | grep '^?' | awk '{print $2"@"}' | xargs -r svn add
+            svn status "tags/$RELEASE_TAG" | grep '^!' | awk '{print $2"@"}' | xargs -r svn delete
 
             svn commit "tags/$RELEASE_TAG" \
               --username "$SVN_USERNAME" \
