@@ -1067,6 +1067,45 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox The last successful refund deduction survives another product addition after a failed calculation.
+	 */
+	public function test_retained_refund_cost_on_next_addition(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$this->refund_units( $order, $item_id );
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_filter( 'woocommerce_calculated_order_cogs_value', 'floatval' );
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $value, $item ) {
+				return $item->get_meta( '_refunded_item_id' ) ? null : $value;
+			},
+			10,
+			2
+		);
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'   => OrderInternalStatus::COMPLETED,
+				'order_item_id'  => array( $item_id ),
+				'order_item_qty' => array( $item_id => '4' ),
+			)
+		);
+		$this->assertSame( 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( 42.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox Relinking a refund to a different sale of the same product recalculates its deduction.
 	 */
 	public function test_refund_relinked_on_update(): void {

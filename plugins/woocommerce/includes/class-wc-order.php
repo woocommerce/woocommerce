@@ -2739,7 +2739,7 @@ class WC_Order extends WC_Abstract_Order {
 
 		$recorded = $this->get_meta( OrderItemCostInputs::REFUND_COSTS_META_KEY, true, 'edit' );
 		$recorded = is_array( $recorded ) ? $recorded : array();
-		$history  = $this->preserved_cost_inputs['refunds'] ?? array();
+		$history  = $this->get_previous_refund_costs();
 		$items    = array();
 		$custom   = array();
 		foreach ( $this->get_items() as $item ) {
@@ -2755,10 +2755,14 @@ class WC_Order extends WC_Abstract_Order {
 				$standard   = OrderItemCostInputs::refund_cost( $refund_item, $items );
 				$calculated = null === $this->preserved_cost_inputs && $this->calculate_order_item_cost( $refund_item );
 				$previous   = OrderItemCostInputs::recorded_refund_cost( $refund_item, $recorded );
+				$keep       = null !== $previous;
 				if ( $calculated ) {
 					$cost = abs( $refund_item->get_cogs_value() );
+					$keep = abs( $cost - $standard ) > 0.000001;
 				} elseif ( null === $this->preserved_cost_inputs ) {
-					$cost = $previous ?? $this->get_previous_refund_cost( $id ) ?? abs( $refund_item->get_cogs_value() );
+					// Keep a known deduction across edits, but never turn a legacy estimate into a permanent override.
+					$cost = $previous ?? $inferred[ $id ] ?? $history['standard'][ $id ] ?? abs( $refund_item->get_cogs_value() );
+					$keep = $keep || ( ! isset( $inferred[ $id ] ) && isset( $history['standard'][ $id ] ) && abs( $cost - $standard ) > 0.000001 );
 				} else {
 					// A sale-only reprice invalidates the inferred deduction for that sale alone.
 					if ( ( $history['standard'][ $id ] ?? null ) !== $standard ) {
@@ -2768,8 +2772,7 @@ class WC_Order extends WC_Abstract_Order {
 				}
 				$value -= $cost;
 
-				// Only recalculating the refund can retire its custom deduction, even if the sale now has the same unit cost.
-				if ( $id && ( $calculated ? abs( $cost - $standard ) > 0.000001 : null !== $previous ) ) {
+				if ( $id && $keep ) {
 					$custom[ $id ] = array(
 						'cost'   => $cost,
 						'inputs' => OrderItemCostInputs::refund_inputs( $refund_item ),

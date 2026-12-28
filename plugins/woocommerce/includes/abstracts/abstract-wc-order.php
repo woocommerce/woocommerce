@@ -3998,14 +3998,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Get the deduction used before the edit if recalculating this refund failed.
+	 * Get the original refund amounts for recovery if a calculation fails during an edit.
 	 *
 	 * @since 11.6.0
-	 * @param int $id Refund item ID.
 	 */
-	protected function get_previous_refund_cost( int $id ): ?float {
-		$refunds = $this->original_cost_inputs['refunds'] ?? array();
-		return OrderItemCostInputs::custom_refund_costs( $refunds )[ $id ] ?? $refunds['standard'][ $id ] ?? null;
+	protected function get_previous_refund_costs(): array {
+		return $this->original_cost_inputs['refunds'] ?? array();
 	}
 
 	/**
