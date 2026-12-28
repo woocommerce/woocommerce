@@ -160,29 +160,19 @@ test( "checks that a nightly is still the newest with the workflow's commit, and
 const BUILT = 'a'.repeat( 40 );
 const NEWER = 'b'.repeat( 40 );
 
-// Runs the step on trunk with the options GitHub gives `shell: bash`. The built commit's own copy of the script always
-// approves it. The step's own `env` decides which variable gets which value.
-const checkStillNewest = ( t, workflowScript ) => {
+const makeWorkPath = ( t ) => {
 	const workPath = mkdtempSync( path.join( tmpdir(), 'still-newest-' ) );
 	t.after( () => rmSync( workPath, { recursive: true } ) );
+	return workPath;
+};
+
+// Runs the step with the options GitHub gives `shell: bash`. The step's own `env` decides which variable gets which value.
+const runNewestStep = ( workPath, values, runnerEnv = {} ) => {
 	const outputPath = path.join( workPath, 'output' );
 	writeFileSync( outputPath, '' );
-	for ( const [ checkout, script ] of [
-		[ '', `echo ${ BUILT }` ],
-		[ 'nightly-commit', workflowScript ],
-	] ) {
-		const folder = path.join( workPath, checkout, SCRIPTS_FOLDER );
-		mkdirSync( folder, { recursive: true } );
-		writeFileSync( path.join( folder, 'nightly-commit.sh' ), script );
-	}
-
 	const { run, env } = jobs.publish.steps.find(
 		( { id } ) => id === 'newest'
 	);
-	const values = {
-		'${{ needs.build.outputs.commit }}': BUILT,
-		'${{ github.ref }}': 'refs/heads/trunk',
-	};
 	const { status } = spawnSync( 'bash', [ '-eo', 'pipefail', '-c', run ], {
 		cwd: workPath,
 		env: {
@@ -192,16 +182,36 @@ const checkStillNewest = ( t, workflowScript ) => {
 					values[ expression ] ?? '',
 				] )
 			),
+			...runnerEnv,
 			PATH: process.env.PATH,
 			GITHUB_OUTPUT: outputPath,
 		},
 	} );
+	const output = readFileSync( outputPath, 'utf-8' );
 	return {
 		status,
-		publishes: /^publish=true$/m.test(
-			readFileSync( outputPath, 'utf-8' )
-		),
+		publishes: /^publish=true$/m.test( output ),
+		newestTag: output.match( /^newest=(.*)$/m )?.[ 1 ],
 	};
+};
+
+// The built commit's own copy of the script always approves it.
+const checkStillNewest = ( t, workflowScript ) => {
+	const workPath = makeWorkPath( t );
+	for ( const [ checkout, script ] of [
+		[ '', `echo ${ BUILT }` ],
+		[ 'nightly-commit', workflowScript ],
+	] ) {
+		const folder = path.join( workPath, checkout, SCRIPTS_FOLDER );
+		mkdirSync( folder, { recursive: true } );
+		writeFileSync( path.join( folder, 'nightly-commit.sh' ), script );
+	}
+
+	const { status, publishes } = runNewestStep( workPath, {
+		'${{ needs.build.outputs.commit }}': BUILT,
+		'${{ github.ref }}': 'refs/heads/trunk',
+	} );
+	return { status, publishes };
 };
 
 test( 'publishes a nightly that is still the newest', ( t ) => {
@@ -223,4 +233,117 @@ test( "fails and publishes nothing when the newest nightly can't be read", ( t )
 		status: 3,
 		publishes: false,
 	} );
+} );
+
+// A real repository stands in for GitHub, so git's own matching picks the branch and the tags. Both release branches
+// have moved on from their first commit, and only the 11.4 one has final releases.
+const makeRemote = ( workPath ) => {
+	const git = ( ...args ) => {
+		const { status, stdout, stderr } = spawnSync(
+			'git',
+			[
+				'-c',
+				'user.name=test',
+				'-c',
+				'user.email=test@example.com',
+				...args,
+			],
+			{
+				cwd: path.join( workPath, REPOSITORY ),
+				env: { PATH: process.env.PATH },
+				encoding: 'utf-8',
+				input: '',
+			}
+		);
+		assert.equal( status, 0, stderr );
+		return stdout.trim();
+	};
+	mkdirSync( path.join( workPath, REPOSITORY ), { recursive: true } );
+	git( 'init', '--quiet', '--bare' );
+	const tree = git( 'mktree' );
+	const older = git( 'commit-tree', tree, '-m', 'older' );
+	const head = git( 'commit-tree', tree, '-p', older, '-m', 'head' );
+	for ( const ref of [
+		'heads/release/11.4',
+		'heads/release/11.5',
+		'tags/11.4.9',
+		'tags/11.4.10',
+		'tags/11.4.11-rc.1',
+		'tags/11.5.0-rc.1',
+		'tags/11.40.0',
+		'tags/wc-beta-tester-1.2.3',
+	] ) {
+		git( 'update-ref', `refs/${ ref }`, head );
+	}
+	return { older, head };
+};
+
+const checkRelease = ( t, ref, { commit = 'head', server = '' } = {} ) => {
+	const workPath = makeWorkPath( t );
+	const commits = makeRemote( workPath );
+	return runNewestStep(
+		workPath,
+		{
+			'${{ github.ref }}': `refs/${ ref }`,
+			'${{ github.sha }}': commits[ commit ],
+		},
+		{
+			GITHUB_SERVER_URL: `file://${ path.join( workPath, server ) }`,
+			GITHUB_REPOSITORY: REPOSITORY,
+		}
+	);
+};
+
+test( "publishes a release branch's head, with the newest final tag of its line if there is one", ( t ) => {
+	assert.deepEqual( checkRelease( t, 'heads/release/11.4' ), {
+		status: 0,
+		publishes: true,
+		newestTag: '11.4.10',
+	} );
+	assert.deepEqual( checkRelease( t, 'heads/release/11.5' ), {
+		status: 0,
+		publishes: true,
+		newestTag: '',
+	} );
+} );
+
+test( 'publishes nothing, without failing, once the release branch has moved on', ( t ) => {
+	assert.deepEqual(
+		checkRelease( t, 'heads/release/11.4', { commit: 'older' } ),
+		{ status: 0, publishes: false, newestTag: undefined }
+	);
+} );
+
+test( 'publishes only the newest final tag of a line', ( t ) => {
+	assert.deepEqual( checkRelease( t, 'tags/11.4.10' ), {
+		status: 0,
+		publishes: true,
+		newestTag: '11.4.10',
+	} );
+	assert.deepEqual( checkRelease( t, 'tags/11.4.9' ), {
+		status: 0,
+		publishes: false,
+		newestTag: '11.4.10',
+	} );
+} );
+
+test( 'fails and publishes nothing for a tag that is not a final release', ( t ) => {
+	for ( const tag of [ '11.4.11-rc.1', 'wc-beta-tester-1.2.3' ] ) {
+		const { status, publishes } = checkRelease( t, `tags/${ tag }` );
+		assert.notEqual( status, 0, tag );
+		assert.equal( publishes, false, tag );
+	}
+} );
+
+test( "fails and publishes nothing when the release branch or its tags can't be read", ( t ) => {
+	for ( const [ ref, options ] of [
+		[ 'heads/release/11.6' ],
+		[ 'tags/11.6.0' ],
+		[ 'heads/release/11.4', { server: 'unreachable' } ],
+		[ 'tags/11.4.10', { server: 'unreachable' } ],
+	] ) {
+		const { status, publishes } = checkRelease( t, ref, options );
+		assert.notEqual( status, 0, ref );
+		assert.equal( publishes, false, ref );
+	}
 } );
