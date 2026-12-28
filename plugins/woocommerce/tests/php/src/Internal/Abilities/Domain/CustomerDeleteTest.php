@@ -137,7 +137,7 @@ class CustomerDeleteTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should delete the account, keep its orders as guest orders and count them, trashed orders included.
+	 * @testdox Should delete the account, keep its orders as guest orders and count them, trashed and draft orders included.
 	 *
 	 * @dataProvider storage_modes
 	 * @param bool $hpos Whether to use the custom orders table.
@@ -149,7 +149,7 @@ class CustomerDeleteTest extends \WC_Unit_Test_Case {
 
 		list( $id, $user_id ) = $this->registered_customer();
 		$orders               = array();
-		foreach ( array( OrderStatus::COMPLETED, OrderStatus::PROCESSING, OrderStatus::PENDING ) as $status ) {
+		foreach ( array( OrderStatus::COMPLETED, OrderStatus::PROCESSING, OrderStatus::PENDING, OrderStatus::AUTO_DRAFT ) as $status ) {
 			$order = wc_create_order(
 				array(
 					'customer_id' => $user_id,
@@ -167,7 +167,7 @@ class CustomerDeleteTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( $id, $result['customer']['id'] );
 		$this->assertSame( $user_id, $result['customer']['user_id'] );
-		$this->assertSame( 3, $result['customer']['orders_unlinked'], 'Only the orders of the deleted customer count.' );
+		$this->assertSame( 4, $result['customer']['orders_unlinked'], 'Only the orders of the deleted customer count.' );
 		$this->assertStringNotContainsString( 'ana@example.test', (string) wp_json_encode( $result ) );
 		$this->assertFalse( get_userdata( $user_id ) );
 		foreach ( $orders as $order_id ) {

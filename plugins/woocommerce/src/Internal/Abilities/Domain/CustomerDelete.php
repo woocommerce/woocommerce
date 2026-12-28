@@ -8,7 +8,6 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
-use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Utilities\Users;
@@ -230,7 +229,7 @@ class CustomerDelete extends ActionableAbility {
 			array(
 				'customer_id' => $subject->get_id(),
 				'type'        => 'shop_order',
-				'status'      => array_merge( array_keys( wc_get_order_statuses() ), array( OrderStatus::TRASH ) ),
+				'status'      => 'all',
 				'limit'       => 1,
 				'paginate'    => true,
 				'return'      => 'ids',
