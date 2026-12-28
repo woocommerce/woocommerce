@@ -204,17 +204,29 @@ class SettingsQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 	/**
 	 * Supplied values first, then the stored option and the field default.
+	 * A checkbox stored as true or "1" reads as "yes", as the admin save treats it, so the value can be sent back.
 	 *
 	 * @since 11.4.0
 	 * @param array $setting Field with a supplied value or a valid option name.
 	 * @return mixed
 	 */
 	public static function get_value( array $setting ) {
-		$key     = $setting['option_key'] ?? null;
-		$default = $setting['default'] ?? '';
 		if ( self::has_supplied_value( $setting ) ) {
 			return $setting['fixed_value'] ?? $setting['value'];
 		}
+		$value = self::get_stored_value( $setting );
+		return 'checkbox' === ( $setting['type'] ?? null ) && in_array( $value, array( true, 1, '1' ), true ) ? 'yes' : $value;
+	}
+
+	/**
+	 * The field default stands in for an option or member that is not stored.
+	 *
+	 * @param array $setting Field with a valid option name.
+	 * @return mixed
+	 */
+	private static function get_stored_value( array $setting ) {
+		$key     = $setting['option_key'];
+		$default = $setting['default'] ?? '';
 		// Read the stored option directly: WC_Admin_Settings::get_option() strips backslashes the stored value keeps.
 		if ( is_string( $key ) && false !== strpos( $key, '[' ) ) {
 			parse_str( $key, $parsed );
