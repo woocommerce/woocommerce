@@ -194,7 +194,7 @@ class WC_Settings_Emails extends WC_Settings_Page {
 
 				array(
 					'title'     => __( '"Reply-to" address', 'woocommerce' ),
-					'desc'      => '',
+					'desc'      => __( 'Used only when the "Reply-to" email is turned on.', 'woocommerce' ),
 					'id'        => 'woocommerce_email_reply_to_address',
 					'abilities' => array(
 						'read'  => true,
