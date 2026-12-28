@@ -1482,7 +1482,7 @@ class WC_AJAX {
 			}
 		}
 		// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Sent as JSON for a plain text alert.
-		throw new Exception( __( 'Products were added, but the order totals could not be saved. Reload the order and check the discounts and costs.', 'woocommerce' ) );
+		throw new Exception( __( 'Products were added. Reload the order and check totals, discounts and costs before adding more products.', 'woocommerce' ) );
 	}
 
 	/**

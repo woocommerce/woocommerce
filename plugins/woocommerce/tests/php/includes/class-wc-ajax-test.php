@@ -1609,6 +1609,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$lines = ( new WC_Order( $order->get_id() ) )->get_items();
 			$this->assertSame( 16.0, end( $lines )->get_cogs_value() );
 		}
+		if ( 'null' === $error ) {
+			$this->assertEquals( 80, ( new WC_Order( $order->get_id() ) )->get_total() );
+			$this->assertStringNotContainsString( 'totals could not be saved', $response['data']['error'] );
+		}
 		$this->assertStringContainsString( 'cost', $response['data']['error'] );
 		$this->assertStringNotContainsString( 'Cannot save cost.', $response['data']['error'] );
 
