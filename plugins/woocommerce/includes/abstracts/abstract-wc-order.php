@@ -2829,7 +2829,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$existing_taxes = $this->get_taxes();
 		$saved_rate_ids = array();
 
-		foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $item_id => $item ) {
+		foreach ( $this->get_items( array( 'line_item', 'fee' ) ) as $item_id => $item ) {
 			$taxes = $item->get_taxes();
 			foreach ( $taxes['total'] as $tax_rate_id => $tax ) {
 				$tax_amount = (float) $this->round_line_tax( $tax, false );
@@ -2879,7 +2879,14 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		// New taxes.
 		foreach ( $new_rate_ids as $tax_rate_id ) {
-			$item = $this->create_tax_item( $tax_rate_id, $tax_rate_objects );
+			$tax_rate_object_or_id = $tax_rate_objects[ $tax_rate_id ] ?? $tax_rate_id;
+
+			$item = new WC_Order_Item_Tax();
+			$item->set_rate_id( $tax_rate_id );
+			$item->set_rate_code( WC_Tax::get_rate_code( $tax_rate_object_or_id ) );
+			$item->set_label( WC_Tax::get_rate_label( $tax_rate_object_or_id ) );
+			$item->set_compound( WC_Tax::is_compound( $tax_rate_object_or_id ) );
+			$item->set_rate_percent( WC_Tax::get_rate_percent_value( $tax_rate_object_or_id ) );
 			$item->set_tax_total( $cart_taxes[ $tax_rate_id ] ?? 0 );
 			$item->set_shipping_tax_total( ! empty( $shipping_taxes[ $tax_rate_id ] ) ? $shipping_taxes[ $tax_rate_id ] : 0 );
 
@@ -2889,188 +2896,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->set_shipping_tax( array_sum( $shipping_taxes ) );
 		$this->set_cart_tax( array_sum( $cart_taxes ) );
 		$this->save();
-	}
-
-	/**
-	 * Initialize a new tax row from the rates already loaded for the order.
-	 *
-	 * @param int               $tax_rate_id Tax rate ID.
-	 * @param array<int,object> $rates       Tax rates indexed by ID.
-	 */
-	private function create_tax_item( int $tax_rate_id, array $rates ): WC_Order_Item_Tax {
-		$tax_rate_object_or_id = $rates[ $tax_rate_id ] ?? $tax_rate_id;
-		$item                  = new WC_Order_Item_Tax();
-		$item->set_rate_id( $tax_rate_id );
-		$item->set_rate_code( WC_Tax::get_rate_code( $tax_rate_object_or_id ) );
-		$item->set_label( WC_Tax::get_rate_label( $tax_rate_object_or_id ) );
-		$item->set_compound( WC_Tax::is_compound( $tax_rate_object_or_id ) );
-		$item->set_rate_percent( WC_Tax::get_rate_percent_value( $tax_rate_object_or_id ) );
-		return $item;
-	}
-
-	/**
-	 * Extensions can omit one or both sets of rates when filtering line taxes.
-	 *
-	 * @param mixed $taxes Filtered line taxes.
-	 */
-	private static function normalize_editor_line_taxes( $taxes ): array {
-		$taxes    = (array) $taxes;
-		$total    = (array) ( $taxes['total'] ?? array() );
-		$subtotal = (array) ( $taxes['subtotal'] ?? $total );
-		return compact( 'total', 'subtotal' );
-	}
-
-	/**
-	 * Group taxes on the current lines by rate, keeping the original lines separate.
-	 *
-	 * @param array $original Original taxes keyed by line ID.
-	 * @param bool  $shipping Whether to collect shipping taxes.
-	 */
-	private function get_editor_line_taxes( array $original, bool $shipping ): array {
-		$existing = array();
-		$added    = array();
-		$items    = $shipping ? $this->get_shipping_methods() : $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) );
-		foreach ( $items as $item ) {
-			if ( ! $item instanceof WC_Order_Item_Product && ! $item instanceof WC_Order_Item_Fee && ! $item instanceof WC_Order_Item_Shipping ) {
-				continue;
-			}
-			$taxes = self::normalize_editor_line_taxes( $item->get_taxes() )['total'];
-			if ( isset( $original[ $item->get_id() ] ) ) {
-				$existing[] = $taxes;
-			} else {
-				$added[] = $taxes;
-			}
-		}
-		return array( self::sum_editor_line_taxes( $existing ), self::sum_editor_line_taxes( $added ) );
-	}
-
-	/**
-	 * Imported tax rows can share a rate ID.
-	 *
-	 * @param WC_Order_Item_Tax[] $rows     Order tax rows.
-	 * @param bool                $shipping Whether to sum shipping taxes.
-	 */
-	private static function sum_editor_tax_rows( array $rows, bool $shipping ): array {
-		$totals = array();
-		foreach ( $rows as $row ) {
-			$id            = $row->get_rate_id();
-			$amount        = $shipping ? $row->get_shipping_tax_total( 'edit' ) : $row->get_tax_total( 'edit' );
-			$totals[ $id ] = ( $totals[ $id ] ?? 0 ) + (float) $amount;
-		}
-		return $totals;
-	}
-
-	/**
-	 * A callback can settle one rate without settling the whole batch. Keep its amount even
-	 * when it differs from the sum of the lines, then count only subsequent line changes.
-	 *
-	 * @param array $original Tax inputs before the callback.
-	 * @param bool  $shipping Whether to check shipping taxes.
-	 */
-	private function record_editor_tax_updates( array &$original, bool $shipping ): array {
-		$total    = (float) ( $shipping ? $this->get_shipping_tax( 'edit' ) : $this->get_cart_tax( 'edit' ) );
-		$current  = self::sum_editor_tax_rows( $this->get_taxes(), $shipping );
-		$rates    = $original['rates'];
-		$changed  = $total !== $original['total'];
-		$expected = $original['total'] + array_sum( $current ) - array_sum( $rates );
-		$matched  = $changed ? wc_round_tax_total( $total ) === wc_round_tax_total( $expected ) : abs( $total - $expected ) < 1e-12;
-
-		$lines                    = $original['lines'] ?? array();
-		$before                   = self::sum_editor_line_taxes( $lines );
-		list( $existing, $added ) = $this->get_editor_line_taxes( $lines, $shipping );
-		$changes                  = array();
-		foreach ( $added + $existing + $before + ( $original['synced'] ?? array() ) as $id => $unused ) {
-			$line_total  = ( $existing[ $id ] ?? 0 ) + ( $added[ $id ] ?? 0 );
-			$row_changed = ( $current[ $id ] ?? 0.0 ) !== ( $rates[ $id ] ?? 0.0 );
-			// A callback can split an existing tax across lines without changing the rate total.
-			$redistributed = ! isset( $original['synced'][ $id ] ) && abs( $line_total - ( $before[ $id ] ?? 0 ) ) < 1e-12;
-			if ( $redistributed || ( $matched && $row_changed ) || ( ! $matched && $changed ) ) {
-				$original['synced'][ $id ] = $line_total;
-			} elseif ( isset( $original['synced'][ $id ] ) ) {
-				$changes[ $id ] = $line_total - $original['synced'][ $id ];
-			} elseif ( abs( ( $existing[ $id ] ?? 0 ) - ( $before[ $id ] ?? 0 ) ) < 1e-12 ) {
-				$changes[ $id ] = $added[ $id ] ?? 0;
-			}
-		}
-		if ( $matched || $changed ) {
-			$original['total'] = $total;
-			$original['rates'] = $current;
-		}
-		return array_filter( $changes, static fn( $amount ) => abs( $amount ) > 1e-12 );
-	}
-
-	/**
-	 * Sum recorded tax by rate for an order that is missing tax rows.
-	 *
-	 * @param array $lines Original taxes by line and rate.
-	 */
-	private static function sum_editor_line_taxes( array $lines ): array {
-		$totals = array();
-		foreach ( $lines as $taxes ) {
-			foreach ( $taxes as $id => $amount ) {
-				$id            = absint( $id );
-				$totals[ $id ] = ( $totals[ $id ] ?? 0 ) + (float) self::round_line_tax( $amount, false );
-			}
-		}
-		return $totals;
-	}
-
-	/**
-	 * Adjust the order tax and affected rate rows without replacing imported amounts.
-	 *
-	 * @param array      $added      Changes by tax rate.
-	 * @param bool       $shipping   Whether to adjust shipping taxes.
-	 * @param array|null $rate_taxes Rate totals before product addition, if checking for synchronized rows.
-	 */
-	private function apply_editor_tax_changes( array $added, bool $shipping = false, ?array $rate_taxes = null ): void {
-		if ( $shipping ) {
-			$this->set_shipping_tax( wc_format_decimal( (float) $this->get_shipping_tax( 'edit' ) + array_sum( $added ) ) );
-		} else {
-			$this->set_cart_tax( wc_format_decimal( (float) $this->get_cart_tax( 'edit' ) + array_sum( $added ) ) );
-		}
-		$inputs     = $this->original_cost_inputs['taxes'] ?? array();
-		$historical = self::sum_editor_line_taxes( $inputs[ $shipping ? 'shipping' : 'cart' ]['lines'] ?? array() );
-		$rows       = $this->get_taxes();
-		$current    = self::sum_editor_tax_rows( $rows, $shipping );
-		foreach ( $rows as $tax ) {
-			$id = $tax->get_rate_id();
-			if ( ! isset( $added[ $id ] ) ) {
-				continue;
-			}
-
-			// Apply only the difference left after callbacks update one or more rows for this rate.
-			$change = $added[ $id ];
-			if ( null !== $rate_taxes ) {
-				$previous = $rate_taxes[ $id ] ?? $historical[ $id ] ?? 0;
-				$expected = $previous + $change;
-				if ( $current[ $id ] !== $previous && wc_round_tax_total( $current[ $id ] ) === wc_round_tax_total( $expected ) ) {
-					unset( $added[ $id ] );
-					continue;
-				}
-				$change = $expected - $current[ $id ];
-			}
-			if ( $shipping ) {
-				$tax->set_shipping_tax_total( wc_format_decimal( (float) $tax->get_shipping_tax_total( 'edit' ) + $change ) );
-			} else {
-				$tax->set_tax_total( wc_format_decimal( (float) $tax->get_tax_total( 'edit' ) + $change ) );
-			}
-			unset( $added[ $id ] );
-		}
-
-		if ( ! $added ) {
-			return;
-		}
-
-		$other = self::sum_editor_line_taxes( $inputs[ $shipping ? 'cart' : 'shipping' ]['lines'] ?? array() );
-		$rates = wc_get_container()->get( TaxRateDataStore::class )->get_rate_objects_for_ids( array_keys( $added ) );
-		foreach ( $added as $id => $amount ) {
-			$tax    = $this->create_tax_item( $id, $rates );
-			$total  = $amount + ( $historical[ $id ] ?? 0 );
-			$second = $other[ $id ] ?? 0;
-			$tax->set_tax_total( wc_format_decimal( $shipping ? $second : $total ) );
-			$tax->set_shipping_tax_total( wc_format_decimal( $shipping ? $total : $second ) );
-			$this->add_item( $tax );
-		}
 	}
 
 	/**
@@ -3102,60 +2927,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Capture the amounts that cannot be reconstructed from the new set of order lines.
-	 *
-	 * @since 11.6.0
-	 * @internal
-	 */
-	public function capture_editor_totals_before_addition(): array {
-		$original                   = OrderItemCostInputs::capture_order( $this );
-		$original['shipping_lines'] = $this->sum_shipping_lines( wc_get_price_decimals() );
-		$original['shipping_total'] = (float) $this->get_shipping_total( 'edit' );
-		$original['taxes']          = array(
-			'cart'     => array(
-				'total' => (float) $this->get_cart_tax( 'edit' ),
-				'rates' => self::sum_editor_tax_rows( $this->get_taxes(), false ),
-			),
-			'shipping' => array(
-				'total' => (float) $this->get_shipping_tax( 'edit' ),
-				'rates' => self::sum_editor_tax_rows( $this->get_taxes(), true ),
-			),
-		);
-		foreach ( $this->get_shipping_methods() as $shipping ) {
-			$original['taxes']['shipping']['lines'][ $shipping->get_id() ] = self::normalize_editor_line_taxes( $shipping->get_taxes() )['total'];
-		}
-		$discount_tax   = 0;
-		$custom_getter  = has_filter( 'woocommerce_order_item_get_cogs_value' );
-		$custom_storage = ( $custom_getter || has_filter( 'woocommerce_load_order_item_cogs_value' ) ) && has_filter( 'woocommerce_save_order_item_cogs_value' );
-		foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $line ) {
-			if ( ! $line instanceof WC_Order_Item_Product && ! $line instanceof WC_Order_Item_Fee ) {
-				continue;
-			}
-			$taxes = self::normalize_editor_line_taxes( $line->get_taxes() );
-			$original['taxes']['cart']['lines'][ $line->get_id() ] = $taxes['total'];
-			if ( $line instanceof WC_Order_Item_Product ) {
-				$discount_tax += NumberUtil::array_sum( $taxes['subtotal'] ) - NumberUtil::array_sum( $taxes['total'] );
-				// A registered save filter may convert this product's cost or simply pass it through.
-				if ( $custom_storage && ! isset( $original['cost_total'] ) && $line->has_cogs() ) {
-					$stored = wc_get_order_item_meta( $line->get_id(), '_cogs_value', true );
-					if ( is_numeric( $stored ) && ( (float) $stored !== $line->get_cogs_value( 'edit' ) || ( $custom_getter && (float) $stored !== $line->get_cogs_value() ) ) ) {
-						$original['cost_total'] = (float) $this->get_prop( 'cogs_total_value', 'edit' );
-					}
-				}
-			}
-		}
-
-		if ( ! $this->get_items( OrderItemType::COUPON ) ) {
-			// Match calculate_totals() rounding so fractional prices never look like an imported discount.
-			$original['line_discount']      = NumberUtil::round( $this->get_cart_subtotal_for_order() - $this->get_cart_total_for_order(), wc_get_price_decimals() );
-			$original['line_discount_tax']  = wc_round_tax_total( $discount_tax );
-			$original['extra_discount']     = max( 0, (float) $this->get_discount_total( 'edit' ) - $original['line_discount'] );
-			$original['extra_discount_tax'] = max( 0, (float) $this->get_discount_tax( 'edit' ) - $original['line_discount_tax'] );
-		}
-		return $original;
-	}
-
-	/**
 	 * Calculate editor totals and report cost failures even when submitted edits require a full recalculation.
 	 *
 	 * @since 11.6.0
@@ -3183,22 +2954,20 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @since 11.6.0
 	 * @internal
 	 * @param array $original_cost_inputs Product details before the edit.
-	 * @param bool  $products_added       Whether products were persisted during the edit.
 	 * @param bool  $reapply_coupons      Whether to redistribute existing discounts.
 	 * @throws Throwable When coupon calculation is interrupted before saving totals.
 	 * @return bool Whether the recalculated cost was saved.
 	 */
-	public function recalculate_costs_after_item_edit( array $original_cost_inputs, bool $products_added = false, bool $reapply_coupons = false ): bool {
+	public function recalculate_costs_after_item_edit( array $original_cost_inputs, bool $reapply_coupons = false ): bool {
 		$previous                   = $this->original_cost_inputs;
-		$this->original_cost_inputs = $original_cost_inputs + array( 'products_added' => $products_added );
+		$this->original_cost_inputs = $original_cost_inputs;
 		try {
 			if ( $reapply_coupons ) {
 				// Reapplying coupons already calculates and saves totals.
 				$this->recalculate_coupons();
-			} elseif ( $products_added ) {
-				$this->calculate_totals( false );
 			} else {
-				// Refund deletion rebuilds costs directly. Any totals call during the save is explicit.
+				// Adding products without coupons and deleting refunds do not recalculate order totals.
+				// Any totals call during the save is explicit.
 				$this->original_cost_inputs['totals_started'] = true;
 				$this->rebuild_costs_from_items();
 				$this->save();
@@ -3236,92 +3005,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Sum the shipping charges at the order's price precision.
-	 *
-	 * @param int $price_decimals Number of decimal places.
-	 */
-	private function sum_shipping_lines( int $price_decimals ): float {
-		$total = 0.0;
-		foreach ( $this->get_shipping_methods() as $shipping ) {
-			$total += NumberUtil::round( $shipping->get_total(), $price_decimals );
-		}
-		return $total;
-	}
-
-	/**
-	 * Return the imported discount or discount tax still missing from the lines after adding products.
-	 *
-	 * @param float $extra    Original amount recorded only on the order.
-	 * @param float $before   Original line discounts.
-	 * @param float $recorded Current order discount.
-	 * @param float $existing Current discounts on the original lines.
-	 * @param float $all      Current discounts on all lines.
-	 */
-	private static function remaining_imported_discount( float $extra, float $before, float $recorded, float $existing, float $all ): float {
-		// A changed order discount can be distributed entirely onto new lines.
-		$original = $before + $extra;
-		if ( 0.0 !== NumberUtil::round( $recorded - $original, wc_get_price_decimals() ) ) {
-			return max( 0, $recorded - $all );
-		}
-		return min( $extra, max( 0, $original - ( $existing > $before ? $all : $existing ) ) );
-	}
-
-	/**
-	 * Scale the tax of a capped fee using its saved rates, leaving historical taxes on other lines intact.
-	 *
-	 * @param float[] $original Fee totals before capping, keyed by object ID.
-	 */
-	private function adjust_capped_fee_taxes( array $original ): void {
-		$changes = array();
-		$capped  = array();
-		foreach ( $this->get_fees() as $fee ) {
-			$before = $original[ spl_object_id( $fee ) ] ?? 0;
-			$after  = (float) $fee->get_total();
-			if ( 0 <= $before || $after === $before ) {
-				continue;
-			}
-			$taxes = $fee->get_taxes( 'edit' );
-			if ( empty( $taxes['total'] ) ) {
-				continue;
-			}
-			foreach ( $taxes['total'] as $id => $amount ) {
-				$adjusted              = (float) $amount * $after / $before;
-				$taxes['total'][ $id ] = wc_format_decimal( $adjusted );
-				$rate                  = absint( $id );
-				if ( $adjusted < 0 ) {
-					$capped[ $rate ] = array( $fee, $id );
-				}
-				$changes[ $rate ] = ( $changes[ $rate ] ?? 0 ) + $this->round_line_tax( $adjusted, false ) - (float) $this->round_line_tax( $amount, false );
-			}
-			$fee->set_taxes( $taxes );
-		}
-		// Rounding several fee taxes separately can exceed the tax available at this rate.
-		if ( $capped && ! self::round_at_subtotal() ) {
-			$rows     = $this->get_taxes();
-			$cart     = self::sum_editor_tax_rows( $rows, false );
-			$shipping = self::sum_editor_tax_rows( $rows, true );
-			foreach ( $capped as $rate => list( $fee, $id ) ) {
-				if ( ! isset( $cart[ $rate ] ) ) {
-					continue;
-				}
-				$balance = wc_round_tax_total( $cart[ $rate ] + $shipping[ $rate ] + $changes[ $rate ] );
-				if ( $balance < 0 ) {
-					$taxes                 = $fee->get_taxes( 'edit' );
-					$tax                   = wc_round_tax_total( (float) $taxes['total'][ $id ] );
-					$credit                = min( -$tax, -$balance );
-					$taxes['total'][ $id ] = wc_format_decimal( $tax + $credit );
-					$fee->set_taxes( $taxes );
-					$changes[ $rate ] += $credit;
-				}
-			}
-		}
-		$changes = array_filter( $changes );
-		if ( $changes ) {
-			$this->apply_editor_tax_changes( $changes );
-		}
-	}
-
-	/**
 	 * Calculate totals by looking at the contents of the order. Stores the totals and returns the orders final total.
 	 *
 	 * @since 2.2
@@ -3329,58 +3012,16 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return float calculated grand total.
 	 */
 	public function calculate_totals( $and_taxes = true ) {
-		// Only the editor's own call preserves costs. Hooks may explicitly recalculate this same order.
-		$editor             = null !== $this->original_cost_inputs && empty( $this->original_cost_inputs['totals_started'] );
-		$adding_products    = $editor && ! empty( $this->original_cost_inputs['products_added'] );
-		$completed          = $editor && ! empty( $this->original_cost_inputs['completed'] );
-		$extra_discount     = $adding_products ? ( $this->original_cost_inputs['extra_discount'] ?? 0 ) : 0;
-		$extra_discount_tax = $adding_products ? ( $this->original_cost_inputs['extra_discount_tax'] ?? 0 ) : 0;
+		// Only the editor's own call preserves costs. Hooks may explicitly recalculate this order.
+		$editor    = null !== $this->original_cost_inputs && empty( $this->original_cost_inputs['totals_started'] );
+		$completed = $editor && ! empty( $this->original_cost_inputs['completed'] );
 		if ( $editor ) {
 			$this->original_cost_inputs['totals_started'] = true;
 		}
-		$recorded_discount     = null;
-		$recorded_discount_tax = null;
-		if ( $adding_products && isset( $this->original_cost_inputs['extra_discount'] ) ) {
-			// A callback may have already calculated line discounts that the totals hook will edit again.
-			$recorded_discount     = (float) $this->get_discount_total( 'edit' );
-			$recorded_discount_tax = (float) $this->get_discount_tax( 'edit' );
-			if ( $recorded_discount !== $extra_discount + $this->original_cost_inputs['line_discount'] ) {
-				$distributed = NumberUtil::round( $this->get_cart_subtotal_for_order() - $this->get_cart_total_for_order(), wc_get_price_decimals() );
-			}
-			if ( $recorded_discount_tax !== $extra_discount_tax + $this->original_cost_inputs['line_discount_tax'] ) {
-				$distributed_tax = 0;
-				foreach ( $this->get_items() as $line ) {
-					if ( ! $line instanceof WC_Order_Item_Product ) {
-						continue;
-					}
-					$taxes            = self::normalize_editor_line_taxes( $line->get_taxes() );
-					$distributed_tax += NumberUtil::array_sum( $taxes['subtotal'] ) - NumberUtil::array_sum( $taxes['total'] );
-				}
-				$distributed_tax = wc_round_tax_total( $distributed_tax );
-			}
-		}
-		if ( $adding_products && isset( $this->original_cost_inputs['shipping_total'] ) ) {
-			$shipping_before = (float) $this->get_shipping_total( 'edit' );
-			$lines_before    = $this->sum_shipping_lines( wc_get_price_decimals() );
-			if ( $shipping_before === $this->original_cost_inputs['shipping_total'] && 0.0 !== NumberUtil::round( $shipping_before - $lines_before, wc_get_price_decimals() ) ) {
-				$lines_before = $this->original_cost_inputs['shipping_lines'];
-			}
-		}
-		$tax_inputs = $adding_products && ! $and_taxes ? ( $this->original_cost_inputs['taxes'] ?? array() ) : array();
-		foreach ( array_keys( $tax_inputs ) as $type ) {
-			$this->record_editor_tax_updates( $tax_inputs[ $type ], 'shipping' === $type );
-		}
 		do_action( 'woocommerce_order_before_calculate_totals', $and_taxes, $this );
 
-		foreach ( $tax_inputs as $type => $inputs ) {
-			$shipping = 'shipping' === $type;
-			$added    = $this->record_editor_tax_updates( $inputs, $shipping );
-			if ( $added ) {
-				$this->apply_editor_tax_changes( $added, $shipping, $inputs['rates'] );
-			}
-		}
-
 		$fees_total        = 0;
+		$shipping_total    = 0;
 		$cart_subtotal_tax = 0;
 		$cart_total_tax    = 0;
 		$price_decimals    = wc_get_price_decimals();
@@ -3388,17 +3029,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$cart_subtotal = $this->get_cart_subtotal_for_order();
 		$cart_total    = (float) $this->get_cart_total_for_order();
 
-		$shipping_total = $this->sum_shipping_lines( $price_decimals );
-		if ( isset( $shipping_before, $lines_before ) ) {
-			// A callback can distribute a recorded charge onto lines without changing the total.
-			$recorded = (float) $this->get_shipping_total( 'edit' );
-			if ( $recorded !== $shipping_before || 0.0 === NumberUtil::round( $recorded - $shipping_total, $price_decimals ) ) {
-				$shipping_total = $recorded;
-			} else {
-				$shipping_total = max( 0, $recorded + ( $shipping_total - $lines_before ) );
-			}
+		// Sum shipping costs.
+		foreach ( $this->get_shipping_methods() as $shipping ) {
+			$shipping_total += NumberUtil::round( $shipping->get_total(), $price_decimals );
 		}
-		$this->set_shipping_total( wc_format_decimal( $shipping_total ) );
+
+		$this->set_shipping_total( (string) $shipping_total );
 
 		// Sum fee costs.
 		$fee_totals = array();
@@ -3407,7 +3043,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$fee_totals[ spl_object_id( $fee ) ] = (float) $fee->get_total();
 		}
 
-		list( $fees_total ) = $this->cap_negative_fees( $cart_total, $shipping_total, array(), $adding_products );
+		list( $fees_total ) = $this->cap_negative_fees( $cart_total, $shipping_total );
 
 		// Calculate taxes for items, shipping, discounts. Note; this also triggers save().
 		if ( $and_taxes ) {
@@ -3419,27 +3055,16 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$cart_subtotal = $this->get_cart_subtotal_for_order();
 			$cart_total    = (float) $this->get_cart_total_for_order();
 
-			list( $fees_total, $capped ) = $this->cap_negative_fees( $cart_total, $shipping_total, $fee_totals, $adding_products );
+			list( $fees_total, $capped ) = $this->cap_negative_fees( $cart_total, $shipping_total, $fee_totals );
 
 			if ( $capped ) {
 				$this->calculate_taxes();
 			}
 		}
 
-		$new_discount     = 0;
-		$new_discount_tax = 0;
 		// Sum taxes again so we can work out how much tax was discounted. This uses original values, not those possibly rounded to 2dp.
 		foreach ( $this->get_items() as $item ) {
 			$taxes = $item->get_taxes();
-			if ( $adding_products ) {
-				$taxes = self::normalize_editor_line_taxes( $taxes );
-			}
-			if ( ( $extra_discount || $extra_discount_tax ) && $item instanceof WC_Order_Item_Product && ! isset( $this->original_cost_inputs['taxes']['cart']['lines'][ $item->get_id() ] ) ) {
-				$subtotal          = self::round_item_subtotal( wc_add_number_precision( (float) $item->get_subtotal(), false ) );
-				$total             = self::round_item_subtotal( wc_add_number_precision( (float) $item->get_total(), false ) );
-				$new_discount     += wc_remove_number_precision( $subtotal - $total );
-				$new_discount_tax += NumberUtil::array_sum( $taxes['subtotal'] ) - NumberUtil::array_sum( $taxes['total'] );
-			}
 
 			foreach ( $taxes['total'] as $tax_rate_id => $tax ) {
 				$cart_total_tax += (float) $tax;
@@ -3450,39 +3075,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 
-		// An extension can distribute the imported discount and include new line discounts in the saved totals.
-		if ( $adding_products && isset( $this->original_cost_inputs['extra_discount'] ) ) {
-			$discount       = (float) $this->get_discount_total( 'edit' );
-			$extra_discount = self::remaining_imported_discount(
-				$extra_discount,
-				$this->original_cost_inputs['line_discount'] ?? 0,
-				$discount,
-				NumberUtil::round( $cart_subtotal - $cart_total - $new_discount, $price_decimals ),
-				max( NumberUtil::round( $cart_subtotal - $cart_total, $price_decimals ), $recorded_discount === $discount ? ( $distributed ?? 0 ) : 0 )
-			);
-			// Imported order discounts can cover shipping and fees too. Negative fees are capped separately.
-			$charges        = $shipping_total + array_sum( array_filter( $fee_totals, static fn( $fee ) => $fee > 0 ) );
-			$extra_discount = min( $extra_discount, max( 0, $cart_total + $charges ) );
-			$cart_total    -= $extra_discount;
-			if ( $extra_discount && $fee_totals ) {
-				list( $fees_total ) = $this->cap_negative_fees( $cart_total, $shipping_total, $fee_totals, true );
-			}
-		}
-		if ( $adding_products && ! $and_taxes && $fee_totals ) {
-			$this->adjust_capped_fee_taxes( $fee_totals );
-		}
-		if ( $adding_products && isset( $this->original_cost_inputs['extra_discount_tax'] ) ) {
-			$discount_tax       = (float) $this->get_discount_tax( 'edit' );
-			$extra_discount_tax = self::remaining_imported_discount(
-				$extra_discount_tax,
-				$this->original_cost_inputs['line_discount_tax'] ?? 0,
-				$discount_tax,
-				wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax - $new_discount_tax ),
-				max( wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax ), $recorded_discount_tax === $discount_tax ? ( $distributed_tax ?? 0 ) : 0 )
-			);
-		}
 		$this->set_discount_total( NumberUtil::round( $cart_subtotal - $cart_total, $price_decimals ) );
-		$this->set_discount_tax( wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax + $extra_discount_tax ) );
+		$this->set_discount_tax( wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax ) );
 		$this->set_total( NumberUtil::round( $cart_total + $fees_total + (float) $this->get_shipping_total() + (float) $this->get_cart_tax() + (float) $this->get_shipping_tax(), $price_decimals ) );
 
 		if ( $this->has_cogs() && $this->cogs_is_enabled() ) {
@@ -3513,30 +3107,22 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @param float   $cart_total     Items total before tax.
 	 * @param float   $shipping_total Shipping total before tax.
 	 * @param float[] $fee_totals     Fee totals to cap from, keyed by spl_object_id(). Defaults to their current totals.
-	 * @param bool    $cap_at_zero    Whether to stop further discounts once the imported discount and fees exhaust the balance.
 	 * @return array The fees total, and whether a fee total changed.
 	 */
-	private function cap_negative_fees( float $cart_total, float $shipping_total, array $fee_totals = array(), bool $cap_at_zero = false ): array {
+	private function cap_negative_fees( float $cart_total, float $shipping_total, array $fee_totals = array() ): array {
 		$price_decimals = wc_get_price_decimals();
 		$fees_total     = 0;
 		$changed        = false;
 
-		$fees = $this->get_fees();
-		if ( $cap_at_zero ) {
-			// Imported discounts can already consume positive fees, regardless of their position.
-			$charges = array_filter( $fees, static fn( $fee ) => (float) $fee->get_total() > 0 );
-			$fees    = $charges + $fees;
-		}
-
-		foreach ( $fees as $item ) {
+		foreach ( $this->get_fees() as $item ) {
 			$current   = (float) $item->get_total();
 			$fee_total = $fee_totals[ spl_object_id( $item ) ] ?? $current;
 
 			if ( 0 > $fee_total ) {
 				$max_discount = NumberUtil::round( $cart_total + $fees_total + $shipping_total, $price_decimals ) * -1;
 
-				if ( $fee_total < $max_discount && ( 0 > $max_discount || $cap_at_zero ) ) {
-					$fee_total = min( 0.0, $max_discount );
+				if ( $fee_total < $max_discount && 0 > $max_discount ) {
+					$fee_total = $max_discount;
 				}
 			}
 
@@ -4099,6 +3685,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$preserving = $preserve && empty( $this->original_cost_inputs['reprice'] );
 		/**
 		 * Filter to modify the Cost of Goods Sold value that gets calculated for a given order.
+		 *
+		 * When adding products to a completed order without coupons in the editor, the order total
+		 * still reflects the previous save. An unchanged Update preserves the calculated cost.
+		 * Extensions that depend on the new total must explicitly recalculate costs after totals
+		 * are updated. This also reprices existing lines at current product costs.
 		 *
 		 * @since 9.5.0
 		 *

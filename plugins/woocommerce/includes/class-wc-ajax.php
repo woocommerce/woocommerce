@@ -1321,7 +1321,7 @@ class WC_AJAX {
 			$added_items    = array();
 			$original_costs = null;
 			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
-				$original_costs = $order->capture_editor_totals_before_addition();
+				$original_costs = OrderItemCostInputs::capture_before_addition( $order );
 			}
 
 			foreach ( $items_to_add as $item ) {
@@ -1383,7 +1383,7 @@ class WC_AJAX {
 
 			$adding_items = false;
 			if ( $added_items && $order instanceof WC_Order ) {
-				self::calculate_added_item_totals( $order, $order->has_status( OrderStatus::COMPLETED ) ? $original_costs : null, $tax_location );
+				self::update_added_item_costs_and_coupons( $order, $order->has_status( OrderStatus::COMPLETED ) ? $original_costs : null, $tax_location );
 			}
 
 			// Get HTML to return.
@@ -1412,7 +1412,7 @@ class WC_AJAX {
 				wp_cache_delete( 'order-items-' . $order_id, 'orders' );
 				$order = wc_get_order( $order_id );
 				if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && OrderItemCostInputs::capture_items( $order ) !== $original_costs['items'] ) {
-					self::calculate_added_item_totals( $order, $original_costs, $tax_location );
+					self::update_added_item_costs_and_coupons( $order, $original_costs, $tax_location );
 				}
 				if ( ! $e instanceof Exception ) {
 					wc_get_logger()->error( 'Could not finish adding order items.', array( 'exception' => $e ) );
@@ -1425,7 +1425,7 @@ class WC_AJAX {
 	}
 
 	/**
-	 * Apply discounts and calculate totals for persisted products, including incomplete batches.
+	 * Update costs and reapply existing coupons for persisted products, including incomplete batches.
 	 *
 	 * @param WC_Order   $order          Order with the added products.
 	 * @param array|null $original_costs Recorded costs to preserve on completed orders.
@@ -1433,7 +1433,7 @@ class WC_AJAX {
 	 * @throws Throwable When coupon processing fails outside cost preservation.
 	 * @throws Exception When the editor cannot save the totals.
 	 */
-	private static function calculate_added_item_totals( WC_Order $order, ?array $original_costs, array $tax_location ): void {
+	private static function update_added_item_costs_and_coupons( WC_Order $order, ?array $original_costs, array $tax_location ): void {
 		$has_coupons = (bool) $order->get_items( OrderItemType::COUPON );
 		if ( null === $original_costs && ! $has_coupons ) {
 			return;
@@ -1459,16 +1459,16 @@ class WC_AJAX {
 				$order->recalculate_coupons();
 				return;
 			}
-			if ( $order->recalculate_costs_after_item_edit( $original_costs, true, $has_coupons ) ) {
+			if ( $order->recalculate_costs_after_item_edit( $original_costs, $has_coupons ) ) {
 				return;
 			}
 			// A cost callback can fail after coupon totals have been saved. Do not replay totals hooks.
-			$recover_totals = null !== $order->get_last_save_error();
+			$recover_costs = null !== $order->get_last_save_error();
 		} catch ( Throwable $e ) {
 			if ( null === $original_costs ) {
 				throw $e;
 			}
-			$recover_totals = true;
+			$recover_costs = true;
 			wc_get_logger()->error( 'Could not finish calculating order totals.', array( 'exception' => $e ) );
 		} finally {
 			if ( $use_editor_tax_location ) {
@@ -1477,11 +1477,10 @@ class WC_AJAX {
 		}
 
 		// Recover costs from persisted lines without retrying an interrupted coupon calculation.
-		if ( $has_coupons && $recover_totals ) {
+		if ( $has_coupons && $recover_costs ) {
 			$saved = wc_get_order( $order->get_id() );
 			if ( $saved instanceof WC_Order && $saved->has_status( OrderStatus::COMPLETED ) ) {
-				unset( $original_costs['taxes'] );
-				$saved->recalculate_costs_after_item_edit( $original_costs, true );
+				$saved->recalculate_costs_after_item_edit( $original_costs );
 			}
 		}
 		// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Sent as JSON for a plain text alert.
@@ -1886,16 +1885,12 @@ class WC_AJAX {
 			if ( ! $tax instanceof WC_Order_Item_Tax || $tax->get_order_id() !== $order_id ) {
 				throw new Exception( __( 'Invalid tax rate.', 'woocommerce' ) );
 			}
-			$before = $order;
 			wc_delete_order_item( $rate_id );
 
 			// Need to load order again after deleting to have latest items before calculating.
 			$order = wc_get_order( $order_id );
 			if ( ! $order instanceof WC_Order ) {
 				throw new Exception( __( 'Invalid order', 'woocommerce' ) );
-			}
-			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
-				self::remove_line_tax_rate( $order, $tax, $before );
 			}
 			$order->calculate_totals( false );
 
@@ -1908,56 +1903,6 @@ class WC_AJAX {
 
 		// wp_send_json_success must be outside the try block not to break phpunit tests.
 		wp_send_json_success( $response );
-	}
-
-	/**
-	 * Remove only the explicitly deleted column before another product can introduce the same rate.
-	 *
-	 * @param WC_Order          $order   Order after deleting the tax row.
-	 * @param WC_Order_Item_Tax $removed Deleted tax row.
-	 * @param WC_Order          $before  Order before deletion hooks ran.
-	 */
-	private static function remove_line_tax_rate( WC_Order $order, WC_Order_Item_Tax $removed, WC_Order $before ): void {
-		$rate_id      = (int) $removed->get_rate_id();
-		$cart_tax     = (float) $removed->get_tax_total( 'edit' );
-		$shipping_tax = (float) $removed->get_shipping_tax_total( 'edit' );
-		$rate_remains = false;
-		foreach ( $order->get_taxes() as $tax ) {
-			$cart_tax     += (float) $tax->get_tax_total( 'edit' );
-			$shipping_tax += (float) $tax->get_shipping_tax_total( 'edit' );
-			$rate_remains  = $rate_remains || (int) $tax->get_rate_id() === $rate_id;
-		}
-
-		// Preserve partial imports and aggregates already synchronized by deletion hooks.
-		if ( $before->get_cart_tax( 'edit' ) === $order->get_cart_tax( 'edit' ) && wc_round_tax_total( (float) $order->get_cart_tax( 'edit' ) - $cart_tax ) >= 0 ) {
-			$order->set_cart_tax( wc_format_decimal( (float) $order->get_cart_tax( 'edit' ) - (float) $removed->get_tax_total( 'edit' ) ) );
-		}
-		if ( $before->get_shipping_tax( 'edit' ) === $order->get_shipping_tax( 'edit' ) && wc_round_tax_total( (float) $order->get_shipping_tax( 'edit' ) - $shipping_tax ) >= 0 ) {
-			$order->set_shipping_tax( wc_format_decimal( (float) $order->get_shipping_tax( 'edit' ) - (float) $removed->get_shipping_tax_total( 'edit' ) ) );
-		}
-		if ( $rate_remains ) {
-			return;
-		}
-		foreach ( $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $item ) {
-			if ( ! $item instanceof WC_Order_Item_Product && ! $item instanceof WC_Order_Item_Fee && ! $item instanceof WC_Order_Item_Shipping ) {
-				continue;
-			}
-			$taxes = $item->get_taxes( 'edit' );
-			$keys  = array_keys( $taxes['total'] + ( $taxes['subtotal'] ?? array() ) );
-			foreach ( $keys as $key ) {
-				if ( absint( $key ) === $rate_id ) {
-					unset( $taxes['total'][ $key ], $taxes['subtotal'][ $key ] );
-				}
-			}
-			if ( $taxes !== $item->get_taxes( 'edit' ) ) {
-				if ( $item instanceof WC_Order_Item_Product ) {
-					// Keep discounted and total-only rates when the product setter compares the two sums.
-					$taxes['subtotal'] += $taxes['total'];
-					$taxes['total']    += array_fill_keys( array_keys( $taxes['subtotal'] ), '0' );
-				}
-				$item->set_taxes( $taxes );
-			}
-		}
 	}
 
 	/**

@@ -44,6 +44,41 @@ final class OrderItemCostInputs {
 	}
 
 	/**
+	 * Keep the recorded order cost for additions when filters may convert line costs between units.
+	 *
+	 * @since 11.6.0
+	 * @param WC_Abstract_Order $order Order being edited.
+	 */
+	public static function capture_before_addition( WC_Abstract_Order $order ): array {
+		$original = self::capture_order( $order );
+		$getter   = has_filter( 'woocommerce_order_item_get_cogs_value' );
+		if ( ! has_filter( 'woocommerce_save_order_item_cogs_value' ) || ( ! $getter && ! has_filter( 'woocommerce_load_order_item_cogs_value' ) ) ) {
+			return $original;
+		}
+
+		foreach ( $order->get_items() as $line ) {
+			if ( ! $line instanceof WC_Order_Item_Product || ! $line->has_cogs() ) {
+				continue;
+			}
+			$stored = wc_get_order_item_meta( $line->get_id(), '_cogs_value', true );
+			if ( is_numeric( $stored ) && ( (float) $stored !== $line->get_cogs_value( 'edit' ) || ( $getter && (float) $stored !== $line->get_cogs_value() ) ) ) {
+				$original['cost_total'] = self::recorded_order_cost( $order );
+				break;
+			}
+		}
+		return $original;
+	}
+
+	/**
+	 * Read the current cost without applying display filters.
+	 *
+	 * @param WC_Abstract_Order $order Order being edited.
+	 */
+	private static function recorded_order_cost( WC_Abstract_Order $order ): float {
+		return (float) ( $order->get_changes()['cogs_total_value'] ?? $order->get_base_data()['cogs_total_value'] ?? 0 );
+	}
+
+	/**
 	 * A subclass or filter can adjust costs even for refunds without product lines.
 	 *
 	 * @since 11.6.0
@@ -131,7 +166,7 @@ final class OrderItemCostInputs {
 	 * @param array             $refunds Original refunds.
 	 */
 	private static function capture_refunds( WC_Abstract_Order $order, array $refunds ): array {
-		$total     = (float) ( $order->get_changes()['cogs_total_value'] ?? $order->get_base_data()['cogs_total_value'] ?? 0 );
+		$total     = self::recorded_order_cost( $order );
 		$deduction = -$total;
 		$lines     = array();
 		foreach ( $order->get_items() as $line ) {

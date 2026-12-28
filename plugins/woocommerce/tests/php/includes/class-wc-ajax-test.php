@@ -50,7 +50,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testdox A completed order keeps the correct cost on Update after adding a product or deleting an item refund.
 	 *
 	 * @testWith ["add", 50]
-	 *           ["add_adjusted", 56.1]
+	 *           ["add_adjusted", 55]
 	 *           ["add_explicit", 66]
 	 *           ["add_nested", 60]
 	 *           ["add_nested_pass", 60]
@@ -66,7 +66,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_bundle", 60]
 	 *           ["add_service", 53]
 	 *           ["add_recorded", 53]
-	 *           ["add_partial_batch", 56]
+	 *           ["add_partial_batch", 55]
 	 *           ["add_partial_coupon", 55.4]
 	 *           ["add_hook_error", 50]
 	 *           ["add_store_error", 50]
@@ -181,9 +181,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 			if ( 'add_explicit' === $action || 'add_explicit_refund' === $action ) {
 				add_action(
-					'woocommerce_order_before_calculate_totals',
-					static function ( $taxes, $current ) {
-						$current->calculate_cogs_total_value();
+					'woocommerce_ajax_order_items_added',
+					static function ( $items, $current ) {
+						$current->calculate_totals( false );
 					},
 					10,
 					2
@@ -312,7 +312,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			if ( 'add_adjusted' === $action ) {
 				$taxes = ( new WC_Order( $order->get_id() ) )->get_taxes();
 				$this->assertArrayHasKey( $empty_tax->get_id(), $taxes );
-				$this->assertEquals( 1, $taxes[ $historic_tax->get_id() ]->get_tax_total() );
+				$this->assertEquals( 0, $taxes[ $historic_tax->get_id() ]->get_tax_total() );
 				$this->assertEquals( 7, $taxes[ $historic_tax->get_id() ]->get_rate_percent() );
 				$this->assertSame( 'Original rate', $taxes[ $historic_tax->get_id() ]->get_label() );
 			} elseif ( 'add_partial_coupon' === $action ) {
@@ -813,7 +813,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		add_filter(
 			'woocommerce_calculated_order_cogs_value',
 			static function ( $value, $current ) {
-				return $value + 0.1 * $current->get_total();
+				return $value + count( $current->get_items() );
 			},
 			10,
 			2
@@ -830,7 +830,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			)
 		);
 		$updated = new WC_Order( $order->get_id() );
-		$this->assertEquals( 10, $updated->get_total() );
+		$this->assertEquals( 0, $updated->get_total() );
 		$this->assertSame( 1.0, $updated->get_cogs_total_value() );
 	}
 
@@ -1021,6 +1021,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		if ( 'refund' === $scenario ) {
 			$this->refund_units( $order, $item_id );
 			$this->assertSame( 8.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
+		if ( in_array( $scenario, array( 'line', 'unsaved' ), true ) ) {
+			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '1' ) );
+			$order->apply_coupon( 'discount' );
 		}
 		add_filter( 'woocommerce_save_order_item_cogs_value', 'floatval' );
 		add_filter(
@@ -1399,7 +1403,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox Order subclass discounts apply once and cost adjustments use the final total.
+	 * @testdox Order subclasses use the recorded total until an extension explicitly recalculates it.
 	 *
 	 * @testWith [true]
 	 *           [false]
@@ -1438,20 +1442,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			20,
 			3
 		);
-		add_action(
-			'woocommerce_order_before_calculate_totals',
-			static function ( $taxes, $current ) {
-				$current->calculate_cogs_total_value();
-			},
-			10,
-			2
-		);
 		$addition = array(
 			'id'  => $product->get_id(),
 			'qty' => 1,
 		);
 		$this->add_items_to_order( $order->get_id(), array( $addition ) );
 		$updated = new WC_Order( $order->get_id() );
+		$this->assertEquals( $discount ? 45 : 50, $updated->get_total() );
+		$this->assertSame( $discount ? 64.5 : 65.0, $updated->get_cogs_total_value() );
+		$updated = wc_get_order( $order->get_id() );
+		$updated->calculate_totals( false );
 		$this->assertEquals( $discount ? 55 : 60, $updated->get_total() );
 		$this->assertSame( $discount ? 65.5 : 66.0, $updated->get_cogs_total_value() );
 	}
@@ -1490,95 +1490,6 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox Deleting one tax column keeps aggregate-only cart and shipping tax.
-	 *
-	 * @testWith [false]
-	 *           [true]
-	 *           [false, 0]
-	 *           [false, 5]
-	 *
-	 * @param bool $adjusted Whether an extension already adjusted the cart tax.
-	 * @param int  $cart_tax Imported aggregate, which may exclude the deleted row.
-	 */
-	public function test_completed_order_remove_one_imported_tax( bool $adjusted, int $cart_tax = 7 ): void {
-		$this->_setRole( 'administrator' );
-		$this->enable_cogs_feature();
-		add_filter( 'wc_order_is_editable', '__return_true' );
-		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$order->add_product( WC_Helper_Product::create_simple_product(), 5 );
-		$tax = new WC_Order_Item_Tax();
-		$tax->set_tax_total( '2' );
-		$order->add_item( $tax );
-		$order->set_cart_tax( $cart_tax );
-		$order->set_shipping_tax( '3' );
-		if ( 5 === $cart_tax ) {
-			$remaining = new WC_Order_Item_Tax();
-			$remaining->set_rate_id( 1 );
-			$remaining->set_tax_total( '5' );
-			$remaining->set_shipping_tax_total( '3' );
-			$order->add_item( $remaining );
-			$tax->set_shipping_tax_total( '1' );
-		}
-		$order->save();
-		$_POST['security'] = wp_create_nonce( 'order-item' );
-		$_POST['order_id'] = $order->get_id();
-		$_POST['rate_id']  = $tax->get_id();
-		if ( $adjusted ) {
-			add_action(
-				'woocommerce_delete_order_item',
-				static function () use ( $order ) {
-					$current = new WC_Order( $order->get_id() );
-					$current->set_cart_tax( '5' );
-					$current->save();
-				}
-			);
-		}
-		$this->do_ajax( 'woocommerce_remove_order_tax' );
-		$updated = new WC_Order( $order->get_id() );
-		$this->assertCount( 5 === $cart_tax ? 1 : 0, $updated->get_taxes() );
-		$this->assertEquals( $cart_tax ? 5 : 0, $updated->get_cart_tax() );
-		$this->assertEquals( 3, $updated->get_shipping_tax() );
-	}
-
-	/**
-	 * @testdox Deleting a tax rate preserves the remaining rate even if only one tax array contains it.
-	 *
-	 * @testWith [{"1":"5","2":"3"}, {"1":"5"}, {"2":"3"}, {"2":"0"}, 3]
-	 *           [{"1":"8"}, {"1":"5","2":"3"}, {"2":"3"}, {"2":"3"}, 0]
-	 *           [{"1":"8","2":"1"}, {"1":"5","3":"3"}, {"2":"1","3":"3"}, {"2":"0","3":"3"}, 1]
-	 *
-	 * @param array $subtotal       Original tax before discounts.
-	 * @param array $total          Original tax after discounts.
-	 * @param array $after_subtotal Remaining tax before discounts.
-	 * @param array $after_total    Remaining tax after discounts.
-	 * @param int   $discount       Remaining discount tax.
-	 */
-	public function test_delete_tax_with_discounted_rate( array $subtotal, array $total, array $after_subtotal, array $after_total, int $discount ): void {
-		$this->_setRole( 'administrator' );
-		$this->enable_cogs_feature();
-		add_filter( 'wc_order_is_editable', '__return_true' );
-		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$id    = $order->add_product( WC_Helper_Product::create_simple_product(), 5 );
-		$line  = $order->get_item( $id );
-		$line->set_taxes( compact( 'subtotal', 'total' ) );
-		$line->save();
-		$tax = new WC_Order_Item_Tax();
-		$tax->set_rate_id( 1 );
-		$tax->set_tax_total( '5' );
-		$order->add_item( $tax );
-		$order->set_cart_tax( array_sum( $total ) );
-		$order->save();
-		$_POST['security'] = wp_create_nonce( 'order-item' );
-		$_POST['order_id'] = $order->get_id();
-		$_POST['rate_id']  = $tax->get_id();
-		$this->do_ajax( 'woocommerce_remove_order_tax' );
-		$taxes = ( new WC_Order_Item_Product( $id ) )->get_taxes();
-		$this->assertEquals( $after_subtotal, $taxes['subtotal'] );
-		$this->assertEquals( $after_total, $taxes['total'] );
-		$this->assertEquals( $discount, ( new WC_Order( $order->get_id() ) )->get_discount_tax() );
-	}
-
-	/**
 	 * @testdox A tax filter that omits subtotals does not interrupt a product addition.
 	 */
 	public function test_completed_order_partial_tax_filter(): void {
@@ -1604,39 +1515,24 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox Product additions count tax once across line changes and synchronized rate rows.
+	 * @testdox Adding a product without coupons updates costs without changing the recorded order amounts.
 	 *
-	 * @testWith ["rounded", 1.236, 1.24]
-	 *           ["late", 2, 2]
-	 *           ["synced_late", 2, 2]
-	 *           ["shared", 6, 6]
-	 *           ["partial", 3, 3]
-	 *           ["partial_late", 3, 3]
-	 *           ["redistribute", 7, 7]
-	 *           ["swap_rate", 5, 5]
-	 *           ["redistribute_late", 5, 5]
-	 *           ["same_total", 6, 6]
-	 *           ["subcent", 1.008, 1.008]
-	 *           ["order_only", 3, 3]
-	 *           ["service", 3.05, 3.05]
-	 *           ["replaced", 1, 1]
-	 *           ["shipping", 1, 1]
-	 *           ["shipping_synced", 1, 1]
+	 * @testWith ["import"]
+	 *           ["replace"]
+	 *           ["fees"]
+	 *           ["adjustment"]
 	 *
-	 * @param string $scenario How the extension updates taxes.
-	 * @param float  $cart_tax Expected cart tax.
-	 * @param float  $row_tax  Expected sum of tax rows.
+	 * @param string $scenario Extension behavior during the addition.
 	 */
-	public function test_editor_tax_callback( string $scenario, float $cart_tax, float $row_tax ): void {
+	public function test_coupon_free_addition_only_updates_costs( string $scenario ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
-		update_option( 'woocommerce_tax_round_at_subtotal', 'yes' );
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$order->add_product( $product, 1 );
-		if ( in_array( $scenario, array( 'redistribute', 'swap_rate', 'redistribute_late', 'same_total' ), true ) ) {
-			$lines = $order->get_items();
-			reset( $lines )->set_taxes(
+		$item_id = $order->add_product( $product, 5 );
+		if ( 'replace' === $scenario ) {
+			$items = $order->get_items();
+			$items[ $item_id ]->set_taxes(
 				array(
 					'total'    => array( 1 => '5' ),
 					'subtotal' => array( 1 => '5' ),
@@ -1644,1003 +1540,83 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			);
 			$order->update_taxes();
 		}
-		if ( in_array( $scenario, array( 'shared', 'order_only', 'service', 'replaced', 'subcent' ), true ) ) {
-			$amounts = 'shared' === $scenario ? array( '3', '2' ) : array( '2' );
-			if ( 'subcent' === $scenario ) {
-				$amounts = array( '1.004' );
-			}
-			foreach ( $amounts as $amount ) {
-				$row = new WC_Order_Item_Tax();
-				$row->set_rate_id( 1 );
-				$row->set_tax_total( $amount );
-				$order->add_item( $row );
-			}
-			$order->set_cart_tax( array_sum( $amounts ) );
-		}
 		$order->calculate_totals( false );
-		add_action(
-			'woocommerce_ajax_order_items_added',
-			static function ( $added, $current ) use ( $scenario ) {
-				$item  = $current->get_items()[ key( $added ) ];
-				$total = 'order_only' === $scenario ? array() : array( 1 => 'rounded' === $scenario ? '1.236' : '1' );
-				if ( 'swap_rate' === $scenario ) {
-					$total = array( 2 => '2' );
-				} elseif ( 'subcent' === $scenario ) {
-					$total = array( 1 => '0.004' );
-				}
-				$item->set_taxes(
-					array(
-						'total'    => $total,
-						'subtotal' => $total,
-					)
-				);
-				if ( in_array( $scenario, array( 'redistribute', 'swap_rate', 'redistribute_late', 'same_total' ), true ) ) {
-					$lines = $current->get_items();
-					$tax   = in_array( $scenario, array( 'redistribute', 'same_total' ), true ) ? '4' : '3';
-					reset( $lines )->set_taxes(
-						array(
-							'total'    => array( 1 => $tax ),
-							'subtotal' => array( 1 => $tax ),
-						)
-					);
-					$current->update_taxes();
-				} elseif ( 'shipping' === $scenario || 'shipping_synced' === $scenario ) {
-					$shipping = new WC_Order_Item_Shipping();
-					$shipping->set_total( '5' );
-					$shipping->set_taxes( array( 'total' => array( 1 => '0.5' ) ) );
-					$current->add_item( $shipping );
-					if ( 'shipping_synced' === $scenario ) {
-						$current->update_taxes();
-					}
-				} elseif ( 'order_only' === $scenario || 'service' === $scenario ) {
-					$rows = $current->get_taxes();
-					$tax  = 'service' === $scenario ? '3.05' : '3';
-					reset( $rows )->set_tax_total( $tax );
-					$current->set_cart_tax( $tax );
-				} elseif ( in_array( $scenario, array( 'partial', 'synced_late', 'replaced' ), true ) ) {
-					$current->update_taxes();
-					if ( 'partial' === $scenario ) {
-						$current->get_items()[ array_key_last( $added ) ]->set_taxes(
-							array(
-								'total'    => array( 2 => '2' ),
-								'subtotal' => array( 2 => '2' ),
-							)
-						);
-					}
-				} elseif ( 'late' !== $scenario && 'partial_late' !== $scenario ) {
-					$rows = $current->get_taxes();
-					$row  = $rows ? reset( $rows ) : new WC_Order_Item_Tax();
-					$row->set_rate_id( 1 );
-					$row->set_tax_total( 'subcent' === $scenario ? '1.008' : ( $rows ? '4' : '1.24' ) );
-					$current->add_item( $row );
-				}
-				$current->save();
-			},
-			10,
-			2
-		);
-		if ( in_array( $scenario, array( 'late', 'synced_late', 'partial_late', 'redistribute', 'redistribute_late', 'same_total' ), true ) ) {
-			add_action(
-				'woocommerce_order_before_calculate_totals',
-				static function ( $and_taxes, $current ) use ( $scenario ) {
-					$taxes = 'partial_late' === $scenario ? array( 2 => '2' ) : array( 1 => '2' );
-					if ( 'redistribute' === $scenario ) {
-						$taxes = array(
-							1 => '1',
-							2 => '2',
-						);
-					}
-					if ( 'partial_late' === $scenario ) {
-						$current->update_taxes();
-					}
-					$lines = $current->get_items();
-					end( $lines )->set_taxes(
-						array(
-							'subtotal' => $taxes,
-							'total'    => $taxes,
-						)
-					);
-				},
-				10,
-				2
-			);
-		}
-		$addition  = array(
-			'id'  => $product->get_id(),
-			'qty' => 1,
-		);
-		$additions = in_array( $scenario, array( 'partial', 'partial_late' ), true ) ? array( $addition, $addition ) : array( $addition );
-		$this->add_items_to_order( $order->get_id(), $additions );
-		$updated = new WC_Order( $order->get_id() );
-		$this->assertEquals( $row_tax, array_sum( array_map( static fn( $tax ) => (float) $tax->get_tax_total(), $updated->get_taxes() ) ) );
-		$this->assertEquals( $cart_tax, $updated->get_cart_tax() );
-		$shipping = in_array( $scenario, array( 'shipping', 'shipping_synced' ), true );
-		if ( $shipping ) {
-			$rows = $updated->get_taxes();
-			$this->assertEquals( 0.5, reset( $rows )->get_shipping_tax_total() );
-			$this->assertEquals( 0.5, $updated->get_shipping_tax() );
-		}
-		$this->assertEquals( 10 * ( 1 + count( $additions ) ) + wc_round_tax_total( $cart_tax ) + ( $shipping ? 5.5 : 0 ), $updated->get_total() );
-	}
-
-	/**
-	 * @testdox Removing an untaxed item does not suppress tax on a newly added product.
-	 *
-	 * @testWith [false]
-	 *           [true]
-	 *
-	 * @param bool $sync_row Whether the callback also saves the new rate row.
-	 */
-	public function test_new_product_tax_after_removing_untaxed_item( bool $sync_row ): void {
-		$this->_setRole( 'administrator' );
-		$this->enable_cogs_feature();
-		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
-		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$id      = $order->add_product( $product, 1 );
-		$order->calculate_totals( false );
-		add_action(
-			'woocommerce_ajax_order_items_added',
-			static function ( $added, $current ) use ( $id, $sync_row ) {
-				$current->remove_item( $id );
-				$current->get_items()[ key( $added ) ]->set_taxes(
-					array(
-						'subtotal' => array( 1 => '1' ),
-						'total'    => array( 1 => '1' ),
-					)
-				);
-				if ( $sync_row ) {
-					$tax = new WC_Order_Item_Tax();
-					$tax->set_rate_id( 1 );
-					$tax->set_tax_total( '1' );
-					$current->add_item( $tax );
-				}
-				$current->save();
-			},
-			10,
-			2
-		);
-		$addition = array(
-			'id'  => $product->get_id(),
-			'qty' => 1,
-		);
-		$this->add_items_to_order( $order->get_id(), array( $addition ) );
-		$updated = new WC_Order( $order->get_id() );
-		$taxes   = $updated->get_taxes();
-		$this->assertCount( 1, $taxes );
-		$this->assertEquals( 1, reset( $taxes )->get_tax_total() );
-		$this->assertCount( 1, $updated->get_items() );
-		$this->assertEquals( 1, $updated->get_cart_tax() );
-		$this->assertEquals( 11, $updated->get_total() );
-	}
-
-	/**
-	 * @testdox An extension can redistribute tax without changing the total when adding a product.
-	 *
-	 * @testWith [false]
-	 *           [true]
-	 *           [false, true]
-	 *
-	 * @param bool $fee     Whether the existing tax belongs to a fee.
-	 * @param bool $replace Whether the callback replaces the original product.
-	 */
-	public function test_completed_order_hook_redistributes_tax( bool $fee, bool $replace = false ): void {
-		$this->_setRole( 'administrator' );
-		$this->enable_cogs_feature();
-		update_option( 'woocommerce_calc_taxes', 'yes' );
-		update_option( 'woocommerce_prices_include_tax', 'no' );
-		$rate    = WC_Tax::_insert_tax_rate( array( 'tax_rate' => '8.0000' ) );
-		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '12.50' ) );
-		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		if ( $fee ) {
-			$item = new WC_Order_Item_Fee();
-			$item->set_total( '50' );
-			$item->set_amount( '50' );
-			$order->add_item( $item );
+		if ( 'import' === $scenario ) {
+			$order->set_cart_tax( '5' );
+			$order->set_shipping_total( '15' );
+			$order->set_shipping_tax( '2' );
+			$order->set_discount_total( '10' );
+			$order->set_total( '62' );
 			$order->save();
-		} else {
-			$item = $order->get_item( $order->add_product( $product, 4 ) );
 		}
-		$item->set_taxes(
-			array(
-				'total'    => array( $rate => '5' ),
-				'subtotal' => array( $rate => '5' ),
-			)
-		);
-		$item->save();
-		$order = new WC_Order( $order->get_id() );
-		$order->update_taxes();
-		$order->calculate_totals( false );
-		$this->assertEquals( 5, $order->get_cart_tax() );
-		add_action(
-			'woocommerce_ajax_order_items_added',
-			static function ( $added, $current ) use ( $replace, $item, $product ) {
-				if ( $replace ) {
-					$current->remove_item( $item->get_id() );
-					$current->add_product( $product, 4 );
-				}
-				$current->calculate_taxes();
-			},
-			10,
-			2
-		);
-		$this->add_items_to_order(
-			$order->get_id(),
-			array(
-				array(
-					'id'  => $product->get_id(),
-					'qty' => 1,
-				),
-			)
-		);
-		$updated = new WC_Order( $order->get_id() );
-		$this->assertEquals( 5, $updated->get_cart_tax() );
-		$this->assertEquals( 67.5, $updated->get_total() );
-	}
-
-	/**
-	 * @testdox Rounding two negative fees separately cannot leave a negative balance on a fully discounted order.
-	 */
-	public function test_capped_fee_tax_rounding(): void {
-		$this->_setRole( 'administrator' );
-		$this->enable_cogs_feature();
-		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
-		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '10.12' ) );
-		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		add_action(
-			'woocommerce_ajax_order_items_added',
-			static function ( $items, $current ) {
-				$lines = $current->get_items();
-				reset( $lines )->set_taxes(
-					array(
-						'total'    => array( 1 => '1.012' ),
-						'subtotal' => array( 1 => '1.012' ),
-					)
-				);
-				foreach ( array( '-5.06', '-10' ) as $amount ) {
-					$fee = new WC_Order_Item_Fee();
-					$fee->set_total( $amount );
-					$fee->set_taxes( array( 'total' => array( 1 => wc_format_decimal( $amount / 10 ) ) ) );
-					$current->add_item( $fee );
-				}
-				$current->save();
-			},
-			10,
-			2
-		);
-		$addition = array(
-			'id'  => $product->get_id(),
-			'qty' => 1,
-		);
-		$this->add_items_to_order( $order->get_id(), array( $addition ) );
-		$updated = new WC_Order( $order->get_id() );
-		$this->assertEquals( 0, $updated->get_total() );
-		$this->assertEquals( 0, $updated->get_cart_tax() );
-		$rows = $updated->get_taxes();
-		$this->assertEquals( 0, reset( $rows )->get_tax_total() );
-		$updated->update_taxes();
-		$this->assertEquals( 0, $updated->get_cart_tax() );
-	}
-
-	/**
-	 * @testdox Negative fees cannot exceed the merchandise remaining with or without an imported discount.
-	 *
-	 * @testWith [[-60]]
-	 *           [[-50, -5]]
-	 *           [[-50, -5], false, "1", 10, true]
-	 *           [[-60, -5], false, "1", 0]
-	 *           [[-60], true]
-	 *           [[-60], true, "EXT-STATE"]
-	 *
-	 * @param array  $amounts  Negative fees applied by an extension.
-	 * @param bool   $taxed    Whether the new product and fee include tax.
-	 * @param string $rate     Tax rate key supplied by the extension.
-	 * @param int    $discount Discount amount.
-	 * @param bool   $coupon   Whether to apply the discount through a coupon.
-	 */
-	public function test_added_product_with_negative_fee_and_imported_discount( array $amounts, bool $taxed = false, string $rate = '1', int $discount = 10, bool $coupon = false ): void {
-		$this->_setRole( 'administrator' );
-		$this->enable_cogs_feature();
-		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
-		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$order->add_product( $product, 5 );
-		$order->calculate_totals();
-		if ( $coupon ) {
-			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => $discount ) );
-			$order->apply_coupon( 'discount' );
-		} else {
-			$order->set_discount_total( $discount );
-		}
-		if ( $taxed ) {
-			$tax = new WC_Order_Item_Tax();
-			$tax->set_rate_id( absint( $rate ) );
-			$tax->set_tax_total( '4' );
-			$order->add_item( $tax );
-		}
-		$order->set_cart_tax( $taxed ? 4 : 0 );
-		$order->set_total( $taxed ? 44 : 50 - $discount );
-		$order->save();
-		add_action(
-			'woocommerce_ajax_order_items_added',
-			static function ( $items, $current ) use ( $amounts, $taxed, $rate ) {
-				if ( $taxed ) {
-					$new = reset( $items );
-					$new->set_taxes(
-						array(
-							'subtotal' => array( $rate => '1' ),
-							'total'    => array( $rate => '1' ),
-						)
-					);
-					$new->save();
-				}
-				foreach ( $amounts as $amount ) {
-					$fee = new WC_Order_Item_Fee();
-					$fee->set_total( $amount );
-					if ( $taxed ) {
-						$fee->set_taxes( array( 'total' => array( $rate => '-6' ) ) );
-					}
-					$current->add_item( $fee );
-				}
-				$current->save();
-			},
-			10,
-			2
-		);
-		$this->add_items_to_order(
-			$order->get_id(),
-			array(
-				array(
-					'id'  => $product->get_id(),
-					'qty' => 1,
-				),
-			)
-		);
-		$updated = new WC_Order( $order->get_id() );
-		$this->assertEquals( 0, $updated->get_total() );
-		$this->assertEquals( $discount - 60, $updated->get_total_fees() );
-		if ( $taxed ) {
-			$fees  = $updated->get_fees();
-			$taxes = $updated->get_taxes();
-			$this->assertEquals( -5, reset( $fees )->get_total_tax() );
-			$this->assertCount( 1, $taxes );
-			$this->assertEquals( 0, reset( $taxes )->get_tax_total() );
-			$this->assertEquals( 0, $updated->get_cart_tax() );
-		}
-	}
-
-	/**
-	 * @testdox A recorded order discount can include shipping or fees.
-	 *
-	 * @testWith [true]
-	 *           [false]
-	 *           [false, "before"]
-	 *           [false, "after"]
-	 *
-	 * @param bool   $shipping Whether the charge is shipping or a fee.
-	 * @param string $negative Position of the negative fee relative to the charge.
-	 */
-	public function test_order_discount_with_charges( bool $shipping, string $negative = '' ): void {
-		$this->_setRole( 'administrator' );
-		$this->enable_cogs_feature();
-		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
-		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$order->add_product( $product, 1 );
-		$charge = $shipping ? new WC_Order_Item_Shipping() : new WC_Order_Item_Fee();
-		$charge->set_total( '10' );
-		$fee = new WC_Order_Item_Fee();
-		$fee->set_total( '-4' );
-		if ( 'before' === $negative ) {
-			$order->add_item( $fee );
-		}
-		$order->add_item( $charge );
-		if ( 'after' === $negative ) {
-			$order->add_item( $fee );
-		}
-		$order->calculate_totals( false );
-		$order->set_discount_total( 15 );
-		$order->set_total( $negative ? 1 : 5 );
-		$order->save();
-		$addition = array(
-			'id'  => WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '2' ) )->get_id(),
-			'qty' => 1,
-		);
-		$this->add_items_to_order( $order->get_id(), array( $addition ) );
-		$updated = new WC_Order( $order->get_id() );
-		$this->assertEquals( 15, $updated->get_discount_total() );
-		$this->assertEquals( $negative ? 3 : 7, $updated->get_total() );
-	}
-
-	/**
-	 * @testdox An extension can set or raise the order discount independently of the new product discount.
-	 *
-	 * @testWith [0, 0]
-	 *           [10, 0]
-	 *           [10, 5]
-	 *           [40, 0, true]
-	 *
-	 * @param int  $before  Original order discount.
-	 * @param int  $line    Discount applied directly to the new product.
-	 * @param bool $replace Whether the callback removes the original line.
-	 */
-	public function test_editor_discount_override( int $before, int $line, bool $replace = false ): void {
-		$this->_setRole( 'administrator' );
-		$this->enable_cogs_feature();
-		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
-		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$id      = $order->add_product( $product, 5 );
-		$order->set_discount_total( $before );
-		$order->set_discount_tax( $before / 10 );
-		$order->set_total( 50 - $before );
-		$order->save();
-		add_action(
-			'woocommerce_ajax_order_items_added',
-			static function ( $items, $current ) use ( $line, $id, $replace ) {
-				if ( $replace ) {
-					$current->remove_item( $id );
-					$current->save();
-					return;
-				}
-				$current->get_items()[ key( $items ) ]->set_total( 10 - $line );
-				$current->set_discount_total( 20 );
-				$current->set_discount_tax( 2 );
-				$current->save();
-			},
-			10,
-			2
-		);
-		$addition = array(
-			'id'  => $product->get_id(),
-			'qty' => 1,
-		);
-		$this->add_items_to_order( $order->get_id(), array( $addition ) );
-		$updated = new WC_Order( $order->get_id() );
-		if ( $replace ) {
-			$this->assertEquals( 10, $updated->get_discount_total() );
-			$this->assertEquals( 0, $updated->get_total() );
-			return;
-		}
-		$this->assertEquals( 20, $updated->get_discount_total() );
-		$this->assertEquals( 2, $updated->get_discount_tax() );
-		$this->assertEquals( 40, $updated->get_total() );
-	}
-
-	/**
-	 * @testdox Adding an untaxed product leaves imported tax totals and tax row details intact.
-	 *
-	 * @testWith [true]
-	 *           [false]
-	 *           [false, "explicit"]
-	 *           [false, "discount"]
-	 *           [false, "carrier"]
-	 *           [false, "new_shipping"]
-	 *           [false, "distributed_shipping"]
-	 *           [false, "late_shipping"]
-	 *           [false, "distributed_late"]
-	 *           [false, "saved_shipping"]
-	 *           [false, "late_discount"]
-	 *           [false, "redistributed"]
-	 *           [false, "additional"]
-	 *           [false, "fractional"]
-	 *           [false, "combined"]
-	 *           [false, "partial"]
-	 *           [false, "proportional"]
-	 *           [false, "recalculated"]
-	 *           [false, "increased"]
-	 *
-	 * @param bool   $with_rows Whether the importer supplied tax rows.
-	 * @param string $scenario  Additional change to the order.
-	 */
-	public function test_completed_order_imported_tax_totals( bool $with_rows, string $scenario = '' ): void {
-		$this->_setRole( 'administrator' );
-		$this->enable_cogs_feature();
-		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
-		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$order->add_product( $product, 5 );
-		if ( $with_rows ) {
-			$amounts = array(
-				'State' => '3',
-				'Local' => '2',
-			);
-			foreach ( $amounts as $label => $amount ) {
-				$tax = new WC_Order_Item_Tax();
-				$tax->set_label( $label );
-				$tax->set_tax_total( $amount );
-				$order->add_item( $tax );
-			}
-		}
-		$order->set_cart_tax( '5' );
-		$add_shipping = in_array( $scenario, array( 'new_shipping', 'saved_shipping' ), true );
-		if ( $add_shipping ) {
-			add_action(
-				'woocommerce_ajax_order_items_added',
-				static function ( $items, $current ) use ( $scenario ) {
-					$extra = new WC_Order_Item_Shipping();
-					$extra->set_total( '5' );
-					$current->add_item( $extra );
-					if ( 'saved_shipping' === $scenario ) {
-						$current->set_shipping_total( '20' );
-					}
-					$current->save();
-				},
+		$product->set_cogs_value( 10 );
+		$product->save();
+		if ( 'adjustment' === $scenario ) {
+			add_filter(
+				'woocommerce_calculated_order_cogs_value',
+				static fn( $cost, $current ) => $cost + 0.1 * $current->get_total(),
 				10,
 				2
 			);
-		}
-		if ( in_array( $scenario, array( 'distributed_shipping', 'late_shipping', 'distributed_late' ), true ) ) {
+		} elseif ( 'replace' === $scenario || 'fees' === $scenario ) {
 			add_action(
 				'woocommerce_ajax_order_items_added',
-				static function ( $items, $current ) use ( $scenario ) {
-					$lines = $current->get_shipping_methods();
-					reset( $lines )->set_total( 'late_shipping' === $scenario ? '10' : '15' );
-					$current->calculate_totals( false );
-					if ( 'distributed_shipping' !== $scenario ) {
-						add_action(
-							'woocommerce_order_before_calculate_totals',
-							static function ( $taxes, $later ) {
-								$extra = new WC_Order_Item_Shipping();
-								$extra->set_total( '3' );
-								$later->add_item( $extra );
-							},
-							10,
-							2
-						);
-					}
-				},
-				10,
-				2
-			);
-		}
-		if ( $add_shipping || in_array( $scenario, array( 'carrier', 'distributed_shipping', 'late_shipping', 'distributed_late' ), true ) ) {
-			$shipping = new WC_Order_Item_Shipping();
-			$shipping->set_method_title( 'Carrier' );
-			$order->add_item( $shipping );
-		}
-		$order->set_shipping_total( '15' );
-		$recalculated = in_array( $scenario, array( 'recalculated', 'increased' ), true );
-		$discount     = $recalculated || in_array( $scenario, array( 'discount', 'redistributed', 'additional', 'fractional', 'combined', 'partial', 'proportional' ), true ) ? 10 : 0;
-		if ( $recalculated || 'late_discount' === $scenario ) {
-			$shipping = new WC_Order_Item_Shipping();
-			$shipping->set_total( '15' );
-			$order->add_item( $shipping );
-			add_action(
-				'woocommerce_ajax_order_items_added',
-				static function ( $added, $current ) use ( $scenario ) {
-					$lines = $current->get_items();
-					end( $lines )->set_total( '5' );
-					if ( 'late_discount' === $scenario ) {
+				static function ( $items, $current ) use ( $item_id, $scenario ) {
+					if ( 'replace' === $scenario ) {
+						$current->remove_item( $item_id );
+						$lines = $current->get_items();
 						end( $lines )->set_taxes(
 							array(
-								'total'    => array( 1 => '0' ),
-								'subtotal' => array( 1 => '1' ),
+								'total'    => array( 2 => '1' ),
+								'subtotal' => array( 2 => '1' ),
 							)
 						);
-					}
-					$current->calculate_totals( false );
-					if ( 'late_discount' === $scenario ) {
-						add_action(
-							'woocommerce_order_before_calculate_totals',
-							static function ( $taxes, $later ) {
-								$lines = $later->get_items();
-								end( $lines )->set_total( '10' );
-								end( $lines )->set_taxes( array() );
-							},
-							10,
-							2
-						);
-					}
-				},
-				10,
-				2
-			);
-		}
-		if ( 'additional' === $scenario || 'fractional' === $scenario ) {
-			update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
-			add_action(
-				'woocommerce_ajax_add_order_item_meta',
-				static function ( $id, $item ) use ( $scenario ) {
-					$item->set_subtotal( 'fractional' === $scenario ? '16.666667' : '10' );
-					$item->set_total( 'fractional' === $scenario ? '8.333333' : '5' );
-					$item->save();
-				},
-				10,
-				2
-			);
-		}
-		if ( in_array( $scenario, array( 'redistributed', 'combined', 'partial', 'proportional' ), true ) ) {
-			$shipping = new WC_Order_Item_Shipping();
-			$shipping->set_total( '15' );
-			$order->add_item( $shipping );
-			add_action(
-				'woocommerce_ajax_order_items_added',
-				static function ( $added, $current ) use ( $scenario ) {
-					$lines = $current->get_items();
-					$line  = reset( $lines );
-					$split = 'proportional' === $scenario;
-					if ( 'partial' !== $scenario ) {
-						$line->set_total( $split ? '41.67' : '40' );
-						$line->set_taxes(
-							array(
-								'subtotal' => array( 1 => $split ? '6.67' : '7' ),
-								'total'    => array( 1 => '5' ),
-							)
-						);
-					}
-					if ( $split || 'combined' === $scenario || 'partial' === $scenario ) {
-						$new = end( $lines );
-						$new->set_total( $split ? '8.33' : '5' );
-						$new->set_taxes(
-							array(
-								'subtotal' => array( 1 => $split ? '0.33' : '1' ),
-								'total'    => array( 1 => '0' ),
-							)
-						);
-					}
-					if ( 'partial' === $scenario ) {
-						$current->set_discount_total( '15' );
-						$current->set_discount_tax( '3' );
-						$current->save();
 					} else {
-						$current->calculate_totals( false );
+						foreach ( array( '-5.06', '-5.06', '-60' ) as $amount ) {
+							$fee = new WC_Order_Item_Fee();
+							$fee->set_total( $amount );
+							$current->add_item( $fee );
+						}
 					}
-				},
-				10,
-				2
-			);
-		}
-		$order->set_discount_total( (string) $discount );
-		$order->set_discount_tax( $discount ? '2' : '0' );
-		$order->set_total( (string) ( 70 - $discount ) );
-		if ( 'explicit' === $scenario ) {
-			add_action(
-				'woocommerce_order_before_calculate_totals',
-				static function ( $taxes, $current ) {
-					$current->calculate_cogs_total_value();
-				},
-				10,
-				2
-			);
-		}
-		$order->save();
-		$before = new WC_Order( $order->get_id() );
-		$this->assertEquals( 70 - $discount, $before->get_total() );
-		$this->assertCount( $with_rows ? 2 : 0, $before->get_taxes() );
-		$this->add_items_to_order(
-			$order->get_id(),
-			array(
-				array(
-					'id'  => $product->get_id(),
-					'qty' => 'increased' === $scenario ? 2 : 1,
-				),
-			)
-		);
-		$after             = new WC_Order( $order->get_id() );
-		$expected_shipping = 'late_shipping' === $scenario ? 13 : ( $add_shipping ? 20 : 15 );
-		if ( 'distributed_late' === $scenario ) {
-			$expected_shipping = 18;
-		}
-		$this->assertEquals( $expected_shipping, $after->get_shipping_total() );
-		if ( $recalculated ) {
-			$discount = 'increased' === $scenario ? 15 : 5;
-		} elseif ( in_array( $scenario, array( 'additional', 'combined', 'partial' ), true ) ) {
-			$discount += 5;
-		} elseif ( 'fractional' === $scenario ) {
-			$discount += 8.34;
-		}
-		$this->assertEquals( $discount, $after->get_discount_total() );
-		$this->assertEquals( in_array( $scenario, array( 'combined', 'partial' ), true ) ? 3 : ( $discount && ! $recalculated ? 2 : 0 ), $after->get_discount_tax() );
-		$subtotal = 'increased' === $scenario ? 90 : 65 + $expected_shipping;
-		$this->assertEquals( 'fractional' === $scenario ? 68.33 : $subtotal - $discount, $after->get_total() );
-		$this->assertSame( array_keys( $before->get_taxes() ), array_keys( $after->get_taxes() ) );
-	}
-
-	/**
-	 * @testdox A 0.64 line discount and 1.12 imported discount leave an independent new discount intact.
-	 */
-	public function test_decimal_imported_discount(): void {
-		$this->_setRole( 'administrator' );
-		$this->enable_cogs_feature();
-		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
-		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$order->add_product( $product, 1, array( 'total' => '9.36' ) );
-		$order->set_discount_total( '1.76' );
-		$order->set_total( '8.24' );
-		$order->save();
-		add_action(
-			'woocommerce_ajax_add_order_item_meta',
-			static function ( $id, $item ) {
-				$item->set_total( '9' );
-				$item->save();
-			},
-			10,
-			2
-		);
-		$addition = array(
-			'id'  => $product->get_id(),
-			'qty' => 1,
-		);
-		$this->add_items_to_order( $order->get_id(), array( $addition ) );
-		$after = new WC_Order( $order->get_id() );
-		$this->assertEquals( 2.76, $after->get_discount_total() );
-		$this->assertEquals( 17.24, $after->get_total() );
-	}
-
-	/**
-	 * @testdox Three rounded shares of an imported discount leave only one cent unallocated.
-	 */
-	public function test_imported_discount_split_into_thirds(): void {
-		$this->_setRole( 'administrator' );
-		$this->enable_cogs_feature();
-		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
-		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
-		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$order->add_product( $product, 2 );
-		$order->add_product( $product, 2 );
-		$order->set_discount_total( '10' );
-		$order->set_total( '30' );
-		$order->save();
-		add_action(
-			'woocommerce_ajax_order_items_added',
-			static function ( $added, $current ) {
-				foreach ( $current->get_items() as $line ) {
-					$line->set_total( '16.666667' );
-					$line->save();
-				}
-			},
-			10,
-			2
-		);
-		$addition = array(
-			'id'  => $product->get_id(),
-			'qty' => 2,
-		);
-		$this->add_items_to_order( $order->get_id(), array( $addition ) );
-		$after = new WC_Order( $order->get_id() );
-		$this->assertEquals( 10, $after->get_discount_total() );
-		$this->assertEquals( 50, $after->get_total() );
-	}
-
-	/**
-	 * @testdox Fractional line prices do not create an extra discount on subsequent additions.
-	 *
-	 * @testWith [false]
-	 *           [true]
-	 *
-	 * @param bool $filtered Whether an extension sets the discounted total.
-	 */
-	public function test_completed_order_fractional_discount( bool $filtered ): void {
-		$this->_setRole( 'administrator' );
-		$this->enable_cogs_feature();
-		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
-		$product = WC_Helper_Product::create_simple_product();
-		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$item_id = $order->add_product(
-			$product,
-			1,
-			array(
-				'subtotal' => '16.666667',
-				'total'    => $filtered ? '16.666667' : '8.333333',
-			)
-		);
-		if ( $filtered ) {
-			add_filter(
-				'woocommerce_order_item_get_total',
-				static function ( $value, $item ) use ( $item_id ) {
-					return $item->get_id() === $item_id ? '8.333333' : $value;
-				},
-				10,
-				2
-			);
-		}
-		$order->calculate_totals( false );
-		$this->assertEquals( 8.34, $order->get_discount_total() );
-		$products = array(
-			array(
-				'id'  => $product->get_id(),
-				'qty' => 1,
-			),
-		);
-		foreach ( array( 18.33, 28.33 ) as $total ) {
-			$this->add_items_to_order( $order->get_id(), $products );
-			$updated = new WC_Order( $order->get_id() );
-			$this->assertEquals( $total, $updated->get_total() );
-			$this->assertEquals( 8.34, $updated->get_discount_total() );
-		}
-	}
-
-	/**
-	 * @testdox Adding products keeps historical amounts unless a tax column was explicitly removed on the completed order.
-	 *
-	 * @testWith [false, "removed"]
-	 *           [true, "removed"]
-	 *           [false, "row_only"]
-	 *           [true, "row_only"]
-	 *           [false, "pending"]
-	 *           [true, "pending"]
-	 *           [false, "missing_row"]
-	 *           [true, "missing_row"]
-	 *           [true, "synced"]
-	 *           [true, "new_only"]
-	 *           [true, "shipping"]
-	 *           [true, "external"]
-	 *           [true, "external_import"]
-	 *           [true, "formatted"]
-	 *
-	 * @param bool   $reuse_rate Whether the added product uses the original rate.
-	 * @param string $history    How the original tax was recorded or removed.
-	 */
-	public function test_completed_order_add_after_removing_tax( bool $reuse_rate, string $history ): void {
-		$this->_setRole( 'administrator' );
-		$this->enable_cogs_feature();
-		add_filter( 'wc_order_is_editable', '__return_true' );
-		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
-		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$item_id = $order->add_product( $product, 5 );
-		$rate    = WC_Tax::_insert_tax_rate( array( 'tax_rate' => '10.0000' ) );
-		if ( 'external_import' === $history ) {
-			$rate = 'EXT-STATE';
-		}
-		$item = new WC_Order_Item_Product( $item_id );
-		$item->set_taxes(
-			array(
-				'total'    => array( $rate => '5' ),
-				'subtotal' => array( $rate => '5' ),
-			)
-		);
-		$item->save();
-		$order        = new WC_Order( $order->get_id() );
-		$shipping_tax = 'shipping' === $history ? 2 : 0;
-		if ( $shipping_tax ) {
-			$shipping = new WC_Order_Item_Shipping();
-			$shipping->set_taxes( array( 'total' => array( $rate => '2' ) ) );
-			$order->add_item( $shipping );
-		}
-		$order->update_taxes();
-		$order->calculate_totals( false );
-		$taxes             = $order->get_taxes();
-		$_POST['security'] = wp_create_nonce( 'order-item' );
-		$_POST['order_id'] = $order->get_id();
-		$_POST['rate_id']  = reset( $taxes )->get_id();
-		if ( in_array( $history, array( 'missing_row', 'synced', 'new_only', 'shipping', 'external_import' ), true ) ) {
-			wc_delete_order_item( reset( $taxes )->get_id() );
-		} elseif ( 'formatted' === $history ) {
-			add_action(
-				'woocommerce_ajax_order_items_added',
-				static function () use ( $item_id, $rate ) {
-					$line  = new WC_Order_Item_Product( $item_id );
-					$taxes = array(
-						$rate     => '5.00',
-						$rate + 1 => '0',
-					);
-					$line->set_taxes(
-						array(
-							'total'    => $taxes,
-							'subtotal' => $taxes,
-						)
-					);
-					$line->save();
-				}
-			);
-		} elseif ( 'row_only' === $history ) {
-			$item->set_taxes( array() );
-			$item->save();
-		} else {
-			if ( 'pending' === $history ) {
-				$order->update_status( OrderStatus::PENDING );
-			}
-			$this->do_ajax( 'woocommerce_remove_order_tax' );
-			if ( 'pending' === $history ) {
-				$order = new WC_Order( $order->get_id() );
-				$order->update_status( OrderStatus::COMPLETED );
-			}
-			$this->assertEmpty( ( new WC_Order( $order->get_id() ) )->get_taxes() );
-		}
-		if ( in_array( $history, array( 'synced', 'new_only' ), true ) ) {
-			add_action(
-				'woocommerce_ajax_order_items_added',
-				static function ( $items, $current ) use ( $rate, $history ) {
-					$rows = $current->get_taxes();
-					$tax  = $rows ? reset( $rows ) : new WC_Order_Item_Tax();
-					$tax->set_rate_id( $rate );
-					$tax->set_tax_total( ! $rows && 'new_only' === $history ? 1 : (float) $current->get_cart_tax() + 1 );
-					$current->add_item( $tax );
 					$current->save();
 				},
 				10,
 				2
 			);
 		}
-		if ( 'external' === $history ) {
-			$rate = 'EXT-STATE';
-		}
-		if ( $reuse_rate ) {
-			add_action(
-				'woocommerce_ajax_add_order_item_meta',
-				static function ( $id, $item ) use ( $rate ) {
-					$item->set_taxes(
-						array(
-							'total'    => array( $rate => '1' ),
-							'subtotal' => array( $rate => '1' ),
-						)
-					);
-					$item->save();
-				},
-				10,
-				2
-			);
-		}
-		// A missing row cannot distinguish an import from a column removed before completion.
-		$line_tax  = in_array( $history, array( 'pending', 'missing_row', 'synced', 'new_only', 'shipping', 'external_import', 'formatted' ), true ) ? 5 : 0;
-		$initial   = in_array( $history, array( 'removed', 'external' ), true ) ? 50 : 55;
-		$additions = array(
-			array(
-				'id'  => $product->get_id(),
-				'qty' => 1,
-			),
+		$before = did_action( 'woocommerce_order_before_calculate_totals' );
+		$after  = did_action( 'woocommerce_order_after_calculate_totals' );
+		$item   = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
 		);
-		for ( $count = 1; $count <= 2; ++$count ) {
-			$this->add_items_to_order( $order->get_id(), $additions );
-			$updated = new WC_Order( $order->get_id() );
-			$this->assertCount( 1 + $count, $updated->get_items() );
-			$this->assertCount( $reuse_rate || 'row_only' === $history ? 1 : 0, $updated->get_taxes() );
-			$this->assertEquals( $initial + $shipping_tax + $count * ( $reuse_rate ? 11 : 10 ), $updated->get_total() );
-			$this->assertEquals( $line_tax, $updated->get_item( $item_id )->get_total_tax() );
-			if ( $reuse_rate ) {
-				$rows = $updated->get_taxes();
-				$this->assertEquals( $initial - 50 + $count, reset( $rows )->get_tax_total() );
-				$this->assertEquals( $shipping_tax, reset( $rows )->get_shipping_tax_total() );
-			}
-		}
-		if ( 'external' === $history ) {
-			$_POST['rate_id'] = reset( $rows )->get_id();
-			$this->do_ajax( 'woocommerce_remove_order_tax' );
-			$this->add_items_to_order( $order->get_id(), $additions );
-			$updated = new WC_Order( $order->get_id() );
-			$rows    = $updated->get_taxes();
-			$this->assertEquals( 1, $updated->get_cart_tax() );
-			$this->assertEquals( 1, reset( $rows )->get_tax_total() );
-		}
-	}
-
-	/**
-	 * @testdox A deleted column removes the full unrounded tax from the order.
-	 *
-	 * @testWith [false]
-	 *           [true]
-	 *
-	 * @param bool $multiple Whether the individual rows round independently.
-	 */
-	public function test_completed_order_remove_fractional_tax( bool $multiple ): void {
-		$this->_setRole( 'administrator' );
-		$this->enable_cogs_feature();
-		add_filter( 'wc_order_is_editable', '__return_true' );
-		update_option( 'woocommerce_tax_round_at_subtotal', 'yes' );
-		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$id    = $order->add_product( WC_Helper_Product::create_simple_product(), 5 );
-		$item  = new WC_Order_Item_Product( $id );
-		$taxes = $multiple ? array(
-			1 => '1.0000006',
-			2 => '2.0000006',
-		) : array( 1 => '1.236' );
-		$item->set_taxes(
-			array(
-				'total'    => $taxes,
-				'subtotal' => $taxes,
-			)
-		);
-		$item->save();
-		$order    = new WC_Order( $order->get_id() );
-		$shipping = new WC_Order_Item_Shipping();
-		$shipping->set_taxes( array( 'total' => $taxes ) );
-		$order->add_item( $shipping );
-		$order->update_taxes();
-		$rows = $order->get_taxes();
-		$this->assertEquals( $multiple ? 3.000001 : 1.236, $order->get_cart_tax() );
-		$_POST['security'] = wp_create_nonce( 'order-item' );
-		$_POST['order_id'] = $order->get_id();
-		$_POST['rate_id']  = reset( $rows )->get_id();
-		$this->do_ajax( 'woocommerce_remove_order_tax' );
+		$this->add_items_to_order( $order->get_id(), array( $item ) );
 		$updated = new WC_Order( $order->get_id() );
-		$this->assertEquals( $multiple ? 2 : 0, wc_round_tax_total( $updated->get_cart_tax() ) );
-		$this->assertEquals( $multiple ? 2 : 0, wc_round_tax_total( $updated->get_shipping_tax() ) );
+		$this->assertSame( $before, did_action( 'woocommerce_order_before_calculate_totals' ) );
+		$this->assertSame( $after, did_action( 'woocommerce_order_after_calculate_totals' ) );
+		$this->assertEquals( $order->get_total(), $updated->get_total() );
+		$this->assertEquals( $order->get_cart_tax(), $updated->get_cart_tax() );
+		$this->assertEquals( $order->get_shipping_total(), $updated->get_shipping_total() );
+		$this->assertEquals( $order->get_shipping_tax(), $updated->get_shipping_tax() );
+		$this->assertEquals( $order->get_discount_total(), $updated->get_discount_total() );
+		if ( 'fees' === $scenario ) {
+			$this->assertEquals( -70.12, $updated->get_total_fees() );
+		}
+		if ( 'replace' === $scenario ) {
+			$this->assertSame( 10.0, $updated->get_cogs_total_value() );
+			$this->assertSame( array_keys( $order->get_taxes() ), array_keys( $updated->get_taxes() ) );
+			return;
+		}
+		$this->assertSame( 40.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( 'adjustment' === $scenario ? 55.0 : 50.0, $updated->get_cogs_total_value() );
+		if ( 'adjustment' === $scenario ) {
+			wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+			$updated = new WC_Order( $order->get_id() );
+			$this->assertEquals( 60, $updated->get_total() );
+			$this->assertSame( 55.0, $updated->get_cogs_total_value() );
+			// Explicit recalculation uses the current sale total and current product costs.
+			$this->assertSame( 66.0, $updated->calculate_cogs_total_value() );
+		}
 	}
 
 	/**
@@ -2746,7 +1722,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				2
 			);
 		}
-		$with_coupon = 0 === strpos( $error, 'coupon' );
+		$with_coupon = 'explicit' === $error || 0 === strpos( $error, 'coupon' );
 		if ( $with_coupon ) {
 			if ( 'coupon_import' === $error ) {
 				update_option( 'woocommerce_calc_taxes', 'yes' );
@@ -2850,7 +1826,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$this->assertSame( 16.0, end( $lines )->get_cogs_value() );
 		}
 		if ( 'null' === $error ) {
-			$this->assertEquals( 80, ( new WC_Order( $order->get_id() ) )->get_total() );
+			$this->assertEquals( 50, ( new WC_Order( $order->get_id() ) )->get_total() );
 			$this->assertStringNotContainsString( 'totals could not be saved', $response['data']['error'] );
 		}
 		$this->assertStringContainsString( 'cost', $response['data']['error'] );
