@@ -214,7 +214,7 @@ jobs:
             --set-depth infinity \
             trunk/
 
-          rm -rf trunk/*
+          find trunk -mindepth 1 -maxdepth 1 ! -name '.svn' -exec rm -rf {} +
           cp -a ../release/woocommerce/. trunk
 
           svn status | grep '^?' | awk '{print $2"@"}' | xargs -r svn add
@@ -296,7 +296,7 @@ jobs:
             # Copy locally so the tag isn't created in SVN until it's ready.
             svn copy "tags/$baseline_tag" "tags/$RELEASE_TAG"
 
-            rm -rf "tags/$RELEASE_TAG"/*
+            find "tags/$RELEASE_TAG" -mindepth 1 -maxdepth 1 ! -name '.svn' -exec rm -rf {} +
             cp -a ../release/woocommerce/. "tags/$RELEASE_TAG"
 
             svn status "tags/$RELEASE_TAG" | grep '^?' | awk '{print substr($0,9)"@"}' | tr '\n' '\0' | xargs -0 -r svn add
