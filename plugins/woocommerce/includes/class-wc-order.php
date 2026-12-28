@@ -2757,7 +2757,9 @@ class WC_Order extends WC_Abstract_Order {
 				}
 				$id         = $refund_item->get_id();
 				$standard   = OrderItemCostInputs::refund_cost( $refund_item, $items );
-				$calculated = null === $this->preserved_cost_inputs && $this->calculate_order_item_cost( $refund_item );
+				$original   = $this->preserved_cost_inputs['items'][ $id ]['inputs'] ?? null;
+				$changed    = $original && OrderItemCostInputs::capture( $refund_item, array() ) !== $original;
+				$calculated = ( null === $this->preserved_cost_inputs || $changed ) && $this->calculate_order_item_cost( $refund_item );
 				$previous   = OrderItemCostInputs::recorded_refund_cost( $refund_item, $recorded );
 				if ( $calculated ) {
 					$cost = abs( $refund_item->get_cogs_value() );
@@ -2777,7 +2779,7 @@ class WC_Order extends WC_Abstract_Order {
 				}
 			}
 		}
-		if ( null === $this->preserved_cost_inputs || $recorded ) {
+		if ( null === $this->preserved_cost_inputs || $recorded || $custom ) {
 			$this->calculated_refund_costs = $custom;
 		}
 

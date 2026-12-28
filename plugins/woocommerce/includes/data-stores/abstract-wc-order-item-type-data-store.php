@@ -5,6 +5,7 @@
  * @package WooCommerce\DataStores
  */
 
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -119,7 +120,7 @@ abstract class Abstract_WC_Order_Item_Type_Data_Store extends WC_Data_Store_WP i
 		$this->save_item_data( $item );
 		$item->save_meta_data();
 		if ( $this->cogs_is_enabled && $item->has_cogs() ) {
-			$this->save_cogs_data( $item );
+			$this->save_cogs_data( $item, array_key_exists( 'cogs_value', $item->get_changes() ) );
 		}
 		$item->apply_changes();
 		$this->clear_cache( $item );
@@ -244,10 +245,11 @@ abstract class Abstract_WC_Order_Item_Type_Data_Store extends WC_Data_Store_WP i
 	/**
 	 * Persist the Cost of Goods Sold related data to the database.
 	 *
-	 * @param WC_Order_Item $item The order item for which the data will be persisted.
+	 * @param WC_Order_Item $item    The order item for which the data will be persisted.
+	 * @param bool          $changed Whether the item is new or its cost changed.
 	 */
-	private function save_cogs_data( WC_Order_Item $item ) {
-		$cogs_value = $item->get_cogs_value();
+	private function save_cogs_data( WC_Order_Item $item, bool $changed = true ) {
+		$original = $item->get_cogs_value();
 
 		/**
 		 * Filter to customize the Cost of Goods Sold value that gets saved for a given order item,
@@ -258,12 +260,20 @@ abstract class Abstract_WC_Order_Item_Type_Data_Store extends WC_Data_Store_WP i
 		 * @param float|null $cogs_value The value to be written to the database. If returned as null, nothing will be written.
 		 * @param WC_Order_Item $item The order item for which the value is being saved.
 		 */
-		$cogs_value = apply_filters( 'woocommerce_save_order_item_cogs_value', $cogs_value, $item );
+		$cogs_value = apply_filters( 'woocommerce_save_order_item_cogs_value', $original, $item );
 		if ( is_null( $cogs_value ) ) {
 			return;
 		}
 
 		$cogs_value = (float) $cogs_value;
+		// A load or display filter can transform an already recorded cost on every read.
+		if ( ! $changed && $original === $cogs_value && $item->get_order_id()
+			&& ( has_filter( 'woocommerce_load_order_item_cogs_value' ) || $item->get_cogs_value( 'edit' ) !== $original ) ) {
+			$order = $item->get_order();
+			if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) ) {
+				return;
+			}
+		}
 		if ( 0.0 === $cogs_value ) {
 			$this->order_item_data_store->delete_metadata( $item->get_id(), '_cogs_value', '' );
 		} else {

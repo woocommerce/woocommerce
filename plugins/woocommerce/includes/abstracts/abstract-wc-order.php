@@ -3894,7 +3894,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		// A new line's callback can explicitly reprice earlier lines on the same order.
 		foreach ( $deferred as $item ) {
-			$value += $item->get_cogs_value();
+			$recorded = $this->preserved_cost_inputs['items'][ $item->get_id() ]['cost'] ?? null;
+			$value   += $recorded === $item->get_cogs_value( 'edit' ) ? $recorded : $item->get_cogs_value();
 		}
 		return $value;
 	}

@@ -714,6 +714,110 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A load filter cannot compound a stored line cost on an unchanged Update.
+	 */
+	public function test_completed_order_loaded_line_cost(): void {
+		$this->enable_cogs_feature();
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) ), 1 );
+		$order->calculate_totals();
+		add_filter(
+			'woocommerce_load_order_item_cogs_value',
+			static function ( $value ) {
+				return 2 * $value;
+			}
+		);
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'  => OrderInternalStatus::COMPLETED,
+				'order_item_id' => array( $item_id ),
+			)
+		);
+		$this->assertSame( 8.0, (float) wc_get_order_item_meta( $item_id, '_cogs_value', true ) );
+		$this->assertSame( 16.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+	}
+
+	/**
+	 * @testdox Repeated completed order updates do not compound filtered line costs.
+	 */
+	public function test_completed_order_filtered_line_cost(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		add_filter(
+			'woocommerce_order_item_get_cogs_value',
+			static function ( $value ) {
+				return 2 * $value;
+			}
+		);
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 1 );
+		$order->calculate_totals();
+		$this->assertSame( 16.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value( 'edit' ) );
+		$form = array(
+			'order_status'  => OrderInternalStatus::COMPLETED,
+			'order_item_id' => array( $item_id ),
+		);
+		for ( $i = 0; $i < 2; ++$i ) {
+			wc_save_order_items( $order->get_id(), $form );
+			$this->assertSame( 16.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value( 'edit' ) );
+			$this->assertSame( 16.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( 16.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value( 'edit' ) );
+
+		// An explicit storage adjustment must still run when the line itself is unchanged.
+		add_filter(
+			'woocommerce_save_order_item_cogs_value',
+			static function () {
+				return 17;
+			}
+		);
+		( new WC_Order_Item_Product( $item_id ) )->save();
+		$this->assertSame( 17.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value( 'edit' ) );
+	}
+
+	/**
+	 * @testdox A changed refund quantity recalculates its custom deduction on Update.
+	 */
+	public function test_completed_order_edited_refund_quantity(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $value, $item ) {
+				return $item->get_quantity() < 0 ? $value / 2 : $value;
+			},
+			10,
+			2
+		);
+		$refund = $this->refund_units( $order, $item_id );
+		$this->assertSame( 36.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		add_action(
+			'woocommerce_before_save_order_items',
+			static function () use ( $refund ) {
+				$items = $refund->get_items();
+				$line  = reset( $items );
+				$line->set_quantity( -2 );
+				$line->save();
+			}
+		);
+		for ( $i = 0; $i < 2; ++$i ) {
+			wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+			$this->assertSame( 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
+	}
+
+	/**
 	 * @testdox Order subclass discounts apply once and cost adjustments use the final total.
 	 *
 	 * @testWith [true]
