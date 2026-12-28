@@ -7,6 +7,11 @@ import {
 } from '@woocommerce/customer-effort-score';
 import { getQuery } from '@woocommerce/navigation';
 
+/**
+ * Internal dependencies
+ */
+import { hydratePreloadedOptions } from '~/utils/hydrate-preloaded-options';
+
 const ACTION_NAME = 'import_products';
 
 ( () => {
@@ -21,5 +26,8 @@ const ACTION_NAME = 'import_products';
 		return;
 	}
 
+	// The listener reads woocommerce_allow_tracking straight away. Without the WooCommerce header
+	// nothing else hydrates options on this page; where it does, this call does nothing.
+	hydratePreloadedOptions();
 	void addExitPage( ACTION_NAME );
 } )();
