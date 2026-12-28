@@ -104,7 +104,12 @@ describe( 'customer effort score reducer', () => {
 	it( 'leaves the queue unchanged for a duplicate survey', () => {
 		const initialState = {
 			queue: [
-				{ action: 'save_product', onSubmitLabel: 'Save label' },
+				{
+					action: 'save_product',
+					pagenow: 'product',
+					adminpage: 'post-php',
+					onSubmitLabel: 'Save label',
+				},
 				{
 					action: 'publish_product',
 					onSubmitLabel: 'Publish label',
@@ -122,6 +127,28 @@ describe( 'customer effort score reducer', () => {
 		} );
 
 		expect( state ).toBe( initialState );
+	} );
+
+	it( 'queues a survey whose action is already queued for another page', () => {
+		const queuedForOrderPage = {
+			action: 'save_product',
+			pagenow: 'shop_order',
+			adminpage: 'post-php',
+		};
+
+		const state = reducer(
+			{ queue: [ queuedForOrderPage ] },
+			{ type: TYPES.ADD_CES_SURVEY, ...surveyAction }
+		);
+
+		expect( state.queue ).toEqual( [
+			queuedForOrderPage,
+			expect.objectContaining( {
+				action: 'save_product',
+				pagenow: 'product',
+				adminpage: 'post-php',
+			} ),
+		] );
 	} );
 
 	it( 'normalizes persisted queue labels without changing legacy data or order', () => {

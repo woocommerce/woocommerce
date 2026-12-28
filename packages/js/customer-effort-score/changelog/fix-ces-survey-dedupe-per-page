@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Allow a survey whose action is already queued for another page, so an exit-page survey is not dropped.

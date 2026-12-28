@@ -52,9 +52,12 @@ const reducer = ( state = DEFAULT_STATE, action ) => {
 				cesModalData,
 			};
 		case TYPES.ADD_CES_SURVEY:
-			// Prevent duplicate
+			// Prevent duplicate. A survey queued for another page isn't one: each is shown only on its own page.
 			const hasDuplicate = state.queue.filter(
-				( track ) => track.action === action.action
+				( track ) =>
+					track.action === action.action &&
+					track.pagenow === action.pageNow &&
+					track.adminpage === action.adminPage
 			);
 			if ( hasDuplicate.length ) {
 				return state;
