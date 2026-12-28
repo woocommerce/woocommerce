@@ -1837,10 +1837,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith [true]
 	 *           [false]
+	 *           [false, "before"]
+	 *           [false, "after"]
 	 *
-	 * @param bool $shipping Whether the charge is shipping or a fee.
+	 * @param bool   $shipping Whether the charge is shipping or a fee.
+	 * @param string $negative Position of the negative fee relative to the charge.
 	 */
-	public function test_order_discount_with_charges( bool $shipping ): void {
+	public function test_order_discount_with_charges( bool $shipping, string $negative = '' ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -1848,10 +1851,18 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->add_product( $product, 1 );
 		$charge = $shipping ? new WC_Order_Item_Shipping() : new WC_Order_Item_Fee();
 		$charge->set_total( '10' );
+		$fee = new WC_Order_Item_Fee();
+		$fee->set_total( '-4' );
+		if ( 'before' === $negative ) {
+			$order->add_item( $fee );
+		}
 		$order->add_item( $charge );
+		if ( 'after' === $negative ) {
+			$order->add_item( $fee );
+		}
 		$order->calculate_totals( false );
 		$order->set_discount_total( 15 );
-		$order->set_total( 5 );
+		$order->set_total( $negative ? 1 : 5 );
 		$order->save();
 		$addition = array(
 			'id'  => WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '2' ) )->get_id(),
@@ -1860,7 +1871,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->add_items_to_order( $order->get_id(), array( $addition ) );
 		$updated = new WC_Order( $order->get_id() );
 		$this->assertEquals( 15, $updated->get_discount_total() );
-		$this->assertEquals( 7, $updated->get_total() );
+		$this->assertEquals( $negative ? 3 : 7, $updated->get_total() );
 	}
 
 	/**

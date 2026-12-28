@@ -3424,7 +3424,14 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$fees_total     = 0;
 		$changed        = false;
 
-		foreach ( $this->get_fees() as $item ) {
+		$fees = $this->get_fees();
+		if ( $cap_at_zero ) {
+			// Imported discounts can already consume positive fees, regardless of their position.
+			$charges = array_filter( $fees, static fn( $fee ) => (float) $fee->get_total() > 0 );
+			$fees    = $charges + $fees;
+		}
+
+		foreach ( $fees as $item ) {
 			$current   = (float) $item->get_total();
 			$fee_total = $fee_totals[ spl_object_id( $item ) ] ?? $current;
 
