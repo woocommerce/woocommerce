@@ -237,6 +237,54 @@ class LocationTest extends WC_Unit_Test_Case {
 
 
 	/**
+	 * @testdox Saving a location that was deleted after it was loaded throws and saves nothing.
+	 */
+	public function test_update_of_deleted_location_throws(): void {
+		$location = $this->create_location( 'Shop', array() );
+		$stale    = new Location( $location->get_id() );
+		$location->delete();
+		$stale->set_name( 'Renamed' );
+		$stale->set_capabilities( array( LocationCapability::POS ) );
+
+		$caught = null;
+		try {
+			$stale->save();
+		} catch ( \Exception $e ) {
+			$caught = $e;
+		}
+
+		$this->assertNotNull( $caught, 'Saving a deleted location must throw.' );
+		$this->assertSame( 0, $this->count_rows( 'wc_location_capabilities' ), 'No capability row may be left behind.' );
+	}
+
+	/**
+	 * @testdox Saving a location with no changes twice in the same second works.
+	 */
+	public function test_save_without_changes_does_not_throw(): void {
+		$location = $this->create_location();
+
+		$location->save();
+		$location->save();
+
+		$this->assertSame( 'Shop', ( new Location( $location->get_id() ) )->get_name() );
+	}
+
+	/**
+	 * @testdox Loading a location throws when its capabilities cannot be read.
+	 */
+	public function test_failed_capability_read_throws(): void {
+		$id = $this->create_location()->get_id();
+
+		$this->assert_query_failure_throws(
+			'SELECT capability',
+			'wc_location_capabilities',
+			function () use ( $id ) {
+				new Location( $id );
+			}
+		);
+	}
+
+	/**
 	 * @testdox get_location_ids() returns existing ids and excludes deleted ones.
 	 */
 	public function test_get_location_ids_excludes_deleted(): void {
@@ -265,7 +313,7 @@ class LocationTest extends WC_Unit_Test_Case {
 		$location->set_name( 'New shop' );
 		$location->set_capabilities( array( LocationCapability::POS ) );
 
-		$this->assert_save_or_delete_fails( 'INSERT', $table, array( $location, 'save' ) );
+		$this->assert_query_failure_throws( 'INSERT', $table, array( $location, 'save' ) );
 
 		$this->assertSame( 0, $location->get_id() );
 		$this->assertSame( 0, $this->count_rows( 'wc_locations' ) );
@@ -289,7 +337,7 @@ class LocationTest extends WC_Unit_Test_Case {
 		$location->set_name( 'New' );
 		$location->remove_capability( LocationCapability::POS );
 
-		$this->assert_save_or_delete_fails( $verb, $table, array( $location, 'save' ) );
+		$this->assert_query_failure_throws( $verb, $table, array( $location, 'save' ) );
 
 		$stored = new Location( $location->get_id() );
 		$this->assertSame( 'Old', $stored->get_name() );
@@ -313,7 +361,7 @@ class LocationTest extends WC_Unit_Test_Case {
 		$location = $this->create_location();
 		$id       = $location->get_id();
 
-		$this->assert_save_or_delete_fails( 'DELETE', $table, array( $location, 'delete' ) );
+		$this->assert_query_failure_throws( 'DELETE', $table, array( $location, 'delete' ) );
 
 		$this->assertSame( $id, $location->get_id() );
 		$this->assertSame( array( LocationCapability::POS ), ( new Location( $id ) )->get_capabilities() );
@@ -326,7 +374,7 @@ class LocationTest extends WC_Unit_Test_Case {
 	 * @param string   $table    Table to break, without the prefix.
 	 * @param callable $callback Code to run.
 	 */
-	private function assert_save_or_delete_fails( string $verb, string $table, callable $callback ): void {
+	private function assert_query_failure_throws( string $verb, string $table, callable $callback ): void {
 		global $wpdb;
 		$table    = $wpdb->prefix . $table;
 		$break    = function ( $query ) use ( $verb, $table ) {

@@ -88,7 +88,7 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	 * Read a location row by id.
 	 *
 	 * @param Location $location Location object.
-	 * @throws \Exception When the row is missing.
+	 * @throws \Exception When the row is missing, or its capabilities cannot be read.
 	 */
 	public function read( &$location ): void {
 		global $wpdb;
@@ -133,7 +133,7 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	 * object was read.
 	 *
 	 * @param Location $location Location object.
-	 * @throws \Exception When the creation date was cleared, or when a write fails, and nothing is saved.
+	 * @throws \Exception When the creation date was cleared, the location no longer exists, or a write fails. Nothing is saved.
 	 */
 	public function update( &$location ): void {
 		global $wpdb;
@@ -159,6 +159,10 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 				$updated = $wpdb->update( $this->get_table_name(), $row, array( 'id' => $location->get_id() ), '%s', '%d' );
 				if ( false === $updated ) {
 					throw new \Exception( esc_html__( 'Failed to update location.', 'woocommerce' ) );
+				}
+				// Zero rows also means that the stored values are the same, so check that the location still exists.
+				if ( 0 === $updated && ! $this->location_exists( $location->get_id() ) ) {
+					throw new \Exception( esc_html__( 'Invalid location.', 'woocommerce' ) );
 				}
 				if ( array_key_exists( 'capabilities', $changes ) ) {
 					$this->write_capabilities( $location->get_id(), $location->get_capabilities( 'edit' ) );
@@ -288,16 +292,21 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	 *
 	 * @param int $id Location id.
 	 * @return string[]
+	 * @throws \Exception When the query fails, so that a failure is not read as "no capabilities".
 	 */
 	private function get_stored_capabilities( int $id ): array {
 		global $wpdb;
-		$table = $this->get_capabilities_table_name();
-		return $wpdb->get_col(
+		$table        = $this->get_capabilities_table_name();
+		$capabilities = $wpdb->get_col(
 			$wpdb->prepare(
 				"SELECT capability FROM {$table} WHERE location_id = %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
 				$id
 			)
 		);
+		if ( '' !== $wpdb->last_error ) {
+			throw new \Exception( esc_html__( 'Failed to read location capabilities.', 'woocommerce' ) );
+		}
+		return $capabilities;
 	}
 
 	/**

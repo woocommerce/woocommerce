@@ -96,7 +96,7 @@ class PosLocationSeederTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox When the default cannot be saved, maybe_seed() removes its new location, so a retry seeds exactly one.
+	 * @testdox When the default cannot be saved, a retry of maybe_seed() uses the location that the first attempt created.
 	 */
 	public function test_failed_default_write_then_retry_seeds_one_location(): void {
 		$block_write = function ( $value, $old_value ) {
@@ -115,9 +115,38 @@ class PosLocationSeederTest extends WC_Unit_Test_Case {
 		$this->assertNotNull( $caught, 'maybe_seed() must throw when the default is not saved.' );
 		$this->assertSame( 0, $this->locations_controller->get_default_location_id( 'pos' ) );
 
+		$this->assert_retry_seeds_one_location();
+	}
+
+	/**
+	 * @testdox When a callback throws after the location is saved, a retry of maybe_seed() uses that location.
+	 */
+	public function test_failed_save_callback_then_retry_seeds_one_location(): void {
+		$throw_error = function () {
+			throw new \TypeError( 'Broken callback.' );
+		};
+		add_action( 'woocommerce_after_location_object_save', $throw_error );
+		$caught = null;
+		try {
+			$this->sut->maybe_seed();
+		} catch ( \TypeError $e ) {
+			$caught = $e;
+		} finally {
+			remove_action( 'woocommerce_after_location_object_save', $throw_error );
+		}
+
+		$this->assertNotNull( $caught, 'maybe_seed() must not hide the error.' );
+		$this->assert_retry_seeds_one_location();
+	}
+
+	/**
+	 * Run maybe_seed() again, and assert that there is one pos location and it is the default.
+	 */
+	private function assert_retry_seeds_one_location(): void {
 		$this->sut->maybe_seed();
 
-		$this->assertGreaterThan( 0, $this->locations_controller->get_default_location_id( 'pos' ) );
-		$this->assertCount( 1, ( new LocationDataStore() )->get_location_ids_with_capability( LocationCapability::POS ) );
+		$pos_ids = ( new LocationDataStore() )->get_location_ids_with_capability( LocationCapability::POS );
+		$this->assertCount( 1, $pos_ids );
+		$this->assertSame( $pos_ids[0], $this->locations_controller->get_default_location_id( 'pos' ) );
 	}
 }
