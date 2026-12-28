@@ -3988,7 +3988,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		// A new line's callback can explicitly reprice earlier lines on the same order.
 		foreach ( $deferred as $item ) {
-			$cost   = isset( $item->get_changes()['cogs_value'] ) ? $item->get_cogs_value() : OrderItemCostInputs::recorded_item_cost( $item );
+			$cost   = OrderItemCostInputs::recorded_item_cost( $item );
 			$value += $cost;
 			if ( isset( $this->preserved_cost_inputs['cost_total'] ) && $item instanceof WC_Order_Item_Product && ! isset( $this->preserved_cost_inputs['items'][ $item->get_id() ] ) ) {
 				// Products added by an extension can share ID zero until the order is saved.

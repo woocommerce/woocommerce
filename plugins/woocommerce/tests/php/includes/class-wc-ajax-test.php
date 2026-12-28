@@ -959,6 +959,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testWith ["unchanged", 16]
 	 *           ["quantity", 32]
 	 *           ["early", 20]
+	 *           ["late", 32]
 	 *
 	 * @param string $edit     Change before the second save.
 	 * @param float  $expected Stored cost of the original line.
@@ -992,6 +993,17 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					$line->calculate_cogs_value();
 				}
 			);
+		} elseif ( 'late' === $edit ) {
+			$product->set_cogs_value( 16 );
+			$product->save();
+			add_action(
+				'woocommerce_order_before_calculate_totals',
+				static function ( $taxes, $current ) use ( $item_id ) {
+					$current->get_items()[ $item_id ]->calculate_cogs_value();
+				},
+				10,
+				2
+			);
 		}
 		for ( $i = 0; $i < 2; ++$i ) {
 			wc_save_order_items( $order->get_id(), $form );
@@ -1015,6 +1027,43 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		);
 		( new WC_Order_Item_Product( $item_id ) )->save();
 		$this->assertSame( 17.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value( 'edit' ) );
+	}
+
+	/**
+	 * @testdox A proportional refund follows a repriced sale when a filter adjusts both costs.
+	 */
+	public function test_filtered_refund_tracks_sale_cost(): void {
+		$this->enable_cogs_feature();
+		add_filter(
+			'woocommerce_order_item_get_cogs_value',
+			static function ( $value ) {
+				return 2 * $value;
+			}
+		);
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$this->refund_units( $order, $item_id );
+		$this->assertSame( 64.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_action(
+			'woocommerce_before_save_order_item',
+			static function ( $line ) {
+				$line->calculate_cogs_value();
+			}
+		);
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'  => OrderInternalStatus::COMPLETED,
+				'order_item_id' => array( $item_id ),
+			)
+		);
+		$this->assertSame( 100.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value( 'edit' ) );
+		$this->assertSame( 80.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
