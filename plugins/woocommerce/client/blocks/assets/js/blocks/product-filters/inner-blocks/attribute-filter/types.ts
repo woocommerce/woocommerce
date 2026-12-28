@@ -14,7 +14,6 @@ export type BlockAttributes = {
 	attributeId: number;
 	showCounts: boolean;
 	queryType: 'or' | 'and';
-	displayStyle: string;
 	selectType: string;
 	sortOrder: keyof typeof sortOrders;
 	hideEmpty: boolean;

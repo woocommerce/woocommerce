@@ -47,7 +47,6 @@ type DisplayStyleBlockType = ReturnType< typeof getBlockTypes >[ number ] & {
 type DisplayStyleSwitcherProps = {
 	clientId: string;
 	contextKey?: string | readonly string[];
-	onChange?: ( value: string ) => void;
 	getFallbackDisplayStyleInsertionPoint?: GetFallbackDisplayStyleInsertionPoint;
 };
 
@@ -178,7 +177,6 @@ export function useCurrentDisplayStyle(
 export const DisplayStyleSwitcher = ( {
 	clientId,
 	contextKey = SELECTABLE_ITEMS_CONTEXT,
-	onChange,
 	getFallbackDisplayStyleInsertionPoint,
 }: DisplayStyleSwitcherProps ) => {
 	const parentBlock = select( 'core/block-editor' ).getBlock( clientId );
@@ -255,7 +253,6 @@ export const DisplayStyleSwitcher = ( {
 						false
 					);
 				}
-				onChange?.( value );
 			} }
 			style={ { width: '100%' } }
 		>

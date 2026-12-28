@@ -13,9 +13,6 @@
 		"html": false
 	},
 	"attributes": {
-		"displayStyle": {
-			"type": "string"
-		},
 		"priceRanges": {
 			"type": "array",
 			"items": {

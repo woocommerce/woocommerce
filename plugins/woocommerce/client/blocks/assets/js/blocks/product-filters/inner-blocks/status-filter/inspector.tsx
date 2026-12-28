@@ -6,6 +6,7 @@ import { __ } from '@wordpress/i18n';
 import {
 	DisplayStyleSwitcher,
 	resetDisplayStyleBlock,
+	useCurrentDisplayStyle,
 } from '@woocommerce/editor-components/display-style-switcher';
 import {
 	ToggleControl,
@@ -21,12 +22,15 @@ import {
 import { EditProps } from './types';
 import metadata from './block.json';
 
+const DEFAULT_DISPLAY_STYLE = 'woocommerce/product-filter-checkbox-list';
+
 export const Inspector = ( {
 	attributes,
 	setAttributes,
 	clientId,
 }: EditProps ) => {
-	const { displayStyle, showCounts, hideEmpty } = attributes;
+	const { showCounts, hideEmpty } = attributes;
+	const currentStyle = useCurrentDisplayStyle( clientId );
 
 	return (
 		<InspectorControls>
@@ -34,40 +38,24 @@ export const Inspector = ( {
 				label={ __( 'Display Settings', 'woocommerce' ) }
 				resetAll={ () => {
 					setAttributes( {
-						displayStyle: metadata.attributes.displayStyle.default,
 						showCounts: metadata.attributes.showCounts.default,
 						hideEmpty: metadata.attributes.hideEmpty.default,
 					} );
-					resetDisplayStyleBlock(
-						clientId,
-						metadata.attributes.displayStyle.default
-					);
+					resetDisplayStyleBlock( clientId, DEFAULT_DISPLAY_STYLE );
 				} }
 			>
 				<ToolsPanelItem
 					label={ __( 'Display Style', 'woocommerce' ) }
-					hasValue={ () =>
-						displayStyle !==
-						'woocommerce/product-filter-checkbox-list'
-					}
+					hasValue={ () => currentStyle !== DEFAULT_DISPLAY_STYLE }
 					isShownByDefault={ true }
 					onDeselect={ () => {
-						setAttributes( {
-							displayStyle:
-								metadata.attributes.displayStyle.default,
-						} );
 						resetDisplayStyleBlock(
 							clientId,
-							metadata.attributes.displayStyle.default
+							DEFAULT_DISPLAY_STYLE
 						);
 					} }
 				>
-					<DisplayStyleSwitcher
-						clientId={ clientId }
-						onChange={ ( value ) =>
-							setAttributes( { displayStyle: value } )
-						}
-					/>
+					<DisplayStyleSwitcher clientId={ clientId } />
 				</ToolsPanelItem>
 				<ToolsPanelItem
 					label={ __( 'Show product counts', 'woocommerce' ) }

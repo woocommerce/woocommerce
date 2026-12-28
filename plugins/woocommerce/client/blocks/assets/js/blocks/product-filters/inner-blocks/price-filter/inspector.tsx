@@ -53,6 +53,7 @@ const DISPLAY_STYLE_CONTEXT_KEYS = [
 ];
 
 type InspectorProps = EditProps & {
+	isRangeStyle: boolean;
 	catalogMin: number;
 	catalogMax: number;
 };
@@ -273,16 +274,14 @@ export const Inspector = ( {
 	attributes,
 	setAttributes,
 	clientId,
+	isRangeStyle,
 	catalogMin,
 	catalogMax,
 }: InspectorProps ) => {
-	const { displayStyle, priceRanges, showCounts } = attributes;
-	const currentStyle = displayStyle || SLIDER_DISPLAY_STYLE;
-	const isRangeStyle = currentStyle !== SLIDER_DISPLAY_STYLE;
+	const { priceRanges, showCounts } = attributes;
 	const suggest = () => suggestSplitPoints( catalogMin, catalogMax );
 
 	const resetDisplayStyle = () => {
-		setAttributes( { displayStyle: undefined } );
 		resetDisplayStyleBlock(
 			clientId,
 			SLIDER_DISPLAY_STYLE,
@@ -312,15 +311,6 @@ export const Inspector = ( {
 					<DisplayStyleSwitcher
 						clientId={ clientId }
 						contextKey={ DISPLAY_STYLE_CONTEXT_KEYS }
-						onChange={ ( value ) =>
-							setAttributes( {
-								displayStyle: value,
-								...( value !== SLIDER_DISPLAY_STYLE &&
-									! priceRanges?.length && {
-										priceRanges: suggest(),
-									} ),
-							} )
-						}
 					/>
 				</ToolsPanelItem>
 				{ isRangeStyle && (

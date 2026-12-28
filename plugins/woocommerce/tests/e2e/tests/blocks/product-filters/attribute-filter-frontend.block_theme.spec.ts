@@ -116,7 +116,6 @@ test.describe( 'woocommerce/product-filter-attribute - Frontend', () => {
 			dropdown: true,
 			attributes: {
 				attributeId: colorAttributeId,
-				displayStyle: 'woocommerce/dropdown',
 				showCounts: true,
 				sortOrder: 'name-asc',
 			},
@@ -194,7 +193,6 @@ test.describe( 'woocommerce/product-filter-attribute - Frontend', () => {
 			dropdown: true,
 			attributes: {
 				attributeId: colorAttributeId,
-				displayStyle: 'woocommerce/dropdown',
 				sortOrder: 'name-asc',
 			},
 		} );
@@ -241,7 +239,6 @@ test.describe( 'woocommerce/product-filter-attribute - Frontend', () => {
 			taxonomy: true,
 			attributes: {
 				attributeId: colorAttributeId,
-				displayStyle: 'woocommerce/dropdown',
 				hideEmpty: true,
 				sortOrder: 'name-asc',
 			},
@@ -312,7 +309,6 @@ test.describe( 'woocommerce/product-filter-attribute - Frontend', () => {
 		const { colorAttributeId } = await getProductAttributeIds();
 		const attributes = {
 			attributeId: colorAttributeId,
-			displayStyle: 'woocommerce/dropdown',
 		};
 		const { link } = await createPost( 'attribute-filter', {
 			dropdown: true,
@@ -355,7 +351,6 @@ test.describe( 'woocommerce/product-filter-attribute - Frontend', () => {
 			dropdown: true,
 			attributes: {
 				attributeId: colorAttributeId,
-				displayStyle: 'woocommerce/dropdown',
 			},
 			dropdownAttributes: {
 				style: {

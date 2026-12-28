@@ -5,10 +5,13 @@ import {
 	BlockContextProvider,
 	useBlockProps,
 	InnerBlocks,
+	store as blockEditorStore,
 } from '@wordpress/block-editor';
+import { useDispatch } from '@wordpress/data';
 import { useCollectionData } from '@woocommerce/base-context/hooks';
 import { __ } from '@wordpress/i18n';
 import { useEffect, useMemo, useState } from '@wordpress/element';
+import { useCurrentDisplayStyle } from '@woocommerce/editor-components/display-style-switcher';
 import apiFetch from '@wordpress/api-fetch';
 import { addQueryArgs } from '@wordpress/url';
 import { getCurrency } from '@woocommerce/price-format';
@@ -24,6 +27,7 @@ import {
 	getPriceRangeValue,
 	getPriceRangeLabel,
 	MAX_PRICE_RANGES,
+	suggestSplitPoints,
 } from './utils';
 import { InitialDisabled } from '../../components/initial-disabled';
 import { Inspector } from './inspector';
@@ -32,8 +36,14 @@ import type { FilterItemFields } from '../../types';
 
 const Edit = ( props: EditProps ) => {
 	const blockProps = useBlockProps();
-	const { displayStyle, priceRanges, showCounts } = props.attributes;
+	const { attributes, setAttributes, clientId } = props;
+	const { priceRanges, showCounts } = attributes;
 	const [ counts, setCounts ] = useState< Record< string, number > >( {} );
+
+	// Ranges are only for blocks that read them, such as a List or Dropdown.
+	const isRangeStyle = !! useCurrentDisplayStyle( clientId );
+	const { __unstableMarkNextChangeAsNotPersistent } =
+		useDispatch( blockEditorStore );
 
 	const { data, isLoading } = useCollectionData( {
 		queryPrices: true,
@@ -42,13 +52,31 @@ const Edit = ( props: EditProps ) => {
 	} );
 	const priceData = getPriceFilterData( data );
 
+	// A List or Dropdown needs ranges, also when added from the inserter instead of Display Style.
+	useEffect( () => {
+		if ( ! isRangeStyle || priceRanges?.length || isLoading ) {
+			return;
+		}
+		const points = suggestSplitPoints( priceData.min, priceData.max );
+		// Saving an empty list again would rerun this effect forever.
+		if ( points.length ) {
+			// Part of the style change, so Undo goes back to the old style instead of stopping here.
+			__unstableMarkNextChangeAsNotPersistent();
+			setAttributes( { priceRanges: points } );
+		}
+	}, [
+		isRangeStyle,
+		priceRanges,
+		isLoading,
+		priceData.min,
+		priceData.max,
+		setAttributes,
+		__unstableMarkNextChangeAsNotPersistent,
+	] );
+
 	// Count the products in each range, to show in the editor preview.
 	useEffect( () => {
-		// Only the List shows counts, so the other styles need no requests.
-		if (
-			! showCounts ||
-			displayStyle !== 'woocommerce/product-filter-checkbox-list'
-		) {
+		if ( ! showCounts || ! isRangeStyle ) {
 			return;
 		}
 		let current = true;
@@ -88,7 +116,7 @@ const Edit = ( props: EditProps ) => {
 		return () => {
 			current = false;
 		};
-	}, [ displayStyle, priceRanges, showCounts ] );
+	}, [ isRangeStyle, priceRanges, showCounts ] );
 
 	const items = useMemo(
 		() =>
@@ -116,6 +144,7 @@ const Edit = ( props: EditProps ) => {
 		<div { ...blockProps }>
 			<Inspector
 				{ ...props }
+				isRangeStyle={ isRangeStyle }
 				catalogMin={ priceData.min }
 				catalogMax={ priceData.max }
 			/>

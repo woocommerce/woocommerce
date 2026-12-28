@@ -7,6 +7,7 @@ import { __ } from '@wordpress/i18n';
 import {
 	DisplayStyleSwitcher,
 	resetDisplayStyleBlock,
+	useCurrentDisplayStyle,
 } from '@woocommerce/editor-components/display-style-switcher';
 import {
 	SelectControl,
@@ -28,13 +29,15 @@ import { sortOrderOptions, sortOrders } from './constants';
 import { EditProps, DEFAULT_SORT_ORDER, DEFAULT_QUERY_TYPE } from './types';
 import metadata from './block.json';
 
+const DEFAULT_DISPLAY_STYLE = 'woocommerce/product-filter-checkbox-list';
+
 export const Inspector = ( {
 	clientId,
 	attributes,
 	setAttributes,
 }: EditProps ) => {
-	const { sortOrder, queryType, displayStyle, showCounts, hideEmpty } =
-		attributes;
+	const { sortOrder, queryType, showCounts, hideEmpty } = attributes;
+	const currentStyle = useCurrentDisplayStyle( clientId );
 
 	return (
 		<>
@@ -45,14 +48,12 @@ export const Inspector = ( {
 						setAttributes( {
 							sortOrder: DEFAULT_SORT_ORDER,
 							queryType: DEFAULT_QUERY_TYPE,
-							displayStyle:
-								metadata.attributes.displayStyle.default,
 							showCounts: metadata.attributes.showCounts.default,
 							hideEmpty: metadata.attributes.hideEmpty.default,
 						} );
 						resetDisplayStyleBlock(
 							clientId,
-							metadata.attributes.displayStyle.default
+							DEFAULT_DISPLAY_STYLE
 						);
 					} }
 				>
@@ -148,27 +149,17 @@ export const Inspector = ( {
 					<ToolsPanelItem
 						label={ __( 'Display Style', 'woocommerce' ) }
 						hasValue={ () =>
-							displayStyle !==
-							metadata.attributes.displayStyle.default
+							currentStyle !== DEFAULT_DISPLAY_STYLE
 						}
 						isShownByDefault={ true }
 						onDeselect={ () => {
-							setAttributes( {
-								displayStyle:
-									metadata.attributes.displayStyle.default,
-							} );
 							resetDisplayStyleBlock(
 								clientId,
-								metadata.attributes.displayStyle.default
+								DEFAULT_DISPLAY_STYLE
 							);
 						} }
 					>
-						<DisplayStyleSwitcher
-							clientId={ clientId }
-							onChange={ ( value ) =>
-								setAttributes( { displayStyle: value } )
-							}
-						/>
+						<DisplayStyleSwitcher clientId={ clientId } />
 					</ToolsPanelItem>
 					<ToolsPanelItem
 						label={ __( 'Show product counts', 'woocommerce' ) }
