@@ -82,6 +82,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/shipping-zone-method-update',
 		'woocommerce/shipping-zone-method-delete',
 		'woocommerce/system-status-get',
+		'woocommerce/tax-classes-query',
+		'woocommerce/tax-class-create',
+		'woocommerce/tax-class-delete',
 		'woocommerce/tax-rates-query',
 		'woocommerce/tax-rate-create',
 		'woocommerce/tax-rate-update',
@@ -301,6 +304,21 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'readonly'    => true,
 				'idempotent'  => true,
 				'destructive' => false,
+			),
+			'woocommerce/tax-classes-query'           => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/tax-class-create'            => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/tax-class-delete'            => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => true,
 			),
 			'woocommerce/tax-rates-query'             => array(
 				'readonly'    => true,
@@ -1416,6 +1434,18 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'woocommerce/shipping-zone-method-delete',
 				array( 'instance_id' => 1 ),
 			),
+			'tax-classes-query'           => array(
+				'woocommerce/tax-classes-query',
+				array(),
+			),
+			'tax-class-create'            => array(
+				'woocommerce/tax-class-create',
+				array( 'name' => 'Books' ),
+			),
+			'tax-class-delete'            => array(
+				'woocommerce/tax-class-delete',
+				array( 'slug' => 'reduced-rate' ),
+			),
 			'tax-rates-query'             => array(
 				'woocommerce/tax-rates-query',
 				array(),
@@ -1547,6 +1577,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				),
 			),
 			'shipping-zone-method-delete'    => array( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => 1 ) ),
+			'tax-classes-query'              => array( 'woocommerce/tax-classes-query', array() ),
+			'tax-class-create'               => array( 'woocommerce/tax-class-create', array( 'name' => 'Books' ) ),
+			'tax-class-delete of missing'    => array( 'woocommerce/tax-class-delete', array( 'slug' => 'missing' ) ),
 			'tax-rates-query'                => array( 'woocommerce/tax-rates-query', array() ),
 			'marketing-channels-query'       => array( 'woocommerce/marketing-channels-query', array() ),
 			'settings-update'                => array(
@@ -5903,6 +5936,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'shipping zones'      => array( 'woocommerce/shipping-zones-query', array() ),
 			'system status tools' => array( 'woocommerce/system-status-tools-query', array() ),
 			'setup tasks'         => array( 'woocommerce/setup-tasks-query', array() ),
+			'tax classes'         => array( 'woocommerce/tax-classes-query', array() ),
 		);
 	}
 
