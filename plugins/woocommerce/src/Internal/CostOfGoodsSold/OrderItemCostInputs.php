@@ -140,21 +140,28 @@ final class OrderItemCostInputs {
 			$deduction               += self::recorded_item_cost( $line );
 		}
 
+		$recorded = $order->get_meta( self::REFUND_COSTS_META_KEY, true, 'edit' );
+		$recorded = is_array( $recorded ) ? $recorded : array();
 		$saved    = array();
 		$standard = array();
 		foreach ( $refunds as $refund ) {
 			foreach ( $refund->get_items() as $item ) {
 				if ( $item->has_cogs() ) {
 					$id              = $item->get_id();
-					$saved[ $id ]    = abs( self::recorded_item_cost( $item ) );
 					$standard[ $id ] = self::refund_cost( $item, $lines );
+					$known           = self::recorded_refund_cost( $item, $recorded );
+					if ( null === $known ) {
+						$saved[ $id ] = abs( self::recorded_item_cost( $item ) );
+					} else {
+						// Exclude confirmed overrides when inferring other, older deductions.
+						$deduction -= $known - $standard[ $id ];
+					}
 				}
 			}
 		}
 
 		// Keep standard deductions for recovery even when an order adjustment makes inference unsafe.
-		$recorded = $order->get_meta( self::REFUND_COSTS_META_KEY, true, 'edit' );
-		if ( ( is_array( $recorded ) && $recorded ) || self::has_order_adjustment( $order ) ) {
+		if ( ! $saved || self::has_order_adjustment( $order ) ) {
 			return array( 'standard' => $standard );
 		}
 

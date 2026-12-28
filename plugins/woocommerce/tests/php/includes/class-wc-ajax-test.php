@@ -1171,15 +1171,34 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 	/**
 	 * @testdox An explicit refund line calculation updates its parent without repricing the sale.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $legacy Whether a previous refund predates stored deductions.
 	 */
-	public function test_explicit_refund_line_cost_on_update(): void {
+	public function test_explicit_refund_line_cost_on_update( bool $legacy ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$item_id = $order->add_product( $product, 5 );
 		$order->calculate_totals();
+		if ( $legacy ) {
+			$custom = static function ( $value, $item ) {
+				return $item->get_quantity() < 0 ? -4 : $value;
+			};
+			add_filter( 'woocommerce_calculated_order_item_cogs_value', $custom, 10, 2 );
+			$this->refund_units( $order, $item_id );
+			remove_filter( 'woocommerce_calculated_order_item_cogs_value', $custom );
+		}
 		$refund = $this->refund_units( $order, $item_id );
+		if ( $legacy ) {
+			$order = new WC_Order( $order->get_id() );
+			$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+			$order->set_cogs_total_value( 28 );
+			$order->save();
+		}
 		$product->set_cogs_value( 10 );
 		$product->save();
 		add_filter(
@@ -1200,13 +1219,15 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 		);
 		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
-		$this->assertSame( 37.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( $legacy ? 33.0 : 37.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 		$addition = array(
 			'id'  => $product->get_id(),
 			'qty' => 1,
 		);
 		$this->add_items_to_order( $order->get_id(), array( $addition ) );
-		$this->assertSame( 47.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( $legacy ? 43.0 : 47.0, $updated->get_cogs_total_value() );
+		$this->assertCount( 1, $updated->get_meta( OrderItemCostInputs::REFUND_COSTS_META_KEY ) );
 	}
 
 	/**
