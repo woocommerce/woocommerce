@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+AI shopping health: missing product details are flagged as a possible plugin conflict, and checks that depend on them no longer show as separate issues.

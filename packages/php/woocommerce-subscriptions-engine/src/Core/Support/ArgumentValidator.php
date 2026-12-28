@@ -38,6 +38,11 @@ final class ArgumentValidator {
 	public const SLUG_PATTERN = '^[a-z0-9_-]{1,64}$';
 
 	/**
+	 * Most characters allowed in a plan or contract meta key: the width of the `meta_key` columns.
+	 */
+	public const META_KEY_MAX_LENGTH = 255;
+
+	/**
 	 * Highest snapshot schema version: the most its `SMALLINT UNSIGNED` column holds. Without strict
 	 * SQL mode MySQL would store a larger value as this one.
 	 */
