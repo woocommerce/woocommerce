@@ -1172,8 +1172,8 @@ class SiteHealth {
 	}
 
 	/**
-	 * Check whether a test request's response code says nothing about protection: no response, a redirect that wasn't
-	 * followed, a timeout, rate limiting, or a server error.
+	 * Check whether a test request's response code says nothing about protection: no response, a request accepted but
+	 * not answered yet, such as a firewall challenge, a redirect that wasn't followed, a timeout, rate limiting, or a server error.
 	 *
 	 * @param int $response_code The response code, or 0 when there was no response.
 	 * @return bool
@@ -1181,7 +1181,7 @@ class SiteHealth {
 	private function is_inconclusive_response_code( int $response_code ): bool {
 		return 0 === $response_code
 			|| ( $response_code >= 300 && $response_code < 400 )
-			|| in_array( $response_code, array( 408, 425, 429 ), true )
+			|| in_array( $response_code, array( 202, 408, 425, 429 ), true )
 			|| $response_code >= 500;
 	}
 

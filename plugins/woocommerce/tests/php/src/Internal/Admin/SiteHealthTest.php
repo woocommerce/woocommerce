@@ -518,10 +518,11 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	 *           ["served", "", "install", 503, "critical"]
 	 *           ["blocked", "", "install", 404, "good"]
 	 *           ["blocked", "", "install", 503, "recommended"]
+	 *           ["challenged", "", "install", 404, "recommended"]
 	 *           ["failed", "", "install", 404, "recommended"]
 	 *           ["unavailable", "", "install", 404, "recommended"]
 	 *
-	 * @param string $rewritten_path  What a path with an extra segment before /wp- does: "served" returns the file, "wrapped" returns it inside other markup, "blocked" returns 404, "failed" fails the request, "unavailable" returns 503.
+	 * @param string $rewritten_path  What a path with an extra segment before /wp- does: "served" returns the file, "wrapped" returns it inside other markup, "blocked" returns 404, "failed" fails the request, "unavailable" returns 503, "challenged" returns a 202 firewall challenge.
 	 * @param string $install_path    Path WordPress is installed in, or '' for the domain root.
 	 * @param string $rewrite_scope   Where the rewrite strips a segment: "install" after the install path, "root" at the start of the path.
 	 * @param int    $canonical_code  Response code for the file's own URL in the WooCommerce uploads directory.
@@ -576,6 +577,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 				'wrapped'     => array( 200, "<pre>{$contents}</pre>" ),
 				'blocked'     => array( 404, 'Not Found' ),
 				'unavailable' => array( 503, 'Service Unavailable' ),
+				'challenged'  => array( 202, 'Checking your browser' ),
 			);
 
 			if ( $is_rewritten ) {
