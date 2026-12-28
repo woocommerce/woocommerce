@@ -826,12 +826,29 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 				return WC_Order_Item_Shipping::class === $classname ? get_class( $shipping ) : $classname;
 			}
 		);
-		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order->add_product( $product, 1 );
+		$shipping->set_method_title( 'Local &amp; Express' );
 		$shipping->set_method_id( 'flat_rate' );
 		$order->add_item( $shipping );
 		$order->calculate_totals();
-		$this->assertSame( 8.0, $order->get_cogs_total_value() );
+		$this->assertSame( 16.0, $order->get_cogs_total_value() );
 		$id = $shipping->get_id();
+		$product->set_cogs_value( 12 );
+		$product->save();
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'          => OrderInternalStatus::COMPLETED,
+				'shipping_method_id'    => array( $id ),
+				'shipping_method'       => array( $id => 'flat_rate' ),
+				'shipping_method_title' => array( $id => 'Local & Express' ),
+			)
+		);
+		$this->assertSame( 16.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$product->set_cogs_value( 8 );
+		$product->save();
 		wc_save_order_items(
 			$order->get_id(),
 			array(
@@ -840,7 +857,7 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 				'shipping_method'    => array( $id => 'local_pickup' ),
 			)
 		);
-		$this->assertSame( 4.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( 12.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 
 		add_filter( 'woocommerce_calculated_order_item_cogs_value', '__return_null' );
 		$fields = array(
@@ -848,7 +865,13 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 			'shipping_method'    => array( $id => 'flat_rate' ),
 		);
 		$this->assertFalse( wc_save_order_items( $order->get_id(), $fields, true ) );
-		$this->assertSame( 4.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( 12.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+
+		// phpcs:disable WordPress.DB.SlowDBQuery -- Submitted shipping fields.
+		$fields['meta_key']   = array( $id => array( 'new-1' => 'Service' ) );
+		$fields['meta_value'] = array( $id => array( 'new-1' => 'Express' ) );
+		// phpcs:enable WordPress.DB.SlowDBQuery
+		$this->assertFalse( wc_save_order_items( $order->get_id(), $fields, true ) );
 	}
 
 	/**

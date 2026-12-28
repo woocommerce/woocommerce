@@ -289,12 +289,13 @@ final class OrderItemCostInputs {
 			$inputs['variation_id'] = $item->get_variation_id( 'edit' );
 			$inputs['quantity']     = $item->get_quantity( 'edit' );
 		} elseif ( ( $item instanceof WC_Order_Item_Shipping || $item instanceof WC_Order_Item_Fee ) && $item->has_cogs() ) {
-			$inputs['name']  = $item->get_name( 'edit' );
 			$inputs['total'] = (float) $item->get_total( 'edit' );
 			if ( $item instanceof WC_Order_Item_Shipping ) {
+				// The editor can supply a default label without changing the shipping method.
 				$inputs['method_id']   = $item->get_method_id( 'edit' );
 				$inputs['instance_id'] = $item->get_instance_id( 'edit' );
 			} else {
+				$inputs['name']      = html_entity_decode( (string) $item->get_name( 'edit' ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 				$inputs['tax_class'] = $item->get_tax_class( 'edit' );
 			}
 		}
