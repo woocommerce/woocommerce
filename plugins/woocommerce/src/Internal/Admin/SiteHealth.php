@@ -295,7 +295,7 @@ class SiteHealth {
 						}
 
 						if ( ! empty( $context['unverified'] ) ) {
-							return __( 'WooCommerce could not confirm whether downloadable product files can be accessed directly from the web. This happens when test files cannot be written to the uploads directory, a test request to your site fails, or uploads are served from somewhere else, such as a CDN or behind a login. Try again later.', 'woocommerce' ) . $this->get_manual_check_hint();
+							return __( 'WooCommerce could not confirm whether downloadable product files can be accessed directly from the web. This happens when test files cannot be written to the uploads directory, a test request to your site fails, a firewall or other page answers instead, or uploads are served from somewhere else, such as a CDN or behind a login. Try again later.', 'woocommerce' ) . $this->get_manual_check_hint();
 						}
 
 						if ( ! empty( $context['products_unknown'] ) ) {
@@ -1095,7 +1095,7 @@ class SiteHealth {
 				}
 			}
 		} finally {
-			$filesystem->delete( $file_path );
+			$filesystem->delete( $file_path, false, 'f' );
 		}
 
 		return $is_served;
