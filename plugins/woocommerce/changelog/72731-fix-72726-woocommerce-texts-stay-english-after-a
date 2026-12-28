@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep WooCommerce texts, including emails, in the store's language after a language switch when a custom translation file is used.
