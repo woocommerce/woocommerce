@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Show Point of Sale stock in the product REST API and the POS catalog, when multiple inventory locations are enabled.

@@ -105,6 +105,55 @@ class ProductInventoryService {
 	}
 
 	/**
+	 * Get the stock row of many products at a location, with one query.
+	 *
+	 * @param int[] $product_ids Ids of the products or variations that manage the stock.
+	 * @param int   $location_id Location id.
+	 * @return array<int, array{quantity: float, low_stock_amount: float|null}> Keyed by product id. A product
+	 *         with no row has a quantity of 0 and no low stock amount.
+	 * @throws \Exception When the query fails, so that a failure is not read as 0 stock.
+	 */
+	public function get_inventory_for_products( array $product_ids, int $location_id ): array {
+		global $wpdb;
+
+		$product_ids = array_values( array_unique( array_filter( array_map( 'absint', $product_ids ) ) ) );
+		if ( empty( $product_ids ) ) {
+			return array();
+		}
+
+		$table_name   = $this->get_table_name();
+		$placeholders = implode( ', ', array_fill( 0, count( $product_ids ), '%d' ) );
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Trusted table name and generated placeholders.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT product_id, quantity, low_stock_amount FROM {$table_name} WHERE location_id = %d AND product_id IN ( {$placeholders} )",
+				array_merge( array( $location_id ), $product_ids )
+			)
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+
+		if ( '' !== $wpdb->last_error ) {
+			throw new \Exception( esc_html( 'Failed to read product inventory: ' . $wpdb->last_error ) );
+		}
+
+		$inventory = array_fill_keys(
+			$product_ids,
+			array(
+				'quantity'         => 0.0,
+				'low_stock_amount' => null,
+			)
+		);
+		foreach ( (array) $rows as $row ) {
+			$inventory[ (int) $row->product_id ] = array(
+				'quantity'         => (float) wc_stock_amount( $row->quantity ),
+				'low_stock_amount' => null === $row->low_stock_amount ? null : (float) wc_stock_amount( $row->low_stock_amount ),
+			);
+		}
+		return $inventory;
+	}
+
+	/**
 	 * Set (overwrite) stock for a product at a location. Upserts.
 	 *
 	 * @param int   $product_id  Id of the product or variation that manages the stock.
