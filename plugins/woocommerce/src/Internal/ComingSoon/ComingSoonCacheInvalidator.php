@@ -20,7 +20,7 @@ class ComingSoonCacheInvalidator {
 
 	/**
 	 * A missing option behaves like "no", so only adding "yes" changes what visitors see.
-	 * A new install adds both options before its store pages can be cached.
+	 * New installs are skipped: their store pages are still empty, so flushing every cache isn't worth it.
 	 *
 	 * @internal
 	 *
