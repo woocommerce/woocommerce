@@ -1079,6 +1079,37 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox Complete hands off a checkout even when payment is sent, and asks for a review of the store's terms only when it holds a downloadable product.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $downloadable Whether the product is downloadable.
+	 */
+	public function test_complete_hands_off_a_downloadable_product_with_the_reason( bool $downloadable ): void {
+		$product = \WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'virtual'      => true,
+				'downloadable' => $downloadable,
+			)
+		);
+		$created = $this->create_ready_checkout(
+			array(
+				'item'     => array( 'id' => (string) $product->get_id() ),
+				'quantity' => 1,
+			)
+		);
+
+		$data    = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete', array( 'payment' => array( 'instruments' => array() ) ) )->get_data();
+		$reviews = wp_list_filter( $data['messages'], array( 'severity' => 'requires_buyer_review' ) );
+
+		$this->assertSame( 'requires_escalation', $data['status'] );
+		$this->assertNotEmpty( $data['continue_url'] );
+		$this->assertSame( $downloadable, (bool) preg_match( '/downloadable product/', implode( ' ', array_column( $reviews, 'content' ) ) ) );
+	}
+
+	/**
 	 * @testdox Complete hands a checkout with nothing to pay to the store with its cart, makes no order, and a later request reads the hand-off back.
 	 */
 	public function test_complete_hands_a_free_checkout_to_the_store(): void {

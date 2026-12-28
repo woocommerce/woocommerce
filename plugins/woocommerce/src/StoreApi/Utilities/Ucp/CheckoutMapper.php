@@ -61,6 +61,17 @@ class CheckoutMapper {
 				'path'         => '$',
 				'content_type' => 'plain',
 			);
+
+			if ( $this->has_downloadable_product( $cart ) ) {
+				$messages[] = array(
+					'type'         => 'error',
+					'code'         => 'ESCALATION_REQUIRED',
+					'content'      => __( 'This order contains a downloadable product, so the buyer must review and accept the terms on the store at continue_url.', 'woocommerce' ),
+					'severity'     => 'requires_buyer_review',
+					'path'         => '$',
+					'content_type' => 'plain',
+				);
+			}
 		}
 
 		if ( ! empty( $state['order'] ) ) {
@@ -73,6 +84,26 @@ class CheckoutMapper {
 		}
 
 		return $payload;
+	}
+
+	/**
+	 * Whether the cart holds a downloadable product, which the buyer must complete on the store.
+	 *
+	 * The EU withdrawal waiver needs the buyer's own consent, which UCP cannot collect.
+	 *
+	 * @param array $cart Store API cart response.
+	 * @return bool
+	 */
+	public function has_downloadable_product( array $cart ): bool {
+		foreach ( (array) ( $cart['items'] ?? array() ) as $item ) {
+			$product = wc_get_product( (int) $item['id'] );
+
+			if ( $product instanceof \WC_Product && $product->is_downloadable() ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
