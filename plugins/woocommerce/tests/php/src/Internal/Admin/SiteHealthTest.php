@@ -323,15 +323,19 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Upload directory protection check links to the manual checks in the web server's guide when it can't verify protection.
+	 * @testdox Upload directory protection check links to the manual checks in the web server's guide when it can't verify protection, and only offers them when there is a guide.
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $is_nginx_server Whether the site runs on NGINX, which has a guide, or on a web server without one.
 	 */
-	public function test_uploads_directory_protection_links_to_manual_checks_when_unverified(): void {
+	public function test_uploads_directory_protection_links_to_manual_checks_when_unverified( bool $is_nginx_server ): void {
 		global $is_apache, $is_nginx;
 
 		$was_apache      = $is_apache;
 		$was_nginx       = $is_nginx;
 		$is_apache       = false; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-		$is_nginx        = true; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$is_nginx        = $is_nginx_server; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		$filter_callback = static function () {
 			return new WP_Error( 'http_request_failed', 'Request failed.' );
 		};
@@ -346,37 +350,13 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 		}
 
 		$this->assertSame( 'WooCommerce could not verify uploads directory protection', $result['label'], 'A failed request should report that the result could not be verified.' );
-		$this->assertStringContainsString( 'using_nginx_server_to_protect_your_uploads_directory/#check-your-configuration', $result['actions'], 'The result should link to the manual checks for NGINX.' );
-	}
 
-	/**
-	 * @testdox Upload directory protection check is critical when directory browsing is exposed with the redirect download method.
-	 */
-	public function test_uploads_directory_protection_is_critical_when_directory_browsing_is_exposed(): void {
-		update_option( 'woocommerce_file_download_method', 'redirect' );
-		$uploads = wp_get_upload_dir();
-
-		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads ) {
-			unset( $_preempt, $_parsed_args );
-
-			return array(
-				'headers'  => array(),
-				'body'     => self::get_folder_response_body( 'listing', $url, str_replace( $uploads['baseurl'], $uploads['basedir'], strtok( $url, '?' ) ) ),
-				'response' => array(
-					'code'    => 200,
-					'message' => 'OK',
-				),
-				'cookies'  => array(),
-				'filename' => null,
-			);
-		};
-
-		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
-
-		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
-
-		$this->assertSame( 'critical', $result['status'], 'Browsable uploads directories should remain critical.' );
-		$this->assertSame( 'WooCommerce uploads directory is browsable from the web', $result['label'], 'Browsable uploads directories should keep the confirmed security failure label.' );
+		if ( $is_nginx_server ) {
+			$this->assertStringContainsString( 'using_nginx_server_to_protect_your_uploads_directory/#check-your-configuration', $result['actions'], 'The result should link to the manual checks for NGINX.' );
+			$this->assertStringContainsString( 'check it yourself', $result['description'], 'The description should offer the manual checks the link explains.' );
+		} else {
+			$this->assertStringNotContainsString( 'check it yourself', $result['description'], 'The description should not offer manual checks without a guide that explains them.' );
+		}
 	}
 
 	/**
@@ -622,6 +602,10 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
 		$this->assertSame( $expected_status, $result['status'], 'Files served through a rewritten path should be critical, and a failed or unavailable request for that path should mean the result could not be verified.' );
+		if ( 'critical' === $expected_status ) {
+			$this->assertStringContainsString( 'adding an extra folder name to their URL', $result['description'], 'The description should say the files are only reached through a rewritten URL.' );
+			$this->assertStringContainsString( '#configurations-with-wordpress-multisite-rewrite-rules', $result['actions'], 'The result should link to the NGINX guide section on multisite rewrite rules.' );
+		}
 		foreach ( $requested_paths as $path ) {
 			$this->assertFileDoesNotExist( $path, 'Each temporary file should be deleted after its requests.' );
 		}
@@ -707,6 +691,9 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
 		$this->assertSame( $expected_status, $result['status'], 'Only a directory or folder response that lists the temporary files should be reported as browsable, and protection should only be confirmed when ordinary uploads are served.' );
+		if ( 'critical' === $expected_status ) {
+			$this->assertSame( 'WooCommerce uploads directory is browsable from the web', $result['label'], 'A listing should report that the directory is browsable.' );
+		}
 		$this->assertNotEmpty( $folder_paths, 'The check should request a folder inside the directory.' );
 		$this->assertSame( array(), glob( $uploads['basedir'] . '/woocommerce_uploads/wc-site-health-*' ), 'The temporary folder and files should be deleted after the requests.' );
 	}
