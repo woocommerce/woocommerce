@@ -960,6 +960,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["quantity", 32]
 	 *           ["early", 20]
 	 *           ["late", 32]
+	 *           ["late_saved", 20]
 	 *
 	 * @param string $edit     Change before the second save.
 	 * @param float  $expected Stored cost of the original line.
@@ -993,13 +994,17 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					$line->calculate_cogs_value();
 				}
 			);
-		} elseif ( 'late' === $edit ) {
-			$product->set_cogs_value( 16 );
+		} elseif ( 'late' === $edit || 'late_saved' === $edit ) {
+			$product->set_cogs_value( 'late' === $edit ? 16 : 10 );
 			$product->save();
 			add_action(
 				'woocommerce_order_before_calculate_totals',
-				static function ( $taxes, $current ) use ( $item_id ) {
-					$current->get_items()[ $item_id ]->calculate_cogs_value();
+				static function ( $taxes, $current ) use ( $item_id, $edit ) {
+					$line = $current->get_items()[ $item_id ];
+					$line->calculate_cogs_value();
+					if ( 'late_saved' === $edit ) {
+						$line->save();
+					}
 				},
 				10,
 				2
