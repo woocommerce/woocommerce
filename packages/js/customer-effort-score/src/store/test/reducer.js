@@ -129,27 +129,29 @@ describe( 'customer effort score reducer', () => {
 		expect( state ).toBe( initialState );
 	} );
 
-	it( 'queues a survey whose action is already queued for another page', () => {
-		const queuedForOrderPage = {
-			action: 'save_product',
-			pagenow: 'shop_order',
-			adminpage: 'post-php',
-		};
+	it.each( [
+		[ 'pagenow', { pagenow: 'shop_order', adminpage: 'post-php' } ],
+		[ 'adminpage', { pagenow: 'product', adminpage: 'post-new-php' } ],
+	] )(
+		'queues a survey whose action is already queued for a page with another %s',
+		( _, page ) => {
+			const queuedForOtherPage = { action: 'save_product', ...page };
 
-		const state = reducer(
-			{ queue: [ queuedForOrderPage ] },
-			{ type: TYPES.ADD_CES_SURVEY, ...surveyAction }
-		);
+			const state = reducer(
+				{ queue: [ queuedForOtherPage ] },
+				{ type: TYPES.ADD_CES_SURVEY, ...surveyAction }
+			);
 
-		expect( state.queue ).toEqual( [
-			queuedForOrderPage,
-			expect.objectContaining( {
-				action: 'save_product',
-				pagenow: 'product',
-				adminpage: 'post-php',
-			} ),
-		] );
-	} );
+			expect( state.queue ).toEqual( [
+				queuedForOtherPage,
+				expect.objectContaining( {
+					action: 'save_product',
+					pagenow: 'product',
+					adminpage: 'post-php',
+				} ),
+			] );
+		}
+	);
 
 	it( 'normalizes persisted queue labels without changing legacy data or order', () => {
 		const existingItem = Object.freeze( {

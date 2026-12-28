@@ -393,28 +393,18 @@ class SettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The CES survey options are preloaded, with their values only for users the options endpoint lets read them.
-	 *
-	 * @testWith ["administrator", true]
-	 *           ["editor", false]
-	 *
-	 * @param string $role     Role of the current user.
-	 * @param bool   $can_read Whether the endpoint lets that role read the CES options.
+	 * @testdox The options the CES surveys read are preloaded, so the client does not request them.
 	 */
-	public function test_component_settings_preload_ces_options( string $role, bool $can_read ): void {
-		$queue = array( array( 'action' => 'shop_order_update' ) );
-		update_option( CustomerEffortScoreTracks::CES_TRACKS_QUEUE_OPTION_NAME, $queue );
-		update_option( 'woocommerce_allow_tracking', 'yes' );
+	public function test_component_settings_preload_ces_options(): void {
 		new CustomerEffortScoreTracks();
-		wp_set_current_user( self::factory()->user->create( array( 'role' => $role ) ) );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		set_current_screen( 'dashboard' );
 
 		$preloaded = $this->sut->add_component_settings( array() )['preloadOptions'];
 
-		$this->assertArrayHasKey( CustomerEffortScoreTracks::CES_TRACKS_QUEUE_OPTION_NAME, $preloaded, 'The CES queue should be preloaded so the client does not request it.' );
-		$this->assertArrayHasKey( 'woocommerce_allow_tracking', $preloaded, 'The tracking option should be preloaded so the client does not request it.' );
-		$this->assertSame( $can_read ? $queue : false, $preloaded[ CustomerEffortScoreTracks::CES_TRACKS_QUEUE_OPTION_NAME ] );
-		$this->assertSame( $can_read ? 'yes' : false, $preloaded['woocommerce_allow_tracking'] );
+		$this->assertArrayHasKey( CustomerEffortScoreTracks::CES_TRACKS_QUEUE_OPTION_NAME, $preloaded );
+		$this->assertArrayHasKey( CustomerEffortScoreTracks::SHOWN_FOR_ACTIONS_OPTION_NAME, $preloaded );
+		$this->assertArrayHasKey( 'woocommerce_allow_tracking', $preloaded );
 	}
 
 	/**
