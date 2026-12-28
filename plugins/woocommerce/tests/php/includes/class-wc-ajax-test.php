@@ -525,6 +525,80 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox An added product uses the latest deduction even when an extension changes the order.
+	 *
+	 * @testWith ["deleted", 46]
+	 *           ["json", 46]
+	 *           ["hook", 55]
+	 *           ["partial", 55]
+	 *
+	 * @param string $scenario Change before the editor finishes adding a product.
+	 * @param float  $expected Expected cost after adding the product.
+	 */
+	public function test_completed_order_latest_deduction( string $scenario, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$other   = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $cost, $item ) {
+				return $item->get_quantity() < 0 ? $cost / 2 : $cost;
+			},
+			10,
+			2
+		);
+		$this->refund_units( $order, $item_id );
+		$product->set_cogs_value( 10 );
+		$product->save();
+		$order = new WC_Order( $order->get_id() );
+		if ( 'deleted' === $scenario ) {
+			$product->delete( true );
+		} elseif ( 'json' === $scenario ) {
+			$key = OrderItemCostInputs::REFUND_COSTS_META_KEY;
+			$order->update_meta_data( $key, json_decode( wp_json_encode( $order->get_meta( $key ) ), true ) );
+			$order->save();
+		} elseif ( 'hook' === $scenario ) {
+			add_action(
+				'woocommerce_ajax_order_items_added',
+				static function ( $items, $current ) {
+					$current->calculate_totals( false );
+				},
+				10,
+				2
+			);
+		} else {
+			$failed = $order->add_product( $other, 1 );
+			add_filter(
+				'woocommerce_calculated_order_item_cogs_value',
+				static function ( $cost, $item ) use ( $failed ) {
+					if ( $failed === $item->get_id() ) {
+						throw new Exception( 'Cannot cost this item.' );
+					}
+					return $cost;
+				},
+				10,
+				2
+			);
+			$this->assertFalse( $order->calculate_totals_for_editor( null, false ) );
+			$this->assertSame( 45.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
+		$this->add_items_to_order(
+			$order->get_id(),
+			array(
+				array(
+					'id'  => $other->get_id(),
+					'qty' => 1,
+				),
+			)
+		);
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox A product without its own cost still affects order-level cost adjustments.
 	 */
 	public function test_completed_order_add_product_without_cost_support(): void {

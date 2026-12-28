@@ -2736,7 +2736,9 @@ class WC_Order extends WC_Abstract_Order {
 			return $value;
 		}
 
-		$recorded = OrderItemCostInputs::custom_refund_costs( $this->preserved_cost_inputs['refunds'] ?? array() );
+		$recorded = $this->get_meta( OrderItemCostInputs::REFUND_COSTS_META_KEY, true, 'edit' );
+		$recorded = is_array( $recorded ) ? $recorded : array();
+		$inferred = $recorded ? array() : OrderItemCostInputs::custom_refund_costs( $this->preserved_cost_inputs['refunds'] ?? array() );
 		$items    = array();
 		$custom   = array();
 		foreach ( $this->get_items() as $item ) {
@@ -2753,7 +2755,7 @@ class WC_Order extends WC_Abstract_Order {
 					$this->calculate_order_item_cost( $refund_item );
 					$cost = abs( $refund_item->get_cogs_value() );
 				} else {
-					$cost = $recorded[ $id ] ?? $standard;
+					$cost = OrderItemCostInputs::recorded_refund_cost( $refund_item, $recorded ) ?? $inferred[ $id ] ?? $standard;
 				}
 				$value -= $cost;
 
@@ -2767,7 +2769,7 @@ class WC_Order extends WC_Abstract_Order {
 			}
 		}
 		// Never turn an inferred deduction on an older order into a permanent record.
-		if ( null === $this->preserved_cost_inputs || isset( $this->preserved_cost_inputs['refunds']['recorded'] ) ) {
+		if ( null === $this->preserved_cost_inputs || $recorded ) {
 			$this->calculated_refund_costs = $custom;
 		}
 

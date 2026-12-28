@@ -3694,7 +3694,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			return $this->get_cogs_total_value();
 		}
 		$this->set_cogs_total_value( $cogs_value );
-		if ( null !== $refund_costs && empty( $this->original_cost_inputs['failed'] ) ) {
+		if ( null !== $refund_costs ) {
 			if ( $refund_costs ) {
 				$this->update_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY, $refund_costs );
 			} else {

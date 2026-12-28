@@ -84,18 +84,8 @@ final class OrderItemCostInputs {
 	private static function capture_refunds( WC_Abstract_Order $order, array $refunds ): array {
 		$recorded = $order->get_meta( self::REFUND_COSTS_META_KEY, true, 'edit' );
 		if ( is_array( $recorded ) && $recorded ) {
-			$costs = array();
-			foreach ( $refunds as $refund ) {
-				foreach ( $refund->get_items() as $item ) {
-					$id    = $item->get_id();
-					$entry = $recorded[ $id ] ?? null;
-					$cost  = $entry['cost'] ?? null;
-					if ( is_float( $cost ) && is_finite( $cost ) && $cost >= 0 && ( $entry['inputs'] ?? null ) === self::refund_inputs( $item ) ) {
-						$costs[ $id ] = $cost;
-					}
-				}
-			}
-			return array( 'recorded' => $costs );
+			// Read the actual deductions after item hooks have had a chance to recalculate them.
+			return array( 'recorded' => true );
 		}
 
 		// An order adjustment can mimic a custom refund. Without reliable evidence use the sale's unit cost.
@@ -143,10 +133,7 @@ final class OrderItemCostInputs {
 	 * @param array $refunds Refund costs before the edit.
 	 */
 	public static function custom_refund_costs( array $refunds ): array {
-		if ( isset( $refunds['recorded'] ) ) {
-			return $refunds['recorded'];
-		}
-		if ( ! $refunds || abs( $refunds['adjustment'] ) < 0.000001 ) {
+		if ( ! isset( $refunds['adjustment'] ) || abs( $refunds['adjustment'] ) < 0.000001 ) {
 			return array();
 		}
 
@@ -183,13 +170,32 @@ final class OrderItemCostInputs {
 	}
 
 	/**
-	 * Identify the refunded product, quantity and original sale line.
+	 * Identify the sale and quantity even when the catalog product no longer exists.
 	 *
 	 * @since 11.5.0
 	 * @param WC_Order_Item $item Refund item.
 	 */
 	public static function refund_inputs( WC_Order_Item $item ): array {
-		return self::capture( $item, array() ) + array( 'sale_id' => absint( $item->get_meta( '_refunded_item_id', true, 'edit' ) ) );
+		return array(
+			'sale_id'  => absint( $item->get_meta( '_refunded_item_id', true, 'edit' ) ),
+			'quantity' => $item instanceof WC_Order_Item_Product ? (string) $item->get_quantity( 'edit' ) : null,
+		);
+	}
+
+	/**
+	 * Read a saved deduction for an unchanged refund line. JSON can turn whole amounts into integers.
+	 *
+	 * @since 11.5.0
+	 * @param WC_Order_Item $item     Refund item.
+	 * @param array         $recorded Deductions on the parent order.
+	 */
+	public static function recorded_refund_cost( WC_Order_Item $item, array $recorded ): ?float {
+		$entry = $recorded[ $item->get_id() ] ?? null;
+		$cost  = $entry['cost'] ?? null;
+		if ( ( is_int( $cost ) || is_float( $cost ) ) && is_finite( $cost ) && $cost >= 0 && ( $entry['inputs'] ?? null ) === self::refund_inputs( $item ) ) {
+			return (float) $cost;
+		}
+		return null;
 	}
 
 	/**
