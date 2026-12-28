@@ -10,8 +10,8 @@ use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils as UcpUtils;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Turns UCP on or off from the Agentic commerce settings page. It turns on
- * even while a required setup check fails; it then shows as Needs attention.
+ * Turns UCP on or off from the Agentic commerce settings page, and follows up on every change to the feature.
+ * It turns on even while a required setup check fails; it then shows as Needs attention.
  *
  * @since 11.4.0
  */
@@ -60,6 +60,34 @@ class UcpSwitch {
 	}
 
 	/**
+	 * Register hooks.
+	 *
+	 * @internal
+	 */
+	public function register(): void {
+		add_action( FeaturesController::FEATURE_ENABLED_CHANGED_ACTION, array( $this, 'handle_feature_change' ), 10, 2 );
+	}
+
+	/**
+	 * Follow up on UCP being turned on or off, whichever way: this switch, woocommerce/feature-update or the option itself.
+	 *
+	 * @internal
+	 *
+	 * @param string $feature_id Feature being toggled.
+	 * @param bool   $is_enabled Whether the feature is now enabled.
+	 */
+	public function handle_feature_change( $feature_id, $is_enabled = true ): void {
+		if ( UcpUtils::FEATURE_ID !== (string) $feature_id ) {
+			return;
+		}
+		// Plain and index.php permalinks are served from the static file. Write it now so the address exists as soon as UCP is on.
+		if ( $is_enabled ) {
+			$this->ucp_discovery->maybe_sync_file();
+		}
+		\WC_Tracks::record_event( 'agentic_commerce_ucp_toggled', array( 'enabled' => $is_enabled ? 'yes' : 'no' ) );
+	}
+
+	/**
 	 * Turn UCP on or off.
 	 *
 	 * @param bool $enable Whether to turn UCP on.
@@ -70,13 +98,10 @@ class UcpSwitch {
 
 		if ( UcpUtils::is_enabled() !== $enable ) {
 			$this->features_controller->change_feature_enable( UcpUtils::FEATURE_ID, $enable );
-			// Plain and index.php permalinks are served from the static file. Write it now so the address exists as soon as UCP is on.
+			// Checked again: handle_feature_change() has written the file, and the address is only known to load once it is.
 			if ( $enable ) {
-				$this->ucp_discovery->maybe_sync_file();
-				// Checked again: the address is only known to load once the file is written, and a failed write is silent.
 				$failing = $this->store_conditions->failing_required();
 			}
-			\WC_Tracks::record_event( 'agentic_commerce_ucp_toggled', array( 'enabled' => $enable ? 'yes' : 'no' ) );
 		}
 
 		return array(
