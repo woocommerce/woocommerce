@@ -8,13 +8,15 @@ use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
  * Adds one item from a request to the cart: refuses a cart item key, filters the item data, adds the item through the
  * cart controller and fires the internal item-added action.
  *
- * The using class must extend AbstractCartRoute.
- *
  * @internal This trait is not part of the public API and may change at any time.
+ *
+ * @phpstan-require-extends \Automattic\WooCommerce\StoreApi\Routes\V1\AbstractCartRoute
  */
 trait AddItemToCartTrait {
 	/**
 	 * Add the item described by the request to the cart.
+	 *
+	 * @since 11.5.0
 	 *
 	 * @throws RouteException On error.
 	 * @param \WP_REST_Request $request Request object.
