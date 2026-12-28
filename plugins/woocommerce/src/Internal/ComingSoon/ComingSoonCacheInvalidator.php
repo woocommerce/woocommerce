@@ -14,6 +14,23 @@ class ComingSoonCacheInvalidator {
 	final public function init() {
 		add_action( 'update_option_woocommerce_coming_soon', array( $this, 'invalidate_caches' ) );
 		add_action( 'update_option_woocommerce_store_pages_only', array( $this, 'invalidate_caches' ) );
+		add_action( 'add_option_woocommerce_coming_soon', array( $this, 'handle_option_added' ), 10, 2 );
+		add_action( 'add_option_woocommerce_store_pages_only', array( $this, 'handle_option_added' ), 10, 2 );
+	}
+
+	/**
+	 * A missing option behaves like "no", so only adding "yes" changes what visitors see.
+	 * A new install adds both options before its store pages can be cached.
+	 *
+	 * @internal
+	 *
+	 * @param string $option Option name.
+	 * @param mixed  $value  Added value.
+	 */
+	public function handle_option_added( $option, $value ): void {
+		if ( 'yes' === $value && ! doing_action( 'woocommerce_newly_installed' ) ) {
+			$this->invalidate_caches();
+		}
 	}
 
 	/**
