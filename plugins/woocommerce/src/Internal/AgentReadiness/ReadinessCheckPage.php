@@ -83,9 +83,19 @@ class ReadinessCheckPage {
 		'product_return_policy_schema'   => 'product_jsonld_present',
 		'product_shipping_schema'        => 'product_jsonld_present',
 		'product_buy_action_schema'      => 'product_jsonld_present',
+		'product_review_markup'          => 'product_jsonld_present',
+		'product_gtin_jsonld'            => 'product_jsonld_present',
+		'product_brand_jsonld'           => 'product_jsonld_present',
+		'schema_matches_product'         => 'product_jsonld_present',
 		'llms_txt_valid'                 => 'llms_txt_present',
 		'llms_txt_links_resolve'         => 'llms_txt_present',
 	);
+
+	/**
+	 * Checks in CHECK_NEEDS that only fail on a page that has product details. Each check stops at its own
+	 * first failing page, so a failure here is a separate problem on another sampled product, and is shown.
+	 */
+	private const FAILS_ON_ITS_OWN = array( 'product_review_markup', 'product_gtin_jsonld', 'product_brand_jsonld', 'schema_matches_product' );
 
 	/**
 	 * Scanned checks left out while a setup step with the same cause fails, so it shows once: WordPress
@@ -280,6 +290,10 @@ class ReadinessCheckPage {
 		} elseif ( $pending ) {
 			$message = self::progress_message( $this->agent_readiness->scan_progress() );
 		}
+		$slow = ! $pending && $this->slow_pages( $report, $checks );
+		if ( $slow ) {
+			$message = self::slow_pages_message();
+		}
 		$truncated   = null;
 		$sample_note = null;
 		if ( null !== $report && ! empty( $report['truncated'] ) ) {
@@ -316,7 +330,10 @@ class ReadinessCheckPage {
 				'link'    => $stalled ? array(
 					'href' => admin_url( 'admin.php?page=wc-status&tab=action-scheduler&status=pending' ),
 					'text' => __( 'View Scheduled Actions', 'woocommerce' ),
-				) : null,
+				) : ( $slow && current_user_can( 'view_site_health_checks' ) ? array(
+					'href' => admin_url( 'site-health.php' ),
+					'text' => __( 'View Site Health', 'woocommerce' ),
+				) : null ),
 			),
 			// The support line's link: WordPress.com support on WordPress.com, else the one in WooCommerce > Home > Help.
 			'support_url'  => UcpDiscovery::is_wordpress_com() ? 'https://wordpress.com/help/contact' : 'https://woocommerce.com/my-account/create-a-ticket/?utm_medium=product',
@@ -643,6 +660,9 @@ class ReadinessCheckPage {
 					if ( false === ( $steps[ self::SAME_CAUSE[ $check['id'] ] ?? '' ] ?? null ) ) {
 						return false;
 					}
+					if ( false === $check['ok'] && in_array( $check['id'], self::FAILS_ON_ITS_OWN, true ) ) {
+						return true;
+					}
 					$needs = self::CHECK_NEEDS[ $check['id'] ] ?? null;
 					return null === $needs || false !== ( $results[ $needs ] ?? null );
 				}
@@ -786,26 +806,100 @@ class ReadinessCheckPage {
 	}
 
 	/**
+	 * Whether the last check couldn't run a check the page shows because store pages took too long
+	 * to respond. The page and the support report say so once, above the checks.
+	 *
+	 * @param array<string, mixed>|null                                                                                                     $report Stored report.
+	 * @param array<int, array{id:string,ok:bool,blocks:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string}> $checks Store conditions now.
+	 */
+	public function slow_pages( ?array $report, array $checks ): bool {
+		// In coming soon mode the rows say to launch the store instead.
+		if ( null === $report || ! (bool) ( array_column( $checks, 'ok', 'id' )['launched'] ?? true ) ) {
+			return false;
+		}
+		return self::any_timed_out( $this->visible_store_checks( $report, $checks ) );
+	}
+
+	/**
+	 * Whether any of these checks couldn't run because a store page took too long to respond.
+	 *
+	 * @param array<int, array<string, mixed>> $checks Store checks.
+	 */
+	public static function any_timed_out( array $checks ): bool {
+		return array() !== array_filter( $checks, static fn( array $check ): bool => ! empty( $check['timed_out'] ) );
+	}
+
+	/**
+	 * What the page and the support report say once when store pages took too long to respond.
+	 */
+	public static function slow_pages_message(): string {
+		return sprintf(
+			/* translators: %d: seconds the check waits for a store page. */
+			__( 'Some store pages took more than %d seconds to respond, so some checks couldn’t run.', 'woocommerce' ),
+			StoreResponses::TIMEOUT
+		);
+	}
+
+	/**
+	 * Whether a check didn't run because it waits for the merchant to add something: a product, or a policy page.
+	 *
+	 * @param array{no_product?:bool,no_policy?:bool} $check Store check with no result.
+	 */
+	private static function waits_for_merchant( array $check ): bool {
+		return ! empty( $check['no_product'] ) || ! empty( $check['no_policy'] );
+	}
+
+	/**
 	 * Whether a scan ran none of these checks, and none is still waiting for one: the store showed
 	 * its coming soon page, or its host stopped it from opening its own pages. A check that had no
-	 * product page to open is waiting for a product, not blocked.
+	 * product page to open is waiting for a product, not blocked. One that waits for a policy page
+	 * says nothing about whether the others could run, so it is left out.
 	 *
-	 * @param array<int, array{ok:bool|null,pending?:bool,no_product?:bool}> $checks The question's checks.
+	 * @param array<int, array{ok:bool|null,pending?:bool,no_product?:bool,no_policy?:bool}> $checks The question's checks.
 	 */
 	public static function none_ran( array $checks ): bool {
+		$checks = array_filter( $checks, static fn( array $check ): bool => empty( $check['no_policy'] ) );
 		return array() !== $checks && array() === array_filter( $checks, static fn( array $check ): bool => null !== $check['ok'] || ! empty( $check['pending'] ) || ! empty( $check['no_product'] ) );
 	}
 
 	/**
 	 * The row that stands in for a question's scanned checks when none of them could run, saying why.
 	 *
-	 * @param bool      $launched Whether the store is launched now.
-	 * @param bool|null $was_live Whether the store was live when it was checked.
+	 * @param bool      $launched  Whether the store is launched now.
+	 * @param bool|null $was_live  Whether the store was live when it was checked.
+	 * @param bool      $timed_out Whether store pages took too long to respond.
 	 * @return array<string, mixed>
 	 */
-	private static function cant_check_row( bool $launched, ?bool $was_live = null ): array {
-		$copy = self::cant_check_copy( $launched, $was_live );
+	private static function cant_check_row( bool $launched, ?bool $was_live = null, bool $timed_out = false ): array {
+		$copy = self::cant_check_reason( $launched, $was_live, $timed_out );
 		return array( 'waiting' => self::checks_waiting( $launched, $was_live ) ) + self::row( 'cant_check', 'unknown', $copy[0], $copy[1] );
+	}
+
+	/**
+	 * Why none of the scanned checks ran, as a title and a line, naming slow store pages when that was why.
+	 * The support report says the same.
+	 *
+	 * @param bool      $launched  Whether the store is launched now.
+	 * @param bool|null $was_live  Whether the store was live when it was checked.
+	 * @param bool      $timed_out Whether store pages took too long to respond.
+	 * @return array{0:string,1:string}
+	 */
+	public static function cant_check_reason( bool $launched, ?bool $was_live, bool $timed_out ): array {
+		// Coming soon mode and a check that ran before launch say so first: speed wasn't what stopped them.
+		if ( ! $timed_out || ! $launched || false === $was_live ) {
+			return self::cant_check_copy( $launched, $was_live );
+		}
+		return array(
+			__( 'Your pages couldn’t be checked', 'woocommerce' ),
+			sprintf(
+				ScheduledScan::daily_enabled()
+					/* translators: %d: seconds the check waits for a store page. */
+					? __( 'Your store pages took more than %d seconds to respond. Checks run again each day. If this keeps happening, speed up your store or ask your hosting provider.', 'woocommerce' )
+					/* translators: %d: seconds the check waits for a store page. */
+					: __( 'Your store pages took more than %d seconds to respond. Select Check again to try again later. If this keeps happening, speed up your store or ask your hosting provider.', 'woocommerce' ),
+				StoreResponses::TIMEOUT
+			),
+		);
 	}
 
 	/**
@@ -848,11 +942,11 @@ class ReadinessCheckPage {
 
 	/**
 	 * Why one check has no result, for its row and the support report: coming soon, checked before
-	 * the store went live, no product page to check, or it couldn't run.
+	 * the store went live, no product or policy page to check, or it couldn't run.
 	 *
-	 * @param array{no_product?:bool} $check    Store check with no result.
-	 * @param bool                    $launched Whether the store is launched now.
-	 * @param bool|null               $was_live Whether the store was live when it was checked.
+	 * @param array{no_product?:bool,no_policy?:bool} $check    Store check with no result.
+	 * @param bool                                    $launched Whether the store is launched now.
+	 * @param bool|null                               $was_live Whether the store was live when it was checked.
 	 * @return array{0:bool,1:string} Whether the check waits for the merchant (Not checked yet), and why.
 	 */
 	public static function unchecked_copy( array $check, bool $launched, ?bool $was_live ): array {
@@ -869,6 +963,9 @@ class ReadinessCheckPage {
 		}
 		if ( ! empty( $check['no_product'] ) ) {
 			return array( true, __( 'This check needs a product page. It runs once you have a published product that AI assistants can see.', 'woocommerce' ) );
+		}
+		if ( ! empty( $check['no_policy'] ) ) {
+			return array( true, __( 'Your privacy and returns pages aren’t set up yet. Choose and publish them, then select Check again.', 'woocommerce' ) );
 		}
 		return array(
 			false,
@@ -1348,9 +1445,9 @@ class ReadinessCheckPage {
 	 * couldn't run (its row says why), Couldn't check. Not checked yet while the checks wait for the merchant:
 	 * in coming soon mode, or while AI shopping is off, since Store access's connection checks didn't run.
 	 *
-	 * @param array<int, array{ok:bool|null,no_product?:bool}> $checks  The question's checks.
-	 * @param bool                                             $waiting Whether the checks wait for the merchant, as in coming soon mode.
-	 * @param bool                                             $unrun   Whether some of the question's checks didn't run and wait for the merchant.
+	 * @param array<int, array{ok:bool|null,no_product?:bool,no_policy?:bool}> $checks  The question's checks.
+	 * @param bool                                                             $waiting Whether the checks wait for the merchant, as in coming soon mode.
+	 * @param bool                                                             $unrun   Whether some of the question's checks didn't run and wait for the merchant.
 	 * @return array{0:string,1:string} Badge class and text.
 	 */
 	private static function group_badge( array $checks, bool $waiting = false, bool $unrun = false ): array {
@@ -1363,8 +1460,8 @@ class ReadinessCheckPage {
 		if ( ! $unrun && $passed > 0 && count( $checks ) === $passed ) {
 			return array( 'info', __( 'All passed', 'woocommerce' ) );
 		}
-		// Only checks still waiting for a product are unchecked: they wait for the merchant too.
-		$waiting = $waiting || $unrun || array() === array_filter( $checks, static fn( array $check ): bool => null === $check['ok'] && empty( $check['no_product'] ) );
+		// Checks waiting for a product or a policy page wait for the merchant too.
+		$waiting = $waiting || $unrun || array() === array_filter( $checks, static fn( array $check ): bool => null === $check['ok'] && ! self::waits_for_merchant( $check ) );
 		return $waiting ? self::waiting_badge() : self::cant_check_badge();
 	}
 
@@ -1379,7 +1476,7 @@ class ReadinessCheckPage {
 
 	/**
 	 * The Not checked yet badge, while a question's checks wait for the merchant: the store to go live,
-	 * a check from before launch to run again, AI shopping to be on, or products to check.
+	 * a check from before launch to run again, AI shopping to be on, or products or a policy page to check.
 	 *
 	 * @return array{0:string,1:string} Badge class and text.
 	 */
@@ -1408,9 +1505,17 @@ class ReadinessCheckPage {
 			) : ReadinessCopy::store_check( $check['id'] );
 			if ( null === $check['ok'] ) {
 				// The title says what the check looks for, not that it passed.
-				$title  = ReadinessCopy::store_check( $check['id'] )['action'] ?? $copy['title'] ?? $check['name'];
-				$why    = self::unchecked_copy( $check, false !== $launched, $was_live );
-				$rows[] = array( 'waiting' => $why[0] ) + self::row( $check['id'], 'unknown', $title, $why[1] );
+				$title = ReadinessCopy::store_check( $check['id'] )['action'] ?? $copy['title'] ?? $check['name'];
+				$why   = self::unchecked_copy( $check, false !== $launched, $was_live );
+				// Without a policy page, the row links to where the pages are chosen, unless it asks to launch the store or check again first.
+				$link = null;
+				if ( ! empty( $check['no_policy'] ) && ! self::checks_waiting( false !== $launched, $was_live ) ) {
+					// The privacy field only shows to users who can manage privacy options; the refund and returns page also lets the check run.
+					$link = current_user_can( 'manage_privacy_options' )
+						? self::fix_link( AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#' . AgenticCommerceSettings::PRIVACY_PAGE_OPTION, '', __( 'Choose a privacy policy page', 'woocommerce' ) )
+						: self::fix_link( AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#' . AgenticCommerceSettings::REFUND_RETURNS_PAGE_OPTION, '', __( 'Choose a refund and returns policy page', 'woocommerce' ) );
+				}
+				$rows[] = array( 'waiting' => $why[0] ) + self::row( $check['id'], 'unknown', $title, $why[1], '', $link );
 				continue;
 			}
 			if ( $check['ok'] ) {
@@ -1513,9 +1618,12 @@ class ReadinessCheckPage {
 				$sections[] = self::no_products_section( $id, $group[0], $unreadable );
 				continue;
 			}
-			// When no check could run, one row says why in their place.
-			$cant    = array() !== $report && self::none_ran( $group[1] );
-			$checks  = $cant ? array() : $group[1];
+			$cant   = array() !== $report && self::none_ran( $group[1] );
+			$checks = $group[1];
+			if ( $cant ) {
+				// One row says why no check could run, in their place. A missing policy page keeps its own row, unless the store has to launch or be checked again first.
+				$checks = $waiting ? array() : array_filter( $checks, static fn( array $check ): bool => ! empty( $check['no_policy'] ) );
+			}
 			$folded  = array_filter( $checks, static fn( array $check ): bool => true === $check['ok'] );
 			$rows    = self::check_rows( array_values( array_diff_key( $checks, $folded ) ), $launched, $was_live );
 			$ucp_off = 'access' === $id && ! UcpUtils::is_enabled();
@@ -1524,11 +1632,11 @@ class ReadinessCheckPage {
 			$sections[] = array(
 				'id'       => $id,
 				'title'    => $group[0],
-				'badge'    => self::badge_data( $cant && array() === $rows ? ( $waiting ? self::waiting_badge() : self::cant_check_badge() ) : self::group_badge( $checks, $waiting, $ucp_off ) ),
+				'badge'    => self::badge_data( $cant ? ( $waiting ? self::waiting_badge() : self::cant_check_badge() ) : self::group_badge( $checks, $waiting, $ucp_off ) ),
 				// In coming soon mode the row says why nothing ran; the AI shopping note waits until the store is live.
 				'note'     => $ucp_off && ! $ucp_only && $launched ? self::ucp_off_note() : ( 'understand' === $id ? self::sample_note( $report ) : null ),
 				'channels' => array(),
-				'rows'     => $cant ? array_merge( $rows, array( self::cant_check_row( $launched, $was_live ) ) ) : $rows,
+				'rows'     => $cant ? array_merge( $rows, array( self::cant_check_row( $launched, $was_live, self::any_timed_out( $group[1] ) ) ) ) : $rows,
 				'folded'   => self::check_rows( array_values( $folded ), $launched, $was_live ),
 				'empty'    => $ucp_only ? array(
 					'title' => __( 'These checks run once AI shopping is on, like whether AI assistants can connect to your store and send shoppers to your checkout.', 'woocommerce' ),

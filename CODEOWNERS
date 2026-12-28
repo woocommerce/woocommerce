@@ -45,9 +45,6 @@
 /plugins/woocommerce/includes/admin/class-wc-admin-api-keys*.php @woocommerce/rubik
 /plugins/woocommerce/includes/admin/class-wc-admin-profile.php @woocommerce/rubik
 /plugins/woocommerce/src/Internal/Session/ @woocommerce/rubik
-/plugins/woocommerce/src/Admin/API/MobileApp*.php @woocommerce/rubik
-/plugins/woocommerce/src/Internal/MCP/ @woocommerce/rubik
-/plugins/woocommerce/src/Internal/PushNotifications/Traits/AuthorizesPushNotificationRequests.php @woocommerce/rubik
 
 # Customer and download access
 /plugins/woocommerce/includes/class-wc-customer*.php @woocommerce/kirigami
@@ -63,16 +60,6 @@
 /plugins/woocommerce/templates/myaccount/form-login.php @woocommerce/kirigami
 /plugins/woocommerce/templates/myaccount/form-lost-password.php @woocommerce/kirigami
 /plugins/woocommerce/templates/myaccount/form-reset-password.php @woocommerce/kirigami
-
-# Privacy and webhooks
-/plugins/woocommerce/includes/class-wc-privacy*.php @woocommerce/rubik
-/plugins/woocommerce/includes/abstracts/abstract-wc-privacy.php @woocommerce/rubik
-/plugins/woocommerce/includes/class-wc-webhook.php @woocommerce/rubik
-/plugins/woocommerce/includes/wc-webhook-functions.php @woocommerce/rubik
-/plugins/woocommerce/includes/data-stores/class-wc-webhook*.php @woocommerce/rubik
-/plugins/woocommerce/includes/admin/class-wc-admin-webhooks*.php @woocommerce/rubik
-/plugins/woocommerce/src/Internal/Webhooks/ @woocommerce/rubik
-/plugins/woocommerce/src/Internal/Utilities/WebhookUtil.php @woocommerce/rubik
 
 # Payment processing and tokens
 /plugins/woocommerce/includes/gateways/ @woocommerce/moltres
@@ -151,14 +138,7 @@
 /plugins/woocommerce/includes/wc-rest-functions.php @woocommerce/rubik
 /plugins/woocommerce/includes/rest-api/ @woocommerce/rubik
 /plugins/woocommerce/src/Internal/RestApi*.php @woocommerce/rubik
-/plugins/woocommerce/src/Admin/API/Init.php @woocommerce/rubik
-/plugins/woocommerce/src/Admin/API/Options.php @woocommerce/rubik
-/plugins/woocommerce/src/Admin/API/Setting*.php @woocommerce/rubik
-/plugins/woocommerce/src/Admin/API/Plugins.php @woocommerce/rubik
-/plugins/woocommerce/src/Admin/API/Themes.php @woocommerce/rubik
-/plugins/woocommerce/src/Admin/API/Customers.php @woocommerce/rubik
 /plugins/woocommerce/src/Admin/API/Orders.php @woocommerce/rubik
-/plugins/woocommerce/src/Admin/API/DataDownloadIPs.php @woocommerce/rubik
 /plugins/woocommerce/src/Admin/API/OnboardingPlugins.php @woocommerce/rubik
 
 # Legacy REST API order controllers
@@ -318,13 +298,6 @@
 
 # Tracking and consent
 /packages/php/woocommerce-analytics/src/ @woocommerce/ventures
-
-# Logging and temporary files
-/plugins/woocommerce/src/Internal/Admin/Logging/ @woocommerce/rubik
-/plugins/woocommerce/src/Internal/Logging/ @woocommerce/rubik
-/plugins/woocommerce/src/Internal/TransientFiles/ @woocommerce/rubik
-/plugins/woocommerce/includes/log-handlers/ @woocommerce/rubik
-/plugins/woocommerce/includes/class-wc-logger.php @woocommerce/rubik
 
 # Email Editor packages
 /packages/js/email-editor/ @woocommerce/ballade

@@ -358,7 +358,7 @@ final class PlanRepository {
 	 *                               no unique index, so concurrent adds can both write.
 	 * @return int|null The new meta row id, or null when `$unique` and the key exists.
 	 * @throws \InvalidArgumentException If no plan of that extension has the id.
-	 * @throws \RuntimeException If the key is longer than the meta_key column (255 characters), or the insert or the existence read fails.
+	 * @throws \RuntimeException If the key is refused by {@see ColumnFit::assert_fits_column()}, or the insert or the existence read fails.
 	 */
 	public function add_meta( int $plan_id, string $extension_slug, string $key, $value, bool $unique = false ): ?int {
 		$meta_id = $this->insert_meta_row( $plan_id, $extension_slug, $key, $value, $unique );
@@ -385,7 +385,7 @@ final class PlanRepository {
 	 * @param mixed  $value          Meta value; serialized when not scalar.
 	 * @param bool   $unique         Whether the key must be absent.
 	 * @return int|null The new meta row id, or null when nothing was inserted.
-	 * @throws \RuntimeException If the key does not fit the meta_key column, or the insert fails.
+	 * @throws \RuntimeException If the key is refused by {@see ColumnFit::assert_fits_column()}, or the insert fails.
 	 */
 	private function insert_meta_row( int $plan_id, string $extension_slug, string $key, $value, bool $unique ): ?int {
 		global $wpdb;
@@ -430,7 +430,7 @@ final class PlanRepository {
 	 *                               Any other value ('' and false included) matches literally.
 	 * @return bool True when a row was added or at least one row changed.
 	 * @throws \InvalidArgumentException If no plan of that extension has the id.
-	 * @throws \RuntimeException If the key is longer than the meta_key column (255 characters), or a write or the classifying read fails.
+	 * @throws \RuntimeException If the key is refused by {@see ColumnFit::assert_fits_column()}, or a write or the classifying read fails.
 	 */
 	public function update_meta( int $plan_id, string $extension_slug, string $key, $value, $prev_value = null ): bool {
 		global $wpdb;

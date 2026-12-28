@@ -230,12 +230,14 @@ class CartMapper {
 	 *
 	 * `WC_Session_Handler` clones the cart of the guest session named by the `session`
 	 * argument. That is a link token, never the cart id: the URL is shared, and the id is a credential.
+	 * The token is for the session the route bound after validating the id, not read off the id again,
+	 * which may expire mid-request.
 	 *
-	 * @param string $cart_id Cart identifier.
+	 * @param string $cart_id Cart identifier, passed to the filter.
 	 * @return string
 	 */
 	public function continue_url( string $cart_id ): string {
-		$customer_id  = Utils::session_id_payload( $cart_id )['user_id'];
+		$customer_id  = WC()->session ? (string) WC()->session->get_customer_id() : '';
 		$continue_url = wc_get_cart_url();
 
 		if ( '' !== $customer_id ) {
