@@ -131,6 +131,7 @@ CREATE TABLE {$capabilities_table} (
 	 * deleted or no longer has the capability, so a stale entry is never used.
 	 *
 	 * @param string $capability A LocationCapability value.
+	 * @throws \Exception When the location cannot be looked up.
 	 */
 	public function get_default_location_id( string $capability ): int {
 		$map = (array) get_option( self::DEFAULT_LOCATIONS_OPTION, array() );
