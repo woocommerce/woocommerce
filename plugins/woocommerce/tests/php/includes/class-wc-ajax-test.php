@@ -887,6 +887,39 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A getter paired with an inverse save filter keeps costs in the same units across additions.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $batch Whether to add both products in the same request.
+	 */
+	public function test_editor_add_with_inverse_item_getter( bool $batch ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
+		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => $value / 2 );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 1 );
+		$order->calculate_totals();
+		$this->assertSame( 8.0, (float) wc_get_order_item_meta( $item_id, '_cogs_value', true ) );
+		$this->assertSame( 16.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		if ( $batch ) {
+			$this->add_items_to_order( $order->get_id(), array( $addition, $addition ) );
+		} else {
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+			$this->assertSame( 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		}
+		$this->assertSame( 48.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox An unchanged sale keeps its recorded contribution across separate and batched additions.
 	 *
 	 * @testWith [false]

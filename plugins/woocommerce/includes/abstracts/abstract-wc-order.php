@@ -3125,7 +3125,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$original['taxes']['shipping']['lines'][ $shipping->get_id() ] = self::normalize_editor_line_taxes( $shipping->get_taxes() )['total'];
 		}
 		$discount_tax   = 0;
-		$custom_storage = has_filter( 'woocommerce_load_order_item_cogs_value' ) && has_filter( 'woocommerce_save_order_item_cogs_value' );
+		$custom_getter  = has_filter( 'woocommerce_order_item_get_cogs_value' );
+		$custom_storage = ( $custom_getter || has_filter( 'woocommerce_load_order_item_cogs_value' ) ) && has_filter( 'woocommerce_save_order_item_cogs_value' );
 		foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $line ) {
 			if ( ! $line instanceof WC_Order_Item_Product && ! $line instanceof WC_Order_Item_Fee ) {
 				continue;
@@ -3137,7 +3138,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				// A registered save filter may convert this product's cost or simply pass it through.
 				if ( $custom_storage && ! isset( $original['cost_total'] ) && $line->has_cogs() ) {
 					$stored = wc_get_order_item_meta( $line->get_id(), '_cogs_value', true );
-					if ( is_numeric( $stored ) && (float) $stored !== $line->get_cogs_value( 'edit' ) ) {
+					if ( is_numeric( $stored ) && ( (float) $stored !== $line->get_cogs_value( 'edit' ) || ( $custom_getter && (float) $stored !== $line->get_cogs_value() ) ) ) {
 						$original['cost_total'] = (float) $this->get_prop( 'cogs_total_value', 'edit' );
 					}
 				}
