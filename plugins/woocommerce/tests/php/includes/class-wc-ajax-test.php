@@ -1552,6 +1552,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["shared", 6, 6]
 	 *           ["partial", 3, 3]
 	 *           ["partial_late", 3, 3]
+	 *           ["redistribute", 7, 7]
 	 *           ["order_only", 3, 3]
 	 *           ["service", 3.05, 3.05]
 	 *           ["replaced", 1, 1]
@@ -1569,6 +1570,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$order->add_product( $product, 1 );
+		if ( 'redistribute' === $scenario ) {
+			$lines = $order->get_items();
+			reset( $lines )->set_taxes(
+				array(
+					'total'    => array( 1 => '5' ),
+					'subtotal' => array( 1 => '5' ),
+				)
+			);
+			$order->update_taxes();
+		}
 		if ( in_array( $scenario, array( 'shared', 'order_only', 'service', 'replaced' ), true ) ) {
 			$amounts = 'shared' === $scenario ? array( '3', '2' ) : array( '2' );
 			foreach ( $amounts as $amount ) {
@@ -1591,7 +1602,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 						'subtotal' => $total,
 					)
 				);
-				if ( 'shipping' === $scenario || 'shipping_synced' === $scenario ) {
+				if ( 'redistribute' === $scenario ) {
+					$lines = $current->get_items();
+					reset( $lines )->set_taxes(
+						array(
+							'total'    => array( 1 => '4' ),
+							'subtotal' => array( 1 => '4' ),
+						)
+					);
+					$current->update_taxes();
+				} elseif ( 'shipping' === $scenario || 'shipping_synced' === $scenario ) {
 					$shipping = new WC_Order_Item_Shipping();
 					$shipping->set_total( '5' );
 					$shipping->set_taxes( array( 'total' => array( 1 => '0.5' ) ) );
@@ -1626,19 +1646,25 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			10,
 			2
 		);
-		if ( in_array( $scenario, array( 'late', 'synced_late', 'partial_late' ), true ) ) {
+		if ( in_array( $scenario, array( 'late', 'synced_late', 'partial_late', 'redistribute' ), true ) ) {
 			add_action(
 				'woocommerce_order_before_calculate_totals',
 				static function ( $and_taxes, $current ) use ( $scenario ) {
-					$rate = 'partial_late' === $scenario ? 2 : 1;
+					$taxes = 'partial_late' === $scenario ? array( 2 => '2' ) : array( 1 => '2' );
+					if ( 'redistribute' === $scenario ) {
+						$taxes = array(
+							1 => '1',
+							2 => '2',
+						);
+					}
 					if ( 'partial_late' === $scenario ) {
 						$current->update_taxes();
 					}
 					$lines = $current->get_items();
 					end( $lines )->set_taxes(
 						array(
-							'subtotal' => array( $rate => '2' ),
-							'total'    => array( $rate => '2' ),
+							'subtotal' => $taxes,
+							'total'    => $taxes,
 						)
 					);
 				},
@@ -1968,6 +1994,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [false, "explicit"]
 	 *           [false, "discount"]
 	 *           [false, "carrier"]
+	 *           [false, "new_shipping"]
+	 *           [false, "saved_shipping"]
+	 *           [false, "late_discount"]
 	 *           [false, "redistributed"]
 	 *           [false, "additional"]
 	 *           [false, "fractional"]
@@ -1999,7 +2028,24 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 		}
 		$order->set_cart_tax( '5' );
-		if ( 'carrier' === $scenario ) {
+		$add_shipping = in_array( $scenario, array( 'new_shipping', 'saved_shipping' ), true );
+		if ( $add_shipping ) {
+			add_action(
+				'woocommerce_ajax_order_items_added',
+				static function ( $items, $current ) use ( $scenario ) {
+					$extra = new WC_Order_Item_Shipping();
+					$extra->set_total( '5' );
+					$current->add_item( $extra );
+					if ( 'saved_shipping' === $scenario ) {
+						$current->set_shipping_total( '20' );
+					}
+					$current->save();
+				},
+				10,
+				2
+			);
+		}
+		if ( $add_shipping || 'carrier' === $scenario ) {
 			$shipping = new WC_Order_Item_Shipping();
 			$shipping->set_method_title( 'Carrier' );
 			$order->add_item( $shipping );
@@ -2007,16 +2053,36 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->set_shipping_total( '15' );
 		$recalculated = in_array( $scenario, array( 'recalculated', 'increased' ), true );
 		$discount     = $recalculated || in_array( $scenario, array( 'discount', 'redistributed', 'additional', 'fractional', 'combined', 'partial', 'proportional' ), true ) ? 10 : 0;
-		if ( $recalculated ) {
+		if ( $recalculated || 'late_discount' === $scenario ) {
 			$shipping = new WC_Order_Item_Shipping();
 			$shipping->set_total( '15' );
 			$order->add_item( $shipping );
 			add_action(
 				'woocommerce_ajax_order_items_added',
-				static function ( $added, $current ) {
+				static function ( $added, $current ) use ( $scenario ) {
 					$lines = $current->get_items();
 					end( $lines )->set_total( '5' );
+					if ( 'late_discount' === $scenario ) {
+						end( $lines )->set_taxes(
+							array(
+								'total'    => array( 1 => '0' ),
+								'subtotal' => array( 1 => '1' ),
+							)
+						);
+					}
 					$current->calculate_totals( false );
+					if ( 'late_discount' === $scenario ) {
+						add_action(
+							'woocommerce_order_before_calculate_totals',
+							static function ( $taxes, $later ) {
+								$lines = $later->get_items();
+								end( $lines )->set_total( '10' );
+								end( $lines )->set_taxes( array() );
+							},
+							10,
+							2
+						);
+					}
 				},
 				10,
 				2
@@ -2103,7 +2169,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			)
 		);
 		$after = new WC_Order( $order->get_id() );
-		$this->assertEquals( 15, $after->get_shipping_total() );
+		$this->assertEquals( $add_shipping ? 20 : 15, $after->get_shipping_total() );
 		if ( $recalculated ) {
 			$discount = 'increased' === $scenario ? 15 : 5;
 		} elseif ( in_array( $scenario, array( 'additional', 'combined', 'partial' ), true ) ) {
@@ -2113,7 +2179,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		}
 		$this->assertEquals( $discount, $after->get_discount_total() );
 		$this->assertEquals( in_array( $scenario, array( 'combined', 'partial' ), true ) ? 3 : ( $discount && ! $recalculated ? 2 : 0 ), $after->get_discount_tax() );
-		$subtotal = 'increased' === $scenario ? 90 : 80;
+		$subtotal = 'increased' === $scenario ? 90 : ( $add_shipping ? 85 : 80 );
 		$this->assertEquals( 'fractional' === $scenario ? 68.33 : $subtotal - $discount, $after->get_total() );
 		$this->assertSame( array_keys( $before->get_taxes() ), array_keys( $after->get_taxes() ) );
 	}
