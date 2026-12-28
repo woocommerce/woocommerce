@@ -1039,13 +1039,13 @@ class SiteHealth {
 		$uploads   = wp_get_upload_dir();
 		$file_path = $uploads['basedir'] . '/' . $subdir . $file_name;
 
-		if ( ! $filesystem->put_contents( $file_path, $contents ) ) {
-			return null;
-		}
-
 		$url = $uploads['baseurl'] . '/' . $subdir . $file_name;
 
 		try {
+			if ( ! $filesystem->put_contents( $file_path, $contents ) ) {
+				return null;
+			}
+
 			$is_served = $this->is_url_serving_contents( $url, $contents );
 
 			// The rewritten path is checked even when the first request was inconclusive: serving the file there is still proof.
