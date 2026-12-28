@@ -3223,8 +3223,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		if ( $this->has_cogs() && $this->cogs_is_enabled() ) {
 			if ( ! $editor || null === $this->original_cost_inputs || ( $completed && ! $this->has_status( OrderStatus::COMPLETED ) ) ) {
 				$this->calculate_cogs_total_value();
-			} elseif ( ! empty( $this->original_cost_inputs['reprice'] )
-				|| OrderItemCostInputs::capture_items( $this ) !== $this->original_cost_inputs['items'] ) {
+			} else {
 				$this->rebuild_costs_from_items();
 			}
 		}
@@ -3858,6 +3857,20 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * Rebuild the order cost, keeping unchanged line costs unless a submitted edit requires repricing.
 	 */
 	private function rebuild_costs_from_items(): void {
+		if ( empty( $this->original_cost_inputs['reprice'] ) ) {
+			$previous = $this->original_cost_inputs['items'] ?? array();
+			$current  = OrderItemCostInputs::capture_items( $this );
+			if ( $previous === $current ) {
+				return;
+			}
+			// Reprice both sides of the sale when an existing sale or refund line changes.
+			foreach ( $current as $id => $line ) {
+				if ( isset( $previous[ $id ]['inputs'] ) && $previous[ $id ]['inputs'] !== $line['inputs'] ) {
+					$this->original_cost_inputs['reprice'] = true;
+					break;
+				}
+			}
+		}
 		$this->original_cost_inputs['preserve_next'] = empty( $this->original_cost_inputs['reprice'] );
 		try {
 			$this->calculate_cogs_total_value();

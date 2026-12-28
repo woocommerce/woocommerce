@@ -570,6 +570,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["failed_filtered", 50]
 	 *           ["failed_legacy", 56]
 	 *           ["offset", 36]
+	 *           ["replacement", 45]
 	 *
 	 * @param string $scenario Change before the editor finishes adding a product.
 	 * @param float  $expected Expected cost after adding the product.
@@ -588,11 +589,17 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		if ( ! in_array( $scenario, array( 'failed_standard', 'failed_filtered' ), true ) ) {
 			add_filter( 'woocommerce_calculated_order_item_cogs_value', $half_cost, 10, 2 );
 		}
-		$this->refund_units( $order, $item_id );
+		$refund = $this->refund_units( $order, $item_id );
 		$product->set_cogs_value( 'offset' === $scenario ? 6.5 : 10 );
 		$product->save();
 		$order = new WC_Order( $order->get_id() );
-		if ( 'deleted' === $scenario ) {
+		if ( 'replacement' === $scenario ) {
+			$lines = $refund->get_items();
+			$line  = reset( $lines );
+			$line->set_product( $other );
+			$line->calculate_cogs_value();
+			$line->save();
+		} elseif ( 'deleted' === $scenario ) {
 			$product->delete( true );
 		} elseif ( 'json' === $scenario ) {
 			$key = OrderItemCostInputs::REFUND_COSTS_META_KEY;
@@ -785,8 +792,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 	/**
 	 * @testdox A changed refund quantity recalculates its custom deduction on Update.
+	 *
+	 * @testWith [8]
+	 *           [14]
+	 *
+	 * @param float $cost Current unit cost.
 	 */
-	public function test_completed_order_edited_refund_quantity(): void {
+	public function test_completed_order_edited_refund_quantity( float $cost ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
@@ -802,6 +814,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		);
 		$refund = $this->refund_units( $order, $item_id );
 		$this->assertSame( 36.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$product->set_cogs_value( $cost );
+		$product->save();
 		add_action(
 			'woocommerce_before_save_order_items',
 			static function () use ( $refund ) {
@@ -813,7 +827,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		);
 		for ( $i = 0; $i < 2; ++$i ) {
 			wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
-			$this->assertSame( 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			$this->assertSame( 4 * $cost, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			$this->assertSame( 5 * $cost, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
 		}
 	}
 

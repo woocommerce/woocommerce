@@ -190,10 +190,16 @@ final class OrderItemCostInputs {
 	 * @param WC_Order_Item $item Refund item.
 	 */
 	public static function refund_inputs( WC_Order_Item $item ): array {
-		return array(
-			'sale_id'  => absint( $item->get_meta( '_refunded_item_id', true, 'edit' ) ),
-			'quantity' => $item instanceof WC_Order_Item_Product ? (string) $item->get_quantity( 'edit' ) : null,
-		);
+		$inputs = array( 'sale_id' => absint( $item->get_meta( '_refunded_item_id', true, 'edit' ) ) );
+		if ( $item instanceof WC_Order_Item_Product ) {
+			$inputs['quantity'] = (string) $item->get_quantity( 'edit' );
+			// The CRUD setters reject deleted catalog IDs even when the refund still stores them.
+			foreach ( array( 'product_id', 'variation_id' ) as $key ) {
+				$id             = $item->{"get_$key"}( 'edit' );
+				$inputs[ $key ] = $id || isset( $item->get_changes()[ $key ] ) ? $id : absint( wc_get_order_item_meta( $item->get_id(), '_' . $key, true ) );
+			}
+		}
+		return $inputs;
 	}
 
 	/**
