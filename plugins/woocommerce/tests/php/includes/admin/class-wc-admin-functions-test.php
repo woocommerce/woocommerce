@@ -670,10 +670,13 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	 *
 	 * @testWith [false]
 	 *           [true]
+	 *           [false, true]
+	 *           [true, true]
 	 *
-	 * @param bool $delete Whether the middle item is removed.
+	 * @param bool $delete  Whether the middle item is removed.
+	 * @param bool $reindex Whether an extension reindexes the parent's item list.
 	 */
-	public function test_filtered_item_save_parent_subtotal( bool $delete ): void {
+	public function test_filtered_item_save_parent_subtotal( bool $delete, bool $reindex = false ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::PENDING ) );
@@ -682,6 +685,9 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$second  = $order->add_product( $product, 1 );
 		$order->calculate_totals();
 		add_filter( 'woocommerce_load_order_item_cogs_value', 'floatval' );
+		if ( $reindex ) {
+			add_filter( 'woocommerce_order_get_items', 'array_values' );
+		}
 		$totals = array();
 		add_action(
 			'woocommerce_update_order_item',

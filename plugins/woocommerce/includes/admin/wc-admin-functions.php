@@ -362,7 +362,8 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 
 	$preserve_cogs = null !== $original_cost_inputs;
 	// Filtered saves check the parent status. Share the order and keep its item list current for callbacks.
-	$share_order = $order instanceof WC_Order && ( has_filter( 'woocommerce_load_order_item_cogs_value' ) || has_filter( 'woocommerce_order_item_get_cogs_value' ) );
+	$primed_types = array();
+	$share_order  = $order instanceof WC_Order && ( has_filter( 'woocommerce_load_order_item_cogs_value' ) || has_filter( 'woocommerce_order_item_get_cogs_value' ) );
 
 	// Line items and fees.
 	if ( isset( $items['order_item_id'] ) ) {
@@ -397,7 +398,8 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 				$item->delete();
 				if ( $share_order ) {
 					// Discard the item list populated by earlier rows before sharing this parent again.
-					$order = wc_get_order( $order_id );
+					$primed_types = array();
+					$order        = wc_get_order( $order_id );
 					if ( ! $order instanceof WC_Order ) {
 						return false;
 					}
@@ -465,6 +467,12 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 			/* phpcs: enable */
 
 			if ( $share_order && $item->get_order_id( 'edit' ) === $order->get_id() ) {
+				// Prime the ID-keyed cache before add_item() can replace it with a filtered, reindexed list.
+				$type = $item->get_type();
+				if ( ! isset( $primed_types[ $type ] ) ) {
+					$order->get_items( $type );
+					$primed_types[ $type ] = true;
+				}
 				$order->add_item( $item );
 			}
 			$item->save();
@@ -493,6 +501,9 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 			'shipping_taxes'        => array(),
 		);
 		$shipping_methods = null;
+		if ( $share_order ) {
+			$order->get_items( OrderItemType::SHIPPING );
+		}
 
 		foreach ( $items['shipping_method_id'] as $item_id ) {
 			$item = WC_Order_Factory::get_order_item( absint( $item_id ) );
