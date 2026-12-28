@@ -3813,16 +3813,16 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @since 11.5.0
 	 * @param WC_Order_Item $item Sale or refund item.
 	 */
-	protected function calculate_order_item_cost( WC_Order_Item $item ): void {
+	protected function calculate_order_item_cost( WC_Order_Item $item ): bool {
 		if ( null === $this->original_cost_inputs ) {
-			$item->calculate_cogs_value();
-			return;
+			return $item->calculate_cogs_value();
 		}
 
 		try {
 			// Deleted products and productless service lines keep their recorded cost.
-			if ( $item->calculate_cogs_value() || ! $item instanceof WC_Order_Item_Product || ! $item->get_product() ) {
-				return;
+			$calculated = $item->calculate_cogs_value();
+			if ( $calculated || ! $item instanceof WC_Order_Item_Product || ! $item->get_product() ) {
+				return $calculated;
 			}
 
 			$previous = $this->original_cost_inputs['items'][ $item->get_id() ] ?? null;
@@ -3835,6 +3835,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			wc_get_logger()->error( 'Could not calculate the cost of an order item.', array( 'exception' => $e ) );
 			$this->original_cost_inputs['failed'] = true;
 		}
+		return false;
 	}
 
 	/**

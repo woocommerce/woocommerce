@@ -93,7 +93,8 @@ final class OrderItemCostInputs {
 			return array();
 		}
 
-		$deduction = -$order->get_cogs_total_value();
+		$total     = $order->get_cogs_total_value();
+		$deduction = -$total;
 		$lines     = array();
 		foreach ( $order->get_items() as $line ) {
 			$lines[ $line->get_id() ] = $line;
@@ -119,6 +120,7 @@ final class OrderItemCostInputs {
 		}
 
 		return array(
+			'total'      => $total,
 			'saved'      => $saved,
 			'standard'   => $standard,
 			'adjustment' => $deduction - array_sum( $standard ),
@@ -130,10 +132,12 @@ final class OrderItemCostInputs {
 	 * costs explains the recorded total. Limit the number of candidate totals on large orders.
 	 *
 	 * @since 11.5.0
-	 * @param array $refunds Refund costs before the edit.
+	 * @param array    $refunds Refund costs before the edit.
+	 * @param WC_Order $order   Current order.
 	 */
-	public static function custom_refund_costs( array $refunds ): array {
-		if ( ! isset( $refunds['adjustment'] ) || abs( $refunds['adjustment'] ) < 0.000001 ) {
+	public static function custom_refund_costs( array $refunds, WC_Order $order ): array {
+		// A hook may have explicitly recalculated the order since these amounts were captured.
+		if ( ! isset( $refunds['adjustment'] ) || abs( $refunds['adjustment'] ) < 0.000001 || $refunds['total'] !== $order->get_cogs_total_value() ) {
 			return array();
 		}
 

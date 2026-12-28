@@ -2738,7 +2738,7 @@ class WC_Order extends WC_Abstract_Order {
 
 		$recorded = $this->get_meta( OrderItemCostInputs::REFUND_COSTS_META_KEY, true, 'edit' );
 		$recorded = is_array( $recorded ) ? $recorded : array();
-		$inferred = $recorded ? array() : OrderItemCostInputs::custom_refund_costs( $this->preserved_cost_inputs['refunds'] ?? array() );
+		$inferred = $recorded ? array() : OrderItemCostInputs::custom_refund_costs( $this->preserved_cost_inputs['refunds'] ?? array(), $this );
 		$items    = array();
 		$custom   = array();
 		foreach ( $this->get_items() as $item ) {
@@ -2752,8 +2752,9 @@ class WC_Order extends WC_Abstract_Order {
 				$id       = $refund_item->get_id();
 				$standard = OrderItemCostInputs::refund_cost( $refund_item, $items );
 				if ( null === $this->preserved_cost_inputs ) {
-					$this->calculate_order_item_cost( $refund_item );
-					$cost = abs( $refund_item->get_cogs_value() );
+					$calculated = $this->calculate_order_item_cost( $refund_item );
+					$previous   = $calculated ? null : OrderItemCostInputs::recorded_refund_cost( $refund_item, $recorded );
+					$cost       = $previous ?? abs( $refund_item->get_cogs_value() );
 				} else {
 					$cost = OrderItemCostInputs::recorded_refund_cost( $refund_item, $recorded ) ?? $inferred[ $id ] ?? $standard;
 				}
