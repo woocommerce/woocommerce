@@ -61,6 +61,7 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 					'storeNamespace' => $store_namespace,
 					'displayLimit'   => $display_limit,
 					'isExpanded'     => false,
+					'hasSelection'   => in_array( true, array_column( $items, 'selected' ), true ),
 				),
 				JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
 			),
@@ -87,9 +88,7 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 				array(
 					// The "All" option is selected while the filter has no selected option.
 					'hasNoSelection' => static function () {
-						$context = wp_interactivity_get_context();
-						$parent  = wp_interactivity_get_context( $context['storeNamespace'] ?? '' );
-						return ! in_array( true, array_column( $parent['items'] ?? array(), 'selected' ), true );
+						return empty( wp_interactivity_get_context()['hasSelection'] );
 					},
 				)
 			);
@@ -145,6 +144,7 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 							class="wc-block-product-filter-checkbox-list__item"
 							data-wp-each-child
 							<?php echo wp_interactivity_data_wp_context( array( 'item' => $item ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+							<?php echo ! empty( $item['hidden'] ) ? 'hidden' : ''; ?>
 							data-wp-bind--hidden="context.item.hidden"
 						>
 							<label

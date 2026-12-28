@@ -31,7 +31,6 @@ type DropdownContext = {
 type SelectableParent = {
 	state: {
 		selectableItems: readonly SelectableItem[];
-		selectedItems?: readonly SelectableItem[];
 	};
 	actions: {
 		toggle: ( item?: SelectableItem ) => void;
@@ -72,9 +71,9 @@ store(
 			get selectionSummary(): string {
 				const { storeNamespace, placeholder } =
 					getContext< DropdownContext >();
-				const parent = store< SelectableParent >( storeNamespace );
 				return getSelectionSummary(
-					parent.state.selectedItems ?? parent.state.selectableItems,
+					store< SelectableParent >( storeNamespace ).state
+						.selectableItems,
 					placeholder
 				);
 			},

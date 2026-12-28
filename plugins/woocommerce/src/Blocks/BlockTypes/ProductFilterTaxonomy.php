@@ -13,6 +13,7 @@ use WP_Block;
  * Product Filter: Taxonomy Block.
  */
 final class ProductFilterTaxonomy extends AbstractBlock {
+	use ProductFilterSelectedItemsTrait;
 
 	/**
 	 * Block name.
@@ -222,6 +223,8 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 			'groupLabel'     => $taxonomy_object->labels->singular_name,
 		);
 		$taxonomy_counts = $this->get_taxonomy_term_counts( $block, $taxonomy );
+		$filter_params   = $block->context['filterParams'] ?? array();
+		$filter_type     = 'taxonomy/' . $taxonomy;
 
 		if ( ! empty( $taxonomy_counts ) ) {
 			$hide_empty     = $block_attributes['hideEmpty'] ?? true;
@@ -234,7 +237,6 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 			}
 
 			// Get selected terms from filter params.
-			$filter_params  = $block->context['filterParams'] ?? array();
 			$selected_terms = array();
 			$param_key      = $taxonomy_params[ $taxonomy ];
 
@@ -244,19 +246,18 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 
 			$show_counts      = $block_attributes['showCounts'] ?? false;
 			$taxonomy_options = array_map(
-				function ( $term ) use ( $taxonomy_counts, $selected_terms, $taxonomy, $show_counts ) {
+				function ( $term ) use ( $taxonomy_counts, $selected_terms, $taxonomy, $filter_type, $show_counts ) {
 					$term          = (array) $term;
 					$term['count'] = $taxonomy_counts[ $term['term_id'] ] ?? 0;
 					$term_name     = wp_specialchars_decode( $term['name'], ENT_QUOTES );
 
-					$type   = 'taxonomy/' . $taxonomy;
 					$option = array(
-						'id'        => $type . '-' . $term['slug'],
+						'id'        => $filter_type . '-' . $term['slug'],
 						'label'     => $term_name,
 						'ariaLabel' => $term_name,
 						'value'     => $term['slug'],
 						'selected'  => in_array( $term['slug'], $selected_terms, true ),
-						'type'      => $type,
+						'type'      => $filter_type,
 					);
 
 					if ( $show_counts ) {
@@ -282,20 +283,22 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 			$filter_context['items'] = array_values( $taxonomy_options );
 		}//end if
 
+		$is_empty                = empty( $filter_context['items'] );
+		$filter_context['items'] = $this->add_missing_selected_items( $filter_context['items'], $filter_params, $filter_type );
+
 		$wrapper_attributes = array(
 			'data-wp-interactive' => 'woocommerce/product-filters',
 			'data-wp-key'         => wp_unique_prefixed_id( $this->get_full_block_name() ),
 			'data-wp-context'     => wp_json_encode(
 				array(
 					'activeLabelTemplate' => $taxonomy_object->labels->singular_name . ': {{label}}',
-					'filterType'          => 'taxonomy/' . $taxonomy,
+					'filterType'          => $filter_type,
 					'items'               => $filter_context['items'],
 				),
 				JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
 			),
 		);
 
-		$is_empty            = empty( $filter_context['items'] );
 		$product_filters_key = $block->context['productFiltersKey'] ?? '';
 		if ( is_string( $product_filters_key ) && '' !== $product_filters_key ) {
 			$state = wp_interactivity_state( 'woocommerce/product-filters' );
