@@ -27,6 +27,16 @@ class ProductInventoryController {
 	public const FEATURE_ID            = 'multi_location_inventory';
 
 	/**
+	 * Option row that exists while an install is running.
+	 */
+	private const LOCK_OPTION = 'woocommerce_multi_location_inventory_installing';
+
+	/**
+	 * Seconds after which another request can take over a lock that was never released.
+	 */
+	private const LOCK_TTL = 10 * MINUTE_IN_SECONDS;
+
+	/**
 	 * Locations controller.
 	 *
 	 * @var LocationsController
@@ -107,10 +117,15 @@ class ProductInventoryController {
 
 	/**
 	 * Create or update the tables if the feature is enabled, then seed the default POS location the
-	 * first time. On failure the option is not set, so a later call tries again.
+	 * first time. On failure the option is not set, so a later call tries again. Does nothing while
+	 * another request is installing, so that two requests cannot both create a location.
 	 */
 	public function maybe_install(): void {
 		if ( ! $this->is_enabled() ) {
+			return;
+		}
+		$lock = $this->acquire_lock();
+		if ( null === $lock ) {
 			return;
 		}
 		try {
@@ -126,13 +141,62 @@ class ProductInventoryController {
 				'Multi-location install/seed failed: ' . $e->getMessage(),
 				array( 'source' => 'multi-location-inventory' )
 			);
+		} finally {
+			$this->release_lock( $lock );
 		}
+	}
+
+	/**
+	 * Lock the install with an option row, as WC_Install::create_lock() does. Only one request can
+	 * insert the row, or take over an expired one.
+	 *
+	 * @return int|null The time stored in the lock, to pass to release_lock(), or null when another request holds it.
+	 */
+	private function acquire_lock(): ?int {
+		global $wpdb;
+
+		$now      = time();
+		$acquired = $wpdb->query(
+			$wpdb->prepare(
+				"INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %d, 'no')",
+				self::LOCK_OPTION,
+				$now
+			)
+		);
+		if ( ! $acquired ) {
+			$acquired = $wpdb->query(
+				$wpdb->prepare(
+					"UPDATE {$wpdb->options} SET option_value = %d WHERE option_name = %s AND option_value < %d",
+					$now,
+					self::LOCK_OPTION,
+					$now - self::LOCK_TTL
+				)
+			);
+		}
+		return $acquired ? $now : null;
+	}
+
+	/**
+	 * Release the lock, unless it expired and another request took it over.
+	 *
+	 * @param int $lock The value that acquire_lock() returned.
+	 */
+	private function release_lock( int $lock ): void {
+		global $wpdb;
+		$wpdb->delete(
+			$wpdb->options,
+			array(
+				'option_name'  => self::LOCK_OPTION,
+				'option_value' => (string) $lock,
+			),
+			array( '%s', '%s' )
+		);
 	}
 
 	/**
 	 * Install on the next admin page load if the feature is enabled but not installed, because an
 	 * earlier attempt failed or the feature was turned on before this class could see the change.
-	 * Skips Ajax requests, because one page can send several at the same time.
+	 * Skips Ajax requests, because shop visitors send them too.
 	 */
 	public function maybe_finish_install(): void {
 		if ( wp_doing_ajax() || ! $this->is_enabled() || 'yes' === get_option( self::TABLES_CREATED_OPTION ) ) {
