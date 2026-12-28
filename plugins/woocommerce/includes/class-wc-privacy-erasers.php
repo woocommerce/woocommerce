@@ -6,6 +6,8 @@
  * @package WooCommerce\Classes
  */
 
+use Automattic\WooCommerce\Internal\Utilities\OrderAnonymizationUtil;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -269,6 +271,7 @@ class WC_Privacy_Erasers {
 				'shipping_state'      => 'address_state',
 				'shipping_country'    => 'address_country',
 				'shipping_phone'      => 'phone',
+				'customer_note'       => 'text',
 				'customer_id'         => 'numeric_id',
 				'transaction_id'      => 'numeric_id',
 			),
@@ -350,7 +353,7 @@ class WC_Privacy_Erasers {
 		if ( $identities && is_array( $identities ) ) {
 			$order->update_meta_data( '_coupon_usage_identities', array_fill_keys( array_keys( $identities ), '' ) );
 		}
-		$order->update_meta_data( '_anonymized', 'yes' );
+		$order->update_meta_data( OrderAnonymizationUtil::ANONYMIZED_META_KEY, 'yes' );
 		$order->save();
 
 		// Delete order notes which can contain PII.
