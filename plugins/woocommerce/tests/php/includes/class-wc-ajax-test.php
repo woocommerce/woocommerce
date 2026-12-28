@@ -667,6 +667,77 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Deleting one tax column keeps aggregate-only cart and shipping tax.
+	 */
+	public function test_completed_order_remove_one_imported_tax(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		add_filter( 'wc_order_is_editable', '__return_true' );
+		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( WC_Helper_Product::create_simple_product(), 5 );
+		$tax = new WC_Order_Item_Tax();
+		$tax->set_tax_total( '2' );
+		$order->add_item( $tax );
+		$order->set_cart_tax( '7' );
+		$order->set_shipping_tax( '3' );
+		$order->save();
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		$_POST['rate_id']  = $tax->get_id();
+		$this->do_ajax( 'woocommerce_remove_order_tax' );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertEmpty( $updated->get_taxes() );
+		$this->assertEquals( 5, $updated->get_cart_tax() );
+		$this->assertEquals( 3, $updated->get_shipping_tax() );
+	}
+
+	/**
+	 * @testdox An extension can redistribute tax without changing the total when adding a product.
+	 */
+	public function test_completed_order_hook_redistributes_tax(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'no' );
+		$rate    = WC_Tax::_insert_tax_rate( array( 'tax_rate' => '8.0000' ) );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '12.50' ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 4 );
+		$item    = $order->get_item( $item_id );
+		$item->set_taxes(
+			array(
+				'total'    => array( $rate => '5' ),
+				'subtotal' => array( $rate => '5' ),
+			)
+		);
+		$item->save();
+		$order = new WC_Order( $order->get_id() );
+		$order->update_taxes();
+		$order->calculate_totals( false );
+		$this->assertEquals( 5, $order->get_cart_tax() );
+		add_action(
+			'woocommerce_ajax_order_items_added',
+			static function ( $added, $current ) {
+				$current->calculate_taxes();
+			},
+			10,
+			2
+		);
+		$this->add_items_to_order(
+			$order->get_id(),
+			array(
+				array(
+					'id'  => $product->get_id(),
+					'qty' => 1,
+				),
+			)
+		);
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertEquals( 5, $updated->get_cart_tax() );
+		$this->assertEquals( 67.5, $updated->get_total() );
+	}
+
+	/**
 	 * @testdox Adding an untaxed product leaves imported tax totals and tax row details intact.
 	 *
 	 * @testWith [true]
@@ -693,9 +764,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 		}
 		$order->set_cart_tax( '5' );
-		$order->calculate_totals( false );
+		$order->set_shipping_total( '15' );
+		$order->set_total( '70' );
+		$order->save();
 		$before = new WC_Order( $order->get_id() );
-		$this->assertEquals( 55, $before->get_total() );
+		$this->assertEquals( 70, $before->get_total() );
 		$this->assertCount( $with_rows ? 2 : 0, $before->get_taxes() );
 		$this->add_items_to_order(
 			$order->get_id(),
@@ -707,24 +780,26 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			)
 		);
 		$after = new WC_Order( $order->get_id() );
-		$this->assertEquals( 65, $after->get_total() );
+		$this->assertEquals( 80, $after->get_total() );
 		$this->assertSame( array_keys( $before->get_taxes() ), array_keys( $after->get_taxes() ) );
 	}
 
 	/**
-	 * @testdox Adding products preserves imported tax amounts and respects removed tax columns.
+	 * @testdox Adding products keeps historical amounts unless a tax column was explicitly removed on the completed order.
 	 *
-	 * @testWith [false]
-	 *           [true]
-	 *           [false, true]
-	 *           [true, true]
-	 *           [false, false, true]
+	 * @testWith [false, "removed"]
+	 *           [true, "removed"]
+	 *           [false, "row_only"]
+	 *           [true, "row_only"]
+	 *           [false, "pending"]
+	 *           [true, "pending"]
+	 *           [false, "missing_row"]
+	 *           [true, "missing_row"]
 	 *
-	 * @param bool $reuse_rate Whether the new product uses the removed rate.
-	 * @param bool $imported   Whether tax exists only at order level.
-	 * @param bool $pending    Whether the column was removed before completion.
+	 * @param bool   $reuse_rate Whether the added product uses the original rate.
+	 * @param string $history    How the original tax was recorded or removed.
 	 */
-	public function test_completed_order_add_after_removing_tax( bool $reuse_rate, bool $imported = false, bool $pending = false ): void {
+	public function test_completed_order_add_after_removing_tax( bool $reuse_rate, string $history ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		add_filter( 'wc_order_is_editable', '__return_true' );
@@ -747,15 +822,17 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$_POST['security'] = wp_create_nonce( 'order-item' );
 		$_POST['order_id'] = $order->get_id();
 		$_POST['rate_id']  = reset( $taxes )->get_id();
-		if ( $imported ) {
+		if ( 'missing_row' === $history ) {
+			wc_delete_order_item( reset( $taxes )->get_id() );
+		} elseif ( 'row_only' === $history ) {
 			$item->set_taxes( array() );
 			$item->save();
 		} else {
-			if ( $pending ) {
+			if ( 'pending' === $history ) {
 				$order->update_status( OrderStatus::PENDING );
 			}
 			$this->do_ajax( 'woocommerce_remove_order_tax' );
-			if ( $pending ) {
+			if ( 'pending' === $history ) {
 				$order = new WC_Order( $order->get_id() );
 				$order->update_status( OrderStatus::COMPLETED );
 			}
@@ -777,7 +854,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				2
 			);
 		}
-		$initial   = (float) ( new WC_Order( $order->get_id() ) )->get_total();
+		// A missing row cannot distinguish an import from a column removed before completion.
+		$line_tax  = in_array( $history, array( 'pending', 'missing_row' ), true ) ? 5 : 0;
+		$initial   = 'removed' === $history ? 50 : 55;
 		$additions = array(
 			array(
 				'id'  => $product->get_id(),
@@ -788,9 +867,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$this->add_items_to_order( $order->get_id(), $additions );
 			$updated = new WC_Order( $order->get_id() );
 			$this->assertCount( 1 + $count, $updated->get_items() );
-			$this->assertCount( $reuse_rate || $imported ? 1 : 0, $updated->get_taxes() );
+			$this->assertCount( $reuse_rate || 'row_only' === $history ? 1 : 0, $updated->get_taxes() );
 			$this->assertEquals( $initial + $count * ( $reuse_rate ? 11 : 10 ), $updated->get_total() );
-			$this->assertEquals( $pending ? 5 : 0, $updated->get_item( $item_id )->get_total_tax() );
+			$this->assertEquals( $line_tax, $updated->get_item( $item_id )->get_total_tax() );
+			if ( $reuse_rate ) {
+				$rows = $updated->get_taxes();
+				$this->assertEquals( $initial - 50 + $count, reset( $rows )->get_tax_total() );
+			}
 		}
 	}
 

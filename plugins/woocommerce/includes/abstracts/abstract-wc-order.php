@@ -2912,7 +2912,14 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		$added = array();
 		foreach ( $this->get_items() as $item ) {
-			if ( ! $item instanceof WC_Order_Item_Product || isset( $original['items'][ $item->get_id() ] ) ) {
+			if ( ! $item instanceof WC_Order_Item_Product ) {
+				continue;
+			}
+			if ( isset( $original['items'][ $item->get_id() ] ) ) {
+				// An extension may have redistributed the original tax across the new lines.
+				if ( ( $original['line_taxes'][ $item->get_id() ] ?? array() ) !== $item->get_taxes( 'edit' )['total'] ) {
+					return;
+				}
 				continue;
 			}
 			foreach ( $item->get_taxes()['total'] as $id => $tax ) {
@@ -2933,6 +2940,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 
+		// A missing row can still have historical line tax already included in the order total.
+		foreach ( $original['line_taxes'] ?? array() as $taxes ) {
+			foreach ( array_intersect_key( $taxes, $added ) as $id => $amount ) {
+				$added[ $id ] += (float) $this->round_line_tax( $amount, false );
+			}
+		}
 		foreach ( $added as $id => $amount ) {
 			$tax = new WC_Order_Item_Tax();
 			$tax->set_rate( $id );
@@ -3070,10 +3083,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$cart_total    = (float) $this->get_cart_total_for_order();
 
 		// Sum shipping costs.
-		foreach ( $this->get_shipping_methods() as $shipping ) {
+		$shipping_methods = $this->get_shipping_methods();
+		foreach ( $shipping_methods as $shipping ) {
 			$shipping_total += NumberUtil::round( $shipping->get_total(), $price_decimals );
 		}
 
+		if ( $editor && isset( $this->original_cost_inputs['cart_tax'] ) && ! $shipping_methods ) {
+			// Imports can store the shipping charge only on the order.
+			$shipping_total = (float) $this->get_shipping_total( 'edit' );
+		}
 		$this->set_shipping_total( $shipping_total );
 
 		// Sum fee costs.

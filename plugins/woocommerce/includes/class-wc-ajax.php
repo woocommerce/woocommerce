@@ -1323,6 +1323,11 @@ class WC_AJAX {
 			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
 				$original_costs             = OrderItemCostInputs::capture_order( $order );
 				$original_costs['cart_tax'] = (float) $order->get_cart_tax( 'edit' );
+				foreach ( $order->get_items() as $line ) {
+					if ( $line instanceof WC_Order_Item_Product ) {
+						$original_costs['line_taxes'][ $line->get_id() ] = $line->get_taxes( 'edit' )['total'];
+					}
+				}
 			}
 
 			foreach ( $items_to_add as $item ) {
@@ -1892,7 +1897,7 @@ class WC_AJAX {
 				throw new Exception( __( 'Invalid order', 'woocommerce' ) );
 			}
 			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
-				self::remove_line_tax_rate( $order, $tax->get_rate_id() );
+				self::remove_line_tax_rate( $order, $tax );
 			}
 			$order->calculate_totals( false );
 
@@ -1910,18 +1915,17 @@ class WC_AJAX {
 	/**
 	 * Remove only the explicitly deleted column before another product can introduce the same rate.
 	 *
-	 * @param WC_Order $order   Order after deleting the tax row.
-	 * @param int      $rate_id Tax rate, distinct from the tax order item ID.
+	 * @param WC_Order          $order   Order after deleting the tax row.
+	 * @param WC_Order_Item_Tax $removed Deleted tax row.
 	 */
-	private static function remove_line_tax_rate( WC_Order $order, int $rate_id ): void {
-		$cart_tax     = 0;
-		$shipping_tax = 0;
+	private static function remove_line_tax_rate( WC_Order $order, WC_Order_Item_Tax $removed ): void {
+		$rate_id = (int) $removed->get_rate_id();
+		$order->set_cart_tax( wc_format_decimal( (float) $order->get_cart_tax( 'edit' ) - (float) $removed->get_tax_total( 'edit' ) ) );
+		$order->set_shipping_tax( wc_format_decimal( (float) $order->get_shipping_tax( 'edit' ) - (float) $removed->get_shipping_tax_total( 'edit' ) ) );
 		foreach ( $order->get_taxes() as $tax ) {
 			if ( (int) $tax->get_rate_id() === $rate_id ) {
 				return;
 			}
-			$cart_tax     += (float) $tax->get_tax_total( 'edit' );
-			$shipping_tax += (float) $tax->get_shipping_tax_total( 'edit' );
 		}
 		foreach ( $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $item ) {
 			if ( ! $item instanceof WC_Order_Item_Product && ! $item instanceof WC_Order_Item_Fee && ! $item instanceof WC_Order_Item_Shipping ) {
@@ -1933,8 +1937,6 @@ class WC_AJAX {
 				$item->set_taxes( $taxes );
 			}
 		}
-		$order->set_cart_tax( wc_format_decimal( $cart_tax ) );
-		$order->set_shipping_tax( wc_format_decimal( $shipping_tax ) );
 	}
 
 	/**
