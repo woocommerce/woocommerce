@@ -7,10 +7,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\MultiLocationInventory;
 
-use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Locations\LocationCapability;
 use Automattic\WooCommerce\Internal\Locations\LocationsController;
-use Automattic\WooCommerce\Internal\ProductFeed\Integrations\POSCatalog\POSProductVisibilitySync;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -54,11 +52,11 @@ class ProductStockAdmin {
 	private $pos_backorders;
 
 	/**
-	 * POS product visibility, which defines the products that POS supports.
+	 * Which products can have POS stock.
 	 *
-	 * @var POSProductVisibilitySync
+	 * @var PosStockSupport
 	 */
-	private $pos_visibility;
+	private $pos_stock_support;
 
 	/**
 	 * Stock table.
@@ -90,15 +88,15 @@ class ProductStockAdmin {
 	 * @param ProductInventoryController $inventory_controller Inventory controller.
 	 * @param ProductInventoryService    $inventory_service    Inventory service.
 	 * @param PosBackorderSetting        $pos_backorders       POS backorder setting.
-	 * @param POSProductVisibilitySync   $pos_visibility       POS product visibility.
+	 * @param PosStockSupport            $pos_stock_support    Which products can have POS stock.
 	 * @param ProductStockTable          $stock_table          Stock table.
 	 */
-	final public function init( LocationsController $locations_controller, ProductInventoryController $inventory_controller, ProductInventoryService $inventory_service, PosBackorderSetting $pos_backorders, POSProductVisibilitySync $pos_visibility, ProductStockTable $stock_table ): void {
+	final public function init( LocationsController $locations_controller, ProductInventoryController $inventory_controller, ProductInventoryService $inventory_service, PosBackorderSetting $pos_backorders, PosStockSupport $pos_stock_support, ProductStockTable $stock_table ): void {
 		$this->locations_controller = $locations_controller;
 		$this->inventory_controller = $inventory_controller;
 		$this->inventory_service    = $inventory_service;
 		$this->pos_backorders       = $pos_backorders;
-		$this->pos_visibility       = $pos_visibility;
+		$this->pos_stock_support    = $pos_stock_support;
 		$this->stock_table          = $stock_table;
 	}
 
@@ -266,10 +264,7 @@ class ProductStockAdmin {
 	 * @param \WC_Product $product Product or variation to check.
 	 */
 	private function supports_product( \WC_Product $product ): bool {
-		if ( $product->is_type( ProductType::VARIATION ) ) {
-			$product = wc_get_product( $product->get_parent_id() );
-		}
-		return $product instanceof \WC_Product && $this->pos_visibility->is_product_supported( $product );
+		return $this->pos_stock_support->supports_product( $product );
 	}
 
 	/**

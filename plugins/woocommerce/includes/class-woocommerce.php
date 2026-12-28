@@ -481,6 +481,7 @@ final class WooCommerce {
 		$container->get( Automattic\WooCommerce\Internal\MultiLocationInventory\ProductInventoryController::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\MultiLocationInventory\ProductStockAdmin::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\MultiLocationInventory\ProductModifiedDateUpdater::class )->register();
+		$container->get( Automattic\WooCommerce\Internal\MultiLocationInventory\LocationStockRestApiHooks::class )->register();
 
 		$container->get( Automattic\WooCommerce\Internal\ProductFilters\MainQueryController::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\ProductFilters\CacheController::class )->register();

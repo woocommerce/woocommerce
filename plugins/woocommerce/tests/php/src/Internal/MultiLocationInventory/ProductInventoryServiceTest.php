@@ -70,6 +70,50 @@ class ProductInventoryServiceTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox get_inventory_for_products() returns quantity and low stock amount at one location, with defaults for a product with no row.
+	 */
+	public function test_get_inventory_for_products(): void {
+		$this->sut->set_stock( 10, 1, 5.0 );
+		$this->sut->set_low_stock_amount( 10, 1, 2.0 );
+		$this->sut->set_stock( 11, 1, -2.0 );
+		$this->sut->set_stock( 12, 2, 9.0 );
+
+		$this->assertSame(
+			array(
+				10 => array(
+					'quantity'         => 5.0,
+					'low_stock_amount' => 2.0,
+				),
+				11 => array(
+					'quantity'         => -2.0,
+					'low_stock_amount' => null,
+				),
+				12 => array(
+					'quantity'         => 0.0,
+					'low_stock_amount' => null,
+				),
+			),
+			$this->sut->get_inventory_for_products( array( 10, 11, 12, 10 ), 1 )
+		);
+		$this->assertSame( array(), $this->sut->get_inventory_for_products( array(), 1 ) );
+	}
+
+	/**
+	 * @testdox get_inventory_for_products() throws when the query fails, instead of returning 0 stock.
+	 */
+	public function test_get_inventory_for_products_throws_on_failure(): void {
+		$break = fn( $query ) => false !== strpos( $query, $this->sut->get_table_name() ) ? 'SELECT * FROM table_that_does_not_exist' : $query;
+		add_filter( 'query', $break );
+		$this->expectException( \Exception::class );
+
+		try {
+			$this->sut->get_inventory_for_products( array( 10 ), 1 );
+		} finally {
+			remove_filter( 'query', $break );
+		}
+	}
+
+	/**
 	 * @testdox increase_stock() adds to the existing quantity.
 	 */
 	public function test_increase_stock_adds(): void {
