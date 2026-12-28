@@ -168,7 +168,8 @@ class WC_Admin_Duplicate_Product {
 		if ( '' !== $product->get_global_unique_id( 'edit' ) ) {
 			$duplicate->set_global_unique_id( '' );
 		}
-		if ( '' !== $product->get_mpn( 'edit' ) ) {
+		// Keep an MPN set on the object but not yet saved, such as one sent with a REST duplicate request.
+		if ( '' !== $product->get_mpn( 'edit' ) && ! array_key_exists( 'mpn', $product->get_changes() ) ) {
 			$duplicate->set_mpn( '' );
 		}
 		$duplicate->set_status( ProductStatus::DRAFT );
