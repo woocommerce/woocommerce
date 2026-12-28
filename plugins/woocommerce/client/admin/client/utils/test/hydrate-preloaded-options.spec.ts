@@ -2,7 +2,7 @@
  * External dependencies
  */
 import apiFetch from '@wordpress/api-fetch';
-import { resolveSelect } from '@wordpress/data';
+import { dispatch, resolveSelect, select } from '@wordpress/data';
 import { optionsStore } from '@woocommerce/data';
 import { STORE_KEY as CES_STORE_KEY } from '@woocommerce/customer-effort-score';
 
@@ -32,8 +32,15 @@ jest.mock( '~/utils/admin-settings', () => ( {
 
 describe( 'hydratePreloadedOptions', () => {
 	it( 'serves preloaded options and the valid CES queue entries, and holds back queued notices, without requesting them', async () => {
-		// Order screens hydrate twice: the embedded page, then the exit script.
 		hydratePreloadedOptions();
+		expect(
+			select( optionsStore ).getOption( 'woocommerce_allow_tracking' )
+		).toBe( false );
+		// Order screens hydrate twice: the embedded page, then the exit script. The second call
+		// mustn't reset a value that changed after the first.
+		void dispatch( optionsStore ).receiveOptions( {
+			woocommerce_allow_tracking: 'yes',
+		} );
 		hydratePreloadedOptions();
 
 		const { getOption } = resolveSelect( optionsStore );
@@ -41,7 +48,7 @@ describe( 'hydratePreloadedOptions', () => {
 			getOption( 'woocommerce_admin_transient_notices_queue' )
 		).resolves.toBeUndefined();
 		await expect( getOption( 'woocommerce_allow_tracking' ) ).resolves.toBe(
-			false
+			'yes'
 		);
 		await expect(
 			resolveSelect( CES_STORE_KEY ).getCesSurveyQueue()
