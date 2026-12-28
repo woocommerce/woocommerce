@@ -11,7 +11,6 @@ use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderStatusPreviewTrait;
-use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -91,8 +90,7 @@ class OrderUpdateStatus extends ActionableAbility {
 	}
 
 	/**
-	 * Check the new status, and show it to the fields and the validators with the feature on. With the feature off, change
-	 * it with WC_Order::update_status(), which also saves, so save() does nothing.
+	 * Check the new status, and show it to the fields and the validators.
 	 *
 	 * @param \WC_Order $subject Order.
 	 * @param array     $input   Ability input.
@@ -122,10 +120,6 @@ class OrderUpdateStatus extends ActionableAbility {
 			);
 		}
 
-		if ( ! ExtensibleAbilitiesRuntime::is_enabled() ) {
-			return self::update_status( $subject, $status, self::get_note( $input ), true );
-		}
-
 		$this->pending_status = array( $status, self::get_note( $input ) );
 		self::preview_status( $subject, $status );
 		return null;
@@ -143,7 +137,7 @@ class OrderUpdateStatus extends ActionableAbility {
 	}
 
 	/**
-	 * Change the status and save the order. With the feature off, change() already did.
+	 * Change the status and save the order.
 	 *
 	 * @param \WC_Order $subject Order.
 	 * @return null|\WP_Error

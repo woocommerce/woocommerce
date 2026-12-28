@@ -94,7 +94,6 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->reset_registries();
 		self::$received = array();
 		wp_set_current_user( self::$administrator_id );
-		$this->set_feature( true );
 		add_action( 'woocommerce_extensible_abilities_init', array( $this, 'register_test_fields' ) );
 		add_action( 'woocommerce_extensible_abilities_init', array( $this, 'register_test_filters' ) );
 	}
@@ -105,7 +104,6 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	public function tearDown(): void {
 		global $wp_actions;
 
-		$this->set_feature( false );
 		$this->reset_registries();
 		wp_set_current_user( 0 );
 
@@ -1691,28 +1689,6 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should not call prime callbacks with the feature off.
-	 */
-	public function test_prime_callbacks_do_not_run_with_the_feature_off(): void {
-		\WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
-		$calls = 0;
-		$this->register_prime(
-			'product',
-			'test-ext',
-			static function () use ( &$calls ) {
-				++$calls;
-				return array();
-			}
-		);
-		$this->get_output_schema( 'woocommerce/products-query' );
-		$this->set_feature( false );
-
-		$this->run_ability( 'woocommerce/products-query', array( 'search' => 'Pen' ) );
-
-		$this->assertSame( 0, $calls );
-	}
-
-	/**
 	 * @testdox Should list the fields of each namespace in the output schemas, and add nothing for a resource with no fields.
 	 */
 	public function test_output_schemas_list_fields_by_namespace(): void {
@@ -1815,35 +1791,6 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		remove_action( 'doing_it_wrong_run', $capture, 10 );
 
 		$this->assertStringContainsString( 'inside the woocommerce_extensible_abilities_init action', $messages[0] ?? '' );
-	}
-
-	/**
-	 * @testdox Should not fire woocommerce_extensible_abilities_init or change the abilities with the feature off.
-	 */
-	public function test_nothing_changes_with_the_feature_off(): void {
-		$this->set_feature( false );
-		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
-		$product->update_meta_data( '_test_code', 'A1' );
-		$product->save();
-		\WC_Helper_Order::create_order();
-
-		$products = $this->run_ability( 'woocommerce/products-query', array( 'search' => 'Pen' ) )['products'];
-		$orders   = $this->run_ability(
-			'woocommerce/orders-query',
-			array(
-				'per_page'           => 1,
-				'include_line_items' => true,
-			)
-		)['orders'];
-
-		$this->assertTrue( ExtensibleAbilitiesRuntime::is_resource_registered( 'product' ), 'A write reads the ID of an object from its resource, also with the feature off.' );
-		$this->assertSame( 0, did_action( 'woocommerce_extensible_abilities_init' ) );
-		$this->assertArrayNotHasKey( 'filters', $this->get_ability( 'woocommerce/products-query' )['input_schema']['properties'] );
-		$this->assertSame( 400, $this->run_ability_response( 'woocommerce/products-query', array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'has_code' => true ) ) ) ) )->get_status() );
-		$this->assertArrayNotHasKey( 'extensions', $this->get_output_schema( 'woocommerce/products-query' )['properties']['products']['items']['properties'] );
-		$this->assertArrayNotHasKey( 'extensions', $products[0] );
-		$this->assertArrayNotHasKey( 'extensions', $orders[0] );
-		$this->assertArrayNotHasKey( 'extensions', $orders[0]['line_items'][0] );
 	}
 
 	/**
@@ -6028,47 +5975,6 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * With the feature off nothing reads the copies, so the delete must not load items for them or listen for other deletes.
-	 */
-	public function test_a_forced_order_delete_with_the_feature_off_skips_the_copies(): void {
-		global $wp_filter;
-
-		$this->set_feature( false );
-		$order_id   = \WC_Helper_Order::create_order()->get_id();
-		$listeners  = static fn(): array => array_map(
-			static fn( string $hook ): array => isset( $wp_filter[ $hook ] ) ? ( $wp_filter[ $hook ]->callbacks[ PHP_INT_MIN ] ?? array() ) : array(),
-			array( 'woocommerce_before_delete_order', 'before_delete_post' )
-		);
-		$before     = $listeners();
-		$during     = null;
-		$item_reads = 0;
-		add_action(
-			'woocommerce_delete_order',
-			static function () use ( &$during, $listeners ) {
-				$during = $listeners();
-			}
-		);
-		add_filter(
-			'woocommerce_order_get_items',
-			static function ( $items ) use ( &$item_reads ) {
-				++$item_reads;
-				return $items;
-			}
-		);
-
-		$result = wp_get_ability( 'woocommerce/order-delete' )->execute(
-			array(
-				'id'    => $order_id,
-				'force' => true,
-			)
-		);
-
-		$this->assertSame( 'deleted', $result['status'] ?? null );
-		$this->assertSame( $before, $during );
-		$this->assertSame( 0, $item_reads );
-	}
-
-	/**
 	 * Has a line, shipping, fee, tax and coupon item, one of each group.
 	 *
 	 * @return \WC_Order
@@ -6232,35 +6138,6 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				)
 			)
 		);
-	}
-
-	/**
-	 * @testdox Should not run an after-save or after-complete callback with the feature off.
-	 */
-	public function test_save_callbacks_do_not_run_with_the_feature_off(): void {
-		$fired = 0;
-		$count = static function () use ( &$fired ) {
-			++$fired;
-		};
-		$this->register_after_save( 'product', 'test-ext', $count );
-		$this->register_after_complete( 'product', 'test-ext', $count );
-		$this->reset_registries();
-		ExtensibleAbilitiesLoader::init_extensions();
-		$this->set_feature( false );
-		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
-
-		$output = $this->run_ability(
-			'woocommerce/product-update',
-			array(
-				'id'   => $product->get_id(),
-				'name' => 'Pencil',
-			)
-		);
-
-		$this->assertNotEmpty( ExtensibleAbilitiesRuntime::get_after_save( 'product' ) );
-		$this->assertNotEmpty( ExtensibleAbilitiesRuntime::get_after_complete( 'product' ) );
-		$this->assertSame( 'Pencil', $output['product']['name'] );
-		$this->assertSame( 0, $fired );
 	}
 
 	/**
@@ -6467,15 +6344,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse the call and save nothing when a secondary object names a resource that is not registered, with the feature on or off.
-	 * @testWith [true]
-	 *           [false]
-	 *
-	 * @param bool $enabled Whether the feature is on.
+	 * @testdox Should refuse the call and save nothing when a secondary object names a resource that is not registered.
 	 */
-	public function test_a_secondary_object_with_an_unregistered_resource_is_refused( bool $enabled ): void {
+	public function test_a_secondary_object_with_an_unregistered_resource_is_refused(): void {
 		$this->setExpectedIncorrectUsage( TestProductWithItemAbility::class . '::change' );
-		$this->set_feature( $enabled );
 		$this->register_product_with_item_ability();
 		TestProductWithItemAbility::$item_resource = 'refund';
 		$product                                   = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
@@ -6644,7 +6516,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should call WC_Order::update_status() with the feature off and on.
+	 * @testdox Should call WC_Order::update_status() once.
 	 */
 	public function test_order_update_status_calls_update_status(): void {
 		$calls        = 0;
@@ -6674,24 +6546,19 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$filter_class = static fn() => $order_class;
 		add_filter( 'woocommerce_order_class', $filter_class, 100 );
 
-		foreach ( array( false, true ) as $enabled ) {
-			$this->set_feature( $enabled );
-			$this->reset_registries();
-			$order_class::$calls = 0;
-			$order               = wc_create_order();
+		$order = wc_create_order();
 
-			$response = $this->run_ability_response(
-				'woocommerce/order-update-status',
-				array(
-					'id'     => $order->get_id(),
-					'status' => 'completed',
-				)
-			);
+		$response = $this->run_ability_response(
+			'woocommerce/order-update-status',
+			array(
+				'id'     => $order->get_id(),
+				'status' => 'completed',
+			)
+		);
 
-			$this->assertSame( 200, $response->get_status() );
-			$this->assertSame( 1, $order_class::$calls );
-			$this->assertSame( 'completed', wc_get_order( $order->get_id() )->get_status() );
-		}
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 1, $order_class::$calls );
+		$this->assertSame( 'completed', wc_get_order( $order->get_id() )->get_status() );
 	}
 
 	/**
@@ -6796,10 +6663,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse the call and save nothing when the resource of the ability is not registered, with the feature off.
+	 * @testdox Should refuse the call and save nothing when the resource of the ability is not registered.
 	 */
 	public function test_an_ability_with_an_unregistered_resource_is_refused(): void {
-		$this->set_feature( false );
 		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
 		$ability = new class(
 			'test-ext/ticket-rename',
@@ -8396,10 +8262,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should recalculate with calculate_totals() after the save when the feature is off.
+	 * @testdox Should recalculate with calculate_totals() after the save.
 	 */
-	public function test_order_update_uses_the_saving_totals_with_the_feature_off(): void {
-		$this->set_feature( false );
+	public function test_order_update_uses_the_saving_totals(): void {
 		update_option( 'woocommerce_calc_taxes', 'yes' );
 		\WC_Tax::_insert_tax_rate(
 			array(
@@ -8515,10 +8380,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should delete the product line that add_product() wrote when the order save fails with the feature off.
+	 * @testdox Should delete the product line that add_product() wrote when the order save fails.
 	 */
-	public function test_order_update_deletes_the_added_line_when_the_save_fails_with_the_feature_off(): void {
-		$this->set_feature( false );
+	public function test_order_update_deletes_the_added_line_when_the_save_fails(): void {
 		$order = \WC_Helper_Order::create_order();
 		$order->set_status( 'pending' );
 		$order->save();
@@ -8543,36 +8407,6 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		$this->assertGreaterThanOrEqual( 400, $refused->get_status() );
 		$this->assertCount( $count, ( new \WC_Order( $order->get_id() ) )->get_items() );
-	}
-
-	/**
-	 * @testdox Should not accept extension fields in the write abilities with the feature off.
-	 */
-	public function test_writes_do_not_change_with_the_feature_off(): void {
-		$this->set_feature( false );
-		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
-
-		$schema   = $this->get_ability( 'woocommerce/product-update' )['input_schema'];
-		$rejected = $this->run_ability_response(
-			'woocommerce/product-update',
-			array(
-				'id'         => $product->get_id(),
-				'extensions' => array( 'test-ext' => array( 'color' => 'red' ) ),
-			)
-		);
-		$output   = $this->run_ability(
-			'woocommerce/product-update',
-			array(
-				'id'   => $product->get_id(),
-				'name' => 'Pencil',
-			)
-		);
-
-		$this->assertInstanceOf( ActionableAbility::class, wp_get_ability( 'woocommerce/product-update' ) );
-		$this->assertArrayNotHasKey( 'extensions', $schema['properties'] ?? array() );
-		$this->assertSame( 400, $rejected->get_status() );
-		$this->assertSame( 'Pencil', $output['product']['name'] );
-		$this->assertFalse( wc_get_product( $product->get_id() )->meta_exists( '_test_color' ) );
 	}
 
 	/**
@@ -9101,34 +8935,6 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should not run validators with the feature off.
-	 */
-	public function test_validators_do_not_run_with_the_feature_off(): void {
-		$this->register_validator(
-			'product',
-			'test-ext',
-			static function () {
-				return new \WP_Error( 'test_refused', 'Refused.' );
-			}
-		);
-		$this->reset_registries();
-		ExtensibleAbilitiesLoader::init_extensions();
-		$this->set_feature( false );
-		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
-
-		$output = $this->run_ability(
-			'woocommerce/product-update',
-			array(
-				'id'   => $product->get_id(),
-				'name' => 'Pencil',
-			)
-		);
-
-		$this->assertNotEmpty( ExtensibleAbilitiesRuntime::get_validators( 'product' ) );
-		$this->assertSame( 'Pencil', $output['product']['name'] );
-	}
-
-	/**
 	 * @testdox Should refuse a validator without a slug namespace or a callback, or on an unknown resource.
 	 */
 	public function test_invalid_validators_are_refused(): void {
@@ -9474,15 +9280,6 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
 		return $response->get_data();
-	}
-
-	/**
-	 * Turn the feature on or off.
-	 *
-	 * @param bool $enabled Whether the feature is on.
-	 */
-	private function set_feature( bool $enabled ): void {
-		update_option( 'woocommerce_feature_' . ExtensibleAbilitiesRuntime::FEATURE_ID . '_enabled', $enabled ? 'yes' : 'no' );
 	}
 
 	/**

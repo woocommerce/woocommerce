@@ -15,8 +15,6 @@ defined( 'ABSPATH' ) || exit;
  * once the change is final. Its methods match AfterSaveContext today, with no
  * promise that they stay the same.
  *
- * The API is experimental while the `extensible_abilities` feature exists.
- *
  * @since 11.5.0
  */
 final class AfterCompleteContext {

@@ -43,7 +43,6 @@ class ProductTermsQueryTest extends \WC_Unit_Test_Case {
 	public function setUp(): void {
 		parent::setUp();
 		$this->isolate_extensible_abilities();
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
 		wp_set_current_user( self::$administrator_id );
 	}
 
@@ -535,11 +534,6 @@ class ProductTermsQueryTest extends \WC_Unit_Test_Case {
 			'taxonomy' => $taxonomy,
 			'include'  => array( $id, $other_id ),
 		);
-		$baseline = ProductTermsQuery::execute( $input );
-		$schema   = ProductTermsQuery::get_registration_args()['output_schema'];
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'yes' );
-		$this->assertSame( $baseline, ProductTermsQuery::execute( $input ) );
-		$this->assertSame( $schema, ProductTermsQuery::get_registration_args()['output_schema'] );
 		$this->enable_extensible_abilities(
 			static function () {
 				ExtensibleAbilities::register_field(
@@ -566,9 +560,6 @@ class ProductTermsQueryTest extends \WC_Unit_Test_Case {
 			$this->assertSame( $taxonomy, $term['extensions']['test-ext']['taxonomy'] );
 		}
 		$this->assertSame( 'string', $ability->get_output_schema()['properties']['terms']['items']['properties']['extensions']['properties']['test-ext']['properties']['taxonomy']['type'] );
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
-		$this->assertSame( $baseline, ProductTermsQuery::execute( $input ) );
-		$this->assertSame( $schema, ProductTermsQuery::get_registration_args()['output_schema'] );
 	}
 
 	/**
@@ -579,7 +570,6 @@ class ProductTermsQueryTest extends \WC_Unit_Test_Case {
 		add_term_meta( $first, '_test_flag', '1' );
 		add_term_meta( $first, '_test_flag', '2' );
 		add_term_meta( $second, '_test_flag', '1' );
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'yes' );
 		$this->enable_extensible_abilities(
 			static function () {
 				$filters = array(

@@ -4,7 +4,6 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
-use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderCreate;
@@ -56,25 +55,9 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Feature states.
-	 *
-	 * @return array<string, array{0: bool}>
-	 */
-	public function feature_states(): array {
-		return array(
-			'feature on'  => array( true ),
-			'feature off' => array( false ),
-		);
-	}
-
-	/**
 	 * @testdox Should create a processing order with its customer, addresses, note and lines, reduce the stock and fire the paid status hooks.
-	 *
-	 * @dataProvider feature_states
-	 * @param bool $enabled Whether the extensible abilities feature is on.
 	 */
-	public function test_creates_a_processing_order( bool $enabled ): void {
-		$this->set_feature( $enabled );
+	public function test_creates_a_processing_order(): void {
 		$customer  = self::factory()->user->create( array( 'role' => 'customer' ) );
 		$simple    = WC_Helper_Product::create_simple_product(
 			true,
@@ -143,12 +126,8 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should create a pending guest order without reducing the stock when no status or customer is sent.
-	 *
-	 * @dataProvider feature_states
-	 * @param bool $enabled Whether the extensible abilities feature is on.
 	 */
-	public function test_creates_a_pending_guest_order( bool $enabled ): void {
-		$this->set_feature( $enabled );
+	public function test_creates_a_pending_guest_order(): void {
 		$product = WC_Helper_Product::create_simple_product(
 			true,
 			array(
@@ -177,12 +156,8 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should move an order without a status from pending to the default status that an extension sets, and reduce the stock.
-	 *
-	 * @dataProvider feature_states
-	 * @param bool $enabled Whether the extensible abilities feature is on.
 	 */
-	public function test_uses_the_filtered_default_status( bool $enabled ): void {
-		$this->set_feature( $enabled );
+	public function test_uses_the_filtered_default_status(): void {
 		add_filter( 'woocommerce_default_order_status', static fn() => OrderStatus::ON_HOLD );
 		$product = WC_Helper_Product::create_simple_product(
 			true,
@@ -211,12 +186,8 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should refuse every bad customer, address, payment method and line in one error, and create no order.
-	 *
-	 * @dataProvider feature_states
-	 * @param bool $enabled Whether the extensible abilities feature is on.
 	 */
-	public function test_refuses_bad_input_and_creates_nothing( bool $enabled ): void {
-		$this->set_feature( $enabled );
+	public function test_refuses_bad_input_and_creates_nothing(): void {
 		$this->enable_gateway( 'bacs', 'Bank transfer' );
 		$variable = $this->create_variable_product()[0];
 		$before   = $this->get_order_ids();
@@ -284,12 +255,8 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should create a pending order with the payment method and its title from an enabled gateway.
-	 *
-	 * @dataProvider feature_states
-	 * @param bool $enabled Whether the extensible abilities feature is on.
 	 */
-	public function test_creates_an_order_with_a_payment_method( bool $enabled ): void {
-		$this->set_feature( $enabled );
+	public function test_creates_an_order_with_a_payment_method(): void {
 		$this->enable_gateway( 'cheque', 'Purchase order' );
 		$product = WC_Helper_Product::create_simple_product();
 
@@ -383,10 +350,9 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should roll back the saved order when its status cannot be set with the feature off.
+	 * @testdox Should roll back the saved order when its status cannot be set.
 	 */
 	public function test_rolls_back_the_order_when_the_status_change_fails(): void {
-		$this->set_feature( false );
 		$before  = $this->get_order_ids();
 		$product = WC_Helper_Product::create_simple_product();
 		add_action(
@@ -466,10 +432,9 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse and roll back a pending order whose recalculated totals cannot be saved, with the feature off.
+	 * @testdox Should refuse and roll back a pending order whose recalculated totals cannot be saved.
 	 */
 	public function test_refuses_the_order_when_the_recalculation_does_not_save(): void {
-		$this->set_feature( false );
 		$before  = $this->get_order_ids();
 		$product = WC_Helper_Product::create_simple_product();
 		$saves   = 0;
@@ -556,19 +521,6 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 				'status' => array_keys( wc_get_order_statuses() ),
 			)
 		);
-	}
-
-	/**
-	 * Turn the extensible abilities feature on or off. The test transaction rolls the option back.
-	 *
-	 * @param bool $enabled Whether the feature is on.
-	 */
-	private function set_feature( bool $enabled ): void {
-		if ( $enabled ) {
-			$this->enable_extensible_abilities();
-			return;
-		}
-		update_option( 'woocommerce_feature_' . ExtensibleAbilitiesRuntime::FEATURE_ID . '_enabled', 'no' );
 	}
 
 	/**

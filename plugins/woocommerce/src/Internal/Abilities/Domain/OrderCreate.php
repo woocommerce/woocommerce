@@ -13,7 +13,6 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderEditTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderStatusPreviewTrait;
-use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Internal\Email\HeldEmails;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 use Automattic\WooCommerce\Internal\Utilities\Users;
@@ -226,9 +225,7 @@ class OrderCreate extends ActionableAbility {
 		$this->lines_sent = ! empty( $input['line_items'] ) || ! empty( $input['shipping_lines'] );
 
 		// The extension fields and the validators see the status of the call. save() stores the order as pending first.
-		if ( ExtensibleAbilitiesRuntime::is_enabled() ) {
-			self::preview_status( $subject, $this->status );
-		}
+		self::preview_status( $subject, $this->status );
 
 		return $this->line_objects;
 	}
@@ -249,7 +246,7 @@ class OrderCreate extends ActionableAbility {
 	 * @param object $subject New order.
 	 */
 	protected function after_validators( $subject ): void {
-		if ( $subject instanceof \WC_Order && ExtensibleAbilitiesRuntime::is_enabled() ) {
+		if ( $subject instanceof \WC_Order ) {
 			$this->status = self::end_status_preview( $subject );
 		}
 	}
@@ -262,7 +259,6 @@ class OrderCreate extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	public function save( $subject ) {
-		$this->attach_queued_products( $subject );
 		$saved = parent::save( $subject );
 		if ( is_wp_error( $saved ) ) {
 			return $saved;
@@ -283,18 +279,6 @@ class OrderCreate extends ActionableAbility {
 			__( 'The order was not created, because its status could not be set.', 'woocommerce' ),
 			array( 'status' => 500 )
 		);
-	}
-
-	/**
-	 * Attach the product lines that add_product_line() left for the save, with the values that
-	 * WC_Order::add_product() gives a line. The order save writes them, so each line is stored with the order ID.
-	 *
-	 * @param \WC_Order $order New order.
-	 */
-	private function attach_queued_products( \WC_Order $order ): void {
-		foreach ( $this->products_to_add as list( $product, $quantity ) ) {
-			$order->add_item( self::build_product_line( $order, $product, $quantity ) );
-		}
 	}
 
 	/**

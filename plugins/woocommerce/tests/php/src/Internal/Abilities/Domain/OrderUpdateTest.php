@@ -5,7 +5,6 @@ namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
-use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
@@ -55,18 +54,6 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 		wp_cache_flush();
 		WC()->payment_gateways()->payment_gateways = array();
 		WC()->payment_gateways()->init();
-	}
-
-	/**
-	 * Feature states.
-	 *
-	 * @return array<string, array{0: bool}>
-	 */
-	public function feature_states(): array {
-		return array(
-			'feature on'  => array( true ),
-			'feature off' => array( false ),
-		);
 	}
 
 	/**
@@ -182,12 +169,8 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should change a shipping line, add one, and recalculate the totals.
-	 *
-	 * @dataProvider feature_states
-	 * @param bool $enabled Whether the extensible abilities feature is on.
 	 */
-	public function test_changes_and_adds_shipping_lines( bool $enabled ): void {
-		$this->set_feature( $enabled );
+	public function test_changes_and_adds_shipping_lines(): void {
 		$order       = WC_Helper_Order::create_order();
 		$shipping_id = array_key_first( $order->get_shipping_methods() );
 
@@ -282,12 +265,8 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should add a simple product and a variation, with one as the default quantity, and recalculate the totals.
-	 *
-	 * @dataProvider feature_states
-	 * @param bool $enabled Whether the extensible abilities feature is on.
 	 */
-	public function test_adds_product_lines( bool $enabled ): void {
-		$this->set_feature( $enabled );
+	public function test_adds_product_lines(): void {
 		$order     = WC_Helper_Order::create_order();
 		$simple    = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '7' ) );
 		$variation = $this->create_variable_product()[1];
@@ -317,10 +296,9 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse an added line whose recalculated totals cannot be saved, with the feature off.
+	 * @testdox Should refuse an added line whose recalculated totals cannot be saved.
 	 */
 	public function test_refuses_a_line_when_the_recalculation_does_not_save(): void {
-		$this->set_feature( false );
 		$order   = WC_Helper_Order::create_order();
 		$product = WC_Helper_Product::create_simple_product();
 		$saves   = 0;
@@ -464,12 +442,8 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should reduce the stock of an added product on an on-hold order and note the change.
-	 *
-	 * @dataProvider feature_states
-	 * @param bool $enabled Whether the extensible abilities feature is on.
 	 */
-	public function test_added_line_reduces_stock_on_on_hold_order( bool $enabled ): void {
-		$this->set_feature( $enabled );
+	public function test_added_line_reduces_stock_on_on_hold_order(): void {
 		$order = WC_Helper_Order::create_order();
 		$order->set_status( OrderStatus::ON_HOLD );
 		$order->save();
@@ -500,12 +474,8 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should set the payment method and its title from an enabled gateway, without paying the order.
-	 *
-	 * @dataProvider feature_states
-	 * @param bool $enabled Whether the extensible abilities feature is on.
 	 */
-	public function test_sets_the_payment_method_without_paying_the_order( bool $enabled ): void {
-		$this->set_feature( $enabled );
+	public function test_sets_the_payment_method_without_paying_the_order(): void {
 		$this->enable_gateway( 'cheque', 'Purchase order' );
 		$order = wc_create_order();
 
@@ -1224,19 +1194,6 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Turn the extensible abilities feature on or off. The test transaction rolls the option back.
-	 *
-	 * @param bool $enabled Whether the feature is on.
-	 */
-	private function set_feature( bool $enabled ): void {
-		if ( $enabled ) {
-			$this->enable_extensible_abilities();
-			return;
-		}
-		update_option( 'woocommerce_feature_' . ExtensibleAbilitiesRuntime::FEATURE_ID . '_enabled', 'no' );
-	}
-
-	/**
 	 * Create a variable product with one variation priced at 10.
 	 *
 	 * @return array{0: \WC_Product_Variable, 1: \WC_Product_Variation}
@@ -1313,12 +1270,8 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should reduce the stock of a line sent with the quantity it has, when its stock was not reduced yet.
-	 *
-	 * @dataProvider feature_states
-	 * @param bool $enabled Whether the extensible abilities feature is on.
 	 */
-	public function test_same_quantity_reduces_stock_that_was_not_reduced( bool $enabled ): void {
-		$this->set_feature( $enabled );
+	public function test_same_quantity_reduces_stock_that_was_not_reduced(): void {
 		$product = WC_Helper_Product::create_simple_product(
 			true,
 			array(
@@ -1351,7 +1304,6 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	 * @testdox Should store each new line once when an extension saves the order while a line is added.
 	 */
 	public function test_stores_each_new_line_once_when_a_callback_saves_the_order(): void {
-		$this->set_feature( true );
 		$order    = wc_create_order();
 		$products = array( WC_Helper_Product::create_simple_product(), WC_Helper_Product::create_simple_product() );
 		add_action(
@@ -1455,12 +1407,8 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should change the note of an order that is not editable when a filter gives its lines other keys.
-	 *
-	 * @dataProvider feature_states
-	 * @param bool $enabled Whether the extensible abilities feature is on.
 	 */
-	public function test_changes_the_note_when_a_filter_changes_the_keys_of_the_lines( bool $enabled ): void {
-		$this->set_feature( $enabled );
+	public function test_changes_the_note_when_a_filter_changes_the_keys_of_the_lines(): void {
 		$order = WC_Helper_Order::create_order();
 		$order->set_status( OrderStatus::PROCESSING );
 		$order->save();

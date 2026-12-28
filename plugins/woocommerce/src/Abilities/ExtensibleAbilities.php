@@ -17,8 +17,7 @@ defined( 'ABSPATH' ) || exit;
  * An extension adds its own fields to the objects that abilities read and write, such as products and orders,
  * adds filters to the list abilities, and hooks into the writes: to refuse a change, to save related data with
  * it, or to act once it is final. Register everything inside the `woocommerce_extensible_abilities_init`
- * action, which fires only when the experimental `extensible_abilities` feature is on. To check the feature
- * elsewhere, call `FeaturesUtil::feature_is_enabled( 'extensible_abilities' )`.
+ * action. An extension that also supports older versions of WooCommerce checks for 11.6 before it registers.
  *
  * Every registration names a `resource`, the kind of object it applies to, as a constant of
  * `Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource`, such as `ExtensibleAbilitiesResource::PRODUCT`. Its
@@ -27,8 +26,6 @@ defined( 'ABSPATH' ) || exit;
  *
  * The registrations apply to the abilities that WooCommerce registers. An ability that another extension registers,
  * such as one for subscriptions, does not return or write the fields.
- *
- * The API is experimental while the `extensible_abilities` feature exists.
  *
  * @since 11.3.0
  */

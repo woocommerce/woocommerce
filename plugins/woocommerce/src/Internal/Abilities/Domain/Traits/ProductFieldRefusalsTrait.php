@@ -7,8 +7,6 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
-use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
-
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -37,7 +35,7 @@ trait ProductFieldRefusalsTrait {
 	 * @return string[]
 	 */
 	private static function get_variation_field_refusals( array $input ): array {
-		if ( ! ExtensibleAbilitiesRuntime::is_enabled() || ! is_array( $input['variations'] ?? null ) ) {
+		if ( ! is_array( $input['variations'] ?? null ) ) {
 			return array();
 		}
 		$refusals = array();

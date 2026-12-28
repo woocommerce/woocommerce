@@ -1608,6 +1608,7 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	 *           ["push_notifications", true]
 	 *           ["point_of_sale", true]
 	 *           ["variation_gallery", true]
+	 *           ["extensible_abilities", true]
 	 *           ["mcp_integration", false]
 	 *
 	 * @param string $feature_id The retired feature id.

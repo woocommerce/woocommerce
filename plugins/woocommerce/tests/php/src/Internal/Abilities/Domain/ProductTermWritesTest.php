@@ -57,7 +57,6 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 		parent::setUp();
 		$this->isolate_extensible_abilities();
 		$this->taxonomies_before = get_taxonomies();
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
 		wp_set_current_user( self::$administrator_id );
 	}
 
@@ -630,13 +629,10 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return extension fields from both abilities only while the feature is enabled.
+	 * @testdox Should return extension fields from both abilities.
 	 */
 	public function test_extension_fields(): void {
-		$id     = self::factory()->term->create( array( 'taxonomy' => 'product_tag' ) );
-		$schema = ProductTermCreate::get_registration_args()['output_schema'];
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'yes' );
-		$this->assertSame( $schema, ProductTermCreate::get_registration_args()['output_schema'] );
+		$id = self::factory()->term->create( array( 'taxonomy' => 'product_tag' ) );
 		$this->enable_extensible_abilities(
 			static function () {
 				ExtensibleAbilities::register_field(
@@ -668,15 +664,6 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'product_tag', $created['term']['extensions']['test-ext']['taxonomy'] );
 		$this->assertSame( 'product_tag', $updated['term']['extensions']['test-ext']['taxonomy'] );
 		$this->assertSame( 'string', ProductTermUpdate::get_registration_args()['output_schema']['properties']['term']['properties']['extensions']['properties']['test-ext']['properties']['taxonomy']['type'] );
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
-		$plain = $this->update(
-			array(
-				'taxonomy' => 'product_tag',
-				'id'       => $id,
-				'name'     => 'Outlet',
-			)
-		);
-		$this->assertArrayNotHasKey( 'extensions', $plain['term'] );
 	}
 
 	/**
@@ -685,7 +672,6 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	public function test_write_that_saves_before_a_field_fails_names_the_saved_term(): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
 		$id = self::factory()->term->create( array( 'taxonomy' => 'product_tag' ) );
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'yes' );
 		$this->enable_extensible_abilities(
 			static function () {
 				ExtensibleAbilities::register_field(
@@ -775,7 +761,6 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 				'name'     => 'Existing',
 			)
 		);
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'yes' );
 		$this->enable_extensible_abilities(
 			static function () {
 				ExtensibleAbilities::register_field(
@@ -930,7 +915,6 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	 * and an after-save callback that saves the label in term meta and fails for the label "fail".
 	 */
 	private function register_label_field(): void {
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'yes' );
 		$this->enable_extensible_abilities(
 			static function () {
 				ExtensibleAbilities::register_field(

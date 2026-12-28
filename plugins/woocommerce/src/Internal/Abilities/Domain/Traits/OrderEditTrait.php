@@ -40,11 +40,10 @@ trait OrderEditTrait {
 	private ?string $recalculate_after_save = null;
 
 	/**
-	 * Product lines that wait for the save. order-update adds them with WC_Order::add_product(), and order-create
-	 * attaches them to the new order. With the feature on, order-update also keeps the line that the validators see,
-	 * and its values before the extension fields were set.
+	 * New product lines of a stored order, which the save adds with WC_Order::add_product(). Each entry also has the
+	 * line that the validators see, and its values before the extension fields were set.
 	 *
-	 * @var array<int, array{0: \WC_Product, 1: float, 2?: \WC_Order_Item_Product, 3?: array}>
+	 * @var array<int, array{0: \WC_Product, 1: float, 2: \WC_Order_Item_Product, 3: array}>
 	 */
 	private array $products_to_add = array();
 
@@ -131,7 +130,7 @@ trait OrderEditTrait {
 	private function finish_line_changes( \WC_Order $order ) {
 		$lines = $order->get_items( self::line_types() );
 		// The lines of the order decide what is saved, so a new line that a field removed is not added.
-		$this->products_to_add = array_values( array_filter( $this->products_to_add, static fn( $entry ) => ! isset( $entry[2] ) || in_array( $entry[2], $lines, true ) ) );
+		$this->products_to_add = array_values( array_filter( $this->products_to_add, static fn( $entry ) => in_array( $entry[2], $lines, true ) ) );
 
 		$this->line_objects = array_values( array_filter( $this->line_objects, static fn( $entry ) => in_array( $entry[0], $lines, true ) ) );
 
@@ -348,16 +347,14 @@ trait OrderEditTrait {
 	}
 
 	/**
-	 * Add the `extensions` input of the `order_item` fields that apply to a type of line, when the feature is on.
+	 * Add the `extensions` input of the `order_item` fields that apply to a type of line.
 	 *
 	 * @param array<string, array> $properties Properties of one line.
 	 * @param string               $item_type  Order item type of the line, such as `line_item` or `shipping`.
 	 * @return array<string, array>
 	 */
 	private static function add_line_extensions_schema( array $properties, string $item_type ): array {
-		if ( ExtensibleAbilitiesRuntime::is_enabled() ) {
-			$properties['extensions'] = ExtensibleAbilitiesRuntime::get_input_schema( 'order_item', self::order_item_field_filter( array( $item_type ) ) );
-		}
+		$properties['extensions'] = ExtensibleAbilitiesRuntime::get_input_schema( 'order_item', self::order_item_field_filter( array( $item_type ) ) );
 		return $properties;
 	}
 
@@ -409,23 +406,19 @@ trait OrderEditTrait {
 	 */
 	private function add_queued_products( \WC_Order $order ): array {
 		// All of them first, because a callback that saves the order while a line is added would store the other previews.
-		foreach ( array_filter( array_column( $this->products_to_add, 2 ) ) as $preview ) {
+		foreach ( array_column( $this->products_to_add, 2 ) as $preview ) {
 			self::drop_preview( $order, $preview );
 		}
 
 		$added = array();
-		foreach ( $this->products_to_add as $entry ) {
-			$preview = $entry[2] ?? null;
-			$item    = $order->get_item( $order->add_product( $entry[0], $entry[1], array( 'order' => $order ) ), false );
+		foreach ( $this->products_to_add as list( $product, $quantity, $preview, $values ) ) {
+			$item = $order->get_item( $order->add_product( $product, $quantity, array( 'order' => $order ) ), false );
 			if ( ! $item instanceof \WC_Order_Item_Product ) {
 				continue;
 			}
-			if ( null !== $preview && isset( $entry[3] ) ) {
-				self::become_saved_line( $preview, $item->get_id(), $entry[3] );
-				$order->add_item( $preview );
-				$item = $preview;
-			}
-			$added[] = $item;
+			self::become_saved_line( $preview, $item->get_id(), $values );
+			$order->add_item( $preview );
+			$added[] = $preview;
 		}
 
 		return $added;
@@ -661,8 +654,8 @@ trait OrderEditTrait {
 	}
 
 	/**
-	 * Check a new product line. The line waits for the save of the ability. With the feature on, the order also
-	 * gets it in memory, for its fields and the validators.
+	 * Check a new product line, and add it to the order in memory for its fields and the validators. On a stored
+	 * order it also waits for the save, which adds it with WC_Order::add_product().
 	 *
 	 * @param \WC_Order $order Order.
 	 * @param array     $line  Product line input.
@@ -702,16 +695,12 @@ trait OrderEditTrait {
 			return self::quantity_error( $exception );
 		}
 
-		if ( ExtensibleAbilitiesRuntime::is_enabled() ) {
-			$item = self::build_product_line( $order, $product, $quantity );
-			$order->add_item( $item );
-			if ( $order->get_id() > 0 ) {
-				$this->products_to_add[] = array( $product, $quantity, $item, self::line_values( $item ) );
-			}
-			$this->add_line_object( $item, $line, $label );
-		} else {
-			$this->products_to_add[] = array( $product, $quantity );
+		$item = self::build_product_line( $order, $product, $quantity );
+		$order->add_item( $item );
+		if ( $order->get_id() > 0 ) {
+			$this->products_to_add[] = array( $product, $quantity, $item, self::line_values( $item ) );
 		}
+		$this->add_line_object( $item, $line, $label );
 
 		return null;
 	}

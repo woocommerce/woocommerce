@@ -391,6 +391,9 @@ class WC_Install {
 			'wc_update_1150_remove_ptk_patterns',
 			'wc_update_1150_set_stock_notification_defaults',
 		),
+		'11.6.0'   => array(
+			'wc_update_1160_remove_deprecated_extensible_abilities_option',
+		),
 	);
 
 	/**

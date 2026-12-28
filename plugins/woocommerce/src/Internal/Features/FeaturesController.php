@@ -7,7 +7,6 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Features;
 
-use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Internal\Admin\EmailPreview\EmailPreview;
 use WC_Tracks;
 use WC_Site_Tracking;
@@ -691,24 +690,16 @@ class FeaturesController {
 				'is_experimental'              => true,
 				'disable_ui'                   => false,
 			),
-			ExtensibleAbilitiesRuntime::FEATURE_ID => array(
-				'name'                         => __( 'Extensible abilities', 'woocommerce' ),
-				'description'                  => __( 'Let extensions add their fields to the output of WooCommerce abilities.', 'woocommerce' ),
-				'is_experimental'              => true,
-				'enabled_by_default'           => false,
-				'disable_ui'                   => false,
-				'skip_compatibility_checks'    => true,
-				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
-			),
 		);
 
 		// Retired flags, kept only for backwards compatibility.
 		$retired_features = array(
-			'marketplace'        => self::retired_feature_definition( __( 'Marketplace', 'woocommerce' ), '10.5.0', true ),
-			'push_notifications' => self::retired_feature_definition( __( 'Push Notifications', 'woocommerce' ), '10.9.2', true ),
-			'point_of_sale'      => self::retired_feature_definition( __( 'Point of Sale', 'woocommerce' ), '11.0.0', true ),
-			'variation_gallery'  => self::retired_feature_definition( __( 'Variation gallery', 'woocommerce' ), '11.1.0', true ),
-			'mcp_integration'    => self::retired_feature_definition( __( 'WooCommerce MCP', 'woocommerce' ), '11.3.0', false ),
+			'marketplace'          => self::retired_feature_definition( __( 'Marketplace', 'woocommerce' ), '10.5.0', true ),
+			'push_notifications'   => self::retired_feature_definition( __( 'Push Notifications', 'woocommerce' ), '10.9.2', true ),
+			'point_of_sale'        => self::retired_feature_definition( __( 'Point of Sale', 'woocommerce' ), '11.0.0', true ),
+			'variation_gallery'    => self::retired_feature_definition( __( 'Variation gallery', 'woocommerce' ), '11.1.0', true ),
+			'mcp_integration'      => self::retired_feature_definition( __( 'WooCommerce MCP', 'woocommerce' ), '11.3.0', false ),
+			'extensible_abilities' => self::retired_feature_definition( __( 'Extensible abilities', 'woocommerce' ), '11.6.0', true ),
 		);
 
 		if ( ! $tracking_enabled ) {

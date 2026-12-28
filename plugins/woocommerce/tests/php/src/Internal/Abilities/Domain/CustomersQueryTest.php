@@ -445,19 +445,13 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should add extension fields and filters to registered customers only, and only while the extensible abilities feature is on.
+	 * @testdox Should add extension fields and filters to registered customers only.
 	 */
 	public function test_extension_fields_and_filters(): void {
-		$this->isolate_extensible_abilities();
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
 		$registered = array( $this->registered_customer(), $this->registered_customer() );
 		$guest      = $this->guest_customers( 1 )[0];
 		$input      = array( 'include' => array( $registered[0][0], $registered[1][0], $guest ) );
-		$baseline   = CustomersQuery::execute( $input );
-		$schema     = CustomersQuery::get_registration_args()['output_schema'];
-
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'yes' );
-		$member = $registered[1][1];
+		$member     = $registered[1][1];
 		$this->enable_extensible_abilities(
 			static function () use ( $member ) {
 				ExtensibleAbilities::register_field(
@@ -507,10 +501,6 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 		$this->assertWPError( $failed, 'A failed lookup of the excluded users fails the call instead of listing them.' );
 		$this->assertSame( 'woocommerce_ability_extension_filter_failed', $failed->get_error_code() );
 		$this->assertStringStartsWith( 'The "test-ext.members" filter failed.', $failed->get_error_message() );
-
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
-		$this->assertSame( $baseline, CustomersQuery::execute( $input ) );
-		$this->assertSame( $schema, CustomersQuery::get_registration_args()['output_schema'] );
 	}
 
 	/**

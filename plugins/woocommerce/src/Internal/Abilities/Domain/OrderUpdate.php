@@ -8,7 +8,6 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
-use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
@@ -252,16 +251,14 @@ class OrderUpdate extends ActionableAbility {
 	 */
 	private function change_lines( \WC_Order $order, array $input ): ?\WP_Error {
 		$refused = new \WP_Error();
-		if ( ExtensibleAbilitiesRuntime::is_enabled() ) {
-			$ids = array_filter( array_column( array_merge( $input['line_items'] ?? array(), $input['shipping_lines'] ?? array() ), 'id' ) );
-			foreach ( array_unique( array_diff_key( $ids, array_unique( $ids ) ) ) as $id ) {
-				$refused->add(
-					'woocommerce_ability_line_repeated',
-					/* translators: %d: order item ID. */
-					sprintf( __( 'Line %d is in the input more than once. Send every change to a line in one entry.', 'woocommerce' ), $id ),
-					array( 'status' => 400 )
-				);
-			}
+		$ids     = array_filter( array_column( array_merge( $input['line_items'] ?? array(), $input['shipping_lines'] ?? array() ), 'id' ) );
+		foreach ( array_unique( array_diff_key( $ids, array_unique( $ids ) ) ) as $id ) {
+			$refused->add(
+				'woocommerce_ability_line_repeated',
+				/* translators: %d: order item ID. */
+				sprintf( __( 'Line %d is in the input more than once. Send every change to a line in one entry.', 'woocommerce' ), $id ),
+				array( 'status' => 400 )
+			);
 		}
 		foreach ( $input['remove_items'] ?? array() as $index => $item_id ) {
 			$item = $order->get_item( $item_id, false );
@@ -346,11 +343,8 @@ class OrderUpdate extends ActionableAbility {
 		if ( ! isset( $line['quantity'] ) && ! isset( $line['extensions'] ) ) {
 			return new \WP_Error(
 				'woocommerce_ability_line_item_quantity_required',
-				ExtensibleAbilitiesRuntime::is_enabled()
-					/* translators: %d: order item ID. */
-					? sprintf( __( 'Nothing to change on line %d. Send quantity or extensions to change the line, or send its ID in remove_items to remove it.', 'woocommerce' ), $line['id'] )
-					/* translators: %d: order item ID. */
-					: sprintf( __( 'Nothing to change on line %d. Send quantity to change the line, or send its ID in remove_items to remove it.', 'woocommerce' ), $line['id'] ),
+				/* translators: %d: order item ID. */
+				sprintf( __( 'Nothing to change on line %d. Send quantity or extensions to change the line, or send its ID in remove_items to remove it.', 'woocommerce' ), $line['id'] ),
 				array( 'status' => 400 )
 			);
 		}
