@@ -53,7 +53,7 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 	public static function get_registration_args(): array {
 		return array(
 			'label'               => __( 'Update settings', 'woocommerce' ),
-			'description'         => __( 'Change approved settings in one group, such as the currency, store address or checkout pages. Changes apply to the whole store and every customer at once, so confirm them with the merchant before you send them. Read current values with woocommerce/settings-query first. Unapproved fields and passwords cannot be changed. If any setting is refused, nothing is saved. Each result returns the previous value, so a change can be undone.', 'woocommerce' ),
+			'description'         => __( 'Change approved settings in one group, such as the currency, store address or checkout pages. Changes apply to the whole store and every customer at once, so confirm them with the merchant before you send them. Read current values with woocommerce/settings-query first. Unapproved fields and passwords cannot be changed. If any setting is refused, nothing is saved. Each result returns the previous value, so a change can be undone unless that value is over the length limit.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => self::get_input_schema(),
 			'output_schema'       => self::get_output_schema(),
@@ -560,9 +560,9 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 				if ( 'string' === ( $schema['type'] ?? null ) ) {
 					$schemas[ $index ]['maxLength'] = $max_length;
 				} elseif ( 'number' === ( $schema['type'] ?? null ) ) {
-					// A string of digits over the length limit also matches a number, and would be saved as INF or in exponent form.
-					$schemas[ $index ]['minimum'] = -1e15;
-					$schemas[ $index ]['maximum'] = 1e15;
+					// Whole numbers beyond PHP's default precision of 14 digits, including digit strings over the length limit, would be saved in exponent form or as INF.
+					$schemas[ $index ]['minimum'] = -99999999999999;
+					$schemas[ $index ]['maximum'] = 99999999999999;
 				}
 			}
 			return $schemas;

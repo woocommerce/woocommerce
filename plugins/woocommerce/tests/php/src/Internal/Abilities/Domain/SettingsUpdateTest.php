@@ -142,6 +142,27 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should save a number of 14 digits as sent and refuse a longer one, which would be saved in exponent form.
+	 *
+	 * @testWith [99999999999999, 100000000000000]
+	 *           [-99999999999999, -100000000000000]
+	 *
+	 * @param int $accepted Number at the bound.
+	 * @param int $refused  Number beyond the bound.
+	 */
+	public function test_limits_numbers_to_exact_values( int $accepted, int $refused ): void {
+		$this->add_general_field( array() );
+
+		$saved  = $this->sut->execute( $this->input( 'general', array( 'extension_field' => $accepted ) ) );
+		$result = $this->sut->execute( $this->input( 'general', array( 'extension_field' => $refused ) ) );
+
+		$this->assertNotWPError( $saved );
+		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_input', $result->get_error_code() );
+		$this->assertSame( (string) $accepted, get_option( 'extension_field' ) );
+	}
+
+	/**
 	 * @testdox Should still return a stored value longer than the limit as previous.
 	 */
 	public function test_returns_long_stored_value_as_previous(): void {
