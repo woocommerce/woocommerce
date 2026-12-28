@@ -2329,6 +2329,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testWith ["add_order_item", "coupon_import"]
 	 *           ["add_order_item", "save"]
 	 *           ["delete_refund", "save"]
+	 *           ["delete_refund", "reload"]
 	 *           ["add_order_item", "throw"]
 	 *           ["add_order_item", "explicit"]
 	 *           ["add_order_item", "null"]
@@ -2427,14 +2428,30 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 			throw new Exception( 'Cannot save cost.' );
 		};
-		add_action( $hook, $failure, 10, 2 );
+		if ( 'reload' === $error ) {
+			$hook    = 'woocommerce_order_class';
+			$failure = static function ( $order_class, $type, $id ) use ( $order ) {
+				return $order->get_id() === (int) $id ? 'MissingOrderClass' : $order_class;
+			};
+			add_action(
+				'woocommerce_refund_deleted',
+				static function () use ( $hook, $failure, $order ) {
+					wc_get_container()->get( \Automattic\WooCommerce\Caches\OrderCache::class )->remove( $order->get_id() );
+					add_filter( $hook, $failure, 100, 3 );
+				}
+			);
+		} else {
+			add_action( $hook, $failure, 10, 2 );
+		}
+		$before   = did_action( 'woocommerce_order_before_calculate_totals' );
 		$response = $this->do_ajax( 'woocommerce_' . $action );
-		remove_action( $hook, $failure );
+		remove_action( $hook, $failure, 'reload' === $error ? 100 : 10 );
 		if ( isset( $calculate ) ) {
 			remove_action( 'woocommerce_order_before_calculate_totals', $calculate );
 		}
 		$this->assertFalse( $response['success'] ?? null );
 		if ( $with_coupon ) {
+			$this->assertSame( $before + 1, did_action( 'woocommerce_order_before_calculate_totals' ) );
 			$this->assertEquals( 'coupon_import' === $error ? 55 : 50, ( new WC_Order( $order->get_id() ) )->get_total() );
 		}
 		if ( 'null' === $error || 'item_save' === $error ) {

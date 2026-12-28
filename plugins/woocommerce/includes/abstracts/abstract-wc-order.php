@@ -3148,6 +3148,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @param array $original_cost_inputs Product details before the edit.
 	 * @param bool  $products_added       Whether products were persisted during the edit.
 	 * @param bool  $reapply_coupons      Whether to redistribute existing discounts.
+	 * @throws Throwable When coupon calculation is interrupted before saving totals.
 	 * @return bool Whether the recalculated cost was saved.
 	 */
 	public function recalculate_costs_after_item_edit( array $original_cost_inputs, bool $products_added = false, bool $reapply_coupons = false ): bool {
@@ -3167,6 +3168,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				return empty( $this->original_cost_inputs['failed'] );
 			}
 		} catch ( Throwable $e ) {
+			if ( $reapply_coupons ) {
+				throw $e;
+			}
 			wc_get_logger()->error( 'Could not rebuild order costs.', array( 'exception' => $e ) );
 		} finally {
 			$this->original_cost_inputs = $previous;

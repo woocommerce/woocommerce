@@ -1462,10 +1462,13 @@ class WC_AJAX {
 			if ( $order->recalculate_costs_after_item_edit( $original_costs, true, $has_coupons ) ) {
 				return;
 			}
+			// A cost callback can fail after coupon totals have been saved. Do not replay totals hooks.
+			$recover_totals = null !== $order->get_last_save_error();
 		} catch ( Throwable $e ) {
 			if ( null === $original_costs ) {
 				throw $e;
 			}
+			$recover_totals = true;
 			wc_get_logger()->error( 'Could not finish calculating order totals.', array( 'exception' => $e ) );
 		} finally {
 			if ( $use_editor_tax_location ) {
@@ -1474,7 +1477,7 @@ class WC_AJAX {
 		}
 
 		// Recover costs from persisted lines without retrying an interrupted coupon calculation.
-		if ( $has_coupons ) {
+		if ( $has_coupons && $recover_totals ) {
 			$saved = wc_get_order( $order->get_id() );
 			if ( $saved instanceof WC_Order && $saved->has_status( OrderStatus::COMPLETED ) ) {
 				unset( $original_costs['cart_tax'] );
@@ -3293,10 +3296,12 @@ class WC_AJAX {
 		$save_failed = false;
 		foreach ( $affected_orders as $order_id => $original_costs ) {
 			$order = wc_get_order( $order_id );
-			if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() ) {
-				if ( ! $order->recalculate_costs_after_item_edit( $original_costs ) ) {
-					$save_failed = true;
-				}
+			if ( ! $order instanceof WC_Order ) {
+				$save_failed = true;
+				continue;
+			}
+			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && ! $order->recalculate_costs_after_item_edit( $original_costs ) ) {
+				$save_failed = true;
 			}
 		}
 		if ( $save_failed ) {
