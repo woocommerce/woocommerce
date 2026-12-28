@@ -1926,10 +1926,10 @@ class WC_AJAX {
 		}
 
 		// Preserve partial imports and aggregates already synchronized by deletion hooks.
-		if ( $before->get_cart_tax( 'edit' ) === $order->get_cart_tax( 'edit' ) && (float) $order->get_cart_tax( 'edit' ) >= wc_round_tax_total( $cart_tax ) ) {
+		if ( $before->get_cart_tax( 'edit' ) === $order->get_cart_tax( 'edit' ) && (float) $order->get_cart_tax( 'edit' ) >= (float) wc_format_decimal( $cart_tax ) ) {
 			$order->set_cart_tax( wc_format_decimal( (float) $order->get_cart_tax( 'edit' ) - (float) $removed->get_tax_total( 'edit' ) ) );
 		}
-		if ( $before->get_shipping_tax( 'edit' ) === $order->get_shipping_tax( 'edit' ) && (float) $order->get_shipping_tax( 'edit' ) >= wc_round_tax_total( $shipping_tax ) ) {
+		if ( $before->get_shipping_tax( 'edit' ) === $order->get_shipping_tax( 'edit' ) && (float) $order->get_shipping_tax( 'edit' ) >= (float) wc_format_decimal( $shipping_tax ) ) {
 			$order->set_shipping_tax( wc_format_decimal( (float) $order->get_shipping_tax( 'edit' ) - (float) $removed->get_shipping_tax_total( 'edit' ) ) );
 		}
 		if ( $rate_remains ) {
@@ -1940,8 +1940,13 @@ class WC_AJAX {
 				continue;
 			}
 			$taxes = $item->get_taxes( 'edit' );
-			if ( isset( $taxes['total'][ $rate_id ] ) || isset( $taxes['subtotal'][ $rate_id ] ) ) {
-				unset( $taxes['total'][ $rate_id ], $taxes['subtotal'][ $rate_id ] );
+			$keys  = array_keys( $taxes['total'] + ( $taxes['subtotal'] ?? array() ) );
+			foreach ( $keys as $key ) {
+				if ( absint( $key ) === $rate_id ) {
+					unset( $taxes['total'][ $key ], $taxes['subtotal'][ $key ] );
+				}
+			}
+			if ( $taxes !== $item->get_taxes( 'edit' ) ) {
 				$item->set_taxes( $taxes );
 			}
 		}

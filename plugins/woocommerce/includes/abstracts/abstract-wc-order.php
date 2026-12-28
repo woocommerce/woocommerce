@@ -3021,9 +3021,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @internal
 	 */
 	public function capture_editor_totals_before_addition(): array {
-		$original             = OrderItemCostInputs::capture_order( $this );
-		$original['cart_tax'] = (float) $this->get_cart_tax( 'edit' );
-		$discount_tax         = 0;
+		$original                   = OrderItemCostInputs::capture_order( $this );
+		$original['cart_tax']       = (float) $this->get_cart_tax( 'edit' );
+		$original['shipping_lines'] = $this->sum_shipping_lines( wc_get_price_decimals() );
+		$discount_tax               = 0;
 		foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $line ) {
 			if ( ! $line instanceof WC_Order_Item_Product && ! $line instanceof WC_Order_Item_Fee ) {
 				continue;
@@ -3121,6 +3122,19 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Sum the shipping charges at the order's price precision.
+	 *
+	 * @param int $price_decimals Number of decimal places.
+	 */
+	private function sum_shipping_lines( int $price_decimals ): float {
+		$total = 0.0;
+		foreach ( $this->get_shipping_methods() as $shipping ) {
+			$total += NumberUtil::round( $shipping->get_total(), $price_decimals );
+		}
+		return $total;
+	}
+
+	/**
 	 * Calculate totals by looking at the contents of the order. Stores the totals and returns the orders final total.
 	 *
 	 * @since 2.2
@@ -3140,7 +3154,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		do_action( 'woocommerce_order_before_calculate_totals', $and_taxes, $this );
 
 		$fees_total        = 0;
-		$shipping_total    = 0;
 		$cart_subtotal_tax = 0;
 		$cart_total_tax    = 0;
 		$price_decimals    = wc_get_price_decimals();
@@ -3148,17 +3161,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$cart_subtotal = $this->get_cart_subtotal_for_order();
 		$cart_total    = (float) $this->get_cart_total_for_order();
 
-		// Sum shipping costs.
-		$shipping_methods = $this->get_shipping_methods();
-		foreach ( $shipping_methods as $shipping ) {
-			$shipping_total += NumberUtil::round( $shipping->get_total(), $price_decimals );
-		}
-
-		if ( $adding_products && ! $shipping_methods ) {
-			// Imports can store the shipping charge only on the order.
+		$shipping_total = $this->sum_shipping_lines( $price_decimals );
+		if ( $adding_products && ( $this->original_cost_inputs['shipping_lines'] ?? null ) === $shipping_total ) {
+			// A carrier row may only identify the service, with the charge stored on the order.
 			$shipping_total = (float) $this->get_shipping_total( 'edit' );
 		}
-		$this->set_shipping_total( $shipping_total );
+		$this->set_shipping_total( wc_format_decimal( $shipping_total ) );
 
 		// Sum fee costs.
 		$fee_totals = array();

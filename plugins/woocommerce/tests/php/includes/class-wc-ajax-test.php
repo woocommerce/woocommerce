@@ -924,6 +924,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [false]
 	 *           [false, "explicit"]
 	 *           [false, "discount"]
+	 *           [false, "carrier"]
 	 *
 	 * @param bool   $with_rows Whether the importer supplied tax rows.
 	 * @param string $scenario  Additional change to the order.
@@ -947,6 +948,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 		}
 		$order->set_cart_tax( '5' );
+		if ( 'carrier' === $scenario ) {
+			$shipping = new WC_Order_Item_Shipping();
+			$shipping->set_method_title( 'Carrier' );
+			$order->add_item( $shipping );
+		}
 		$order->set_shipping_total( '15' );
 		$discount = 'discount' === $scenario ? 10 : 0;
 		$order->set_discount_total( (string) $discount );
@@ -1138,6 +1144,50 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				$this->assertEquals( $shipping_tax, reset( $rows )->get_shipping_tax_total() );
 			}
 		}
+		if ( 'external' === $history ) {
+			$_POST['rate_id'] = reset( $rows )->get_id();
+			$this->do_ajax( 'woocommerce_remove_order_tax' );
+			$this->add_items_to_order( $order->get_id(), $additions );
+			$updated = new WC_Order( $order->get_id() );
+			$rows    = $updated->get_taxes();
+			$this->assertEquals( 1, $updated->get_cart_tax() );
+			$this->assertEquals( 1, reset( $rows )->get_tax_total() );
+		}
+	}
+
+	/**
+	 * @testdox A deleted column removes the full unrounded tax from the order.
+	 */
+	public function test_completed_order_remove_fractional_tax(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		add_filter( 'wc_order_is_editable', '__return_true' );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'yes' );
+		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id    = $order->add_product( WC_Helper_Product::create_simple_product(), 5 );
+		$item  = new WC_Order_Item_Product( $id );
+		$taxes = array( 1 => '1.236' );
+		$item->set_taxes(
+			array(
+				'total'    => $taxes,
+				'subtotal' => $taxes,
+			)
+		);
+		$item->save();
+		$order    = new WC_Order( $order->get_id() );
+		$shipping = new WC_Order_Item_Shipping();
+		$shipping->set_taxes( array( 'total' => $taxes ) );
+		$order->add_item( $shipping );
+		$order->update_taxes();
+		$rows = $order->get_taxes();
+		$this->assertEquals( 1.236, $order->get_cart_tax() );
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		$_POST['rate_id']  = reset( $rows )->get_id();
+		$this->do_ajax( 'woocommerce_remove_order_tax' );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertEquals( 0, $updated->get_cart_tax() );
+		$this->assertEquals( 0, $updated->get_shipping_tax() );
 	}
 
 	/**
