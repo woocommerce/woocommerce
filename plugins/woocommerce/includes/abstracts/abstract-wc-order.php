@@ -2824,18 +2824,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return void
 	 */
 	public function update_taxes() {
-		$this->update_tax_lines();
-		$this->save();
-	}
-
-	/**
-	 * Sum the tax amounts entered on the order's lines by rate.
-	 *
-	 * @return array{array<int, float>, array<int, float>} Cart and shipping taxes.
-	 */
-	private function get_line_tax_totals(): array {
 		$cart_taxes     = array();
 		$shipping_taxes = array();
+		$existing_taxes = $this->get_taxes();
+		$saved_rate_ids = array();
 
 		foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $item_id => $item ) {
 			$taxes = $item->get_taxes();
@@ -2859,77 +2851,23 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 
-		return array( $cart_taxes, $shipping_taxes );
-	}
-
-	/**
-	 * Imported orders can include tax that was never assigned to individual lines.
-	 * Keep that difference when the editor adds products to the order.
-	 *
-	 * @internal
-	 * @since 11.5.0
-	 */
-	public function get_unallocated_taxes_for_editor(): array {
-		$taxes = $this->get_taxes();
-		if ( ! $taxes ) {
-			return array();
-		}
-
-		list( $cart, $shipping ) = $this->get_line_tax_totals();
-		$unallocated             = array();
-		foreach ( $taxes as $tax ) {
-			$id = $tax->get_rate_id();
-			if ( ! isset( $unallocated[ $id ] ) ) {
-				$unallocated[ $id ] = array(
-					'cart'     => -( $cart[ $id ] ?? 0 ),
-					'shipping' => -( $shipping[ $id ] ?? 0 ),
-				);
-			}
-			$unallocated[ $id ]['cart']     += (float) $tax->get_tax_total();
-			$unallocated[ $id ]['shipping'] += (float) $tax->get_shipping_tax_total();
-		}
-		return $unallocated;
-	}
-
-	/**
-	 * Synchronize entered line taxes with the order's tax rows and totals.
-	 *
-	 * @param array<int, array{cart: float, shipping: float}>|null $unallocated Original unallocated amounts when adding products in the editor.
-	 */
-	private function update_tax_lines( ?array $unallocated = null ): void {
-		$existing_taxes                      = $this->get_taxes();
-		$saved_rate_ids                      = array();
-		$preserve_rates                      = null !== $unallocated;
-		list( $cart_taxes, $shipping_taxes ) = $this->get_line_tax_totals();
-		foreach ( $unallocated ?? array() as $id => $amounts ) {
-			if ( $amounts['cart'] || $amounts['shipping'] ) {
-				$cart_taxes[ $id ]     = ( $cart_taxes[ $id ] ?? 0 ) + $amounts['cart'];
-				$shipping_taxes[ $id ] = ( $shipping_taxes[ $id ] ?? 0 ) + $amounts['shipping'];
-			}
-		}
-
 		$tax_rate_objects = wc_get_container()->get( TaxRateDataStore::class )->get_rate_objects_for_ids( array_keys( $cart_taxes + $shipping_taxes ) );
 
 		foreach ( $existing_taxes as $tax ) {
 			$tax_rate_id = $tax->get_rate_id();
-			$unused      = ! array_key_exists( $tax_rate_id, $cart_taxes ) && ! array_key_exists( $tax_rate_id, $shipping_taxes );
-			if ( $preserve_rates && $unused && ! (float) $tax->get_tax_total() && ! (float) $tax->get_shipping_tax_total() ) {
-				continue;
-			}
-			if ( $unused || in_array( $tax_rate_id, $saved_rate_ids, true ) ) {
+			// Remove taxes which no longer exist for cart/shipping.
+			if ( ( ! array_key_exists( $tax_rate_id, $cart_taxes ) && ! array_key_exists( $tax_rate_id, $shipping_taxes ) ) || in_array( $tax_rate_id, $saved_rate_ids, true ) ) {
 				$this->remove_item( $this->get_stored_item_key( $tax ) );
 				continue;
 			}
 
-			if ( ! $preserve_rates ) {
-				$tax_rate_object_or_id = $tax_rate_objects[ $tax_rate_id ] ?? $tax_rate_id;
+			$tax_rate_object_or_id = $tax_rate_objects[ $tax_rate_id ] ?? $tax_rate_id;
 
-				$tax->set_rate_id( $tax_rate_id );
-				$tax->set_rate_code( WC_Tax::get_rate_code( $tax_rate_object_or_id ) );
-				$tax->set_label( WC_Tax::get_rate_label( $tax_rate_object_or_id ) );
-				$tax->set_compound( WC_Tax::is_compound( $tax_rate_object_or_id ) );
-				$tax->set_rate_percent( WC_Tax::get_rate_percent_value( $tax_rate_object_or_id ) );
-			}
+			$tax->set_rate_id( $tax_rate_id );
+			$tax->set_rate_code( WC_Tax::get_rate_code( $tax_rate_object_or_id ) );
+			$tax->set_label( WC_Tax::get_rate_label( $tax_rate_object_or_id ) );
+			$tax->set_compound( WC_Tax::is_compound( $tax_rate_object_or_id ) );
+			$tax->set_rate_percent( WC_Tax::get_rate_percent_value( $tax_rate_object_or_id ) );
 			$tax->set_tax_total( $cart_taxes[ $tax_rate_id ] ?? 0 );
 			$tax->set_shipping_tax_total( ! empty( $shipping_taxes[ $tax_rate_id ] ) ? $shipping_taxes[ $tax_rate_id ] : 0 );
 
@@ -2957,6 +2895,50 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		$this->set_shipping_tax( array_sum( $shipping_taxes ) );
 		$this->set_cart_tax( array_sum( $cart_taxes ) );
+		$this->save();
+	}
+
+	/**
+	 * Add only taxes entered on new products. Existing tax rows and order totals
+	 * may include imported amounts that cannot be reconstructed from the lines.
+	 *
+	 * @param array $original Item costs and cart tax before adding products.
+	 */
+	private function add_product_taxes_for_editor( array $original ): void {
+		// Coupons and extensions can already have calculated and saved tax.
+		if ( ! isset( $original['cart_tax'] ) || $original['cart_tax'] !== (float) $this->get_cart_tax( 'edit' ) ) {
+			return;
+		}
+
+		$added = array();
+		foreach ( $this->get_items() as $item ) {
+			if ( ! $item instanceof WC_Order_Item_Product || isset( $original['items'][ $item->get_id() ] ) ) {
+				continue;
+			}
+			foreach ( $item->get_taxes()['total'] as $id => $tax ) {
+				$added[ $id ] = ( $added[ $id ] ?? 0 ) + (float) $this->round_line_tax( $tax, false );
+			}
+		}
+		$added = array_filter( $added );
+		if ( ! $added ) {
+			return;
+		}
+
+		$this->set_cart_tax( wc_format_decimal( $original['cart_tax'] + array_sum( $added ) ) );
+		foreach ( $this->get_taxes() as $tax ) {
+			$id = $tax->get_rate_id();
+			if ( isset( $added[ $id ] ) ) {
+				$tax->set_tax_total( wc_format_decimal( (float) $tax->get_tax_total( 'edit' ) + $added[ $id ] ) );
+				unset( $added[ $id ] );
+			}
+		}
+
+		foreach ( $added as $id => $amount ) {
+			$tax = new WC_Order_Item_Tax();
+			$tax->set_rate( $id );
+			$tax->set_tax_total( wc_format_decimal( $amount ) );
+			$this->add_item( $tax );
+		}
 	}
 
 	/**
@@ -3028,7 +3010,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$this->recalculate_coupons();
 			} elseif ( $products_added ) {
 				// Order cost filters can depend on the new total, including taxes entered on the lines.
-				$this->update_tax_lines( $original_cost_inputs['unallocated_taxes'] ?? array() );
+				$this->add_product_taxes_for_editor( $original_cost_inputs );
 				$this->calculate_totals( false );
 			} else {
 				$this->rebuild_costs_from_items();

@@ -1321,8 +1321,8 @@ class WC_AJAX {
 			$added_items    = array();
 			$original_costs = null;
 			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
-				$original_costs                      = OrderItemCostInputs::capture_order( $order );
-				$original_costs['unallocated_taxes'] = $order->get_unallocated_taxes_for_editor();
+				$original_costs             = OrderItemCostInputs::capture_order( $order );
+				$original_costs['cart_tax'] = (float) $order->get_cart_tax( 'edit' );
 			}
 
 			foreach ( $items_to_add as $item ) {
@@ -1478,6 +1478,7 @@ class WC_AJAX {
 		if ( $has_coupons ) {
 			$saved = wc_get_order( $order->get_id() );
 			if ( $saved instanceof WC_Order && $saved->has_status( OrderStatus::COMPLETED ) ) {
+				unset( $original_costs['cart_tax'] );
 				$saved->recalculate_costs_after_item_edit( $original_costs, true );
 			}
 		}

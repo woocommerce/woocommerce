@@ -663,17 +663,64 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Adding an untaxed product leaves imported tax totals and tax row details intact.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $with_rows Whether the importer supplied tax rows.
+	 */
+	public function test_completed_order_imported_tax_totals( bool $with_rows ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( $product, 5 );
+		if ( $with_rows ) {
+			$amounts = array(
+				'State' => '3',
+				'Local' => '2',
+			);
+			foreach ( $amounts as $label => $amount ) {
+				$tax = new WC_Order_Item_Tax();
+				$tax->set_label( $label );
+				$tax->set_tax_total( $amount );
+				$order->add_item( $tax );
+			}
+		}
+		$order->set_cart_tax( '5' );
+		$order->calculate_totals( false );
+		$before = new WC_Order( $order->get_id() );
+		$this->assertEquals( 55, $before->get_total() );
+		$this->assertCount( $with_rows ? 2 : 0, $before->get_taxes() );
+		$this->add_items_to_order(
+			$order->get_id(),
+			array(
+				array(
+					'id'  => $product->get_id(),
+					'qty' => 1,
+				),
+			)
+		);
+		$after = new WC_Order( $order->get_id() );
+		$this->assertEquals( 65, $after->get_total() );
+		$this->assertSame( array_keys( $before->get_taxes() ), array_keys( $after->get_taxes() ) );
+	}
+
+	/**
 	 * @testdox Adding products preserves imported tax amounts and respects removed tax columns.
 	 *
 	 * @testWith [false]
 	 *           [true]
 	 *           [false, true]
 	 *           [true, true]
+	 *           [false, false, true]
 	 *
 	 * @param bool $reuse_rate Whether the new product uses the removed rate.
 	 * @param bool $imported   Whether tax exists only at order level.
+	 * @param bool $pending    Whether the column was removed before completion.
 	 */
-	public function test_completed_order_add_after_removing_tax( bool $reuse_rate, bool $imported = false ): void {
+	public function test_completed_order_add_after_removing_tax( bool $reuse_rate, bool $imported = false, bool $pending = false ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		add_filter( 'wc_order_is_editable', '__return_true' );
@@ -700,7 +747,14 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$item->set_taxes( array() );
 			$item->save();
 		} else {
+			if ( $pending ) {
+				$order->update_status( OrderStatus::PENDING );
+			}
 			$this->do_ajax( 'woocommerce_remove_order_tax' );
+			if ( $pending ) {
+				$order = new WC_Order( $order->get_id() );
+				$order->update_status( OrderStatus::COMPLETED );
+			}
 			$this->assertEmpty( ( new WC_Order( $order->get_id() ) )->get_taxes() );
 		}
 		if ( $reuse_rate ) {
@@ -719,6 +773,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				2
 			);
 		}
+		$initial   = (float) ( new WC_Order( $order->get_id() ) )->get_total();
 		$additions = array(
 			array(
 				'id'  => $product->get_id(),
@@ -730,15 +785,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$updated = new WC_Order( $order->get_id() );
 			$this->assertCount( 1 + $count, $updated->get_items() );
 			$this->assertCount( $reuse_rate || $imported ? 1 : 0, $updated->get_taxes() );
-			$this->assertEquals( 50 + ( $imported ? 5 : 0 ) + $count * ( $reuse_rate ? 11 : 10 ), $updated->get_total() );
-			$this->assertEquals( 0, $updated->get_item( $item_id )->get_total_tax() );
+			$this->assertEquals( $initial + $count * ( $reuse_rate ? 11 : 10 ), $updated->get_total() );
+			$this->assertEquals( $pending ? 5 : 0, $updated->get_item( $item_id )->get_total_tax() );
 		}
 	}
 
 	/**
 	 * @testdox The editor reports a failed cost save after the underlying item change has persisted.
 	 *
-	 * @testWith ["add_order_item", "save"]
+	 * @testWith ["add_order_item", "coupon_import"]
+	 *           ["add_order_item", "save"]
 	 *           ["delete_refund", "save"]
 	 *           ["add_order_item", "throw"]
 	 *           ["add_order_item", "explicit"]
@@ -794,8 +850,19 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		}
 		$with_coupon = 0 === strpos( $error, 'coupon' );
 		if ( $with_coupon ) {
+			if ( 'coupon_import' === $error ) {
+				update_option( 'woocommerce_calc_taxes', 'yes' );
+				update_option( 'woocommerce_prices_include_tax', 'no' );
+				WC_Tax::_insert_tax_rate( array( 'tax_rate' => '10.0000' ) );
+			}
 			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
 			$order->apply_coupon( 'discount' );
+			if ( 'coupon_import' === $error ) {
+				$this->assertEquals( 4, $order->get_cart_tax() );
+				$line = $order->get_item( $item_id );
+				$line->set_taxes( array() );
+				$line->save();
+			}
 		}
 		if ( 'null' === $error || 'item_save' === $error ) {
 			$_POST['data'][] = array(
@@ -819,7 +886,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			if ( 'null' === $error && 2 === $item->get_quantity() ) {
 				return $value;
 			}
-			if ( 'null' === $error || 'coupon' === $error ) {
+			if ( 'null' === $error || 'coupon' === $error || 'coupon_import' === $error ) {
 				return null;
 			}
 			if ( 'type_error' === $error ) {
@@ -835,7 +902,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		}
 		$this->assertFalse( $response['success'] ?? null );
 		if ( $with_coupon ) {
-			$this->assertEquals( 50, ( new WC_Order( $order->get_id() ) )->get_total() );
+			$this->assertEquals( 'coupon_import' === $error ? 55 : 50, ( new WC_Order( $order->get_id() ) )->get_total() );
 		}
 		if ( 'null' === $error || 'item_save' === $error ) {
 			$lines = ( new WC_Order( $order->get_id() ) )->get_items();
