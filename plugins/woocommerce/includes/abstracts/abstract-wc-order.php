@@ -3958,7 +3958,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$cost   = isset( $item->get_changes()['cogs_value'] ) ? $item->get_cogs_value() : OrderItemCostInputs::recorded_item_cost( $item );
 			$value += $cost;
 			if ( isset( $this->preserved_cost_inputs['cost_total'] ) && $item instanceof WC_Order_Item_Product && ! isset( $this->preserved_cost_inputs['items'][ $item->get_id() ] ) ) {
-				$this->preserved_cost_inputs['added_costs'][ $item->get_id() ] = $cost;
+				// Products added by an extension can share ID zero until the order is saved.
+				$id = $item->get_id();
+				$this->preserved_cost_inputs['added_costs'][ $id ] = ( $this->preserved_cost_inputs['added_costs'][ $id ] ?? 0 ) + $cost;
 			}
 		}
 		return $value;

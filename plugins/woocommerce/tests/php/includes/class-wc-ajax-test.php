@@ -825,6 +825,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testWith ["line", 28]
 	 *           ["adjustment", 27]
 	 *           ["unchanged_storage", 16]
+	 *           ["unsaved", 32]
+	 *           ["refund", 16]
 	 *
 	 * @param string $scenario Change made by the extension.
 	 * @param float  $expected Final order cost.
@@ -834,8 +836,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$item_id = $order->add_product( $product, 1 );
+		$item_id = $order->add_product( $product, 'refund' === $scenario ? 2 : 1 );
 		$order->calculate_totals();
+		if ( 'refund' === $scenario ) {
+			$this->refund_units( $order, $item_id );
+			$this->assertSame( 8.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
 		add_filter( 'woocommerce_save_order_item_cogs_value', 'floatval' );
 		add_filter(
 			'woocommerce_load_order_item_cogs_value',
@@ -852,6 +858,19 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				10,
 				2
 			);
+		} elseif ( 'unsaved' === $scenario ) {
+			add_action(
+				'woocommerce_order_before_calculate_totals',
+				static function ( $taxes, $current ) use ( $product ) {
+					for ( $i = 0; $i < 2; ++$i ) {
+						$line = new WC_Order_Item_Product();
+						$line->set_product( $product );
+						$current->add_item( $line );
+					}
+				},
+				10,
+				2
+			);
 		} elseif ( 'adjustment' === $scenario ) {
 			add_filter(
 				'woocommerce_calculated_order_cogs_value',
@@ -859,7 +878,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					return $cost + 3;
 				}
 			);
-		} else {
+		} elseif ( 'unchanged_storage' === $scenario ) {
 			$order->set_cogs_total_value( 5 );
 			$order->save();
 		}
