@@ -534,6 +534,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["legacy", 50]
 	 *           ["failed_refund", 55]
 	 *           ["failed_standard", 50]
+	 *           ["failed_filtered", 50]
+	 *           ["failed_legacy", 56]
 	 *           ["offset", 36]
 	 *
 	 * @param string $scenario Change before the editor finishes adding a product.
@@ -550,7 +552,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$half_cost = static function ( $cost, $item ) {
 			return $item->get_quantity() < 0 ? $cost / 2 : $cost;
 		};
-		if ( 'failed_standard' !== $scenario ) {
+		if ( ! in_array( $scenario, array( 'failed_standard', 'failed_filtered' ), true ) ) {
 			add_filter( 'woocommerce_calculated_order_item_cogs_value', $half_cost, 10, 2 );
 		}
 		$this->refund_units( $order, $item_id );
@@ -563,9 +565,17 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$key = OrderItemCostInputs::REFUND_COSTS_META_KEY;
 			$order->update_meta_data( $key, json_decode( wp_json_encode( $order->get_meta( $key ) ), true ) );
 			$order->save();
-		} elseif ( 'failed_refund' === $scenario || 'failed_standard' === $scenario ) {
-			$order->calculate_totals( false );
-			$this->assertSame( $expected - 10, $order->get_cogs_total_value() );
+		} elseif ( 0 === strpos( $scenario, 'failed_' ) ) {
+			if ( 'failed_legacy' === $scenario ) {
+				$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+				$order->save();
+			} else {
+				$order->calculate_totals( false );
+				$this->assertSame( $expected - 10, $order->get_cogs_total_value() );
+			}
+			if ( 'failed_filtered' === $scenario ) {
+				add_filter( 'woocommerce_calculated_order_cogs_value', 'floatval' );
+			}
 			add_filter(
 				'woocommerce_calculated_order_item_cogs_value',
 				static function ( $cost, $item ) {
@@ -579,7 +589,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			);
 			$order = new WC_Order( $order->get_id() );
 			$this->assertFalse( $order->calculate_totals_for_editor( null, false ) );
-			$this->assertSame( $expected - 10, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			$updated = new WC_Order( $order->get_id() );
+			$this->assertSame( $expected - 10, $updated->get_cogs_total_value() );
+			if ( 'failed_legacy' === $scenario ) {
+				$this->assertFalse( $updated->meta_exists( OrderItemCostInputs::REFUND_COSTS_META_KEY ) );
+			}
 		} elseif ( in_array( $scenario, array( 'hook', 'legacy', 'offset' ), true ) ) {
 			if ( 'hook' !== $scenario ) {
 				$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );

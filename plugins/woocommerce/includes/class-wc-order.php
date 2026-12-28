@@ -2755,19 +2755,21 @@ class WC_Order extends WC_Abstract_Order {
 				if ( ! $refund_item->has_cogs() ) {
 					continue;
 				}
-				$id       = $refund_item->get_id();
-				$standard = OrderItemCostInputs::refund_cost( $refund_item, $items );
-				if ( null === $this->preserved_cost_inputs ) {
-					$calculated = $this->calculate_order_item_cost( $refund_item );
-					$previous   = $calculated ? null : ( OrderItemCostInputs::recorded_refund_cost( $refund_item, $recorded ) ?? $this->get_previous_refund_cost( $id ) );
-					$cost       = $previous ?? abs( $refund_item->get_cogs_value() );
+				$id         = $refund_item->get_id();
+				$standard   = OrderItemCostInputs::refund_cost( $refund_item, $items );
+				$calculated = null === $this->preserved_cost_inputs && $this->calculate_order_item_cost( $refund_item );
+				$previous   = OrderItemCostInputs::recorded_refund_cost( $refund_item, $recorded );
+				if ( $calculated ) {
+					$cost = abs( $refund_item->get_cogs_value() );
+				} elseif ( null === $this->preserved_cost_inputs ) {
+					$cost = $previous ?? $this->get_previous_refund_cost( $id ) ?? abs( $refund_item->get_cogs_value() );
 				} else {
-					$cost = OrderItemCostInputs::recorded_refund_cost( $refund_item, $recorded ) ?? $inferred[ $id ] ?? $standard;
+					$cost = $previous ?? $inferred[ $id ] ?? $standard;
 				}
 				$value -= $cost;
 
-				// A full calculation can change the deduction without changing the historical refund.
-				if ( $id && abs( $cost - $standard ) > 0.000001 ) {
+				// Only a successful calculation or an existing record establishes a custom deduction.
+				if ( $id && ( $calculated || null !== $previous ) && abs( $cost - $standard ) > 0.000001 ) {
 					$custom[ $id ] = array(
 						'cost'   => $cost,
 						'inputs' => OrderItemCostInputs::refund_inputs( $refund_item ),
@@ -2775,7 +2777,6 @@ class WC_Order extends WC_Abstract_Order {
 				}
 			}
 		}
-		// Never turn an inferred deduction on an older order into a permanent record.
 		if ( null === $this->preserved_cost_inputs || $recorded ) {
 			$this->calculated_refund_costs = $custom;
 		}

@@ -82,29 +82,12 @@ final class OrderItemCostInputs {
 	 * @param array             $refunds Original refunds.
 	 */
 	private static function capture_refunds( WC_Abstract_Order $order, array $refunds ): array {
-		$recorded = $order->get_meta( self::REFUND_COSTS_META_KEY, true, 'edit' );
-		if ( is_array( $recorded ) && $recorded ) {
-			// Read the actual deductions after item hooks have had a chance to recalculate them.
-			return array( 'recorded' => true );
-		}
-
-		// An order adjustment can mimic a custom refund. Without reliable evidence use the sale's unit cost.
-		if ( has_filter( 'woocommerce_calculated_order_cogs_value' ) ) {
-			return array();
-		}
-
 		$total     = $order->get_cogs_total_value();
 		$deduction = -$total;
 		$lines     = array();
 		foreach ( $order->get_items() as $line ) {
 			$lines[ $line->get_id() ] = $line;
 			$deduction               += $line->get_cogs_value( 'edit' );
-		}
-
-		foreach ( $order->get_items( array( OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) ) as $item ) {
-			if ( $item->has_cogs() ) {
-				$deduction += $item->get_cogs_value( 'edit' );
-			}
 		}
 
 		$saved    = array();
@@ -116,6 +99,18 @@ final class OrderItemCostInputs {
 					$saved[ $id ]    = abs( $item->get_cogs_value( 'edit' ) );
 					$standard[ $id ] = self::refund_cost( $item, $lines );
 				}
+			}
+		}
+
+		// Keep standard deductions for recovery even when an order adjustment makes inference unsafe.
+		$recorded = $order->get_meta( self::REFUND_COSTS_META_KEY, true, 'edit' );
+		if ( ( is_array( $recorded ) && $recorded ) || has_filter( 'woocommerce_calculated_order_cogs_value' ) ) {
+			return array( 'standard' => $standard );
+		}
+
+		foreach ( $order->get_items( array( OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) ) as $item ) {
+			if ( $item->has_cogs() ) {
+				$deduction += $item->get_cogs_value( 'edit' );
 			}
 		}
 
