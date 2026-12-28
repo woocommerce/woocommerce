@@ -1521,6 +1521,41 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Three rounded shares of an imported discount leave only one cent unallocated.
+	 */
+	public function test_imported_discount_split_into_thirds(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( $product, 2 );
+		$order->add_product( $product, 2 );
+		$order->set_discount_total( '10' );
+		$order->set_total( '30' );
+		$order->save();
+		add_action(
+			'woocommerce_ajax_order_items_added',
+			static function ( $added, $current ) {
+				foreach ( $current->get_items() as $line ) {
+					$line->set_total( '16.666667' );
+					$line->save();
+				}
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 2,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$after = new WC_Order( $order->get_id() );
+		$this->assertEquals( 10, $after->get_discount_total() );
+		$this->assertEquals( 50, $after->get_total() );
+	}
+
+	/**
 	 * @testdox Fractional line prices do not create an extra discount on subsequent additions.
 	 *
 	 * @testWith [false]

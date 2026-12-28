@@ -3158,10 +3158,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	private static function remaining_imported_discount( float $extra, float $before, float $recorded, float $existing, float $all ): float {
 		// When old lines absorb part of the discount, the new lines can carry the rest.
-		if ( $existing > $before && $all >= $recorded ) {
-			return 0;
-		}
-		return min( $extra, max( 0, min( $before + $extra, $recorded ) - $existing ) );
+		$allocated = $existing > $before ? $all : $existing;
+		return min( $extra, max( 0, min( $before + $extra, $recorded ) - $allocated ) );
 	}
 
 	/**
