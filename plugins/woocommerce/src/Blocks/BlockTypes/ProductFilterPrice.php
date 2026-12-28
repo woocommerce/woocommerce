@@ -153,8 +153,8 @@ final class ProductFilterPrice extends AbstractBlock {
 			)
 		);
 
-		$display_style  = $attributes['displayStyle'] ?? '';
-		$is_range_style = is_string( $display_style ) && '' !== $display_style && 'woocommerce/product-filter-price-slider' !== $display_style;
+		// Build ranges only when a block inside reads them, such as a List or Dropdown. The Slider doesn't.
+		$is_range_style = $this->has_items_block( $block->inner_blocks );
 		$range_items    = $is_range_style ? $this->get_price_range_items( $attributes, $block, $filter_params ) : array();
 		$items_context  = array(
 			'items'          => $range_items,
@@ -219,6 +219,27 @@ final class ProductFilterPrice extends AbstractBlock {
 				''
 			)
 		);
+	}
+
+	/**
+	 * Check whether any of the blocks, or the blocks inside them, reads the selectable items.
+	 * It skips other filters, found by the filterParams context they read, because their blocks belong to them.
+	 *
+	 * @param iterable $blocks Blocks to check.
+	 * @return bool
+	 */
+	private function has_items_block( iterable $blocks ): bool {
+		foreach ( $blocks as $inner_block ) {
+			$uses_context = $inner_block->block_type ? $inner_block->block_type->uses_context : array();
+			if ( in_array( 'woocommerce/selectableItems', $uses_context, true ) ) {
+				return true;
+			}
+			if ( ! in_array( 'filterParams', $uses_context, true ) && $this->has_items_block( $inner_block->inner_blocks ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
