@@ -1323,10 +1323,17 @@ class WC_AJAX {
 			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
 				$original_costs             = OrderItemCostInputs::capture_order( $order );
 				$original_costs['cart_tax'] = (float) $order->get_cart_tax( 'edit' );
-				foreach ( $order->get_items() as $line ) {
-					if ( $line instanceof WC_Order_Item_Product ) {
+				$discount                   = (float) $order->get_discount_total( 'edit' );
+				foreach ( $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $line ) {
+					if ( $line instanceof WC_Order_Item_Product || $line instanceof WC_Order_Item_Fee ) {
 						$original_costs['line_taxes'][ $line->get_id() ] = $line->get_taxes( 'edit' )['total'];
 					}
+					if ( $line instanceof WC_Order_Item_Product ) {
+						$discount -= (float) $line->get_subtotal( 'edit' ) - (float) $line->get_total( 'edit' );
+					}
+				}
+				if ( ! $order->get_items( OrderItemType::COUPON ) ) {
+					$original_costs['extra_discount'] = max( 0, round( $discount, wc_get_price_decimals() ) );
 				}
 			}
 

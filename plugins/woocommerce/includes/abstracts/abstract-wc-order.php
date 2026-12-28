@@ -2911,13 +2911,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		$added = array();
-		foreach ( $this->get_items() as $item ) {
-			if ( ! $item instanceof WC_Order_Item_Product ) {
+		foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $item ) {
+			if ( ! $item instanceof WC_Order_Item_Product && ! $item instanceof WC_Order_Item_Fee ) {
 				continue;
 			}
-			if ( isset( $original['items'][ $item->get_id() ] ) ) {
+			if ( isset( $original['line_taxes'][ $item->get_id() ] ) ) {
 				// An extension may have redistributed the original tax across the new lines.
-				if ( ( $original['line_taxes'][ $item->get_id() ] ?? array() ) !== $item->get_taxes( 'edit' )['total'] ) {
+				if ( $original['line_taxes'][ $item->get_id() ] !== $item->get_taxes( 'edit' )['total'] ) {
 					return;
 				}
 				continue;
@@ -2940,16 +2940,28 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 
+		if ( ! $added ) {
+			return;
+		}
+
 		// A missing row can still have historical line tax already included in the order total.
 		foreach ( $original['line_taxes'] ?? array() as $taxes ) {
 			foreach ( array_intersect_key( $taxes, $added ) as $id => $amount ) {
 				$added[ $id ] += (float) $this->round_line_tax( $amount, false );
 			}
 		}
+		$shipping_taxes = array();
+		foreach ( $this->get_shipping_methods() as $shipping ) {
+			foreach ( array_intersect_key( $shipping->get_taxes( 'edit' )['total'], $added ) as $id => $amount ) {
+				$amount                = 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ? (float) $amount : wc_round_tax_total( (float) $amount );
+				$shipping_taxes[ $id ] = ( $shipping_taxes[ $id ] ?? 0 ) + $amount;
+			}
+		}
 		foreach ( $added as $id => $amount ) {
 			$tax = new WC_Order_Item_Tax();
 			$tax->set_rate( $id );
 			$tax->set_tax_total( wc_format_decimal( $amount ) );
+			$tax->set_shipping_tax_total( wc_format_decimal( $shipping_taxes[ $id ] ?? 0 ) );
 			$this->add_item( $tax );
 		}
 	}
@@ -3016,7 +3028,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function recalculate_costs_after_item_edit( array $original_cost_inputs, bool $products_added = false, bool $reapply_coupons = false ): bool {
 		$previous                   = $this->original_cost_inputs;
-		$this->original_cost_inputs = $original_cost_inputs;
+		$this->original_cost_inputs = $original_cost_inputs + array( 'products_added' => $products_added );
 		try {
 			if ( $reapply_coupons ) {
 				// Reapplying coupons already calculates and saves totals.
@@ -3067,7 +3079,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function calculate_totals( $and_taxes = true ) {
 		// Only the editor's own call preserves costs. Hooks may explicitly recalculate this same order.
-		$editor = null !== $this->original_cost_inputs && empty( $this->original_cost_inputs['totals_started'] );
+		$editor          = null !== $this->original_cost_inputs && empty( $this->original_cost_inputs['totals_started'] );
+		$adding_products = $editor && ! empty( $this->original_cost_inputs['products_added'] );
+		$completed       = $editor && $this->has_status( OrderStatus::COMPLETED );
+		$extra_discount  = $adding_products ? ( $this->original_cost_inputs['extra_discount'] ?? 0 ) : 0;
 		if ( $editor ) {
 			$this->original_cost_inputs['totals_started'] = true;
 		}
@@ -3088,7 +3103,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$shipping_total += NumberUtil::round( $shipping->get_total(), $price_decimals );
 		}
 
-		if ( $editor && isset( $this->original_cost_inputs['cart_tax'] ) && ! $shipping_methods ) {
+		if ( $adding_products && ! $shipping_methods ) {
 			// Imports can store the shipping charge only on the order.
 			$shipping_total = (float) $this->get_shipping_total( 'edit' );
 		}
@@ -3133,12 +3148,14 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 
+		// An imported discount may not be allocated to individual lines.
+		$cart_total -= $extra_discount;
 		$this->set_discount_total( NumberUtil::round( $cart_subtotal - $cart_total, $price_decimals ) );
 		$this->set_discount_tax( wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax ) );
 		$this->set_total( NumberUtil::round( $cart_total + $fees_total + (float) $this->get_shipping_total() + (float) $this->get_cart_tax() + (float) $this->get_shipping_tax(), $price_decimals ) );
 
 		if ( $this->has_cogs() && $this->cogs_is_enabled() ) {
-			if ( ! $editor || null === $this->original_cost_inputs ) {
+			if ( ! $editor || null === $this->original_cost_inputs || ( $completed && ! $this->has_status( OrderStatus::COMPLETED ) ) ) {
 				$this->calculate_cogs_total_value();
 			} elseif ( ! empty( $this->original_cost_inputs['reprice'] )
 				|| OrderItemCostInputs::capture_items( $this ) !== $this->original_cost_inputs['items'] ) {

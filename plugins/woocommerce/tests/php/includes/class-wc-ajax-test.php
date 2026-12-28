@@ -56,6 +56,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_serialized", 50]
 	 *           ["add_with_coupon", 50]
 	 *           ["add_changes_status", 60]
+	 *           ["add_totals_status", 60]
 	 *           ["add_with_edits", 50]
 	 *           ["add_bundle", 60]
 	 *           ["add_service", 53]
@@ -91,7 +92,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->calculate_totals();
 
 		if ( 0 === strpos( $action, 'add' ) ) {
-			if ( in_array( $action, array( 'add_with_coupon', 'add_changes_status', 'add_coupon_error' ), true ) ) {
+			if ( in_array( $action, array( 'add_with_coupon', 'add_changes_status', 'add_totals_status', 'add_coupon_error' ), true ) ) {
 				WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
 				$order->apply_coupon( 'discount' );
 			} elseif ( 'add_partial_coupon' === $action ) {
@@ -184,9 +185,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				// phpcs:enable WordPress.DB.SlowDBQuery
 			} elseif ( 'add_with_coupon' === $action ) {
 				add_filter( 'woocommerce_calculated_order_item_cogs_value', 'floatval' );
-			} elseif ( 'add_changes_status' === $action ) {
+			} elseif ( 'add_changes_status' === $action || 'add_totals_status' === $action ) {
 				add_action(
-					'woocommerce_ajax_order_items_added',
+					'add_totals_status' === $action ? 'woocommerce_order_before_calculate_totals' : 'woocommerce_ajax_order_items_added',
 					static function ( $items, $current_order ) {
 						$current_order->update_status( OrderStatus::PROCESSING );
 					},
@@ -359,7 +360,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 		$order = new WC_Order( $order->get_id() );
 		$this->assertSame( $expected, $order->get_cogs_total_value() );
-		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_explicit', 'add_explicit_refund' ), true );
+		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_totals_status', 'add_explicit', 'add_explicit_refund' ), true );
 		$this->assertSame( $repriced ? 50.0 : 40.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
 		if ( 'add' === $action ) {
 			$_POST['items'] = http_build_query( array( 'order_item_id' => array_keys( $order->get_items() ) ) );
@@ -707,8 +708,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 	/**
 	 * @testdox An extension can redistribute tax without changing the total when adding a product.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $fee Whether the existing tax belongs to a fee.
 	 */
-	public function test_completed_order_hook_redistributes_tax(): void {
+	public function test_completed_order_hook_redistributes_tax( bool $fee ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		update_option( 'woocommerce_calc_taxes', 'yes' );
@@ -716,8 +722,15 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$rate    = WC_Tax::_insert_tax_rate( array( 'tax_rate' => '8.0000' ) );
 		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '12.50' ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$item_id = $order->add_product( $product, 4 );
-		$item    = $order->get_item( $item_id );
+		if ( $fee ) {
+			$item = new WC_Order_Item_Fee();
+			$item->set_total( '50' );
+			$item->set_amount( '50' );
+			$order->add_item( $item );
+			$order->save();
+		} else {
+			$item = $order->get_item( $order->add_product( $product, 4 ) );
+		}
 		$item->set_taxes(
 			array(
 				'total'    => array( $rate => '5' ),
@@ -756,10 +769,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith [true]
 	 *           [false]
+	 *           [false, "explicit"]
+	 *           [false, "discount"]
 	 *
-	 * @param bool $with_rows Whether the importer supplied tax rows.
+	 * @param bool   $with_rows Whether the importer supplied tax rows.
+	 * @param string $scenario  Additional change to the order.
 	 */
-	public function test_completed_order_imported_tax_totals( bool $with_rows ): void {
+	public function test_completed_order_imported_tax_totals( bool $with_rows, string $scenario = '' ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -779,10 +795,22 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		}
 		$order->set_cart_tax( '5' );
 		$order->set_shipping_total( '15' );
-		$order->set_total( '70' );
+		$discount = 'discount' === $scenario ? 10 : 0;
+		$order->set_discount_total( (string) $discount );
+		$order->set_total( (string) ( 70 - $discount ) );
+		if ( 'explicit' === $scenario ) {
+			add_action(
+				'woocommerce_order_before_calculate_totals',
+				static function ( $taxes, $current ) {
+					$current->calculate_cogs_total_value();
+				},
+				10,
+				2
+			);
+		}
 		$order->save();
 		$before = new WC_Order( $order->get_id() );
-		$this->assertEquals( 70, $before->get_total() );
+		$this->assertEquals( 70 - $discount, $before->get_total() );
 		$this->assertCount( $with_rows ? 2 : 0, $before->get_taxes() );
 		$this->add_items_to_order(
 			$order->get_id(),
@@ -794,7 +822,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			)
 		);
 		$after = new WC_Order( $order->get_id() );
-		$this->assertEquals( 80, $after->get_total() );
+		$this->assertEquals( 15, $after->get_shipping_total() );
+		$this->assertEquals( $discount, $after->get_discount_total() );
+		$this->assertEquals( 80 - $discount, $after->get_total() );
 		$this->assertSame( array_keys( $before->get_taxes() ), array_keys( $after->get_taxes() ) );
 	}
 
@@ -809,6 +839,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [true, "pending"]
 	 *           [false, "missing_row"]
 	 *           [true, "missing_row"]
+	 *           [true, "shipping"]
 	 *
 	 * @param bool   $reuse_rate Whether the added product uses the original rate.
 	 * @param string $history    How the original tax was recorded or removed.
@@ -829,14 +860,20 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			)
 		);
 		$item->save();
-		$order = new WC_Order( $order->get_id() );
+		$order        = new WC_Order( $order->get_id() );
+		$shipping_tax = 'shipping' === $history ? 2 : 0;
+		if ( $shipping_tax ) {
+			$shipping = new WC_Order_Item_Shipping();
+			$shipping->set_taxes( array( 'total' => array( $rate => '2' ) ) );
+			$order->add_item( $shipping );
+		}
 		$order->update_taxes();
 		$order->calculate_totals( false );
 		$taxes             = $order->get_taxes();
 		$_POST['security'] = wp_create_nonce( 'order-item' );
 		$_POST['order_id'] = $order->get_id();
 		$_POST['rate_id']  = reset( $taxes )->get_id();
-		if ( 'missing_row' === $history ) {
+		if ( 'missing_row' === $history || 'shipping' === $history ) {
 			wc_delete_order_item( reset( $taxes )->get_id() );
 		} elseif ( 'row_only' === $history ) {
 			$item->set_taxes( array() );
@@ -869,7 +906,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			);
 		}
 		// A missing row cannot distinguish an import from a column removed before completion.
-		$line_tax  = in_array( $history, array( 'pending', 'missing_row' ), true ) ? 5 : 0;
+		$line_tax  = in_array( $history, array( 'pending', 'missing_row', 'shipping' ), true ) ? 5 : 0;
 		$initial   = 'removed' === $history ? 50 : 55;
 		$additions = array(
 			array(
@@ -882,11 +919,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$updated = new WC_Order( $order->get_id() );
 			$this->assertCount( 1 + $count, $updated->get_items() );
 			$this->assertCount( $reuse_rate || 'row_only' === $history ? 1 : 0, $updated->get_taxes() );
-			$this->assertEquals( $initial + $count * ( $reuse_rate ? 11 : 10 ), $updated->get_total() );
+			$this->assertEquals( $initial + $shipping_tax + $count * ( $reuse_rate ? 11 : 10 ), $updated->get_total() );
 			$this->assertEquals( $line_tax, $updated->get_item( $item_id )->get_total_tax() );
 			if ( $reuse_rate ) {
 				$rows = $updated->get_taxes();
 				$this->assertEquals( $initial - 50 + $count, reset( $rows )->get_tax_total() );
+				$this->assertEquals( $shipping_tax, reset( $rows )->get_shipping_tax_total() );
 			}
 		}
 	}
