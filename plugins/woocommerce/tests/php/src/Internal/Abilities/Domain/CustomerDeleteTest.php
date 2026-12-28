@@ -176,7 +176,7 @@ class CustomerDeleteTest extends \WC_Unit_Test_Case {
 		}
 
 		$replay = $this->execute( array( 'id' => $id ) );
-		$this->assertSame( 'woocommerce_ability_customer_not_found', $replay->get_error_code(), 'The delete removes the Analytics row, so a repeated call finds nothing.' );
+		$this->assertSame( 'woocommerce_customer_not_found', $replay->get_error_code(), 'The delete removes the Analytics row, so a repeated call finds nothing.' );
 	}
 
 	/**
@@ -202,7 +202,7 @@ class CustomerDeleteTest extends \WC_Unit_Test_Case {
 
 		list( $admin, $admin_user_id ) = $this->registered_customer( 'administrator' );
 		$result                        = $this->execute( array( 'id' => $admin ) );
-		$this->assertSame( 'woocommerce_ability_customer_role_not_allowed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_customer_role_not_allowed', $result->get_error_code() );
 		$this->assertInstanceOf( \WP_User::class, get_userdata( $admin_user_id ) );
 
 		list( $editor ) = $this->registered_customer( 'editor' );
@@ -241,8 +241,8 @@ class CustomerDeleteTest extends \WC_Unit_Test_Case {
 		\WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
 		$guest = (int) CustomersDataStore::get_guest_id_by_email( 'guest@example.test' );
 
-		$this->assertSame( 'woocommerce_ability_customer_guest', $this->execute( array( 'id' => $guest ) )->get_error_code() );
-		$this->assertSame( 'woocommerce_ability_customer_not_found', $this->execute( array( 'id' => $guest + 1000 ) )->get_error_code() );
+		$this->assertSame( 'woocommerce_customer_guest', $this->execute( array( 'id' => $guest ) )->get_error_code() );
+		$this->assertSame( 'woocommerce_customer_not_found', $this->execute( array( 'id' => $guest + 1000 ) )->get_error_code() );
 
 		list( $id ) = $this->registered_customer();
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'customer' ) ) );
@@ -257,7 +257,7 @@ class CustomerDeleteTest extends \WC_Unit_Test_Case {
 		list( $id, $user_id ) = $this->registered_customer();
 		update_option( 'woocommerce_analytics_enabled', 'no' );
 
-		$this->assertSame( 'woocommerce_ability_customer_analytics_disabled', $this->execute( array( 'id' => $id ) )->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_analytics_disabled', $this->execute( array( 'id' => $id ) )->get_error_code() );
 		$this->assertInstanceOf( \WP_User::class, get_userdata( $user_id ) );
 	}
 

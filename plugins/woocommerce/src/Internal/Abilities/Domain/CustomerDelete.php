@@ -165,7 +165,7 @@ class CustomerDelete extends ActionableAbility {
 		$user_id = CustomerLookup::get_user_id( $input['id'] );
 		if ( null === $user_id ) {
 			return new \WP_Error(
-				'woocommerce_ability_customer_guest',
+				'woocommerce_customer_guest',
 				/* translators: %d: customer ID. */
 				sprintf( __( 'Customer %d is a guest, with no account to delete. A guest\'s details are saved only on their orders.', 'woocommerce' ), $input['id'] ),
 				array( 'status' => 409 )
@@ -179,7 +179,7 @@ class CustomerDelete extends ActionableAbility {
 		// The permission check may have passed for a guest whose row has since been linked to an account.
 		if ( ! wc_rest_check_user_permissions( 'delete', $user_id ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_customer_forbidden',
+				'woocommerce_customer_forbidden',
 				__( 'You are not allowed to delete this customer.', 'woocommerce' ),
 				array( 'status' => rest_authorization_required_code() )
 			);
@@ -198,7 +198,7 @@ class CustomerDelete extends ActionableAbility {
 		$allowed_roles = (array) apply_filters( 'woocommerce_rest_customer_allowed_roles', array( 'customer', 'subscriber' ) );
 		if ( ! in_array( $customer->get_role(), $allowed_roles, true ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_customer_role_not_allowed',
+				'woocommerce_customer_role_not_allowed',
 				sprintf(
 					/* translators: 1: customer ID, 2: role of the user, such as administrator, 3: comma-separated list of roles, such as customer, subscriber. */
 					__( 'Customer %1$d has the %2$s role and was not deleted. Only accounts with these roles can be deleted: %3$s.', 'woocommerce' ),
@@ -266,7 +266,7 @@ class CustomerDelete extends ActionableAbility {
 		$user = get_userdata( $this->user_id );
 		if ( $user instanceof \WP_User && ( ! is_multisite() || is_user_member_of_blog( $this->user_id ) ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_customer_delete_failed',
+				'woocommerce_customer_delete_failed',
 				__( 'Failed to delete customer.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);
@@ -310,7 +310,7 @@ class CustomerDelete extends ActionableAbility {
 	 */
 	private static function not_found( int $customer_id ): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_ability_customer_not_found',
+			'woocommerce_customer_not_found',
 			/* translators: %d: customer ID. */
 			sprintf( __( 'Customer %d does not exist.', 'woocommerce' ), $customer_id ),
 			array( 'status' => 404 )
