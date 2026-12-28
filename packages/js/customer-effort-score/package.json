@@ -62,12 +62,6 @@
 		"watch:build:project:bundle": "NODE_ENV=development webpack --watch",
 		"watch:build:project:esm": "node build.mjs --watch"
 	},
-	"lint-staged": {
-		"*.(t|j)s?(x)": [
-			"pnpm lint:fix",
-			"pnpm test-staged"
-		]
-	},
 	"dependencies": {
 		"@woocommerce/experimental": "workspace:*",
 		"@wordpress/components": "catalog:wp-min",
