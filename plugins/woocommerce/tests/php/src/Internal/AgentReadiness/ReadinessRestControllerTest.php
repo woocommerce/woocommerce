@@ -574,18 +574,24 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox When the UCP option can't be saved, POST ucp answers with an error, not with failing checks.
+	 * @testdox When the UCP option can't be saved, POST ucp answers with an error in either direction, not with failing checks.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $enable The state asked for.
 	 */
-	public function test_ucp_switch_reports_a_failed_save(): void {
+	public function test_ucp_switch_reports_a_failed_save( bool $enable ): void {
 		StoreConditionsTest::make_store_ready();
-		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
+		$before = $enable ? 'no' : 'yes';
+		update_option( 'woocommerce_feature_ucp_enabled', $before );
 		add_filter( 'pre_update_option_woocommerce_feature_ucp_enabled', static fn( $value, $old_value ) => $old_value, 10, 2 );
 
-		$response = $this->dispatch_ucp( true );
+		$response = $this->dispatch_ucp( $enable );
 
 		$this->assertSame( 500, $response->get_status() );
 		$this->assertSame( 'woocommerce_ucp_not_changed', $response->get_data()['code'] );
-		$this->assertSame( 'no', get_option( 'woocommerce_feature_ucp_enabled' ) );
+		$this->assertSame( $before, get_option( 'woocommerce_feature_ucp_enabled' ) );
 	}
 
 	/**

@@ -96,8 +96,11 @@ class UcpSwitchAbility implements AbilityDefinition {
 	public static function execute( array $input ) {
 		$enable = $input['enabled'];
 		$result = wc_get_container()->get( UcpSwitch::class )->set_enabled( $enable );
-		if ( $enable && ! $result['enabled'] ) {
-			return new \WP_Error( 'woocommerce_ability_ai_shopping_not_changed', __( 'AI shopping could not be turned on. Try again.', 'woocommerce' ), array( 'status' => 500 ) );
+		if ( $result['enabled'] !== $enable ) {
+			$message = $enable
+				? __( 'AI shopping could not be turned on. Try again.', 'woocommerce' )
+				: __( 'AI shopping could not be turned off. Try again.', 'woocommerce' );
+			return new \WP_Error( 'woocommerce_ability_ai_shopping_not_changed', $message, array( 'status' => 500 ) );
 		}
 		return $result;
 	}

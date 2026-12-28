@@ -147,6 +147,26 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox When the UCP option can't be saved, the AI shopping ability answers with an error in either direction.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $enable The state asked for.
+	 */
+	public function test_set_ai_shopping_reports_a_failed_save( bool $enable ): void {
+		StoreConditionsTest::make_store_ready();
+		update_option( 'woocommerce_feature_ucp_enabled', $enable ? 'no' : 'yes' );
+		add_filter( 'pre_update_option_woocommerce_feature_ucp_enabled', static fn( $value, $old_value ) => $old_value, 10, 2 );
+
+		$result = wp_get_ability( UcpSwitchAbility::NAME )->execute( array( 'enabled' => $enable ) );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'woocommerce_ability_ai_shopping_not_changed', $result->get_error_code() );
+		$this->assertSame( ! $enable, UcpUtils::is_enabled() );
+	}
+
+	/**
 	 * @testdox Before the first scan the report is left out; after one it matches the output schema, with store checks read now and no null field.
 	 */
 	public function test_report_matches_output_schema(): void {
