@@ -544,6 +544,10 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 		}
 
 		$this->set_cogs_value( (float) $value );
+		// A recalculated raw amount can equal the previously stored, filtered amount.
+		if ( $this->get_object_read() && ( has_filter( 'woocommerce_order_item_get_cogs_value' ) || has_filter( 'woocommerce_load_order_item_cogs_value' ) ) ) {
+			$this->changes['cogs_value'] = $this->get_cogs_value( 'edit' );
+		}
 		return true;
 	}
 

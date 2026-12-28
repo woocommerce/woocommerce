@@ -747,8 +747,15 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 	/**
 	 * @testdox Repeated completed order updates do not compound filtered line costs.
+	 *
+	 * @testWith ["unchanged", 16]
+	 *           ["quantity", 32]
+	 *           ["early", 20]
+	 *
+	 * @param string $edit     Change before the second save.
+	 * @param float  $expected Stored cost of the original line.
 	 */
-	public function test_completed_order_filtered_line_cost(): void {
+	public function test_completed_order_filtered_line_cost( string $edit, float $expected ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		add_filter(
@@ -766,18 +773,30 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			'order_status'  => OrderInternalStatus::COMPLETED,
 			'order_item_id' => array( $item_id ),
 		);
+		if ( 'quantity' === $edit ) {
+			$form['order_item_qty'] = array( $item_id => '2' );
+		} elseif ( 'early' === $edit ) {
+			$product->set_cogs_value( 10 );
+			$product->save();
+			add_action(
+				'woocommerce_before_save_order_item',
+				static function ( $line ) {
+					$line->calculate_cogs_value();
+				}
+			);
+		}
 		for ( $i = 0; $i < 2; ++$i ) {
 			wc_save_order_items( $order->get_id(), $form );
-			$this->assertSame( 16.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value( 'edit' ) );
-			$this->assertSame( 16.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			$this->assertSame( $expected, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value( 'edit' ) );
+			$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 		}
 		$addition = array(
 			'id'  => $product->get_id(),
 			'qty' => 1,
 		);
 		$this->add_items_to_order( $order->get_id(), array( $addition ) );
-		$this->assertSame( 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
-		$this->assertSame( 16.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value( 'edit' ) );
+		$this->assertSame( $expected + 2 * $product->get_cogs_value(), ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( $expected, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value( 'edit' ) );
 
 		// An explicit storage adjustment must still run when the line itself is unchanged.
 		add_filter(
