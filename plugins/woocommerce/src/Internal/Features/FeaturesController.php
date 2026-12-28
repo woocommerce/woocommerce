@@ -178,7 +178,8 @@ class FeaturesController {
 	 *                                                 read the feature. Set 'write' to true only when turning the feature on and off
 	 *                                                 changes no stored data, doesn't affect checkout, opens no public endpoint and
 	 *                                                 sends nothing to customers or third parties. If records are lost while the
-	 *                                                 feature is off, say which in 'lost_while_off'.
+	 *                                                 feature is off, say which in 'lost_while_off'. A feature that agents are meant
+	 *                                                 to switch for the merchant, such as 'ucp', is the exception to that rule.
 	 *     @type bool    $compatibility_only           Set to true, not as a callback, if the feature only collects the compatibility
 	 *                                                 of plugins, so it has no state that can be turned on or off. Defaults to false.
 	 *     @type array[] $additional_settings          An array of definitions for additional settings controls related to
@@ -590,7 +591,7 @@ class FeaturesController {
 					'woocommerce'
 				),
 				'enabled_by_default'           => false,
-				// Hidden: the flag is set by the integration that drives UCP, not by merchants.
+				// Hidden from the Features screen: the AI shopping switch and woocommerce/feature-update set the flag.
 				'disable_ui'                   => true,
 				'is_experimental'              => true,
 				'skip_compatibility_checks'    => true,
