@@ -60,7 +60,8 @@ class MarketingChannelsQuery extends AbstractDomainAbility implements AbilityDef
 				'properties'           => array(
 					'include' => array(
 						'type'        => 'array',
-						'description' => __( 'Return only the channels with these slugs, up to 50. Unknown slugs are left out. An empty list applies no filter.', 'woocommerce' ),
+						'description' => __( 'Return only the channels with these slugs, up to 50. Unknown slugs are left out.', 'woocommerce' ),
+						'minItems'    => 1,
 						'maxItems'    => 50,
 						'items'       => array(
 							'type'      => 'string',

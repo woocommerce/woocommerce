@@ -117,11 +117,14 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 		$this->registry->register( $this->create_channel( 'tiktok' ) );
 
 		$included = $this->sut->execute( array( 'include' => array( 'tiktok', 'unknown' ) ) );
-		$all      = $this->sut->execute( array( 'include' => array() ) );
+		$all      = $this->sut->execute();
+		$empty    = $this->sut->execute( array( 'include' => array() ) );
 
 		$this->assertSame( array( 'tiktok' ), array_column( $included['channels'], 'slug' ) );
 		$this->assertSame( 1, $included['total'] );
 		$this->assertSame( array( 'google', 'tiktok' ), array_column( $all['channels'], 'slug' ) );
+		$this->assertWPError( $empty );
+		$this->assertSame( 'ability_invalid_input', $empty->get_error_code() );
 	}
 
 	/**
