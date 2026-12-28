@@ -45,6 +45,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/setup-tasks-query',
 		'woocommerce/setup-task-dismiss',
 		'woocommerce/marketing-channels-query',
+		'woocommerce/extensions-query',
 		'woocommerce/product-terms-query',
 		'woocommerce/product-term-create',
 		'woocommerce/product-term-update',
@@ -486,6 +487,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'destructive' => false,
 			),
 			'woocommerce/marketing-channels-query'    => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/extensions-query'            => array(
 				'readonly'    => true,
 				'idempotent'  => true,
 				'destructive' => false,
@@ -1471,6 +1477,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'marketing-channels-query'    => array(
 				'woocommerce/marketing-channels-query',
+				array(),
+			),
+			'extensions-query'            => array(
+				'woocommerce/extensions-query',
 				array(),
 			),
 			'setup-tasks-query'           => array(
