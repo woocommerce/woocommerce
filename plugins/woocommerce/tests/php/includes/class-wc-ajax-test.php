@@ -505,6 +505,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$response          = $this->do_ajax( 'woocommerce_add_order_item' );
 		$this->assertFalse( $response['success'] );
 		$this->assertCount( 'added' === $failure ? 2 : 1, ( new WC_Order( $order->get_id() ) )->get_items() );
+		if ( 'changed' === $failure ) {
+			$this->assertEquals( 3, ( new WC_Order_Item_Product( $item_id ) )->get_quantity() );
+			$this->assertStringContainsString( 'costs', $response['data']['error'] );
+		}
 	}
 
 	/**

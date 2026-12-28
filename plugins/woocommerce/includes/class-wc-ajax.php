@@ -1308,7 +1308,7 @@ class WC_AJAX {
 				parse_str( $items, $save_items );
 				wc_get_container()->get( ItemQuantityLimits::class )->validate_posted_item_quantities( $order, $save_items );
 				if ( false === wc_save_order_items( $order->get_id(), $save_items, true ) ) {
-					throw new Exception( __( 'Order totals could not be saved. Reload the order before adding products.', 'woocommerce' ) );
+					throw new Exception( __( 'Reload the order and check costs and totals before adding products.', 'woocommerce' ) );
 				}
 				$order = wc_get_order( $order_id );
 				if ( ! $order instanceof WC_Order ) {
@@ -1992,7 +1992,7 @@ class WC_AJAX {
 
 			// Save order items.
 			if ( false === wc_save_order_items( $order_id, $items, true ) ) {
-				wp_send_json_error( array( 'error' => __( 'Order totals could not be saved. Reload the order before making more changes.', 'woocommerce' ) ) );
+				wp_send_json_error( array( 'error' => __( 'Reload the order and check costs and totals before making more changes.', 'woocommerce' ) ) );
 			}
 
 			// Return HTML items.
