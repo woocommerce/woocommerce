@@ -1321,11 +1321,7 @@ class WC_AJAX {
 			$added_items    = array();
 			$original_costs = null;
 			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
-				$original_costs                  = OrderItemCostInputs::capture_order( $order );
-				$original_costs['taxable_items'] = array();
-				foreach ( $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $line ) {
-					$original_costs['taxable_items'][ $line->get_id() ] = true;
-				}
+				$original_costs = OrderItemCostInputs::capture_order( $order );
 			}
 
 			foreach ( $items_to_add as $item ) {
@@ -1878,14 +1874,24 @@ class WC_AJAX {
 			$rate_id  = absint( $_POST['rate_id'] );
 
 			$order = wc_get_order( $order_id );
-			if ( ! $order->is_editable() ) {
+			if ( ! $order instanceof WC_Order || ! $order->is_editable() ) {
 				throw new Exception( __( 'Order not editable', 'woocommerce' ) );
 			}
 
+			$tax = $order->get_item( $rate_id );
+			if ( ! $tax instanceof WC_Order_Item_Tax || $tax->get_order_id() !== $order_id ) {
+				throw new Exception( __( 'Invalid tax rate.', 'woocommerce' ) );
+			}
 			wc_delete_order_item( $rate_id );
 
 			// Need to load order again after deleting to have latest items before calculating.
 			$order = wc_get_order( $order_id );
+			if ( ! $order instanceof WC_Order ) {
+				throw new Exception( __( 'Invalid order', 'woocommerce' ) );
+			}
+			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
+				self::remove_line_tax_rate( $order, $tax->get_rate_id() );
+			}
 			$order->calculate_totals( false );
 
 			ob_start();
@@ -1897,6 +1903,36 @@ class WC_AJAX {
 
 		// wp_send_json_success must be outside the try block not to break phpunit tests.
 		wp_send_json_success( $response );
+	}
+
+	/**
+	 * Remove only the explicitly deleted column before another product can introduce the same rate.
+	 *
+	 * @param WC_Order $order   Order after deleting the tax row.
+	 * @param int      $rate_id Tax rate, distinct from the tax order item ID.
+	 */
+	private static function remove_line_tax_rate( WC_Order $order, int $rate_id ): void {
+		$cart_tax     = 0;
+		$shipping_tax = 0;
+		foreach ( $order->get_taxes() as $tax ) {
+			if ( (int) $tax->get_rate_id() === $rate_id ) {
+				return;
+			}
+			$cart_tax     += (float) $tax->get_tax_total( 'edit' );
+			$shipping_tax += (float) $tax->get_shipping_tax_total( 'edit' );
+		}
+		foreach ( $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $item ) {
+			if ( ! $item instanceof WC_Order_Item_Product && ! $item instanceof WC_Order_Item_Fee && ! $item instanceof WC_Order_Item_Shipping ) {
+				continue;
+			}
+			$taxes = $item->get_taxes( 'edit' );
+			if ( isset( $taxes['total'][ $rate_id ] ) || isset( $taxes['subtotal'][ $rate_id ] ) ) {
+				unset( $taxes['total'][ $rate_id ], $taxes['subtotal'][ $rate_id ] );
+				$item->set_taxes( $taxes );
+			}
+		}
+		$order->set_cart_tax( wc_format_decimal( $cart_tax ) );
+		$order->set_shipping_tax( wc_format_decimal( $shipping_tax ) );
 	}
 
 	/**

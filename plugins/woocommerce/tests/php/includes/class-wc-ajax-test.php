@@ -569,9 +569,14 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox Adding a product does not restore a tax column just removed in the editor.
+	 * @testdox Adding a product after removing a tax column counts only newly entered taxes.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $reuse_rate Whether the new product uses the removed rate.
 	 */
-	public function test_completed_order_add_after_removing_tax(): void {
+	public function test_completed_order_add_after_removing_tax( bool $reuse_rate ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		add_filter( 'wc_order_is_editable', '__return_true' );
@@ -596,6 +601,22 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$_POST['rate_id']  = reset( $taxes )->get_id();
 		$this->do_ajax( 'woocommerce_remove_order_tax' );
 		$this->assertEmpty( ( new WC_Order( $order->get_id() ) )->get_taxes() );
+		if ( $reuse_rate ) {
+			add_action(
+				'woocommerce_ajax_add_order_item_meta',
+				static function ( $id, $item ) use ( $rate ) {
+					$item->set_taxes(
+						array(
+							'total'    => array( $rate => '1' ),
+							'subtotal' => array( $rate => '1' ),
+						)
+					);
+					$item->save();
+				},
+				10,
+				2
+			);
+		}
 		$this->add_items_to_order(
 			$order->get_id(),
 			array(
@@ -607,8 +628,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		);
 		$updated = new WC_Order( $order->get_id() );
 		$this->assertCount( 2, $updated->get_items() );
-		$this->assertCount( 0, $updated->get_taxes() );
-		$this->assertEquals( 60, $updated->get_total() );
+		$this->assertCount( $reuse_rate ? 1 : 0, $updated->get_taxes() );
+		$this->assertEquals( $reuse_rate ? 61 : 60, $updated->get_total() );
+		$this->assertEquals( 0, $updated->get_item( $item_id )->get_total_tax() );
 	}
 
 	/**

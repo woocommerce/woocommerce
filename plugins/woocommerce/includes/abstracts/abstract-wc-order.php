@@ -2831,27 +2831,16 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	/**
 	 * Synchronize entered line taxes with the order's tax rows and totals.
 	 *
-	 * @param array|null $previous_items Line IDs before adding products, or null to update all rates.
+	 * @param bool $preserve_rates Keep existing tax details and empty columns when adding products.
 	 */
-	private function update_tax_lines( ?array $previous_items = null ): void {
-		$preserve_rates = null !== $previous_items;
+	private function update_tax_lines( bool $preserve_rates = false ): void {
 		$existing_taxes = $this->get_taxes();
 		$saved_rate_ids = array();
 		$cart_taxes     = array();
 		$shipping_taxes = array();
-		$editor_rates   = array();
-		if ( $preserve_rates ) {
-			// Removing a tax column leaves its amounts on the old lines until the item table is saved.
-			foreach ( $existing_taxes as $tax ) {
-				$editor_rates[ $tax->get_rate_id() ] = true;
-			}
-		}
 
 		foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $item_id => $item ) {
 			$taxes = $item->get_taxes();
-			if ( isset( $previous_items[ $item->get_id() ] ) ) {
-				$taxes['total'] = array_intersect_key( $taxes['total'], $editor_rates );
-			}
 			foreach ( $taxes['total'] as $tax_rate_id => $tax ) {
 				$tax_amount = (float) $this->round_line_tax( $tax, false );
 
@@ -2861,9 +2850,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		foreach ( $this->get_shipping_methods() as $item_id => $item ) {
 			$taxes = $item->get_taxes();
-			if ( isset( $previous_items[ $item->get_id() ] ) ) {
-				$taxes['total'] = array_intersect_key( $taxes['total'], $editor_rates );
-			}
 			foreach ( $taxes['total'] as $tax_rate_id => $tax ) {
 				$tax_amount = (float) $tax;
 
@@ -2995,7 +2981,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$this->recalculate_coupons();
 			} elseif ( $products_added ) {
 				// Order cost filters can depend on the new total, including taxes entered on the lines.
-				$this->update_tax_lines( $original_cost_inputs['taxable_items'] ?? $original_cost_inputs['items'] );
+				$this->update_tax_lines( true );
 				$this->calculate_totals( false );
 			} else {
 				$this->rebuild_costs_from_items();
