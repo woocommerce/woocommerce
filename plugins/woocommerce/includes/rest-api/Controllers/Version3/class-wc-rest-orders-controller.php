@@ -39,8 +39,8 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 	protected $namespace = 'wc/v3';
 
 	/**
-	 * Line items removed during the current request, keyed by item ID. Their stock is restored by save_object(),
-	 * after the request has passed its checks and just before the order is saved.
+	 * Line items removed during the current request, keyed by item ID. Their stock is restored by save_object() once prepare_object_for_database()
+	 * and the customer check have passed, before calculate_totals() saves the order and deletes the removed lines.
 	 *
 	 * @var WC_Order_Item[]
 	 */
@@ -243,7 +243,7 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 		}
 
 		if ( 'line_items' === $item_type ) {
-			// Stock is restored by save_object() after the request passes its checks, just before the order is saved.
+			// Stock is restored by save_object() once prepare_object_for_database() and the customer check have passed, before calculate_totals() saves the order and deletes the removed lines.
 			$this->removed_line_items[ $item->get_id() ] = $item;
 		}
 
@@ -270,6 +270,8 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 	 */
 	protected function save_object( $request, $creating = false ) {
 		$object = null;
+		// Keep the queue of an outer request, in case an extension makes a nested save through this controller.
+		$outer_removed_line_items = $this->removed_line_items;
 		try {
 			$this->removed_line_items = array();
 
@@ -294,6 +296,7 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 				}
 			}
 
+			// This must run before calculate_totals() below, which saves the order and so deletes the removed lines.
 			if ( ! empty( $this->removed_line_items ) ) {
 				require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
 				foreach ( $this->removed_line_items as $removed_item ) {
@@ -351,6 +354,8 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 			}
 
 			return new WP_Error( $e->getErrorCode(), $e->getMessage(), $data );
+		} finally {
+			$this->removed_line_items = $outer_removed_line_items;
 		}
 	}
 

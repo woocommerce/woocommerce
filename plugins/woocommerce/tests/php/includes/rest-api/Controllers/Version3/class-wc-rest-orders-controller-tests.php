@@ -1792,6 +1792,55 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox PUT /orders that removes a line item and is rejected for an invalid coupon leaves the stock consistent with the stored order.
+	 */
+	public function test_order_remove_line_item_rejected_by_invalid_coupon_keeps_stock_consistent_with_order(): void {
+		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'manage_stock'   => true,
+				'stock_quantity' => 10,
+			)
+		);
+
+		// Initial qty of 4.
+		$order = WC_Helper_Order::create_order( 1, $product, array( 'status' => OrderStatus::ON_HOLD ) );
+		$items = $order->get_items();
+		$item  = reset( $items );
+		wc_maybe_adjust_line_item_product_stock( $item );
+		$this->assertSame( 6, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The order should hold 4 units of stock.' );
+
+		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'line_items'   => array(
+						array(
+							'id'       => $item->get_id(),
+							'quantity' => 0,
+						),
+					),
+					'coupon_lines' => array(
+						array( 'code' => 'nonexistent' ),
+					),
+				)
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 400, $response->get_status(), 'The request should be rejected.' );
+
+		$held_quantity = 0;
+		foreach ( wc_get_order( $order->get_id() )->get_items() as $remaining_item ) {
+			$held_quantity += $remaining_item->get_quantity();
+		}
+		$this->assertSame( 10 - $held_quantity, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The stock should match the line items the order still holds.' );
+	}
+
+	/**
 	 * @testdox PUT /orders that lists the same line item twice with quantity 0 restores its stock once.
 	 */
 	public function test_order_remove_same_line_item_twice_restores_product_stock_once(): void {
@@ -1835,6 +1884,62 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertSame( 200, $response->get_status(), 'The request should succeed.' );
 		$this->assertEmpty( wc_get_order( $order->get_id() )->get_items(), 'The line item should be removed.' );
 		$this->assertSame( 10, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The stock should be restored once.' );
+	}
+
+	/**
+	 * @testdox PUT /orders that removes a line item restores its stock when an extension saves another order through the API while the line is removed.
+	 */
+	public function test_order_remove_line_item_with_nested_order_save_restores_product_stock(): void {
+		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'manage_stock'   => true,
+				'stock_quantity' => 10,
+			)
+		);
+
+		// Initial qty of 4.
+		$order = WC_Helper_Order::create_order( 1, $product, array( 'status' => OrderStatus::ON_HOLD ) );
+		$items = $order->get_items();
+		$item  = reset( $items );
+		wc_maybe_adjust_line_item_product_stock( $item );
+		$this->assertSame( 6, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The order should hold 4 units of stock.' );
+
+		$other_order     = WC_Helper_Order::create_order();
+		$nested_response = null;
+		add_action(
+			'woocommerce_rest_remove_order_item',
+			function () use ( $other_order, &$nested_response ) {
+				$nested_request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $other_order->get_id() );
+				$nested_request->set_header( 'content-type', 'application/json' );
+				$nested_request->set_body( wp_json_encode( array( 'customer_note' => 'Leave at the door.' ) ) );
+				$nested_response = $this->server->dispatch( $nested_request );
+			}
+		);
+
+		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'line_items' => array(
+						array(
+							'id'       => $item->get_id(),
+							'quantity' => 0,
+						),
+					),
+				)
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertInstanceOf( WP_REST_Response::class, $nested_response, 'The hook should have made the nested request.' );
+		$this->assertSame( 200, $nested_response->get_status(), 'The nested request should succeed.' );
+		$this->assertSame( 200, $response->get_status(), 'The request should succeed.' );
+		$this->assertEmpty( wc_get_order( $order->get_id() )->get_items(), 'The line item should be removed.' );
+		$this->assertSame( 10, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The stock should be restored after the nested save.' );
 	}
 
 	/**
