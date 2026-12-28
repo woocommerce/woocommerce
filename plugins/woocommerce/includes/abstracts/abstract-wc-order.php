@@ -4001,7 +4001,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 
 			$previous = $this->original_cost_inputs['items'][ $item->get_id() ] ?? null;
-			if ( ! empty( $this->original_cost_inputs['changed'][ $item->get_id() ] ) || ( $previous && OrderItemCostInputs::capture( $item, array() ) !== $previous['inputs'] ) ) {
+			$current  = isset( $previous['inputs']['sale_id'] ) ? OrderItemCostInputs::refund_inputs( $item ) : OrderItemCostInputs::capture( $item, array() );
+			if ( ! empty( $this->original_cost_inputs['changed'][ $item->get_id() ] ) || ( $previous && $current !== $previous['inputs'] ) ) {
 				$this->original_cost_inputs['failed'] = true;
 			} elseif ( ! $previous && ! $item->get_cogs_value( 'edit' ) ) {
 				$this->original_cost_inputs['failed'] = true;

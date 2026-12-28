@@ -2743,12 +2743,7 @@ class WC_Order extends WC_Abstract_Order {
 		$items    = array();
 		$custom   = array();
 		foreach ( $this->get_items() as $item ) {
-			$id           = $item->get_id();
-			$items[ $id ] = $item;
-			// A hook can reprice the sale and leave the same total after adding a product.
-			if ( isset( $this->preserved_cost_inputs['items'][ $id ] ) && OrderItemCostInputs::recorded_item_cost( $item ) !== $this->preserved_cost_inputs['items'][ $id ]['cost'] ) {
-				$history = array();
-			}
+			$items[ $item->get_id() ] = $item;
 		}
 		$inferred = ! $recorded && isset( $history['total'] ) && $history['total'] === $this->get_cogs_total_value() ? OrderItemCostInputs::custom_refund_costs( $history ) : array();
 		foreach ( $refunds as $refund ) {
@@ -2765,6 +2760,10 @@ class WC_Order extends WC_Abstract_Order {
 				} elseif ( null === $this->preserved_cost_inputs ) {
 					$cost = $previous ?? $this->get_previous_refund_cost( $id ) ?? abs( $refund_item->get_cogs_value() );
 				} else {
+					// A sale-only reprice invalidates the inferred deduction for that sale alone.
+					if ( ( $history['standard'][ $id ] ?? null ) !== $standard ) {
+						unset( $inferred[ $id ] );
+					}
 					$cost = $previous ?? $inferred[ $id ] ?? $standard;
 				}
 				$value -= $cost;

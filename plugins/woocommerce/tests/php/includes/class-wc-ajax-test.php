@@ -512,6 +512,52 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox An unrelated sale edit keeps the deduction of an unchanged refund.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $legacy Whether the custom refund predates the parent record.
+	 */
+	public function test_unrelated_edit_preserves_refund( bool $legacy ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$other   = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$first   = $order->add_product( $product, 5 );
+		$second  = $order->add_product( $other, 1 );
+		$order->calculate_totals();
+		$half_cost = static function ( $cost, $item ) {
+			return $item->get_quantity() < 0 ? $cost / 2 : $cost;
+		};
+		add_filter( 'woocommerce_calculated_order_item_cogs_value', $half_cost, 10, 2 );
+		$this->refund_units( $order, $first );
+		remove_filter( 'woocommerce_calculated_order_item_cogs_value', $half_cost );
+		$order = new WC_Order( $order->get_id() );
+		$this->assertSame( 46.0, $order->get_cogs_total_value() );
+		if ( $legacy ) {
+			$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+			$order->save();
+			$inputs = OrderItemCostInputs::capture_order( $order );
+			$order->get_items()[ $second ]->set_cogs_value( 12 );
+			$this->assertTrue( $order->calculate_totals_for_editor( $inputs ) );
+		} else {
+			add_filter(
+				'woocommerce_calculated_order_item_cogs_value',
+				static function ( $cost, $item ) {
+					return $item->get_quantity() < 0 ? null : $cost;
+				},
+				10,
+				2
+			);
+			$inputs = OrderItemCostInputs::capture_order( $order );
+			$order->get_items()[ $second ]->set_quantity( 2 );
+			$this->assertTrue( $order->calculate_totals_for_editor( $inputs, false ) );
+		}
+		$this->assertSame( $legacy ? 48.0 : 56.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox A custom refund remains fixed when a sale-only reprice briefly matches its deduction.
 	 */
 	public function test_sale_only_repricing_keeps_custom_refund(): void {
