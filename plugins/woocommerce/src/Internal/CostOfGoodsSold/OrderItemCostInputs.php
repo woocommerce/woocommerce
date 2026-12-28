@@ -35,27 +35,18 @@ final class OrderItemCostInputs {
 	 * @return array
 	 */
 	public static function capture_order( WC_Abstract_Order $order ): array {
-		$refunds = $order instanceof WC_Order ? $order->get_refunds() : array();
-		return array(
+		$refunds  = $order instanceof WC_Order ? $order->get_refunds() : array();
+		$original = array(
 			'completed' => $order->has_status( OrderStatus::COMPLETED ),
 			'items'     => self::capture_items( $order, $refunds ),
 			'refunds'   => $refunds ? self::capture_refunds( $order, $refunds ) : array(),
 		);
-	}
-
-	/**
-	 * Keep the recorded order cost for additions when filters may convert line costs between units.
-	 *
-	 * @since 11.6.0
-	 * @param WC_Abstract_Order $order Order being edited.
-	 */
-	public static function capture_before_addition( WC_Abstract_Order $order ): array {
-		$original = self::capture_order( $order );
 		$getter   = has_filter( 'woocommerce_order_item_get_cogs_value' );
 		if ( ! has_filter( 'woocommerce_save_order_item_cogs_value' ) || ( ! $getter && ! has_filter( 'woocommerce_load_order_item_cogs_value' ) ) ) {
 			return $original;
 		}
 
+		// When storage units are ambiguous, additions alone can keep the original order contribution.
 		foreach ( $order->get_items() as $line ) {
 			if ( ! $line instanceof WC_Order_Item_Product || ! $line->has_cogs() ) {
 				continue;
@@ -66,41 +57,28 @@ final class OrderItemCostInputs {
 				break;
 			}
 		}
+
+		// Only use a getter for the entire edit when it alone explains the recorded net cost.
+		if ( $getter && isset( $original['cost_total'] ) && ! self::has_order_adjustment( $order ) ) {
+			$history = $refunds ? $original['refunds'] : self::capture_refunds( $order, array() );
+			if ( ! self::matches_order_cost( $history ) ) {
+				$filtered = self::capture_refunds( $order, $refunds, true );
+				if ( self::matches_order_cost( $filtered ) ) {
+					$original['use_getter'] = true;
+					$original['refunds']    = $refunds ? $filtered : array();
+				}
+			}
+		}
 		return $original;
 	}
 
 	/**
-	 * A getter can reverse a storage conversion or just change the displayed cost.
-	 * Use filtered costs only when they alone explain the recorded net cost.
+	 * Check whether the sale less standard or uniquely identifiable custom deductions matches the order cost.
 	 *
-	 * @since 11.6.0
-	 * @param WC_Order $order Parent order before removing refunds.
+	 * @param array $history Cost of the sale and its refunds in the same units.
 	 */
-	public static function capture_before_refund_deletion( WC_Order $order ): array {
-		$original = self::capture_order( $order );
-		if ( ! has_filter( 'woocommerce_order_item_get_cogs_value' ) || ! has_filter( 'woocommerce_save_order_item_cogs_value' )
-			|| abs( $original['refunds']['adjustment'] ?? 0 ) < 0.000001 || $order->get_meta( self::REFUND_COSTS_META_KEY, true, 'edit' )
-			|| self::custom_refund_costs( $original['refunds'] ) ) {
-			return $original;
-		}
-
-		$total = 0.0;
-		foreach ( $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) ) as $line ) {
-			if ( $line->has_cogs() ) {
-				$total += $line->get_cogs_value();
-			}
-		}
-		$deductions = array();
-		foreach ( $order->get_refunds() as $refund ) {
-			foreach ( $refund->get_items() as $item ) {
-				$deductions[ $item->get_id() ] = abs( $item->get_cogs_value() );
-			}
-		}
-		if ( abs( $total - array_sum( $deductions ) - $original['refunds']['total'] ) < 0.000001 ) {
-			$original['cost_total']        = $original['refunds']['total'];
-			$original['refund_deductions'] = $deductions;
-		}
-		return $original;
+	private static function matches_order_cost( array $history ): bool {
+		return isset( $history['adjustment'] ) && ( abs( $history['adjustment'] ) < 0.000001 || self::custom_refund_costs( $history ) );
 	}
 
 	/**
@@ -170,11 +148,12 @@ final class OrderItemCostInputs {
 	 * controls both storage and loading.
 	 *
 	 * @since 11.6.0
-	 * @param WC_Order_Item $item Sale or refund line.
+	 * @param WC_Order_Item $item       Sale or refund line.
+	 * @param bool          $use_getter Whether the getter converts stored costs to order units.
 	 */
-	public static function recorded_item_cost( WC_Order_Item $item ): float {
+	public static function recorded_item_cost( WC_Order_Item $item, bool $use_getter = false ): float {
 		// A pending calculation contributes its filtered value until the item is saved.
-		if ( isset( $item->get_changes()['cogs_value'] ) ) {
+		if ( $use_getter || isset( $item->get_changes()['cogs_value'] ) ) {
 			return $item->get_cogs_value();
 		}
 		$filtered_load = has_filter( 'woocommerce_load_order_item_cogs_value' );
@@ -196,19 +175,20 @@ final class OrderItemCostInputs {
 	 * Prefer the deductions used by the parent order. For older orders without a record,
 	 * compare saved and prorated deductions with the historical total.
 	 *
-	 * @param WC_Abstract_Order $order   Original order.
-	 * @param array             $refunds Original refunds.
+	 * @param WC_Abstract_Order $order      Original order.
+	 * @param array             $refunds    Original refunds.
+	 * @param bool              $use_getter Whether to calculate in filtered units.
 	 */
-	private static function capture_refunds( WC_Abstract_Order $order, array $refunds ): array {
+	private static function capture_refunds( WC_Abstract_Order $order, array $refunds, bool $use_getter = false ): array {
 		$total     = self::recorded_order_cost( $order );
 		$deduction = -$total;
 		$lines     = array();
 		foreach ( $order->get_items() as $line ) {
 			$lines[ $line->get_id() ] = $line;
-			$deduction               += self::recorded_item_cost( $line );
+			$deduction               += self::recorded_item_cost( $line, $use_getter );
 		}
 
-		$recorded = $order->get_meta( self::REFUND_COSTS_META_KEY, true, 'edit' );
+		$recorded = $refunds ? $order->get_meta( self::REFUND_COSTS_META_KEY, true, 'edit' ) : array();
 		$recorded = is_array( $recorded ) ? $recorded : array();
 		$saved    = array();
 		$standard = array();
@@ -216,10 +196,10 @@ final class OrderItemCostInputs {
 			foreach ( $refund->get_items() as $item ) {
 				if ( $item->has_cogs() ) {
 					$id              = $item->get_id();
-					$standard[ $id ] = self::refund_cost( $item, $lines );
+					$standard[ $id ] = self::refund_cost( $item, $lines, $use_getter );
 					$known           = self::recorded_refund_cost( $item, $recorded );
 					if ( null === $known ) {
-						$saved[ $id ] = abs( self::recorded_item_cost( $item ) );
+						$saved[ $id ] = abs( self::recorded_item_cost( $item, $use_getter ) );
 					} else {
 						// Exclude confirmed overrides when inferring other, older deductions.
 						$deduction -= $known - $standard[ $id ];
@@ -229,13 +209,13 @@ final class OrderItemCostInputs {
 		}
 
 		// Keep standard deductions for recovery even when an order adjustment makes inference unsafe.
-		if ( ! $saved || self::has_order_adjustment( $order ) ) {
+		if ( self::has_order_adjustment( $order ) ) {
 			return array( 'standard' => $standard );
 		}
 
 		foreach ( $order->get_items( array( OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) ) as $item ) {
 			if ( $item->has_cogs() ) {
-				$deduction += self::recorded_item_cost( $item );
+				$deduction += self::recorded_item_cost( $item, $use_getter );
 			}
 		}
 
@@ -340,18 +320,19 @@ final class OrderItemCostInputs {
 	 * Prorate only a standard refund of the same product and variation.
 	 *
 	 * @since 11.6.0
-	 * @param WC_Order_Item $item  Refund item.
-	 * @param array         $lines Sale lines by ID.
+	 * @param WC_Order_Item $item       Refund item.
+	 * @param array         $lines      Sale lines by ID.
+	 * @param bool          $use_getter Whether to calculate in filtered units.
 	 */
-	public static function refund_cost( WC_Order_Item $item, array $lines ): float {
+	public static function refund_cost( WC_Order_Item $item, array $lines, bool $use_getter = false ): float {
 		$line = $lines[ absint( $item->get_meta( '_refunded_item_id', true, 'edit' ) ) ] ?? null;
 		if ( ! $line instanceof WC_Order_Item_Product || ! $item instanceof WC_Order_Item_Product
 			|| $line->get_quantity( 'edit' ) <= 0
 			|| self::product_ids( $line ) !== self::product_ids( $item ) ) {
-			return abs( self::recorded_item_cost( $item ) );
+			return abs( self::recorded_item_cost( $item, $use_getter ) );
 		}
 
-		return abs( self::recorded_item_cost( $line ) / $line->get_quantity( 'edit' ) * $item->get_quantity( 'edit' ) );
+		return abs( self::recorded_item_cost( $line, $use_getter ) / $line->get_quantity( 'edit' ) * $item->get_quantity( 'edit' ) );
 	}
 
 	/**

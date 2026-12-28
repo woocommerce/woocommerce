@@ -891,10 +891,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith [true]
 	 *           [false]
+	 *           [true, true]
 	 *
 	 * @param bool $inverse Whether the save filter reverses the getter.
+	 * @param bool $hook    Whether a hook removes the last refund during Update.
 	 */
-	public function test_delete_refund_with_item_getter( bool $inverse ): void {
+	public function test_delete_refund_with_item_getter( bool $inverse, bool $hook = false ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
@@ -915,9 +917,14 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$_POST['refund_id'] = $refund->get_id();
 		$this->do_ajax( 'woocommerce_delete_refund' );
 		$this->assertSame( 64.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
-		$_POST['security']  = wp_create_nonce( 'order-item' );
-		$_POST['refund_id'] = $other->get_id();
-		$this->do_ajax( 'woocommerce_delete_refund' );
+		if ( $hook ) {
+			add_action( 'woocommerce_before_save_order_items', static fn() => $other->delete( true ) );
+			wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		} else {
+			$_POST['security']  = wp_create_nonce( 'order-item' );
+			$_POST['refund_id'] = $other->get_id();
+			$this->do_ajax( 'woocommerce_delete_refund' );
+		}
 		$this->assertSame( 80.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 

@@ -1077,11 +1077,17 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	 *
 	 * @testWith [false]
 	 *           [true]
+	 *           [false, true]
 	 *
 	 * @param bool $via_meta Whether the extension changes a hidden cost input.
+	 * @param bool $convert  Whether a getter reverses the storage conversion.
 	 */
-	public function test_completed_order_with_recalculated_line_cost( bool $via_meta ): void {
+	public function test_completed_order_with_recalculated_line_cost( bool $via_meta, bool $convert = false ): void {
 		$this->enable_cogs_feature();
+		if ( $convert ) {
+			add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
+			add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => $value / 2 );
+		}
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = new WC_Order();
 		$order->set_status( OrderStatus::COMPLETED );
@@ -1119,8 +1125,8 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 				'order_item_id' => array_keys( $order->get_items() ),
 			)
 		);
-		$this->assertSame( $via_meta ? 53.0 : 50.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
-		$this->assertSame( $via_meta ? 61.0 : 58.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( ( $via_meta ? 53.0 : 50.0 ) * ( $convert ? 2 : 1 ), ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( ( $via_meta ? 61.0 : 58.0 ) * ( $convert ? 2 : 1 ), ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
