@@ -79,7 +79,8 @@ class ExtensionsQuery extends AbstractDomainAbility implements AbilityDefinition
 					),
 					'include'  => array(
 						'type'        => 'array',
-						'description' => __( 'Look up these products by slug, up to 10, instead of searching, within category if given. Do not combine with term or page. An empty list applies no filter.', 'woocommerce' ),
+						'description' => __( 'Look up these products by slug, up to 10, instead of searching, within category if given. Do not combine with term or page.', 'woocommerce' ),
+						'minItems'    => 1,
 						'maxItems'    => self::MAX_INCLUDE,
 						'items'       => array(
 							'type'      => 'string',

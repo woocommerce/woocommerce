@@ -423,6 +423,17 @@ class ExtensionsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse an empty include without asking WooCommerce.com.
+	 */
+	public function test_refuses_an_empty_include(): void {
+		$result = $this->sut->execute( array( 'include' => array() ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_input', $result->get_error_code() );
+		$this->assertSame( array(), $this->requests );
+	}
+
+	/**
 	 * @testdox Should look up each included slug by exact match and list the slugs the Marketplace cannot find.
 	 */
 	public function test_include_looks_up_slugs(): void {
