@@ -2727,7 +2727,7 @@ class WC_Order extends WC_Abstract_Order {
 		$refunds  = $this->get_refunds();
 		$original = $this->preserved_cost_inputs;
 		// Existing refunds are already included in the recorded total. Recheck the sale after new item callbacks.
-		if ( ! empty( $original['added_costs'] ) && $original['cost_total'] === $this->get_cogs_total_value() && ! OrderItemCostInputs::has_order_adjustment( $this ) ) {
+		if ( ! empty( $original['added_costs'] ) && $original['cost_total'] === (float) $this->get_prop( 'cogs_total_value', 'edit' ) && ! OrderItemCostInputs::has_order_adjustment( $this ) ) {
 			$current = OrderItemCostInputs::capture_items( $this, $refunds );
 			if ( array_diff_key( $current, $original['added_costs'] ) === $original['items'] ) {
 				return $original['cost_total'] + array_sum( $original['added_costs'] );

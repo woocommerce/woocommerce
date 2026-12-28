@@ -3141,7 +3141,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				if ( $custom_storage && ! isset( $original['cost_total'] ) && $line->has_cogs() ) {
 					$stored = wc_get_order_item_meta( $line->get_id(), '_cogs_value', true );
 					if ( is_numeric( $stored ) && (float) $stored !== $line->get_cogs_value( 'edit' ) ) {
-						$original['cost_total'] = $this->get_cogs_total_value();
+						$original['cost_total'] = (float) $this->get_prop( 'cogs_total_value', 'edit' );
 					}
 				}
 			}
@@ -4084,7 +4084,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			return $this->get_cogs_total_value();
 		}
 		// A pass-through filter can explicitly reprice the same order before returning.
-		if ( $preserving && ! empty( $this->original_cost_inputs['reprice'] ) && $unfiltered === $cogs_value ) {
+		if ( $preserving && ! empty( $this->original_cost_inputs['reprice'] ) && (float) $unfiltered === (float) $cogs_value ) {
 			return (float) $this->get_prop( 'cogs_total_value', 'edit' );
 		}
 		$this->set_cogs_total_value( $cogs_value );

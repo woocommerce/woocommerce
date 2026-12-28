@@ -54,6 +54,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_explicit", 66]
 	 *           ["add_nested", 60]
 	 *           ["add_nested_pass", 60]
+	 *           ["add_nested_string", 60]
 	 *           ["add_nested_item", 60]
 	 *           ["add_explicit_refund", 63]
 	 *           ["add_serialized", 50]
@@ -131,7 +132,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					'qty' => 1,
 				),
 			);
-			if ( in_array( $action, array( 'add_nested', 'add_nested_pass', 'add_nested_item' ), true ) ) {
+			if ( in_array( $action, array( 'add_nested', 'add_nested_pass', 'add_nested_string', 'add_nested_item' ), true ) ) {
 				add_filter(
 					'add_nested_item' === $action ? 'woocommerce_calculated_order_item_cogs_value' : 'woocommerce_calculated_order_cogs_value',
 					static function ( $value, $current ) use ( $action ) {
@@ -145,7 +146,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 							return $value;
 						}
 						$result = $current->calculate_cogs_total_value();
-						return 'add_nested_pass' === $action ? $value : $result;
+						return 'add_nested_string' === $action ? wc_format_decimal( $value ) : ( 'add_nested_pass' === $action ? $value : $result );
 					},
 					10,
 					2
@@ -410,7 +411,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 		$order = new WC_Order( $order->get_id() );
 		$this->assertSame( $expected, $order->get_cogs_total_value() );
-		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_totals_status', 'add_coupon_status', 'add_nested', 'add_nested_pass', 'add_nested_item', 'add_explicit', 'add_explicit_refund' ), true );
+		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_totals_status', 'add_coupon_status', 'add_nested', 'add_nested_pass', 'add_nested_string', 'add_nested_item', 'add_explicit', 'add_explicit_refund' ), true );
 		$this->assertSame( 'delete_explicit' === $action ? 60.0 : ( $repriced ? 50.0 : 40.0 ), ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
 		if ( 'add' === $action ) {
 			$_POST['items'] = http_build_query( array( 'order_item_id' => array_keys( $order->get_items() ) ) );
@@ -876,11 +877,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [true]
 	 *           [false, true]
 	 *           [true, true]
+	 *           [true, false, true]
 	 *
-	 * @param bool $paired     Whether the storage filter encodes the cost on save.
-	 * @param bool $ambiguous Whether both filters are active on a line stored as 8 and loaded as 16.
+	 * @param bool $paired       Whether the storage filter encodes the cost on save.
+	 * @param bool $ambiguous   Whether both filters are active on a line stored as 8 and loaded as 16.
+	 * @param bool $order_value Whether the order getter converts the value for display.
 	 */
-	public function test_completed_order_loaded_line_cost( bool $paired, bool $ambiguous = false ): void {
+	public function test_completed_order_loaded_line_cost( bool $paired, bool $ambiguous = false, bool $order_value = false ): void {
 		if ( $ambiguous && ! $paired ) {
 			add_filter( 'woocommerce_save_order_item_cogs_value', 'floatval' );
 		}
@@ -926,6 +929,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->assertSame( $paired && ! $ambiguous ? 4.0 : 8.0, (float) wc_get_order_item_meta( $item_id, '_cogs_value', true ) );
 		$this->assertSame( $paired && ! $ambiguous ? 8.0 : 16.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
 		$this->assertSame( 8.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		if ( $order_value ) {
+			$display = static fn( $value ) => 2 * $value;
+			add_filter( 'woocommerce_order_get_cogs_total_value', $display );
+			add_filter( 'woocommerce_save_order_cogs_value', static fn( $value ) => $value / 2 );
+		}
 		$addition = array(
 			'id'  => $product->get_id(),
 			'qty' => 1,
@@ -933,6 +941,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->add_items_to_order( $batch->get_id(), array( $addition, $addition ) );
 		$this->add_items_to_order( $order->get_id(), array( $addition ) );
 		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		if ( $order_value ) {
+			remove_filter( 'woocommerce_order_get_cogs_total_value', $display );
+		}
 		$this->assertSame(
 			array( 24.0, 24.0 ),
 			array( ( new WC_Order( $batch->get_id() ) )->get_cogs_total_value(), ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() )
