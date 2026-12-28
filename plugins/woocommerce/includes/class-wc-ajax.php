@@ -1480,7 +1480,7 @@ class WC_AJAX {
 		if ( $has_coupons && $recover_totals ) {
 			$saved = wc_get_order( $order->get_id() );
 			if ( $saved instanceof WC_Order && $saved->has_status( OrderStatus::COMPLETED ) ) {
-				unset( $original_costs['cart_tax'] );
+				unset( $original_costs['taxes'] );
 				$saved->recalculate_costs_after_item_edit( $original_costs, true );
 			}
 		}

@@ -1549,6 +1549,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["synced_late", 2, 2]
 	 *           ["shared", 6, 6]
 	 *           ["partial", 3, 3]
+	 *           ["partial_late", 3, 3]
+	 *           ["order_only", 3, 3]
+	 *           ["service", 3.05, 3.05]
+	 *           ["replaced", 1, 1]
+	 *           ["shipping", 1, 1]
+	 *           ["shipping_synced", 1, 1]
 	 *
 	 * @param string $scenario How the extension updates taxes.
 	 * @param float  $cart_tax Expected cart tax.
@@ -1561,28 +1567,42 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$order->add_product( $product, 1 );
-		if ( 'shared' === $scenario ) {
-			foreach ( array( '3', '2' ) as $amount ) {
+		if ( in_array( $scenario, array( 'shared', 'order_only', 'service', 'replaced' ), true ) ) {
+			$amounts = 'shared' === $scenario ? array( '3', '2' ) : array( '2' );
+			foreach ( $amounts as $amount ) {
 				$row = new WC_Order_Item_Tax();
 				$row->set_rate_id( 1 );
 				$row->set_tax_total( $amount );
 				$order->add_item( $row );
 			}
-			$order->set_cart_tax( 5 );
+			$order->set_cart_tax( array_sum( $amounts ) );
 		}
 		$order->calculate_totals( false );
 		add_action(
 			'woocommerce_ajax_order_items_added',
 			static function ( $added, $current ) use ( $scenario ) {
 				$item  = $current->get_items()[ key( $added ) ];
-				$total = array( 1 => 'rounded' === $scenario ? '1.236' : '1' );
+				$total = 'order_only' === $scenario ? array() : array( 1 => 'rounded' === $scenario ? '1.236' : '1' );
 				$item->set_taxes(
 					array(
 						'total'    => $total,
 						'subtotal' => $total,
 					)
 				);
-				if ( 'partial' === $scenario || 'synced_late' === $scenario ) {
+				if ( 'shipping' === $scenario || 'shipping_synced' === $scenario ) {
+					$shipping = new WC_Order_Item_Shipping();
+					$shipping->set_total( '5' );
+					$shipping->set_taxes( array( 'total' => array( 1 => '0.5' ) ) );
+					$current->add_item( $shipping );
+					if ( 'shipping_synced' === $scenario ) {
+						$current->update_taxes();
+					}
+				} elseif ( 'order_only' === $scenario || 'service' === $scenario ) {
+					$rows = $current->get_taxes();
+					$tax  = 'service' === $scenario ? '3.05' : '3';
+					reset( $rows )->set_tax_total( $tax );
+					$current->set_cart_tax( $tax );
+				} elseif ( in_array( $scenario, array( 'partial', 'synced_late', 'replaced' ), true ) ) {
 					$current->update_taxes();
 					if ( 'partial' === $scenario ) {
 						$current->get_items()[ array_key_last( $added ) ]->set_taxes(
@@ -1592,7 +1612,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 							)
 						);
 					}
-				} elseif ( 'late' !== $scenario ) {
+				} elseif ( 'late' !== $scenario && 'partial_late' !== $scenario ) {
 					$rows = $current->get_taxes();
 					$row  = $rows ? reset( $rows ) : new WC_Order_Item_Tax();
 					$row->set_rate_id( 1 );
@@ -1604,15 +1624,19 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			10,
 			2
 		);
-		if ( in_array( $scenario, array( 'late', 'synced_late' ), true ) ) {
+		if ( in_array( $scenario, array( 'late', 'synced_late', 'partial_late' ), true ) ) {
 			add_action(
 				'woocommerce_order_before_calculate_totals',
-				static function ( $and_taxes, $current ) {
+				static function ( $and_taxes, $current ) use ( $scenario ) {
+					$rate = 'partial_late' === $scenario ? 2 : 1;
+					if ( 'partial_late' === $scenario ) {
+						$current->update_taxes();
+					}
 					$lines = $current->get_items();
 					end( $lines )->set_taxes(
 						array(
-							'subtotal' => array( 1 => '2' ),
-							'total'    => array( 1 => '2' ),
+							'subtotal' => array( $rate => '2' ),
+							'total'    => array( $rate => '2' ),
 						)
 					);
 				},
@@ -1624,12 +1648,18 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			'id'  => $product->get_id(),
 			'qty' => 1,
 		);
-		$additions = 'partial' === $scenario ? array( $addition, $addition ) : array( $addition );
+		$additions = in_array( $scenario, array( 'partial', 'partial_late' ), true ) ? array( $addition, $addition ) : array( $addition );
 		$this->add_items_to_order( $order->get_id(), $additions );
 		$updated = new WC_Order( $order->get_id() );
 		$this->assertEquals( $row_tax, array_sum( array_map( static fn( $tax ) => (float) $tax->get_tax_total(), $updated->get_taxes() ) ) );
 		$this->assertEquals( $cart_tax, $updated->get_cart_tax() );
-		$this->assertEquals( 10 * ( 1 + count( $additions ) ) + wc_round_tax_total( $cart_tax ), $updated->get_total() );
+		$shipping = in_array( $scenario, array( 'shipping', 'shipping_synced' ), true );
+		if ( $shipping ) {
+			$rows = $updated->get_taxes();
+			$this->assertEquals( 0.5, reset( $rows )->get_shipping_tax_total() );
+			$this->assertEquals( 0.5, $updated->get_shipping_tax() );
+		}
+		$this->assertEquals( 10 * ( 1 + count( $additions ) ) + wc_round_tax_total( $cart_tax ) + ( $shipping ? 5.5 : 0 ), $updated->get_total() );
 	}
 
 	/**
