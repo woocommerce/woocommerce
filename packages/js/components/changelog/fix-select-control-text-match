@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+SelectControl and SelectTree: keep every option that matches the typed text, and stop typed brackets from causing an error.
