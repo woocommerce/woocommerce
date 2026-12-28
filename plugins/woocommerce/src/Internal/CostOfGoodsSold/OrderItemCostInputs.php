@@ -97,8 +97,8 @@ final class OrderItemCostInputs {
 	}
 
 	/**
-	 * An unpaired load filter can change the value each time a saved line is reloaded.
-	 * Keep the recorded amount unless an extension also controls storage.
+	 * Use the saved amount after a filtered read or save, unless the extension
+	 * controls both storage and loading.
 	 *
 	 * @since 11.6.0
 	 * @param WC_Order_Item $item Sale or refund line.
@@ -108,8 +108,9 @@ final class OrderItemCostInputs {
 		if ( isset( $item->get_changes()['cogs_value'] ) ) {
 			return $item->get_cogs_value();
 		}
-		if ( $item->get_id() && ! has_filter( 'woocommerce_save_order_item_cogs_value' )
-			&& ( has_filter( 'woocommerce_load_order_item_cogs_value' ) || has_filter( 'woocommerce_order_item_get_cogs_value' ) ) ) {
+		$filtered_load = has_filter( 'woocommerce_load_order_item_cogs_value' );
+		if ( $item->get_id() && ( $filtered_load || has_filter( 'woocommerce_order_item_get_cogs_value' ) )
+			&& ! ( $filtered_load && has_filter( 'woocommerce_save_order_item_cogs_value' ) ) ) {
 			$stored = wc_get_order_item_meta( $item->get_id(), '_cogs_value', true );
 			if ( is_numeric( $stored ) ) {
 				return (float) $stored;
