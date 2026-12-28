@@ -3831,13 +3831,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 
-		// Repeat an explicit calculation at the final total if an extension can adjust the result.
-		if ( null !== $this->original_cost_inputs && ! $preserve && empty( $this->original_cost_inputs['reprice'] ) && empty( $this->original_cost_inputs['failed'] ) ) {
-			if ( OrderItemCostInputs::has_order_adjustment( $this ) ) {
-				$this->original_cost_inputs['reprice'] = true;
-			} else {
-				$this->original_cost_inputs = OrderItemCostInputs::capture_order( $this ) + array( 'totals_started' => true );
-			}
+		// An explicit calculation may depend on the final order total, even at line level.
+		if ( null !== $this->original_cost_inputs && ! $preserve && empty( $this->original_cost_inputs['failed'] ) ) {
+			$this->original_cost_inputs['reprice'] = true;
 		}
 
 		return $cogs_value;

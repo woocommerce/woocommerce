@@ -1737,15 +1737,29 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 	 *
 	 * @testWith [false]
 	 *           [true]
+	 *           [false, true]
 	 *
 	 * @param bool $totals Whether the extension also recalculates totals.
+	 * @param bool $adjust Whether the line cost depends on the final total.
 	 */
-	public function test_explicit_cost_calculation_during_preservation( bool $totals ): void {
+	public function test_explicit_cost_calculation_during_preservation( bool $totals, bool $adjust = false ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = new WC_Order();
-		$order->add_product( $product, 5 );
+		$order->set_status( OrderStatus::COMPLETED );
+		$item_id = $order->add_product( $product, 5 );
 		$order->calculate_totals();
+		if ( $adjust ) {
+			$order->get_item( $item_id, false )->set_total( 40 );
+			add_filter(
+				'woocommerce_calculated_order_item_cogs_value',
+				static function ( $value, $item ) {
+					return 0.1 * $item->get_order()->get_total();
+				},
+				10,
+				2
+			);
+		}
 
 		$product->set_cogs_value( 10 );
 		$product->save();
@@ -1768,7 +1782,8 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 		);
 
 		$order->calculate_totals_for_editor();
-		$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertEquals( $adjust ? 40 : 50, $order->get_total() );
+		$this->assertSame( $adjust ? 4.0 : 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
