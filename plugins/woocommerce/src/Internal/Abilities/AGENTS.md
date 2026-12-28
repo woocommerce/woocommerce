@@ -56,7 +56,7 @@ Some existing abilities do not follow these rules yet. Follow them in new code, 
 - Return a 4xx status when the caller can fix the input or work around the failure. Return 500 only when the store failed. When a WordPress or WooCommerce function refuses the input, return its message under a code that follows the naming rule above, such as `woocommerce_tax_class_exists` for `tax_class_exists` from `WC_Tax`. Leave the function's own code as it is, because extensions may match on it.
 - Accept in a write every value the matching query returns, in the same format, so an agent can send back what it read.
 - Give every list a `maxItems` and every free-text string a `maxLength`, and state the limit in the field description. Use the limit that similar fields in other abilities use.
-- Give a query that returns a list `include` and a `total`, and paging when the list can grow large. An empty `include` means no filter.
+- Give a query that returns a list `include` and a `total`, and paging when the list can grow large. An omitted `include` means no filter, and an empty one is refused.
 
 ## Set the annotations by what a call changes
 
