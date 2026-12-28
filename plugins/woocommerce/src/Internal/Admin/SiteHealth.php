@@ -1064,8 +1064,8 @@ class SiteHealth {
 	/**
 	 * Request a URL again with an extra path segment where NGINX multisite rewrites strip one, and check whether it returns the given contents.
 	 *
-	 * The segment goes before the first `/wp-`: /wp-content/... becomes /<segment>/wp-content/.... For a site in a folder like
-	 * /wp-shop, rewrites can be scoped to that folder instead, so /wp-shop/<segment>/wp-content/... is requested as well.
+	 * The segment goes before the first `/wp-`: /wp-content/... becomes /<segment>/wp-content/.... For a site or network in a
+	 * folder like /wp-shop, rewrites can be scoped to that folder instead, so /wp-shop/<segment>/wp-content/... is requested as well.
 	 *
 	 * @param string $url      The URL to request.
 	 * @param string $segment  The extra path segment.
@@ -1073,11 +1073,15 @@ class SiteHealth {
 	 * @return bool|null Whether any request returned the contents, null if none did and one could not complete, or false.
 	 */
 	private function is_prefixed_url_serving_contents( string $url, string $segment, string $contents ): ?bool {
-		$site_path = untrailingslashit( (string) wp_parse_url( site_url(), PHP_URL_PATH ) );
-		$patterns  = array( '#^(https?://[^/]+.*?)(/wp-)#i' );
+		$url_path = (string) wp_parse_url( $url, PHP_URL_PATH );
+		$patterns = array( '#^(https?://[^/]+.*?)(/wp-)#i' );
 
-		if ( '' !== $site_path && 0 === strpos( (string) wp_parse_url( $url, PHP_URL_PATH ), $site_path . '/' ) ) {
-			$patterns[] = '#^(https?://[^/]+' . preg_quote( $site_path, '#' ) . '.*?)(/wp-)#i';
+		foreach ( array( site_url(), network_site_url() ) as $install_url ) {
+			$install_path = untrailingslashit( (string) wp_parse_url( $install_url, PHP_URL_PATH ) );
+
+			if ( '' !== $install_path && 0 === strpos( $url_path, $install_path . '/' ) ) {
+				$patterns[] = '#^(https?://[^/]+' . preg_quote( $install_path, '#' ) . '.*?)(/wp-)#i';
+			}
 		}
 
 		$prefixed_urls = array();

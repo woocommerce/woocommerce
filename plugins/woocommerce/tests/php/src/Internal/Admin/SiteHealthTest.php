@@ -533,8 +533,10 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	 *           ["served", "/wp-shop", "install", 404, "critical"]
 	 *           ["served", "/wp-shop", "root", 404, "critical"]
 	 *           ["wrapped", "", "install", 404, "critical"]
+	 *           ["served", "/wp-shop", "install", 404, "critical", "/store"]
 	 *           ["served", "", "install", 503, "critical"]
 	 *           ["blocked", "", "install", 404, "good"]
+	 *           ["blocked", "", "install", 503, "recommended"]
 	 *           ["failed", "", "install", 404, "recommended"]
 	 *           ["unavailable", "", "install", 404, "recommended"]
 	 *
@@ -543,23 +545,28 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	 * @param string $rewrite_scope   Where the rewrite strips a segment: "install" after the install path, "root" at the start of the path.
 	 * @param int    $canonical_code  Response code for the file's own URL in the WooCommerce uploads directory.
 	 * @param string $expected_status Expected Site Health status.
+	 * @param string $site_path       Path of a network subsite below the install path, whose uploads are in the network's wp-content.
 	 */
-	public function test_uploads_directory_protection_checks_rewritten_path( string $rewritten_path, string $install_path, string $rewrite_scope, int $canonical_code, string $expected_status ): void {
+	public function test_uploads_directory_protection_checks_rewritten_path( string $rewritten_path, string $install_path, string $rewrite_scope, int $canonical_code, string $expected_status, string $site_path = '' ): void {
+		if ( '' !== $site_path && ! is_multisite() ) {
+			$this->markTestSkipped( 'Only a network has an install path that differs from the site path.' );
+		}
+
 		$product = WC_Helper_Product::create_simple_product();
 		$product->set_downloadable( true );
 		$product->save();
 
+		$this->use_temporary_uploads_directory( 'http://example.org' . $install_path . '/wp-content/uploads' );
 		add_filter(
-			'upload_dir',
-			static function ( $uploads ) use ( $install_path ) {
-				$uploads['baseurl'] = preg_replace( '#^(https?://[^/]+)#', '$1' . $install_path, $uploads['baseurl'] );
-				return $uploads;
+			'site_url',
+			static function ( $site_url ) use ( $install_path, $site_path ) {
+				return preg_replace( '#^(https?://[^/]+)#', '$1' . $install_path . $site_path, $site_url );
 			}
 		);
 		add_filter(
-			'site_url',
-			static function ( $site_url ) use ( $install_path ) {
-				return preg_replace( '#^(https?://[^/]+)#', '$1' . $install_path, $site_url );
+			'network_site_url',
+			static function ( $network_site_url ) use ( $install_path ) {
+				return preg_replace( '#^(https?://[^/]+)#', '$1' . $install_path, $network_site_url );
 			}
 		);
 		$uploads         = wp_get_upload_dir();
@@ -842,18 +849,19 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	/**
 	 * Point the uploads directory at a new, empty temporary directory for the rest of the test.
 	 *
+	 * @param string $baseurl The uploads base URL.
 	 * @return string The temporary uploads base directory.
 	 */
-	private function use_temporary_uploads_directory(): string {
+	private function use_temporary_uploads_directory( string $baseurl = 'http://example.org/temporary-uploads' ): string {
 		$directory = get_temp_dir() . 'wc-site-health-test-' . wp_generate_password( 8, false );
 		wp_mkdir_p( $directory . '/woocommerce_uploads' );
 		$this->temporary_uploads_directory = $directory;
 
 		add_filter(
 			'upload_dir',
-			static function ( $uploads ) use ( $directory ) {
+			static function ( $uploads ) use ( $directory, $baseurl ) {
 				$uploads['basedir'] = $directory;
-				$uploads['baseurl'] = 'http://example.org/temporary-uploads';
+				$uploads['baseurl'] = $baseurl;
 
 				return $uploads;
 			}
