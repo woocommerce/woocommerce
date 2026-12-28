@@ -331,7 +331,9 @@
 		align-items: center;
 	}
 
-	.woocommerce-table__table tr:hover {
+	// Focus matches hover (#f8f9fa, not the shared Table's $gray-200), so the row and its pinned Actions cell match.
+	.woocommerce-table__table tr:hover,
+	.woocommerce-table__table tr:focus-within {
 		background: #f8f9fa;
 	}
 
