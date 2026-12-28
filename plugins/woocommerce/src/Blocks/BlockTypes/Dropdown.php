@@ -285,7 +285,6 @@ final class Dropdown extends AbstractBlock {
 							<label class="wc-block-product-filter-checkbox-list__label">
 								<span class="wc-block-product-filter-checkbox-list__input-wrapper">
 									<input type="checkbox" class="wc-block-product-filter-checkbox-list__input" data-wp-bind--value="context.item.value" data-wp-bind--checked="context.item.selected" data-wp-bind--disabled="context.item.disabled" data-wp-on--change="actions.toggleItem" />
-									<svg class="wc-block-product-filter-checkbox-list__mark" viewBox="0 0 10 8" fill="none" aria-hidden="true"><path d="M9.25 1.19922L3.75 6.69922L1 3.94922" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
 								</span>
 								<span class="wc-block-product-filter-checkbox-list__text-wrapper">
 									<?php if ( $has_visual ) : ?>

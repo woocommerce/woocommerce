@@ -3,8 +3,7 @@
  */
 import clsx from 'clsx';
 import { __ } from '@wordpress/i18n';
-import { Icon, Disabled } from '@wordpress/components';
-import { checkMark } from '@woocommerce/icons';
+import { Disabled } from '@wordpress/components';
 import { useMemo } from '@wordpress/element';
 import { useInstanceId } from '@wordpress/compose';
 import { decodeHtmlEntities } from '@woocommerce/utils';
@@ -165,12 +164,6 @@ const CheckboxListEdit = ( props: EditProps ): JSX.Element => {
 													!! item.selected
 												}
 											/>
-											{ ! isSingle && (
-												<Icon
-													className="wc-block-product-filter-checkbox-list__mark"
-													icon={ checkMark }
-												/>
-											) }
 										</span>
 										<span className="wc-block-product-filter-checkbox-list__text-wrapper">
 											{ item.visual !== undefined && (

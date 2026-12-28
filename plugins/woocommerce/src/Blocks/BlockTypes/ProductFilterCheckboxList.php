@@ -72,16 +72,14 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 			$wrapper_attributes['style'] = esc_attr( $style ) . ';';
 		}
 
-		$checkbox_svg = '<svg class="wc-block-product-filter-checkbox-list__mark" viewBox="0 0 10 8" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M9.25 1.19922L3.75 6.69922L1 3.94922" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-		$input_type   = 'checkbox';
-		$input_name   = '';
+		$input_type = 'checkbox';
+		$input_name = '';
 
 		// Single select uses radio buttons, so shoppers can see that selecting an option clears the old one.
 		$is_single = 'single' === ( $block_context['selectionMode'] ?? 'multiple' );
 		if ( $is_single ) {
-			$input_type   = 'radio';
-			$input_name   = wp_unique_id( 'wc-block-product-filter-checkbox-list-' );
-			$checkbox_svg = '';
+			$input_type = 'radio';
+			$input_name = wp_unique_id( 'wc-block-product-filter-checkbox-list-' );
 			wp_interactivity_state(
 				'woocommerce/product-filter-checkbox-list',
 				array(
@@ -130,7 +128,6 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 										data-wp-bind--checked="state.hasNoSelection"
 										data-wp-on--change="actions.clearSelection"
 									>
-									<?php echo $checkbox_svg; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 								</span>
 								<span class="wc-block-product-filter-checkbox-list__text-wrapper">
 									<span class="wc-block-product-filter-checkbox-list__text"><?php esc_html_e( 'All', 'woocommerce' ); ?></span>
@@ -169,7 +166,6 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 										data-wp-bind--disabled="context.item.disabled"
 										data-wp-on--change="actions.toggle"
 									>
-									<?php echo $checkbox_svg; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 								</span>
 								<span class="wc-block-product-filter-checkbox-list__text-wrapper">
 									<?php if ( $is_rating ) : ?>
@@ -235,7 +231,6 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 										data-wp-bind--disabled="context.item.disabled"
 										data-wp-on--change="actions.toggle"
 									>
-									<?php echo $checkbox_svg; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 								</span>
 								<span class="wc-block-product-filter-checkbox-list__text-wrapper">
 									<?php if ( $is_rating ) : ?>
