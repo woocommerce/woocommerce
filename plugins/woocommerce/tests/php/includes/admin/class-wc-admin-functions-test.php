@@ -666,6 +666,34 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Resolving the parent for a filtered cost does not reload the order for every submitted row.
+	 */
+	public function test_filtered_item_save_parent_reads(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$ids     = array();
+		for ( $i = 0; $i < 5; ++$i ) {
+			$ids[] = $order->add_product( $product, 1 );
+		}
+		$order->calculate_totals();
+		add_filter( 'woocommerce_load_order_item_cogs_value', 'floatval' );
+		$reads = array();
+		foreach ( array( array( $ids[0] ), $ids ) as $rows ) {
+			$before = did_filter( 'woocommerce_order_class' );
+			wc_save_order_items(
+				$order->get_id(),
+				array(
+					'order_status'  => OrderInternalStatus::COMPLETED,
+					'order_item_id' => $rows,
+				)
+			);
+			$reads[] = did_filter( 'woocommerce_order_class' ) - $before;
+		}
+		$this->assertLessThanOrEqual( $reads[0], $reads[1] );
+	}
+
+	/**
 	 * @testdox A deleted product keeps its cost and a callback failure is reported when another line reprices.
 	 *
 	 * @testWith [true]
