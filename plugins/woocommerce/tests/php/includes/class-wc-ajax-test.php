@@ -1548,6 +1548,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["late", 2, 2]
 	 *           ["synced_late", 2, 2]
 	 *           ["shared", 6, 6]
+	 *           ["partial", 3, 3]
 	 *
 	 * @param string $scenario How the extension updates taxes.
 	 * @param float  $cart_tax Expected cart tax.
@@ -1581,8 +1582,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 						'subtotal' => $total,
 					)
 				);
-				if ( 'synced_late' === $scenario ) {
+				if ( 'partial' === $scenario || 'synced_late' === $scenario ) {
 					$current->update_taxes();
+					if ( 'partial' === $scenario ) {
+						$current->get_items()[ array_key_last( $added ) ]->set_taxes(
+							array(
+								'total'    => array( 2 => '2' ),
+								'subtotal' => array( 2 => '2' ),
+							)
+						);
+					}
 				} elseif ( 'late' !== $scenario ) {
 					$rows = $current->get_taxes();
 					$row  = $rows ? reset( $rows ) : new WC_Order_Item_Tax();
@@ -1611,15 +1620,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				2
 			);
 		}
-		$addition = array(
+		$addition  = array(
 			'id'  => $product->get_id(),
 			'qty' => 1,
 		);
-		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$additions = 'partial' === $scenario ? array( $addition, $addition ) : array( $addition );
+		$this->add_items_to_order( $order->get_id(), $additions );
 		$updated = new WC_Order( $order->get_id() );
 		$this->assertEquals( $row_tax, array_sum( array_map( static fn( $tax ) => (float) $tax->get_tax_total(), $updated->get_taxes() ) ) );
 		$this->assertEquals( $cart_tax, $updated->get_cart_tax() );
-		$this->assertEquals( 20 + wc_round_tax_total( $cart_tax ), $updated->get_total() );
+		$this->assertEquals( 10 * ( 1 + count( $additions ) ) + wc_round_tax_total( $cart_tax ), $updated->get_total() );
 	}
 
 	/**
@@ -1820,6 +1830,37 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$this->assertEquals( 0, reset( $taxes )->get_tax_total() );
 			$this->assertEquals( 0, $updated->get_cart_tax() );
 		}
+	}
+
+	/**
+	 * @testdox A recorded order discount can include shipping or fees.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $shipping Whether the charge is shipping or a fee.
+	 */
+	public function test_order_discount_with_charges( bool $shipping ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( $product, 1 );
+		$charge = $shipping ? new WC_Order_Item_Shipping() : new WC_Order_Item_Fee();
+		$charge->set_total( '10' );
+		$order->add_item( $charge );
+		$order->calculate_totals( false );
+		$order->set_discount_total( 15 );
+		$order->set_total( 5 );
+		$order->save();
+		$addition = array(
+			'id'  => WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '2' ) )->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertEquals( 15, $updated->get_discount_total() );
+		$this->assertEquals( 7, $updated->get_total() );
 	}
 
 	/**

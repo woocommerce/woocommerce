@@ -2956,7 +2956,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 
-		return array_filter( $added );
+		return array_filter( $added, static fn( $amount ) => abs( $amount ) > 1e-12 );
 	}
 
 	/**
@@ -3269,10 +3269,17 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 		$tax_inputs = $adding_products && ! $and_taxes ? $this->original_cost_inputs : null;
 		if ( isset( $tax_inputs['cart_tax'] ) && $tax_inputs['cart_tax'] !== (float) $this->get_cart_tax( 'edit' ) ) {
-			// An earlier callback already incorporated new lines. Only apply subsequent changes to their tax.
-			$tax_inputs['cart_tax']     = (float) $this->get_cart_tax( 'edit' );
-			$tax_inputs['rate_taxes']   = self::sum_editor_tax_rows( $this->get_taxes() );
-			$tax_inputs['synced_taxes'] = array_map( static fn( $amount ) => -$amount, $this->get_added_line_taxes( $tax_inputs ) );
+			// A callback can synchronize only part of a batch. Count the amounts included in the saved rows.
+			$current = self::sum_editor_tax_rows( $this->get_taxes() );
+			$synced  = array();
+			foreach ( $current as $rate => $amount ) {
+				$synced[ $rate ] = ( $tax_inputs['rate_taxes'][ $rate ] ?? 0 ) - $amount;
+			}
+			if ( wc_round_tax_total( $tax_inputs['cart_tax'] - (float) $this->get_cart_tax( 'edit' ) ) === wc_round_tax_total( array_sum( $synced ) ) ) {
+				$tax_inputs['cart_tax']     = (float) $this->get_cart_tax( 'edit' );
+				$tax_inputs['rate_taxes']   = $current;
+				$tax_inputs['synced_taxes'] = $synced;
+			}
 		}
 		do_action( 'woocommerce_order_before_calculate_totals', $and_taxes, $this );
 
@@ -3357,7 +3364,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				NumberUtil::round( $cart_subtotal - $cart_total - $new_discount, $price_decimals ),
 				NumberUtil::round( $cart_subtotal - $cart_total, $price_decimals )
 			);
-			$extra_discount = min( $extra_discount, max( 0, $cart_total ) );
+			// Imported order discounts can cover shipping and fees too. Negative fees are capped separately.
+			$charges        = $shipping_total + array_sum( array_filter( $fee_totals, static fn( $fee ) => $fee > 0 ) );
+			$extra_discount = min( $extra_discount, max( 0, $cart_total + $charges ) );
 			$cart_total    -= $extra_discount;
 			if ( $extra_discount && $fee_totals ) {
 				list( $fees_total ) = $this->cap_negative_fees( $cart_total, $shipping_total, $fee_totals, true );
