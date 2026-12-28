@@ -810,9 +810,17 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 	/**
 	 * @testdox An extension can supply a saved cost without using the core cost metadata.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $load Whether a load filter remains registered for older rows.
 	 */
-	public function test_external_line_cost_storage(): void {
+	public function test_external_line_cost_storage( bool $load ): void {
 		$this->_setRole( 'administrator' );
+		if ( $load ) {
+			add_filter( 'woocommerce_load_order_item_cogs_value', 'floatval' );
+		}
 		$this->enable_cogs_feature();
 		$costs = array();
 		add_filter(
