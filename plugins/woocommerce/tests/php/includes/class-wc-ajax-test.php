@@ -1114,6 +1114,44 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Negative fees cannot exceed the merchandise remaining after an imported discount.
+	 */
+	public function test_added_product_with_negative_fee_and_imported_discount(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$order->set_discount_total( 10 );
+		$order->set_total( 40 );
+		$order->save();
+		add_action(
+			'woocommerce_ajax_order_items_added',
+			static function ( $items, $current ) {
+				$fee = new WC_Order_Item_Fee();
+				$fee->set_total( -60 );
+				$current->add_item( $fee );
+				$current->save();
+			},
+			10,
+			2
+		);
+		$this->add_items_to_order(
+			$order->get_id(),
+			array(
+				array(
+					'id'  => $product->get_id(),
+					'qty' => 1,
+				),
+			)
+		);
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertEquals( 0, $updated->get_total() );
+		$this->assertEquals( -50, $updated->get_total_fees() );
+	}
+
+	/**
 	 * @testdox Adding an untaxed product leaves imported tax totals and tax row details intact.
 	 *
 	 * @testWith [true]
@@ -1290,6 +1328,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [true, "shipping"]
 	 *           [true, "external"]
 	 *           [true, "external_import"]
+	 *           [true, "formatted"]
 	 *
 	 * @param bool   $reuse_rate Whether the added product uses the original rate.
 	 * @param string $history    How the original tax was recorded or removed.
@@ -1328,6 +1367,21 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$_POST['rate_id']  = reset( $taxes )->get_id();
 		if ( in_array( $history, array( 'missing_row', 'shipping', 'external_import' ), true ) ) {
 			wc_delete_order_item( reset( $taxes )->get_id() );
+		} elseif ( 'formatted' === $history ) {
+			add_action(
+				'woocommerce_ajax_order_items_added',
+				static function () use ( $item_id, $rate ) {
+					$line  = new WC_Order_Item_Product( $item_id );
+					$taxes = array( $rate => '5.00' );
+					$line->set_taxes(
+						array(
+							'total'    => $taxes,
+							'subtotal' => $taxes,
+						)
+					);
+					$line->save();
+				}
+			);
 		} elseif ( 'row_only' === $history ) {
 			$item->set_taxes( array() );
 			$item->save();
@@ -1362,7 +1416,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			);
 		}
 		// A missing row cannot distinguish an import from a column removed before completion.
-		$line_tax  = in_array( $history, array( 'pending', 'missing_row', 'shipping', 'external_import' ), true ) ? 5 : 0;
+		$line_tax  = in_array( $history, array( 'pending', 'missing_row', 'shipping', 'external_import', 'formatted' ), true ) ? 5 : 0;
 		$initial   = in_array( $history, array( 'removed', 'external' ), true ) ? 50 : 55;
 		$additions = array(
 			array(

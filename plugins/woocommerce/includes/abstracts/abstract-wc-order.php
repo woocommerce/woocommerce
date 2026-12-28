@@ -2927,8 +2927,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				continue;
 			}
 			if ( isset( $remaining[ $item->get_id() ] ) ) {
-				// An extension may have redistributed the original tax across the new lines.
-				if ( $remaining[ $item->get_id() ] !== $item->get_taxes()['total'] ) {
+				// Formatting and rate order can change without redistributing any tax.
+				$before = array_map( 'floatval', $remaining[ $item->get_id() ] );
+				$after  = array_map( 'floatval', $item->get_taxes()['total'] );
+				ksort( $before );
+				ksort( $after );
+				if ( $before !== $after ) {
 					return;
 				}
 				unset( $remaining[ $item->get_id() ] );
@@ -3219,6 +3223,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		if ( $extra_discount > 0 ) {
 			$allocated   = NumberUtil::round( $cart_subtotal - $cart_total - $new_discount, $price_decimals );
 			$cart_total -= min( $extra_discount, max( 0, (float) $this->get_discount_total( 'edit' ) - $allocated ) );
+			if ( $fee_totals ) {
+				list( $fees_total ) = $this->cap_negative_fees( $cart_total, $shipping_total, $fee_totals );
+			}
 		}
 		if ( $extra_discount_tax > 0 ) {
 			$allocated_tax      = wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax - $new_discount_tax );
