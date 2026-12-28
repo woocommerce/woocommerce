@@ -32,7 +32,8 @@ if ( forms?.post || forms?.order ) {
 	const formData = staticFormDataToObject(
 		( forms?.post || forms?.order ) as HTMLFormElement
 	);
-	// The listener reads woocommerce_allow_tracking straight away; use the preloaded value.
+	// The listener reads woocommerce_allow_tracking straight away. Without the WooCommerce header
+	// nothing else hydrates options on this page; where it does, this call does nothing.
 	hydratePreloadedOptions();
 	addCustomerEffortScoreExitPageListener( 'shop_order_update', () => {
 		if ( triggeredSaveOrDeleteButton ) {
