@@ -26,11 +26,11 @@ class OrderUpdateStatus extends ActionableAbility {
 	use OrderStatusPreviewTrait;
 
 	/**
-	 * The new status and its note, while save() still has to change it.
+	 * The new status and its note, which save() applies to the order.
 	 *
-	 * @var array{0: string, 1: string}|null
+	 * @var array{0: string, 1: string}
 	 */
-	private ?array $pending_status = null;
+	private array $pending_status = array( '', '' );
 
 	/**
 	 * Ability name.
@@ -97,8 +97,7 @@ class OrderUpdateStatus extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	public function change( $subject, array $input ) {
-		$this->pending_status = null;
-		$status               = $input['status'];
+		$status = $input['status'];
 
 		if ( $status === $subject->get_status() ) {
 			return new \WP_Error(
@@ -131,7 +130,7 @@ class OrderUpdateStatus extends ActionableAbility {
 	 * @param object $subject Order.
 	 */
 	protected function after_validators( $subject ): void {
-		if ( null !== $this->pending_status && $subject instanceof \WC_Order ) {
+		if ( $subject instanceof \WC_Order ) {
 			$this->pending_status[0] = self::end_status_preview( $subject );
 		}
 	}
@@ -143,7 +142,7 @@ class OrderUpdateStatus extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	public function save( $subject ) {
-		return null === $this->pending_status ? null : self::update_status( $subject, $this->pending_status[0], $this->pending_status[1], true );
+		return self::update_status( $subject, $this->pending_status[0], $this->pending_status[1], true );
 	}
 
 	/**

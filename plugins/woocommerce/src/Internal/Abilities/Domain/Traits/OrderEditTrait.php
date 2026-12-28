@@ -366,13 +366,12 @@ trait OrderEditTrait {
 	 * @return string[]
 	 */
 	protected function get_field_refusals( array $input ): array {
-		$refusals   = parent::get_field_refusals( $input );
-		$properties = $this->get_input_schema()['properties'] ?? array();
+		$refusals = parent::get_field_refusals( $input );
 		foreach ( array(
 			'line_items'     => 'line_item',
 			'shipping_lines' => 'shipping',
 		) as $key => $item_type ) {
-			if ( ! isset( $properties[ $key ]['items']['properties']['extensions'] ) || ! is_array( $input[ $key ] ?? null ) ) {
+			if ( ! is_array( $input[ $key ] ?? null ) ) {
 				continue;
 			}
 			foreach ( $input[ $key ] as $index => $line ) {

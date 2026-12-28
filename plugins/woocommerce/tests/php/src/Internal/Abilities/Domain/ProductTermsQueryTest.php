@@ -520,7 +520,7 @@ class ProductTermsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should expose extension schema and WP_Term fields only while the feature is enabled.
+	 * @testdox Should expose extension schema and WP_Term fields.
 	 * @testWith ["product_cat"]
 	 *           ["product_tag"]
 	 *           ["product_brand"]
