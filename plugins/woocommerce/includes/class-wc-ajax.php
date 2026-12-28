@@ -3255,8 +3255,9 @@ class WC_AJAX {
 		$affected_orders = array();
 		$callback_failed = false;
 		foreach ( $refund_ids as $refund_id ) {
-			$order_id = 0;
-			$before   = null;
+			$order_id  = 0;
+			$before    = null;
+			$capturing = false;
 			try {
 				if ( ! $refund_id || 'shop_order_refund' !== OrderUtil::get_order_type( $refund_id ) ) {
 					continue;
@@ -3269,6 +3270,7 @@ class WC_AJAX {
 
 				$order_id = $refund->get_parent_id();
 				if ( ! isset( $affected_orders[ $order_id ] ) && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
+					$capturing = true;
 					// A failed parent lookup during refund hydration can also leave the parent ID unset.
 					$order = $order_id ? wc_get_order( $order_id ) : false;
 					if ( ! $order ) {
@@ -3279,11 +3281,12 @@ class WC_AJAX {
 						&& ( $refund->get_items() || OrderItemCostInputs::has_order_adjustment( $order ) ) ) {
 						$before = OrderItemCostInputs::capture_order( $order );
 					}
+					$capturing = false;
 				}
 				$refund->delete( true );
 				do_action( 'woocommerce_refund_deleted', $refund_id, $order_id );
 			} catch ( Throwable $e ) {
-				if ( ! $affected_orders && null === $before ) {
+				if ( ! $capturing && ! $affected_orders && null === $before ) {
 					throw $e;
 				}
 				// Finish saving costs for refunds already deleted in this batch.

@@ -2479,6 +2479,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["delete_refund", "reload"]
 	 *           ["delete_refund", "load"]
 	 *           ["delete_refund", "parent"]
+	 *           ["delete_refund", "snapshot"]
 	 *           ["add_order_item", "throw"]
 	 *           ["add_order_item", "explicit"]
 	 *           ["add_order_item", "null"]
@@ -2577,7 +2578,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 			throw new Exception( 'Cannot save cost.' );
 		};
-		if ( in_array( $error, array( 'load', 'parent', 'reload' ), true ) ) {
+		if ( 'snapshot' === $error ) {
+			$hook    = 'woocommerce_order_has_status';
+			$failure = static function () {
+				throw new TypeError( 'Cannot read order status.' );
+			};
+			add_filter( $hook, $failure );
+		} elseif ( in_array( $error, array( 'load', 'parent', 'reload' ), true ) ) {
 			$hook           = 'woocommerce_order_class';
 			$failure        = static function ( $order_class, $type, $id ) use ( $order ) {
 				return $order->get_id() === (int) $id ? 'MissingOrderClass' : $order_class;
@@ -2614,7 +2621,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		if ( isset( $calculate ) ) {
 			remove_action( 'woocommerce_order_before_calculate_totals', $calculate );
 		}
-		if ( 'load' === $error || 'parent' === $error ) {
+		if ( in_array( $error, array( 'load', 'parent', 'snapshot' ), true ) ) {
 			$this->assertFalse( $response['success'] ?? null );
 			$this->assertCount( 1, ( new WC_Order( $order->get_id() ) )->get_refunds() );
 			return;
