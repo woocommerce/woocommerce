@@ -1,7 +1,10 @@
-#!/usr/bin/env bash
+#!/usr/bin/env sh
 
-# Git leaves the old PHPUnit vendor directory behind. Only clean it on install,
-# when Composer will recreate any shared binaries that pointed into it.
+# Composer skips pre-operations-exec with --no-install. A dry run still fires it
+# but skips the pre-install and pre-update scripts that set this flag.
+[ "${WC_COMPOSER_INSTALL:-}" = 1 ] || exit 0
+
+# Git leaves the old PHPUnit vendor directory behind after a branch change.
 legacy=bin/composer/phpunit
 if [ -L "$legacy" ] || [ -e "$legacy/composer.json" ]; then
 	exit 0

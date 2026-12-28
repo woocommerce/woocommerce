@@ -140,6 +140,8 @@ jobs:
               - "!((${{ join( fromJSON( env.NON_CODE_PATHS ), ')|(' ) }}))"
             needs-phpstan-validation:
               - 'plugins/woocommerce/**/*.php'
+              - 'plugins/woocommerce/bin/{composer-bin,pre-install,post-install,post-update}.sh'
+              - 'plugins/woocommerce/tests/bin/composer-phpunit.sh'
               - 'plugins/woocommerce/composer.json'
               - 'plugins/woocommerce/composer.lock'
               - 'plugins/woocommerce/phpstan.neon'

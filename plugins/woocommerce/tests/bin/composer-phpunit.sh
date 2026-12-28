@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Run after composer install with bash tests/bin/composer-phpunit.sh.
+# Requires jq and a completed composer install. Run with composer test:composer-bin.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 cd "$fixture"
+unset COMPOSER
 export CI=1 COMPOSER_DISABLE_NETWORK=1 COMPOSER_HOME="$fixture/home"
 
 # Exercise Core's real Composer hooks with local packages and no network.
@@ -25,27 +26,32 @@ composer install --no-scripts --quiet
 legacy=bin/composer/phpunit
 echo '{"repositories":[{"packagist.org":false}]}' > bin/composer/other/composer.json
 
-# Simulate a checkout where the old namespace installed the shared binaries first.
-jq '{repositories, require: {"test/tools": "*"}}' composer.json > "$legacy/composer.json"
-rm vendor/bin/phpunit vendor/bin/php-parse
-composer bin phpunit install --quiet
-grep -q 'bin/composer/phpunit' vendor/bin/phpunit
-cp vendor/bin/phpunit old-proxy
-mv "$legacy/composer.json" local.json
-rm "$legacy/composer.lock"
+for command in update install; do
+	# Simulate a checkout where the old namespace installed the shared binaries first.
+	jq '{repositories, require: {"test/tools": "*"}}' composer.json > "$legacy/composer.json"
+	rm vendor/bin/phpunit vendor/bin/php-parse
+	composer bin phpunit install --quiet
+	grep -q 'bin/composer/phpunit' vendor/bin/phpunit
+	cp vendor/bin/phpunit old-proxy
+	mv "$legacy/composer.json" local.json
+	rm "$legacy/composer.lock"
 
-composer update --lock --no-install --no-audit --quiet
-test "$(vendor/bin/phpunit)" = phpunit
-test "$(vendor/bin/php-parse)" = php-parse
-test -f bin/composer/other/composer.lock
+	composer "$command" --dry-run --quiet
+	cmp old-proxy vendor/bin/phpunit
+	composer update --lock --no-install --no-audit --quiet
+	test "$(vendor/bin/phpunit)" = phpunit
+	test "$(vendor/bin/php-parse)" = php-parse
+	test -f bin/composer/other/composer.lock
+	cmp old-proxy vendor/bin/phpunit
 
-echo local > "$legacy/phpunit.xml"
-composer install --quiet
-test "$(cat "$legacy/phpunit.xml")" = local
-test ! -e "$legacy/vendor"
-test ! -e "$legacy/composer.json"
-test "$(vendor/bin/phpunit)" = phpunit
-test "$(vendor/bin/php-parse)" = php-parse
+	echo local > "$legacy/phpunit.xml"
+	composer "$command" --quiet
+	test "$(cat "$legacy/phpunit.xml")" = local
+	test ! -e "$legacy/vendor"
+	test ! -e "$legacy/composer.json"
+	test "$(vendor/bin/phpunit)" = phpunit
+	test "$(vendor/bin/php-parse)" = php-parse
+done
 
 # Retry after an interruption between removing the old vendor directory and its proxies.
 cp old-proxy vendor/bin/phpunit

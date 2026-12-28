@@ -126,6 +126,12 @@
 	},
 	"scripts": {
 		"pre-install-cmd": [
+			"@putenv WC_COMPOSER_INSTALL=1"
+		],
+		"pre-update-cmd": [
+			"@putenv WC_COMPOSER_INSTALL=1"
+		],
+		"pre-operations-exec": [
 			"sh ./bin/pre-install.sh"
 		],
 		"post-install-cmd": [

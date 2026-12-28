@@ -33,6 +33,10 @@ jobs:
               working-directory: plugins/woocommerce
               run: XDEBUG_MODE=off composer install --quiet
 
+            - name: 'Test Composer binary migration'
+              working-directory: plugins/woocommerce
+              run: COMPOSER="$PWD/composer.json" composer test:composer-bin
+
             - name: 'Run PHPStan rule tests'
               working-directory: plugins/woocommerce
               run: composer test:phpstan-rules
