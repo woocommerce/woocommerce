@@ -396,7 +396,8 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 				continue;
 			}
 
-			if ( $preserve_cogs ) {
+			$line_changed = false;
+			if ( null !== $original_cost_inputs ) {
 				$meta_keys   = (array) ( $items['meta_key'][ $item_id ] ?? array() );
 				$cost_inputs = $submitted_inputs[ $item_id ] ?? $original_cost_inputs['items'][ $item_id ]['inputs'] ?? OrderItemCostInputs::capture( $item, $meta_keys );
 			}
@@ -434,15 +435,15 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 
 					if ( '' === $meta_key && '' === $meta_value ) {
 						if ( ! strstr( $meta_id, 'new-' ) ) {
-							$preserve_cogs = false;
+							$line_changed = true;
 							$item->delete_meta_data_by_mid( $meta_id );
 						}
 					} elseif ( strstr( $meta_id, 'new-' ) ) {
-						$preserve_cogs = false;
+						$line_changed = true;
 						$item->add_meta_data( $meta_key, $meta_value, false );
 					} else {
-						if ( $preserve_cogs && ! isset( $cost_inputs['meta'][ $meta_id ] ) ) {
-							$preserve_cogs = false;
+						if ( null !== $original_cost_inputs && ! isset( $cost_inputs['meta'][ $meta_id ] ) ) {
+							$line_changed = true;
 						}
 						$item->update_meta_data( $meta_key, $meta_value, $meta_id );
 					}
@@ -457,8 +458,9 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 			$item->save();
 
 			// Extensions can save early (clearing pending changes) or transform fields during save.
-			if ( $preserve_cogs ) {
-				$preserve_cogs = OrderItemCostInputs::capture( $item, $meta_keys ) === $cost_inputs;
+			if ( null !== $original_cost_inputs && ( $line_changed || OrderItemCostInputs::capture( $item, $meta_keys ) !== $cost_inputs ) ) {
+				$preserve_cogs                               = false;
+				$original_cost_inputs['changed'][ $item_id ] = true;
 			}
 
 			if ( in_array( $order->get_status(), array( OrderStatus::PROCESSING, OrderStatus::COMPLETED, OrderStatus::ON_HOLD ), true ) ) {
