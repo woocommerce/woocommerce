@@ -50,7 +50,8 @@ class FeaturesQuery extends AbstractDomainAbility implements AbilityDefinition {
 				'properties'           => array(
 					'include' => array(
 						'type'        => 'array',
-						'description' => __( 'Return only these feature IDs, up to 50. An empty list applies no filter.', 'woocommerce' ),
+						'description' => __( 'Return only these feature IDs, up to 50.', 'woocommerce' ),
+						'minItems'    => 1,
 						'maxItems'    => 50,
 						'items'       => array(
 							'type'      => 'string',
@@ -102,9 +103,8 @@ class FeaturesQuery extends AbstractDomainAbility implements AbilityDefinition {
 	 */
 	public static function execute( array $input ): array {
 		$features = self::get_current_features();
-		$include  = $input['include'] ?? array();
-		if ( array() !== $include ) {
-			$features = array_intersect_key( $features, array_flip( $include ) );
+		if ( isset( $input['include'] ) ) {
+			$features = array_intersect_key( $features, array_flip( $input['include'] ) );
 		}
 
 		$items = array();
