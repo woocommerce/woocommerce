@@ -181,19 +181,6 @@ export function addOrder( includeTests = {} ) {
 			check( notesResponse, {
 				'is status 200': ( r ) => r.status === 200,
 			} );
-
-			const optionsResponse = http.get(
-				`${ base_url }/wp-json/wc-admin/options?options=woocommerce_ces_tracks_queue&_locale=user`,
-				{
-					headers: requestHeaders,
-					tags: {
-						name: 'Merchant - wc-admin/options?options=woocommerce_ces_tracks_queue',
-					},
-				}
-			);
-			check( optionsResponse, {
-				'is status 200': ( r ) => r.status === 200,
-			} );
 		} );
 	}
 
