@@ -52,6 +52,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneMethodUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZonesQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ShippingZoneUpdate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\StoreLogsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusGet;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusToolRun;
 use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusToolsQuery;
@@ -128,6 +129,7 @@ class AbilitiesLoader {
 		ScheduledActionsQuery::class,
 		ScheduledActionRun::class,
 		ScheduledActionCancel::class,
+		StoreLogsQuery::class,
 		ShippingZoneCreate::class,
 		ShippingZoneUpdate::class,
 		ShippingZoneDelete::class,
