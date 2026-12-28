@@ -89,9 +89,9 @@ final class ProductFilterAttribute extends AbstractBlock {
 				continue;
 			}
 
-			// Filter out empty slugs and trim whitespace.
+			// Filter out empty slugs and match the stored term slugs.
 			$term_slugs = array_filter(
-				array_map( 'trim', explode( ',', $params[ $param_key ] ) ),
+				array_map( 'sanitize_title', explode( ',', $params[ $param_key ] ) ),
 			);
 
 			if ( empty( $term_slugs ) ) {
@@ -120,6 +120,11 @@ final class ProductFilterAttribute extends AbstractBlock {
 		}
 
 		foreach ( $attribute_terms as $term_object ) {
+			// The query matches every slug in every attribute, so keep only the slugs asked for in this attribute.
+			if ( ! in_array( $term_object->slug, $active_attributes[ $term_object->taxonomy ], true ) ) {
+				continue;
+			}
+
 			$attribute_name = str_replace( 'pa_', '', $term_object->taxonomy );
 			$term_name      = wp_specialchars_decode( $term_object->name, ENT_QUOTES );
 			$items[]        = array(
@@ -187,7 +192,7 @@ final class ProductFilterAttribute extends AbstractBlock {
 		$selected_terms   = array();
 
 		if ( $filter_params && ! empty( $filter_params[ $filter_param_key ] ) && is_string( $filter_params[ $filter_param_key ] ) ) {
-			$selected_terms = array_filter( explode( ',', $filter_params[ $filter_param_key ] ) );
+			$selected_terms = array_filter( array_map( 'sanitize_title', explode( ',', $filter_params[ $filter_param_key ] ) ) );
 		}
 
 		$filter_context = array(
