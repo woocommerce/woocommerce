@@ -769,12 +769,6 @@ parameters:
 			path: includes/abstracts/abstract-wc-order.php
 
 		-
-			message: '#^Parameter \#1 \$value of method WC_Abstract_Order\:\:set_shipping_total\(\) expects string, float\|int given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/abstracts/abstract-wc-order.php
-
-		-
 			message: '#^Parameter \#1 \$value of method WC_Abstract_Order\:\:set_total\(\) expects string, float given\.$#'
 			identifier: argument.type
 			count: 1
@@ -10076,12 +10070,6 @@ parameters:
 
 		-
 			message: '#^Parameter \#1 \$value of method WC_Abstract_Order\:\:set_shipping_tax\(\) expects string, float given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/class-wc-checkout.php
-
-		-
-			message: '#^Parameter \#1 \$value of method WC_Abstract_Order\:\:set_shipping_total\(\) expects string, float given\.$#'
 			identifier: argument.type
 			count: 1
 			path: includes/class-wc-checkout.php
@@ -48881,12 +48869,6 @@ parameters:
 
 		-
 			message: '#^Parameter \#1 \$value of method WC_Abstract_Order\:\:set_discount_total\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Internal/Admin/EmailPreview/EmailPreview.php
-
-		-
-			message: '#^Parameter \#1 \$value of method WC_Abstract_Order\:\:set_shipping_total\(\) expects string, int given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Internal/Admin/EmailPreview/EmailPreview.php

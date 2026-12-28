@@ -1137,7 +1137,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	/**
 	 * Set shipping_total.
 	 *
-	 * @param string $value Value to set.
+	 * @param string|int|float $value Value to set.
 	 * @return void
 	 * @throws WC_Data_Exception Exception may be thrown if value is invalid.
 	 */
@@ -3034,7 +3034,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$shipping_total += NumberUtil::round( $shipping->get_total(), $price_decimals );
 		}
 
-		$this->set_shipping_total( (string) $shipping_total );
+		$this->set_shipping_total( $shipping_total );
 
 		// Sum fee costs.
 		$fee_totals = array();
