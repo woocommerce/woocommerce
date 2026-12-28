@@ -1354,6 +1354,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [false, "redistributed"]
 	 *           [false, "additional"]
 	 *           [false, "fractional"]
+	 *           [false, "combined"]
 	 *
 	 * @param bool   $with_rows Whether the importer supplied tax rows.
 	 * @param string $scenario  Additional change to the order.
@@ -1383,7 +1384,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$order->add_item( $shipping );
 		}
 		$order->set_shipping_total( '15' );
-		$discount = in_array( $scenario, array( 'discount', 'redistributed', 'additional', 'fractional' ), true ) ? 10 : 0;
+		$discount = in_array( $scenario, array( 'discount', 'redistributed', 'additional', 'fractional', 'combined' ), true ) ? 10 : 0;
 		if ( 'additional' === $scenario || 'fractional' === $scenario ) {
 			update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
 			add_action(
@@ -1397,13 +1398,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				2
 			);
 		}
-		if ( 'redistributed' === $scenario ) {
+		if ( 'redistributed' === $scenario || 'combined' === $scenario ) {
 			$shipping = new WC_Order_Item_Shipping();
 			$shipping->set_total( '15' );
 			$order->add_item( $shipping );
 			add_action(
 				'woocommerce_ajax_order_items_added',
-				static function ( $added, $current ) {
+				static function ( $added, $current ) use ( $scenario ) {
 					$lines = $current->get_items();
 					$line  = reset( $lines );
 					$line->set_total( '40' );
@@ -1413,6 +1414,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 							'total'    => array( 1 => '5' ),
 						)
 					);
+					if ( 'combined' === $scenario ) {
+						$new = end( $lines );
+						$new->set_total( '5' );
+						$new->set_taxes(
+							array(
+								'subtotal' => array( 1 => '1' ),
+								'total'    => array( 1 => '0' ),
+							)
+						);
+					}
 					$current->calculate_totals( false );
 				},
 				10,
@@ -1447,13 +1458,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		);
 		$after = new WC_Order( $order->get_id() );
 		$this->assertEquals( 15, $after->get_shipping_total() );
-		if ( 'additional' === $scenario ) {
+		if ( 'additional' === $scenario || 'combined' === $scenario ) {
 			$discount += 5;
 		} elseif ( 'fractional' === $scenario ) {
 			$discount += 8.34;
 		}
 		$this->assertEquals( $discount, $after->get_discount_total() );
-		$this->assertEquals( $discount ? 2 : 0, $after->get_discount_tax() );
+		$this->assertEquals( 'combined' === $scenario ? 3 : ( $discount ? 2 : 0 ), $after->get_discount_tax() );
 		$this->assertEquals( 'fractional' === $scenario ? 68.33 : 80 - $discount, $after->get_total() );
 		$this->assertSame( array_keys( $before->get_taxes() ), array_keys( $after->get_taxes() ) );
 	}
