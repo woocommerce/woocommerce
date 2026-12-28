@@ -277,6 +277,24 @@ class FulfillmentsCsvImporterControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should not register the screen for a user who cannot run the import.
+	 *
+	 * add_submenu_page() registers nothing when the current user lacks the capability, which is
+	 * what keeps the screen, and the assets it needs, away from them.
+	 */
+	public function test_page_is_not_registered_for_a_user_who_cannot_run_the_import(): void {
+		$this->log_in_as_order_editor();
+
+		$this->register_importer_page();
+
+		$this->assertArrayNotHasKey(
+			'woocommerce_page_' . FulfillmentsCsvImporterController::PAGE_SLUG,
+			$GLOBALS['_registered_pages'] ?? array(),
+			'A user who cannot run the import must not reach the screen'
+		);
+	}
+
+	/**
 	 * @testdox Should leave the menu item in place until admin_head, which is what keeps the screen loading.
 	 *
 	 * admin.php finds a plugin page's parent, and with it the hook its callback is attached to, by
