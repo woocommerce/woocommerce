@@ -3029,6 +3029,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$original['cart_tax']       = (float) $this->get_cart_tax( 'edit' );
 		$original['shipping_lines'] = $this->sum_shipping_lines( wc_get_price_decimals() );
 		$discount_tax               = 0;
+		$custom_storage             = has_filter( 'woocommerce_load_order_item_cogs_value' ) && has_filter( 'woocommerce_save_order_item_cogs_value' );
 		foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE ) ) as $line ) {
 			if ( ! $line instanceof WC_Order_Item_Product && ! $line instanceof WC_Order_Item_Fee ) {
 				continue;
@@ -3037,6 +3038,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$original['line_taxes'][ $line->get_id() ] = $taxes['total'];
 			if ( $line instanceof WC_Order_Item_Product ) {
 				$discount_tax += array_sum( $taxes['subtotal'] ) - array_sum( $taxes['total'] );
+				// A registered save filter may convert this product's cost or simply pass it through.
+				if ( $custom_storage && ! isset( $original['cost_total'] ) && $line->has_cogs() ) {
+					$stored = wc_get_order_item_meta( $line->get_id(), '_cogs_value', true );
+					if ( is_numeric( $stored ) && (float) $stored !== $line->get_cogs_value( 'edit' ) ) {
+						$original['cost_total'] = $this->get_cogs_total_value();
+					}
+				}
 			}
 		}
 
@@ -3947,7 +3955,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		// A new line's callback can explicitly reprice earlier lines on the same order.
 		foreach ( $deferred as $item ) {
-			$value += isset( $item->get_changes()['cogs_value'] ) ? $item->get_cogs_value() : OrderItemCostInputs::recorded_item_cost( $item );
+			$cost   = isset( $item->get_changes()['cogs_value'] ) ? $item->get_cogs_value() : OrderItemCostInputs::recorded_item_cost( $item );
+			$value += $cost;
+			if ( isset( $this->preserved_cost_inputs['cost_total'] ) && $item instanceof WC_Order_Item_Product && ! isset( $this->preserved_cost_inputs['items'][ $item->get_id() ] ) ) {
+				$this->preserved_cost_inputs['added_costs'][ $item->get_id() ] = $cost;
+			}
 		}
 		return $value;
 	}

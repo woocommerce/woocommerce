@@ -750,14 +750,20 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox A load filter cannot compound a stored line cost on an unchanged Update.
+	 * @testdox An unchanged sale keeps its recorded contribution across separate and batched additions.
 	 *
 	 * @testWith [false]
 	 *           [true]
+	 *           [false, true]
+	 *           [true, true]
 	 *
-	 * @param bool $paired Whether the storage filter encodes the cost on save.
+	 * @param bool $paired     Whether the storage filter encodes the cost on save.
+	 * @param bool $ambiguous Whether both filters are active on a line stored as 8 and loaded as 16.
 	 */
-	public function test_completed_order_loaded_line_cost( bool $paired ): void {
+	public function test_completed_order_loaded_line_cost( bool $paired, bool $ambiguous = false ): void {
+		if ( $ambiguous && ! $paired ) {
+			add_filter( 'woocommerce_save_order_item_cogs_value', 'floatval' );
+		}
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		if ( $paired ) {
@@ -775,6 +781,15 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$batch = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$batch->add_product( $product, 1 );
 		$batch->calculate_totals();
+		if ( $paired && $ambiguous ) {
+			// The same stored amount can also represent a converted cost with an outdated order total.
+			foreach ( array( $batch, $order ) as $sale ) {
+				$lines = $sale->get_items();
+				$line  = reset( $lines );
+				$line->set_cogs_value( 16 );
+				$line->save();
+			}
+		}
 		add_filter(
 			'woocommerce_load_order_item_cogs_value',
 			static function ( $value ) {
@@ -788,8 +803,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				'order_item_id' => array( $item_id ),
 			)
 		);
-		$this->assertSame( $paired ? 4.0 : 8.0, (float) wc_get_order_item_meta( $item_id, '_cogs_value', true ) );
-		$this->assertSame( $paired ? 8.0 : 16.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( $paired && ! $ambiguous ? 4.0 : 8.0, (float) wc_get_order_item_meta( $item_id, '_cogs_value', true ) );
+		$this->assertSame( $paired && ! $ambiguous ? 8.0 : 16.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( 8.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 		$addition = array(
 			'id'  => $product->get_id(),
 			'qty' => 1,
@@ -797,8 +813,66 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->add_items_to_order( $batch->get_id(), array( $addition, $addition ) );
 		$this->add_items_to_order( $order->get_id(), array( $addition ) );
 		$this->add_items_to_order( $order->get_id(), array( $addition ) );
-		$this->assertSame( 24.0, ( new WC_Order( $batch->get_id() ) )->get_cogs_total_value() );
-		$this->assertSame( 24.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame(
+			array( 24.0, 24.0 ),
+			array( ( new WC_Order( $batch->get_id() ) )->get_cogs_total_value(), ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() )
+		);
+	}
+
+	/**
+	 * @testdox A real cost change during an addition still updates the order when storage filters are registered.
+	 *
+	 * @testWith ["line", 28]
+	 *           ["adjustment", 27]
+	 *           ["unchanged_storage", 16]
+	 *
+	 * @param string $scenario Change made by the extension.
+	 * @param float  $expected Final order cost.
+	 */
+	public function test_product_addition_with_cost_filters( string $scenario, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 1 );
+		$order->calculate_totals();
+		add_filter( 'woocommerce_save_order_item_cogs_value', 'floatval' );
+		add_filter(
+			'woocommerce_load_order_item_cogs_value',
+			static function ( $value ) use ( $scenario ) {
+				return 'unchanged_storage' === $scenario ? $value : 2 * $value;
+			}
+		);
+		if ( 'line' === $scenario ) {
+			add_action(
+				'woocommerce_order_before_calculate_totals',
+				static function ( $taxes, $current ) use ( $item_id ) {
+					$current->get_items()[ $item_id ]->set_cogs_value( 20 );
+				},
+				10,
+				2
+			);
+		} elseif ( 'adjustment' === $scenario ) {
+			add_filter(
+				'woocommerce_calculated_order_cogs_value',
+				static function ( $cost ) {
+					return $cost + 3;
+				}
+			);
+		} else {
+			$order->set_cogs_total_value( 5 );
+			$order->save();
+		}
+		$this->add_items_to_order(
+			$order->get_id(),
+			array(
+				array(
+					'id'  => $product->get_id(),
+					'qty' => 1,
+				),
+			)
+		);
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
