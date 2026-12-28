@@ -23,17 +23,21 @@ const isQueued = ( queue, { action, pagenow, adminpage } ) =>
 const reducer = ( state = DEFAULT_STATE, action ) => {
 	switch ( action.type ) {
 		case TYPES.SET_CES_SURVEY_QUEUE:
+			// The queue can arrive twice, preloaded and fetched, if it was read before the preload landed.
+			const newSurveys = action.queue.filter(
+				( item ) => ! isQueued( state.queue, item )
+			);
+			if ( ! newSurveys.length ) {
+				return state;
+			}
 			return {
 				...state,
 				queue: [
 					...state.queue,
-					// The queue can arrive twice, preloaded and fetched, if it was read before the preload landed.
-					...action.queue
-						.filter( ( item ) => ! isQueued( state.queue, item ) )
-						.map( ( item ) => ( {
-							...item,
-							onSubmitLabel: getOnSubmitLabel( item ),
-						} ) ),
+					...newSurveys.map( ( item ) => ( {
+						...item,
+						onSubmitLabel: getOnSubmitLabel( item ),
+					} ) ),
 				],
 			};
 		case TYPES.HIDE_CES_MODAL:

@@ -242,7 +242,7 @@ describe( 'customer effort score reducer', () => {
 			{ queue: [ queued ] },
 			{
 				type: TYPES.SET_CES_SURVEY_QUEUE,
-				queue: [ queued, forAnotherPage ],
+				queue: [ { ...queued }, forAnotherPage ],
 			}
 		);
 
@@ -250,5 +250,16 @@ describe( 'customer effort score reducer', () => {
 			queued,
 			expect.objectContaining( forAnotherPage ),
 		] );
+	} );
+
+	it( 'keeps the same state when the queue arrives again with nothing new', () => {
+		const state = { queue: [ { action: 'product_update' } ] };
+
+		expect(
+			reducer( state, {
+				type: TYPES.SET_CES_SURVEY_QUEUE,
+				queue: [ { action: 'product_update' } ],
+			} )
+		).toBe( state );
 	} );
 } );
