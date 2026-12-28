@@ -4020,7 +4020,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		try {
 			// Deleted products and productless service lines keep their recorded cost.
 			$calculated = $item->calculate_cogs_value();
-			if ( $calculated || ! $item instanceof WC_Order_Item_Product || ! $item->get_product() ) {
+			if ( $calculated || ( $item instanceof WC_Order_Item_Product && ! $item->get_product() ) ) {
 				return $calculated;
 			}
 

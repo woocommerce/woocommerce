@@ -841,6 +841,58 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertSame( 4.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+
+		add_filter( 'woocommerce_calculated_order_item_cogs_value', '__return_null' );
+		$fields = array(
+			'shipping_method_id' => array( $id ),
+			'shipping_method'    => array( $id => 'flat_rate' ),
+		);
+		$this->assertFalse( wc_save_order_items( $order->get_id(), $fields, true ) );
+		$this->assertSame( 4.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Changing the price of a fee with a custom cost recalculates that cost.
+	 */
+	public function test_completed_order_fee_cost(): void {
+		$this->enable_cogs_feature();
+		$fee = new class() extends WC_Order_Item_Fee {
+			/**
+			 * Enable costs for this fee.
+			 */
+			public function has_cogs(): bool {
+				return true;
+			}
+
+			/**
+			 * Return half of the fee.
+			 */
+			protected function calculate_cogs_value_core(): ?float {
+				return (float) $this->get_total() / 2;
+			}
+		};
+		add_filter(
+			'woocommerce_get_order_item_classname',
+			static function ( $classname ) use ( $fee ) {
+				return WC_Order_Item_Fee::class === $classname ? get_class( $fee ) : $classname;
+			}
+		);
+		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$fee->set_total( '10' );
+		$fee->set_amount( '10' );
+		$order->add_item( $fee );
+		$order->calculate_totals();
+		$this->assertSame( 5.0, $order->get_cogs_total_value() );
+		$id = $fee->get_id();
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'  => OrderInternalStatus::COMPLETED,
+				'order_item_id' => array( $id ),
+				'line_total'    => array( $id => '14' ),
+			)
+		);
+		$this->assertSame( 7.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**

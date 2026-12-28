@@ -8,6 +8,7 @@ use Automattic\WooCommerce\Enums\OrderStatus;
 use WC_Abstract_Order;
 use WC_Order;
 use WC_Order_Item;
+use WC_Order_Item_Fee;
 use WC_Order_Item_Product;
 use WC_Order_Item_Shipping;
 
@@ -286,9 +287,15 @@ final class OrderItemCostInputs {
 			$inputs['product_id']   = $item->get_product_id( 'edit' );
 			$inputs['variation_id'] = $item->get_variation_id( 'edit' );
 			$inputs['quantity']     = $item->get_quantity( 'edit' );
-		} elseif ( $item instanceof WC_Order_Item_Shipping && $item->has_cogs() ) {
-			$inputs['method_id']   = $item->get_method_id( 'edit' );
-			$inputs['instance_id'] = $item->get_instance_id( 'edit' );
+		} elseif ( ( $item instanceof WC_Order_Item_Shipping || $item instanceof WC_Order_Item_Fee ) && $item->has_cogs() ) {
+			$inputs['name']  = $item->get_name( 'edit' );
+			$inputs['total'] = (float) $item->get_total( 'edit' );
+			if ( $item instanceof WC_Order_Item_Shipping ) {
+				$inputs['method_id']   = $item->get_method_id( 'edit' );
+				$inputs['instance_id'] = $item->get_instance_id( 'edit' );
+			} else {
+				$inputs['tax_class'] = $item->get_tax_class( 'edit' );
+			}
 		}
 
 		if ( $meta_keys ) {
