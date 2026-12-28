@@ -176,14 +176,15 @@ const runNewestStep = ( workPath, values, runnerEnv = {} ) => {
 	const { status } = spawnSync( 'bash', [ '-eo', 'pipefail', '-c', run ], {
 		cwd: workPath,
 		env: {
+			...runnerEnv,
 			...Object.fromEntries(
 				Object.entries( env ).map( ( [ name, expression ] ) => [
 					name,
 					values[ expression ] ?? '',
 				] )
 			),
-			...runnerEnv,
 			PATH: process.env.PATH,
+			GIT_CONFIG_NOSYSTEM: '1',
 			GITHUB_OUTPUT: outputPath,
 		},
 	} );
@@ -250,7 +251,10 @@ const makeRemote = ( workPath ) => {
 			],
 			{
 				cwd: path.join( workPath, REPOSITORY ),
-				env: { PATH: process.env.PATH },
+				env: {
+					PATH: process.env.PATH,
+					GIT_CONFIG_NOSYSTEM: '1',
+				},
 				encoding: 'utf-8',
 				input: '',
 			}
@@ -330,7 +334,7 @@ test( 'publishes only the newest final tag of a line', ( t ) => {
 test( 'fails and publishes nothing for a tag that is not a final release', ( t ) => {
 	for ( const tag of [ '11.4.11-rc.1', 'wc-beta-tester-1.2.3' ] ) {
 		const { status, publishes } = checkRelease( t, `tags/${ tag }` );
-		assert.notEqual( status, 0, tag );
+		assert.ok( status > 0, tag );
 		assert.equal( publishes, false, tag );
 	}
 } );
@@ -343,7 +347,7 @@ test( "fails and publishes nothing when the release branch or its tags can't be 
 		[ 'tags/11.4.10', { server: 'unreachable' } ],
 	] ) {
 		const { status, publishes } = checkRelease( t, ref, options );
-		assert.notEqual( status, 0, ref );
+		assert.ok( status > 0, ref );
 		assert.equal( publishes, false, ref );
 	}
 } );
