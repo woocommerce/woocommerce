@@ -43,7 +43,7 @@ import { recordEvent } from '@woocommerce/tracks';
  * Internal dependencies
  */
 import DownloadIcon from './download-icon';
-import { extendTableData, getExportQuery } from './utils';
+import { extendTableData, getExportQuery, getSearchParam } from './utils';
 import { hasEmptySearchResults } from '../utils';
 import './style.scss';
 
@@ -265,18 +265,14 @@ const ReportTable = ( props ) => {
 
 	const onSearchChange = ( values ) => {
 		const { baseSearchQuery = {}, addCesSurveyForCustomerSearch } = props;
-		// A comma is used as a separator between search terms, so we want to escape
-		// any comma they contain.
-		const searchTerms = values.map( ( v ) =>
-			v.label.replace( ',', '%2C' )
-		);
-		if ( searchTerms.length ) {
+		const search = getSearchParam( values );
+		if ( search ) {
 			updateQueryString( {
 				filter: undefined,
 				[ compareParam ]: undefined,
 				[ searchBy ]: undefined,
 				...baseSearchQuery,
-				search: uniq( searchTerms ).join( ',' ),
+				search,
 			} );
 
 			// Prompt survey if user is searching for something.

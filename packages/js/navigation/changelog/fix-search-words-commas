@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Read a search word that has more than one comma as a single word.
