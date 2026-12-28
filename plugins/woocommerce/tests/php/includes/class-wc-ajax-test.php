@@ -1472,6 +1472,77 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Deleting a tax rate keeps a fully discounted rate on the same product.
+	 */
+	public function test_delete_tax_with_discounted_rate(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		add_filter( 'wc_order_is_editable', '__return_true' );
+		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id    = $order->add_product( WC_Helper_Product::create_simple_product(), 5 );
+		$line  = $order->get_item( $id );
+		$line->set_taxes(
+			array(
+				'subtotal' => array(
+					1 => '5',
+					2 => '3',
+				),
+				'total'    => array( 1 => '5' ),
+			)
+		);
+		$line->save();
+		$tax = new WC_Order_Item_Tax();
+		$tax->set_rate_id( 1 );
+		$tax->set_tax_total( '5' );
+		$order->add_item( $tax );
+		$order->set_cart_tax( '5' );
+		$order->save();
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		$_POST['rate_id']  = $tax->get_id();
+		$this->do_ajax( 'woocommerce_remove_order_tax' );
+		$taxes = ( new WC_Order_Item_Product( $id ) )->get_taxes();
+		$this->assertEquals( array( 2 => '3' ), $taxes['subtotal'] );
+		$this->assertEquals( 3, ( new WC_Order( $order->get_id() ) )->get_discount_tax() );
+	}
+
+	/**
+	 * @testdox Removing an untaxed item does not suppress tax on a newly added product.
+	 */
+	public function test_new_product_tax_after_removing_untaxed_item(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product, 1 );
+		$order->calculate_totals( false );
+		add_action(
+			'woocommerce_ajax_order_items_added',
+			static function ( $added, $current ) use ( $id ) {
+				$current->remove_item( $id );
+				$current->get_items()[ key( $added ) ]->set_taxes(
+					array(
+						'subtotal' => array( 1 => '1' ),
+						'total'    => array( 1 => '1' ),
+					)
+				);
+				$current->save();
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertCount( 1, $updated->get_items() );
+		$this->assertEquals( 1, $updated->get_cart_tax() );
+		$this->assertEquals( 11, $updated->get_total() );
+	}
+
+	/**
 	 * @testdox An extension can redistribute tax without changing the total when adding a product.
 	 *
 	 * @testWith [false]

@@ -1947,6 +1947,10 @@ class WC_AJAX {
 				}
 			}
 			if ( $taxes !== $item->get_taxes( 'edit' ) ) {
+				// A product needs both arrays even when the remaining rates are fully discounted.
+				if ( $item instanceof WC_Order_Item_Product && ! $taxes['total'] && ! empty( $taxes['subtotal'] ) ) {
+					$taxes['total'] = array_fill_keys( array_keys( $taxes['subtotal'] ), '0' );
+				}
 				$item->set_taxes( $taxes );
 			}
 		}

@@ -2944,8 +2944,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 		$added = array_filter( $added );
-		if ( $remaining || ! $added ) {
+		if ( ! $added ) {
 			return;
+		}
+		foreach ( $remaining as $removed_taxes ) {
+			if ( array_filter( array_map( 'floatval', $removed_taxes ) ) ) {
+				return;
+			}
 		}
 
 		$this->apply_editor_tax_changes( $added, $original['line_taxes'] ?? array() );
