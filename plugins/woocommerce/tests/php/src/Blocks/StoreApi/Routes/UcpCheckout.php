@@ -1110,6 +1110,35 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox A store can add a policy link to the checkout, and a malformed one is dropped.
+	 */
+	public function test_filtered_policy_links(): void {
+		$withdrawal = array(
+			'type'  => 'withdrawal_policy',
+			'url'   => 'https://example.com/withdrawal?lang=en&v=2',
+			'title' => 'Withdrawal policy',
+		);
+		$filter     = static function ( array $links ) use ( $withdrawal ): array {
+			return array_merge(
+				$links,
+				array(
+					$withdrawal,
+					array(
+						'type' => 'bad_policy',
+						'url'  => 'not-a-url',
+					),
+				)
+			);
+		};
+		add_filter( 'woocommerce_ucp_checkout_links', $filter );
+
+		$links = $this->create_ready_checkout()['links'];
+
+		$this->assertContains( $withdrawal, $links );
+		$this->assertNotContains( 'bad_policy', array_column( $links, 'type' ) );
+	}
+
+	/**
 	 * @testdox Complete hands a checkout with nothing to pay to the store with its cart, makes no order, and a later request reads the hand-off back.
 	 */
 	public function test_complete_hands_a_free_checkout_to_the_store(): void {
