@@ -31,13 +31,13 @@ jest.mock( '~/utils/admin-settings', () => ( {
 } ) );
 
 describe( 'hydratePreloadedOptions', () => {
-	it( 'serves preloaded options and the valid CES queue entries without requesting them', async () => {
+	it( 'serves preloaded options and the valid CES queue entries, and holds back queued notices, without requesting them', async () => {
 		hydratePreloadedOptions();
 
 		const { getOption } = resolveSelect( optionsStore );
 		await expect(
 			getOption( 'woocommerce_admin_transient_notices_queue' )
-		).resolves.toEqual( { a: 1 } );
+		).resolves.toBeUndefined();
 		await expect( getOption( 'woocommerce_allow_tracking' ) ).resolves.toBe(
 			false
 		);

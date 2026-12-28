@@ -13,6 +13,8 @@ import {
  */
 import { getAdminSetting } from '~/utils/admin-settings';
 
+const TRANSIENT_NOTICES_QUEUE = 'woocommerce_admin_transient_notices_queue';
+
 /**
  * Put the options the server preloaded into the data stores before anything reads them.
  *
@@ -36,7 +38,11 @@ export const hydratePreloadedOptions = () => {
 			return;
 		}
 		void startResolution( 'getOption', [ name ] );
-		void receiveOptions( { [ name ]: value } );
+		// Queued notices stay hidden for now; showing them needs its own change. Mark the
+		// queue resolved without handing over its value, so nothing requests or shows it.
+		if ( name !== TRANSIENT_NOTICES_QUEUE ) {
+			void receiveOptions( { [ name ]: value } );
+		}
 		void finishResolution( 'getOption', [ name ] );
 	} );
 
