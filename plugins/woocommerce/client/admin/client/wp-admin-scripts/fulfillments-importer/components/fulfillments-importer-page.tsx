@@ -14,7 +14,6 @@ import SummaryStep from './steps/summary-step';
 import type { StepComponentProps } from './steps/types';
 import { useImporterState } from '../hooks/use-importer-state';
 import type { ImporterStep } from '../hooks/use-importer-state';
-import { leaveImporter } from '../utils/leave-importer';
 
 const STEP_COMPONENTS: Record<
 	ImporterStep,
@@ -73,11 +72,7 @@ const FulfillmentsImporterPage: React.FC = () => {
 	return (
 		<div className="woocommerce-fulfillment-importer" ref={ bodyRef }>
 			<Stepper currentStep={ state.step } />
-			<StepComponent
-				state={ state }
-				dispatch={ dispatch }
-				onClose={ leaveImporter }
-			/>
+			<StepComponent state={ state } dispatch={ dispatch } />
 		</div>
 	);
 };

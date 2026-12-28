@@ -245,12 +245,6 @@ test.describe(
 			await expect( counter( wizard, 'updated' ) ).toHaveText( '0' );
 			await expect( counter( wizard, 'created' ) ).toHaveText( '0' );
 
-			// Done is the way out of the screen, back to the orders list.
-			await wizard.getByRole( 'button', { name: 'Done' } ).click();
-			await expect(
-				page.getByRole( 'heading', { name: 'Orders', exact: true } )
-			).toBeVisible();
-
 			for ( const id of ids ) {
 				const fulfillments = await getFulfillments( restApi, id );
 				expect( fulfillments ).toHaveLength( 1 );

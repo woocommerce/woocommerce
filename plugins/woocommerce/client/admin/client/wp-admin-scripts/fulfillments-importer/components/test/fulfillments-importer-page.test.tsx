@@ -31,8 +31,6 @@ const SUMMARY = {
 	rows: [],
 };
 
-jest.mock( '../../utils/leave-importer' );
-
 // The step stubs carry the class and heading the real steps render, and
 // buttons that drive the reducer, so the screen's own rules are tested alone.
 jest.mock(
@@ -89,22 +87,16 @@ jest.mock(
 			</div>
 		)
 );
-jest.mock(
-	'../steps/summary-step',
-	() =>
-		( { onClose }: StepComponentProps ) => (
-			<div className="woocommerce-fulfillment-importer-step">
-				<h2 tabIndex={ -1 }>Summary stub</h2>
-				<button onClick={ onClose }>Done</button>
-			</div>
-		)
-);
+jest.mock( '../steps/summary-step', () => () => (
+	<div className="woocommerce-fulfillment-importer-step">
+		<h2 tabIndex={ -1 }>Summary stub</h2>
+	</div>
+) );
 
 /**
  * Internal dependencies
  */
 import FulfillmentsImporterPage from '../fulfillments-importer-page';
-import { leaveImporter } from '../../utils/leave-importer';
 
 function goToImportStep() {
 	fireEvent.click( screen.getByRole( 'button', { name: 'Go to mapping' } ) );
@@ -112,10 +104,6 @@ function goToImportStep() {
 }
 
 describe( 'FulfillmentsImporterPage', () => {
-	beforeEach( () => {
-		jest.mocked( leaveImporter ).mockClear();
-	} );
-
 	it( 'opens on the upload step, with no dialog around it', () => {
 		render( <FulfillmentsImporterPage /> );
 
@@ -146,7 +134,7 @@ describe( 'FulfillmentsImporterPage', () => {
 		).toHaveFocus();
 	} );
 
-	it( 'moves focus to the summary heading when the import finishes, and leaves from the step button', () => {
+	it( 'moves focus to the summary heading when the import finishes', () => {
 		render( <FulfillmentsImporterPage /> );
 
 		goToImportStep();
@@ -155,9 +143,6 @@ describe( 'FulfillmentsImporterPage', () => {
 		expect(
 			screen.getByRole( 'heading', { name: 'Summary stub' } )
 		).toHaveFocus();
-
-		fireEvent.click( screen.getByRole( 'button', { name: 'Done' } ) );
-		expect( leaveImporter ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	describe( 'warning before the page is left', () => {

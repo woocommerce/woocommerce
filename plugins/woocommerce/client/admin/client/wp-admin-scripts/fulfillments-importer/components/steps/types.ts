@@ -14,5 +14,4 @@ import type {
 export interface StepComponentProps {
 	state: ImporterState;
 	dispatch: Dispatch< ImporterAction >;
-	onClose: () => void;
 }
