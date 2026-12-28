@@ -277,8 +277,10 @@ jobs:
           major_minor="${RELEASE_TAG%.*}"
           patch="${RELEASE_TAG##*.}"
           baseline_tag=""
-          if [ "$patch" -gt 0 ] && [[ -e "tags/$major_minor.$((patch - 1))" ]]; then
+          if [[ "$patch" =~ ^[0-9]+$ ]] && [ "$patch" -gt 0 ] && [[ -e "tags/$major_minor.$((patch - 1))" ]]; then
             baseline_tag="$major_minor.$((patch - 1))"
+          elif [[ ! "$patch" =~ ^[0-9]+$ ]]; then
+            echo "::notice::Release tag '$RELEASE_TAG' has a non-numeric patch component; importing instead of copying."
           fi
 
           if [ -n "$baseline_tag" ]; then
