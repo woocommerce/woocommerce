@@ -179,11 +179,14 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 
 		ob_start();
 		WC_Marketplace_Suggestions::product_data_panels();
-		$html = ob_get_clean();
+		$tags  = new WP_HTML_Tag_Processor( ob_get_clean() );
+		$hrefs = array();
+		while ( $tags->next_tag( 'A' ) ) {
+			$hrefs[ $tags->get_attribute( 'data-slug' ) ] = $tags->get_attribute( 'href' );
+		}
 
-		$extensions_url = esc_url( admin_url( 'admin.php?page=wc-admin&tab=extensions&path=/extensions' ) );
-		$this->assertMatchesRegularExpression( '#<a href="' . preg_quote( $extensions_url, '#' ) . '"[^>]*data-slug="product-edit-meta-tab-footer-browse-all"#', $html );
-		$this->assertMatchesRegularExpression( '#<a href="https://woocommerce\.com/product-category/woocommerce-extensions/[^"]*"[^>]*data-slug="product-edit-empty-footer-browse-all"#', $html );
+		$this->assertSame( admin_url( 'admin.php?page=wc-admin&tab=extensions&path=/extensions' ), $hrefs['product-edit-meta-tab-footer-browse-all'] ?? null );
+		$this->assertStringStartsWith( 'https://woocommerce.com/product-category/woocommerce-extensions/', $hrefs['product-edit-empty-footer-browse-all'] ?? '' );
 	}
 
 	/**
