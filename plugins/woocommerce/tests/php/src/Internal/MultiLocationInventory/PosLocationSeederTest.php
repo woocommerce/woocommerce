@@ -143,10 +143,13 @@ class PosLocationSeederTest extends WC_Unit_Test_Case {
 	 * Run maybe_seed() again, and assert that there is one pos location and it is the default.
 	 */
 	private function assert_retry_seeds_one_location(): void {
+		$first_ids = ( new LocationDataStore() )->get_location_ids_with_capability( LocationCapability::POS );
+		$this->assertCount( 1, $first_ids, 'The failed attempt must leave its location.' );
+
 		$this->sut->maybe_seed();
 
 		$pos_ids = ( new LocationDataStore() )->get_location_ids_with_capability( LocationCapability::POS );
-		$this->assertCount( 1, $pos_ids );
+		$this->assertSame( $first_ids, $pos_ids, 'The retry must reuse the first location.' );
 		$this->assertSame( $pos_ids[0], $this->locations_controller->get_default_location_id( 'pos' ) );
 	}
 }

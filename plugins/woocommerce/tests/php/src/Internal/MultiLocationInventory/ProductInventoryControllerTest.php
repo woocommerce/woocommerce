@@ -100,6 +100,30 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox An admin page load installs only when the feature is on and not installed yet.
+	 * @testWith ["yes", false, 1]
+	 *           ["yes", "yes", 0]
+	 *           ["no", false, 0]
+	 *
+	 * @param string       $feature   Feature option value.
+	 * @param string|false $installed Installed option value, or false when it is not set.
+	 * @param int          $expected  How many times the location is seeded.
+	 */
+	public function test_admin_page_load_finishes_install( string $feature, $installed, int $expected ): void {
+		update_option( self::FEATURE_OPTION, $feature );
+		delete_option( ProductInventoryController::TABLES_CREATED_OPTION );
+		if ( $installed ) {
+			update_option( ProductInventoryController::TABLES_CREATED_OPTION, $installed );
+		}
+		$seeder = $this->createMock( PosLocationSeeder::class );
+		$seeder->expects( $this->exactly( $expected ) )->method( 'maybe_seed' );
+		$sut = new ProductInventoryController();
+		$sut->init( wc_get_container()->get( LocationsController::class ), $seeder, wc_get_container()->get( DatabaseUtil::class ) );
+
+		$sut->maybe_finish_install();
+	}
+
+	/**
 	 * @testdox When seeding fails with a PHP error, the option is not set, so a later call tries again.
 	 */
 	public function test_failed_seed_is_retried(): void {
