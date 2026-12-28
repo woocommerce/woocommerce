@@ -2948,7 +2948,17 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			return;
 		}
 
-		$this->set_cart_tax( wc_format_decimal( $original['cart_tax'] + array_sum( $added ) ) );
+		$this->apply_editor_tax_changes( $added, $original['line_taxes'] ?? array() );
+	}
+
+	/**
+	 * Adjust the order tax and affected rate rows without replacing imported amounts.
+	 *
+	 * @param array $added      Changes by tax rate.
+	 * @param array $line_taxes Original taxes by line and rate.
+	 */
+	private function apply_editor_tax_changes( array $added, array $line_taxes ): void {
+		$this->set_cart_tax( wc_format_decimal( (float) $this->get_cart_tax( 'edit' ) + array_sum( $added ) ) );
 		foreach ( $this->get_taxes() as $tax ) {
 			$id = $tax->get_rate_id();
 			if ( isset( $added[ $id ] ) ) {
@@ -2962,7 +2972,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		// A missing row can still have historical line tax already included in the order total.
-		foreach ( $original['line_taxes'] ?? array() as $taxes ) {
+		foreach ( $line_taxes as $taxes ) {
 			foreach ( $taxes as $id => $amount ) {
 				$id = absint( $id );
 				if ( isset( $added[ $id ] ) ) {
@@ -3158,8 +3168,39 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	private static function remaining_imported_discount( float $extra, float $before, float $recorded, float $existing, float $all ): float {
 		// When old lines absorb part of the discount, the new lines can carry the rest.
-		$allocated = $existing > $before ? $all : $existing;
-		return min( $extra, max( 0, min( $before + $extra, $recorded ) - $allocated ) );
+		$original  = $before + $extra;
+		$allocated = $existing > $before || $recorded < $original ? $all : $existing;
+		return min( $extra, max( 0, min( $original, $recorded ) - $allocated ) );
+	}
+
+	/**
+	 * Scale the tax of a capped fee using its saved rates, leaving historical taxes on other lines intact.
+	 *
+	 * @param float[] $original Fee totals before capping, keyed by object ID.
+	 */
+	private function adjust_capped_fee_taxes( array $original ): void {
+		$changes = array();
+		foreach ( $this->get_fees() as $fee ) {
+			$before = $original[ spl_object_id( $fee ) ] ?? 0;
+			$after  = (float) $fee->get_total();
+			if ( 0 <= $before || $after === $before ) {
+				continue;
+			}
+			$taxes = $fee->get_taxes( 'edit' );
+			if ( empty( $taxes['total'] ) ) {
+				continue;
+			}
+			foreach ( $taxes['total'] as $id => $amount ) {
+				$adjusted              = (float) $amount * $after / $before;
+				$taxes['total'][ $id ] = wc_format_decimal( $adjusted );
+				$changes[ $id ]        = ( $changes[ $id ] ?? 0 ) + $this->round_line_tax( $adjusted, false ) - (float) $this->round_line_tax( $amount, false );
+			}
+			$fee->set_taxes( $taxes );
+		}
+		$changes = array_filter( $changes );
+		if ( $changes ) {
+			$this->apply_editor_tax_changes( $changes, $this->original_cost_inputs['line_taxes'] ?? array() );
+		}
 	}
 
 	/**
@@ -3255,6 +3296,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			if ( $fee_totals ) {
 				list( $fees_total ) = $this->cap_negative_fees( $cart_total, $shipping_total, $fee_totals, true );
 			}
+		}
+		if ( $adding_products && ! $and_taxes && $fee_totals ) {
+			$this->adjust_capped_fee_taxes( $fee_totals );
 		}
 		if ( $extra_discount_tax > 0 ) {
 			$extra_discount_tax = self::remaining_imported_discount(
