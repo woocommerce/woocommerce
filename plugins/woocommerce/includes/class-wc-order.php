@@ -2761,8 +2761,8 @@ class WC_Order extends WC_Abstract_Order {
 				}
 				$value -= $cost;
 
-				// Only a successful calculation or an existing record establishes a custom deduction.
-				if ( $id && ( $calculated || null !== $previous ) && abs( $cost - $standard ) > 0.000001 ) {
+				// Only recalculating the refund can retire its custom deduction, even if the sale now has the same unit cost.
+				if ( $id && ( $calculated ? abs( $cost - $standard ) > 0.000001 : null !== $previous ) ) {
 					$custom[ $id ] = array(
 						'cost'   => $cost,
 						'inputs' => OrderItemCostInputs::refund_inputs( $refund_item ),

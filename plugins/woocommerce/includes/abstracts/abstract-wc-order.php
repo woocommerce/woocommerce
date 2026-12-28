@@ -3865,6 +3865,17 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * Rebuild the order cost, keeping unchanged line costs unless a submitted edit requires repricing.
 	 */
 	private function rebuild_costs_from_items(): void {
+		// Totals hooks can change submitted configuration after the editor has saved each row.
+		if ( ! empty( $this->original_cost_inputs['submitted'] ) ) {
+			foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $item ) {
+				$id     = $item->get_id();
+				$before = $this->original_cost_inputs['submitted'][ $id ] ?? null;
+				if ( $before && OrderItemCostInputs::capture( $item, $before['meta'] ?? array() ) !== $before ) {
+					$this->original_cost_inputs['reprice']        = true;
+					$this->original_cost_inputs['changed'][ $id ] = true;
+				}
+			}
+		}
 		if ( empty( $this->original_cost_inputs['reprice'] ) ) {
 			$previous = $this->original_cost_inputs['items'] ?? array();
 			$current  = OrderItemCostInputs::capture_items( $this );

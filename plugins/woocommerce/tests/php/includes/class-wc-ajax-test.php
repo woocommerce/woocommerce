@@ -499,6 +499,35 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A custom refund remains fixed when a sale-only reprice briefly matches its deduction.
+	 */
+	public function test_sale_only_repricing_keeps_custom_refund(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $cost, $item ) {
+				return $item->get_quantity() < 0 ? -10 : $cost;
+			},
+			10,
+			2
+		);
+		$this->refund_units( $order, $item_id );
+		$this->assertSame( 30.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		foreach ( array( 50, 60 ) as $cost ) {
+			$current = new WC_Order( $order->get_id() );
+			$inputs  = OrderItemCostInputs::capture_order( $current );
+			$current->get_items()[ $item_id ]->set_cogs_value( $cost );
+			$this->assertTrue( $current->calculate_totals_for_editor( $inputs ) );
+			$this->assertSame( $cost - 10.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
+	}
+
+	/**
 	 * @testdox A pending quantity edit keeps the recalculated refund deduction across separate additions.
 	 */
 	public function test_completed_order_pending_edit_with_refund(): void {

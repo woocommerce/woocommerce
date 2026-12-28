@@ -909,6 +909,47 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Changes to submitted configuration during totals calculation reprice the product.
+	 */
+	public function test_completed_order_late_configuration_edit(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 1 );
+		$order->calculate_totals();
+		$meta_id = wc_add_order_item_meta( $item_id, 'Engraving', 'None' );
+		add_action(
+			'woocommerce_order_before_calculate_totals',
+			static function ( $taxes, $current ) use ( $item_id ) {
+				$current->get_items()[ $item_id ]->update_meta_data( 'Engraving', 'Sam' );
+			},
+			10,
+			2
+		);
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $cost, $item ) {
+				return 'Sam' === $item->get_meta( 'Engraving' ) ? $cost + 2 : $cost;
+			},
+			10,
+			2
+		);
+		// phpcs:disable WordPress.DB.SlowDBQuery -- These are order editor fields.
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'  => OrderInternalStatus::COMPLETED,
+				'order_item_id' => array( $item_id ),
+				'meta_key'      => array( $item_id => array( $meta_id => 'Engraving' ) ),
+				'meta_value'    => array( $item_id => array( $meta_id => 'None' ) ),
+			)
+		);
+		// phpcs:enable WordPress.DB.SlowDBQuery
+		$this->assertSame( 'Sam', wc_get_order_item_meta( $item_id, 'Engraving', true ) );
+		$this->assertSame( 10.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox Order costs reflect the saved quantity even when an extension saves early or changes it during save.
 	 *
 	 * @testWith ["woocommerce_before_save_order_item", "3"]
