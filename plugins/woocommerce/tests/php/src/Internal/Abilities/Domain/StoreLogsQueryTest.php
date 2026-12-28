@@ -300,8 +300,10 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertSame( array( 'wc_db_updates' ), array_column( $result['sources'], 'source' ) );
 		$this->assertSame( array( 'update' ), array_column( $result['entries'], 'message' ) );
 
-		$all = $this->query( array( 'include' => array() ) );
-		$this->assertSame( array( 'fatal-errors', 'wc_db_updates' ), array_column( $all['sources'], 'source' ), 'An empty list should apply no filter.' );
+		$all = $this->query();
+		$this->assertSame( array( 'fatal-errors', 'wc_db_updates' ), array_column( $all['sources'], 'source' ), 'An omitted list should apply no filter.' );
+
+		$this->assertWPError( $this->query( array( 'include' => array() ) ), 'An empty list should be refused.' );
 
 		$this->assertWPError( $this->query( array( 'include' => array( 'my-gateway' ) ) ), 'Only the readable sources can be requested.' );
 	}

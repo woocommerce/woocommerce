@@ -109,7 +109,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		}
 
 		$reader      = wc_get_container()->get( StoreLogReader::class );
-		$requested   = empty( $input['include'] ) ? self::READABLE_SOURCES : array_values( array_intersect( self::READABLE_SOURCES, $input['include'] ) );
+		$requested   = isset( $input['include'] ) ? array_values( array_intersect( self::READABLE_SOURCES, $input['include'] ) ) : self::READABLE_SOURCES;
 		$all_sources = $use_files ? $reader->get_file_sources() : $reader->get_database_sources();
 		if ( null === $all_sources ) {
 			return self::get_unavailable_error();
@@ -298,7 +298,8 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 			'properties'           => array(
 				'include'  => array(
 					'type'        => 'array',
-					'description' => __( 'Log sources to read. Omit or send an empty list to read all of them.', 'woocommerce' ),
+					'description' => __( 'Log sources to read. Omit to read all of them.', 'woocommerce' ),
+					'minItems'    => 1,
 					'maxItems'    => count( self::READABLE_SOURCES ),
 					'uniqueItems' => true,
 					'items'       => array(
