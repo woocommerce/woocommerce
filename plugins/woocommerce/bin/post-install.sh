@@ -5,8 +5,8 @@ composer dump-autoload --optimize --quiet &
 
 if [ -z ${CI+y} ]; then
 	# Required for dev-environments: install tooling dependencies in background
-    composer bin all install --ansi &
+	sh ./bin/composer-bin.sh install --ansi &
 else
 	# Required for CI-environments: install tooling dependencies synchronously
-	composer bin all install --ansi
+	sh ./bin/composer-bin.sh install --ansi
 fi

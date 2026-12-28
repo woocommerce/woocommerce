@@ -6,7 +6,7 @@ composer dump-autoload --optimize --quiet &
 # cascade-bump unrelated dev tools (phpcs, mozart, wp-cli). Falls back to update
 # when a bin's lock is out of sync with its composer.json — i.e. a developer has just added
 # or bumped a bin package on purpose. To intentionally refresh all bin versions without
-# editing composer.json, run `composer bin all update` directly.
-if ! composer bin all install --ansi; then
-	composer bin all update --ansi
+# editing composer.json, run `sh ./bin/composer-bin.sh update` directly.
+if ! sh ./bin/composer-bin.sh install --ansi; then
+	sh ./bin/composer-bin.sh update --ansi
 fi
