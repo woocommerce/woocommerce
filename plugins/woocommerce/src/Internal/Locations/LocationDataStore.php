@@ -49,9 +49,9 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 		global $wpdb;
 
 		if ( ! $location->get_date_created( 'edit' ) ) {
-			$location->set_date_created( time() );
+			$location->set_date_created( WC()->call_function( 'time' ) );
 		}
-		$location->set_date_modified( time() );
+		$location->set_date_modified( WC()->call_function( 'time' ) );
 
 		$id = $this->run_in_transaction(
 			function () use ( $wpdb, $location ): int {
@@ -120,8 +120,8 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 				'state'         => $row['state'],
 				'postcode'      => $row['postcode'],
 				'country'       => $row['country'],
-				'date_created'  => $this->to_utc_timestamp( $row['date_created_gmt'] ),
-				'date_modified' => $this->to_utc_timestamp( $row['date_modified_gmt'] ),
+				'date_created'  => $this->to_utc_date( $row['date_created_gmt'] ),
+				'date_modified' => $this->to_utc_date( $row['date_modified_gmt'] ),
 			)
 		);
 		$location->set_object_read( true );
@@ -141,7 +141,7 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 		if ( array_key_exists( 'date_created', $location->get_changes() ) && ! $location->get_date_created( 'edit' ) ) {
 			throw new \Exception( esc_html__( 'A location must have a creation date.', 'woocommerce' ) );
 		}
-		$location->set_date_modified( time() );
+		$location->set_date_modified( WC()->call_function( 'time' ) );
 
 		$this->run_in_transaction(
 			function () use ( $wpdb, $location ): void {
@@ -277,18 +277,23 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	 *
 	 * @param int    $id         Location id.
 	 * @param string $capability A LocationCapability value.
+	 * @throws \Exception When the query fails, so that a failure is not read as "no".
 	 */
 	public function location_has_capability( int $id, string $capability ): bool {
 		global $wpdb;
 		$locations    = $this->get_table_name();
 		$capabilities = $this->get_capabilities_table_name();
-		return (bool) $wpdb->get_var(
+		$found        = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT 1 FROM {$locations} l INNER JOIN {$capabilities} c ON c.location_id = l.id WHERE l.id = %d AND c.capability = %s LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table names.
 				$id,
 				$capability
 			)
 		);
+		if ( '' !== $wpdb->last_error ) {
+			throw new \Exception( esc_html__( 'Failed to read locations.', 'woocommerce' ) );
+		}
+		return (bool) $found;
 	}
 
 	/**
@@ -369,16 +374,13 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	}
 
 	/**
-	 * Convert a stored GMT datetime string to a UTC timestamp.
+	 * Convert a stored GMT datetime string to a date object. A timestamp would not work for
+	 * 1970-01-01 00:00:00, because WC_Data::set_date_prop() reads 0 as "no date".
 	 *
-	 * @param string|null $value GMT 'Y-m-d H:i:s' string.
+	 * @param string $value GMT 'Y-m-d H:i:s' string.
 	 */
-	private function to_utc_timestamp( $value ): ?int {
-		if ( empty( $value ) ) {
-			return null;
-		}
-		$timestamp = wc_string_to_timestamp( (string) $value );
-		return $timestamp ? $timestamp : null;
+	private function to_utc_date( string $value ): \WC_DateTime {
+		return new \WC_DateTime( $value, new \DateTimeZone( 'UTC' ) );
 	}
 
 	/**

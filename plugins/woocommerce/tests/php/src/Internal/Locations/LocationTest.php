@@ -153,6 +153,21 @@ class LocationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A creation date of 1970-01-01 00:00:00 UTC, which is timestamp 0, is not lost.
+	 */
+	public function test_epoch_date_round_trips(): void {
+		$location = new Location();
+		$location->set_name( 'Shop' );
+		$location->set_date_created( '1970-01-01T00:00:00Z' );
+		$location->save();
+
+		$date_created = ( new Location( $location->get_id() ) )->get_date_created();
+
+		$this->assertInstanceOf( \WC_DateTime::class, $date_created );
+		$this->assertSame( 0, $date_created->getTimestamp() );
+	}
+
+	/**
 	 * @testdox Saving a changed date_created writes it to the database.
 	 */
 	public function test_update_saves_changed_date_created(): void {
@@ -258,12 +273,19 @@ class LocationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Saving a location with no changes twice in the same second works.
+	 * @testdox Saving a location does not throw when the stored values are already the same.
 	 */
 	public function test_save_without_changes_does_not_throw(): void {
+		$now = time();
+		$this->register_legacy_proxy_function_mocks(
+			array(
+				'time' => function () use ( $now ) {
+					return $now;
+				},
+			)
+		);
 		$location = $this->create_location();
 
-		$location->save();
 		$location->save();
 
 		$this->assertSame( 'Shop', ( new Location( $location->get_id() ) )->get_name() );
@@ -288,6 +310,7 @@ class LocationTest extends WC_Unit_Test_Case {
 	 * @testdox Looking up locations by capability throws when the query fails.
 	 */
 	public function test_failed_capability_lookup_throws(): void {
+		$id         = $this->create_location()->get_id();
 		$data_store = new LocationDataStore();
 
 		$this->assert_query_failure_throws(
@@ -295,6 +318,13 @@ class LocationTest extends WC_Unit_Test_Case {
 			'wc_location_capabilities',
 			function () use ( $data_store ) {
 				$data_store->get_location_ids_with_capability( LocationCapability::POS );
+			}
+		);
+		$this->assert_query_failure_throws(
+			'SELECT',
+			'wc_location_capabilities',
+			function () use ( $data_store, $id ) {
+				$data_store->location_has_capability( $id, LocationCapability::POS );
 			}
 		);
 	}
