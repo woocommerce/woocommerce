@@ -2909,6 +2909,18 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Extensions can omit one or both sets of rates when filtering line taxes.
+	 *
+	 * @param mixed $taxes Filtered line taxes.
+	 */
+	private static function normalize_editor_line_taxes( $taxes ): array {
+		$taxes    = (array) $taxes;
+		$total    = (array) ( $taxes['total'] ?? array() );
+		$subtotal = (array) ( $taxes['subtotal'] ?? $total );
+		return compact( 'total', 'subtotal' );
+	}
+
+	/**
 	 * Add only taxes entered on new products. Existing tax rows and order totals
 	 * may include imported amounts that cannot be reconstructed from the lines.
 	 *
@@ -2926,10 +2938,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			if ( ! $item instanceof WC_Order_Item_Product && ! $item instanceof WC_Order_Item_Fee ) {
 				continue;
 			}
+			$taxes = self::normalize_editor_line_taxes( $item->get_taxes() )['total'];
 			if ( isset( $remaining[ $item->get_id() ] ) ) {
 				// Formatting, empty rates and rate order can change without redistributing any tax.
 				$before = array_filter( array_map( 'floatval', $remaining[ $item->get_id() ] ) );
-				$after  = array_filter( array_map( 'floatval', $item->get_taxes()['total'] ) );
+				$after  = array_filter( array_map( 'floatval', $taxes ) );
 				ksort( $before );
 				ksort( $after );
 				if ( $before !== $after ) {
@@ -2938,7 +2951,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				unset( $remaining[ $item->get_id() ] );
 				continue;
 			}
-			foreach ( $item->get_taxes()['total'] as $id => $tax ) {
+			foreach ( $taxes as $id => $tax ) {
 				$id           = absint( $id );
 				$added[ $id ] = ( $added[ $id ] ?? 0 ) + (float) $this->round_line_tax( $tax, false );
 			}
@@ -2965,12 +2978,23 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	private function apply_editor_tax_changes( array $added, array $line_taxes, ?array $rate_taxes = null ): void {
 		$this->set_cart_tax( wc_format_decimal( (float) $this->get_cart_tax( 'edit' ) + array_sum( $added ) ) );
+		// A missing row can still have historical line tax already included in the order total.
+		$historical = array();
+		foreach ( $line_taxes as $taxes ) {
+			foreach ( $taxes as $id => $amount ) {
+				$id = absint( $id );
+				if ( isset( $added[ $id ] ) ) {
+					$historical[ $id ] = ( $historical[ $id ] ?? 0 ) + (float) $this->round_line_tax( $amount, false );
+				}
+			}
+		}
 		foreach ( $this->get_taxes() as $tax ) {
 			$id = $tax->get_rate_id();
 			if ( isset( $added[ $id ] ) ) {
 				// An extension can save the new line and its tax row without updating the cart tax.
-				$current = (float) $tax->get_tax_total( 'edit' );
-				if ( null === $rate_taxes || abs( $current - ( $rate_taxes[ $id ] ?? 0 ) - $added[ $id ] ) > 0.000001 ) {
+				$current  = (float) $tax->get_tax_total( 'edit' );
+				$previous = $rate_taxes[ $id ] ?? $historical[ $id ] ?? 0;
+				if ( null === $rate_taxes || abs( $current - $previous - $added[ $id ] ) > 0.000001 ) {
 					$tax->set_tax_total( wc_format_decimal( $current + $added[ $id ] ) );
 				}
 				unset( $added[ $id ] );
@@ -2981,15 +3005,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			return;
 		}
 
-		// A missing row can still have historical line tax already included in the order total.
-		foreach ( $line_taxes as $taxes ) {
-			foreach ( $taxes as $id => $amount ) {
-				$id = absint( $id );
-				if ( isset( $added[ $id ] ) ) {
-					$added[ $id ] += (float) $this->round_line_tax( $amount, false );
-				}
-			}
-		}
 		$shipping_taxes = array();
 		foreach ( $this->get_shipping_methods() as $shipping ) {
 			foreach ( $shipping->get_taxes( 'edit' )['total'] as $id => $amount ) {
@@ -3004,7 +3019,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$rates = wc_get_container()->get( TaxRateDataStore::class )->get_rate_objects_for_ids( array_keys( $added ) );
 		foreach ( $added as $id => $amount ) {
 			$tax = $this->create_tax_item( $id, $rates );
-			$tax->set_tax_total( wc_format_decimal( $amount ) );
+			$tax->set_tax_total( wc_format_decimal( $amount + ( $historical[ $id ] ?? 0 ) ) );
 			$tax->set_shipping_tax_total( wc_format_decimal( $shipping_taxes[ $id ] ?? 0 ) );
 			$this->add_item( $tax );
 		}
@@ -3057,7 +3072,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			if ( ! $line instanceof WC_Order_Item_Product && ! $line instanceof WC_Order_Item_Fee ) {
 				continue;
 			}
-			$taxes                                     = $line->get_taxes();
+			$taxes                                     = self::normalize_editor_line_taxes( $line->get_taxes() );
 			$original['line_taxes'][ $line->get_id() ] = $taxes['total'];
 			if ( $line instanceof WC_Order_Item_Product ) {
 				$discount_tax += NumberUtil::array_sum( $taxes['subtotal'] ) - NumberUtil::array_sum( $taxes['total'] );
@@ -3282,6 +3297,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		// Sum taxes again so we can work out how much tax was discounted. This uses original values, not those possibly rounded to 2dp.
 		foreach ( $this->get_items() as $item ) {
 			$taxes = $item->get_taxes();
+			if ( $adding_products ) {
+				$taxes = self::normalize_editor_line_taxes( $taxes );
+			}
 			if ( ( $extra_discount || $extra_discount_tax ) && $item instanceof WC_Order_Item_Product && ! isset( $this->original_cost_inputs['line_taxes'][ $item->get_id() ] ) ) {
 				$subtotal          = self::round_item_subtotal( wc_add_number_precision( (float) $item->get_subtotal(), false ) );
 				$total             = self::round_item_subtotal( wc_add_number_precision( (float) $item->get_total(), false ) );

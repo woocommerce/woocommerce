@@ -1474,45 +1474,64 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	/**
 	 * @testdox Deleting a tax rate preserves the remaining rate even if only one tax array contains it.
 	 *
-	 * @testWith [true]
-	 *           [false]
+	 * @testWith [{"1":"5","2":"3"}, {"1":"5"}, {"2":"3"}, {"2":"0"}, 3]
+	 *           [{"1":"8"}, {"1":"5","2":"3"}, {"2":"3"}, {"2":"3"}, 0]
+	 *           [{"1":"8","2":"1"}, {"1":"5","3":"3"}, {"2":"1","3":"3"}, {"2":"0","3":"3"}, 1]
 	 *
-	 * @param bool $discounted Whether the remaining rate is fully discounted.
+	 * @param array $subtotal       Original tax before discounts.
+	 * @param array $total          Original tax after discounts.
+	 * @param array $after_subtotal Remaining tax before discounts.
+	 * @param array $after_total    Remaining tax after discounts.
+	 * @param int   $discount       Remaining discount tax.
 	 */
-	public function test_delete_tax_with_discounted_rate( bool $discounted ): void {
+	public function test_delete_tax_with_discounted_rate( array $subtotal, array $total, array $after_subtotal, array $after_total, int $discount ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		add_filter( 'wc_order_is_editable', '__return_true' );
 		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$id    = $order->add_product( WC_Helper_Product::create_simple_product(), 5 );
 		$line  = $order->get_item( $id );
-		$line->set_taxes(
-			array(
-				'subtotal' => $discounted ? array(
-					1 => '5',
-					2 => '3',
-				) : array( 1 => '8' ),
-				'total'    => $discounted ? array( 1 => '5' ) : array(
-					1 => '5',
-					2 => '3',
-				),
-			)
-		);
+		$line->set_taxes( compact( 'subtotal', 'total' ) );
 		$line->save();
 		$tax = new WC_Order_Item_Tax();
 		$tax->set_rate_id( 1 );
 		$tax->set_tax_total( '5' );
 		$order->add_item( $tax );
-		$order->set_cart_tax( $discounted ? '5' : '8' );
+		$order->set_cart_tax( array_sum( $total ) );
 		$order->save();
 		$_POST['security'] = wp_create_nonce( 'order-item' );
 		$_POST['order_id'] = $order->get_id();
 		$_POST['rate_id']  = $tax->get_id();
 		$this->do_ajax( 'woocommerce_remove_order_tax' );
 		$taxes = ( new WC_Order_Item_Product( $id ) )->get_taxes();
-		$this->assertEquals( array( 2 => '3' ), $taxes['subtotal'] );
-		$this->assertEquals( array( 2 => $discounted ? '0' : '3' ), $taxes['total'] );
-		$this->assertEquals( $discounted ? 3 : 0, ( new WC_Order( $order->get_id() ) )->get_discount_tax() );
+		$this->assertEquals( $after_subtotal, $taxes['subtotal'] );
+		$this->assertEquals( $after_total, $taxes['total'] );
+		$this->assertEquals( $discount, ( new WC_Order( $order->get_id() ) )->get_discount_tax() );
+	}
+
+	/**
+	 * @testdox A tax filter that omits subtotals does not interrupt a product addition.
+	 */
+	public function test_completed_order_partial_tax_filter(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( $product, 1 );
+		$order->calculate_totals( false );
+		add_filter(
+			'woocommerce_order_item_get_taxes',
+			static function ( $taxes ) {
+				unset( $taxes['subtotal'] );
+				return $taxes;
+			}
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( 16.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
@@ -1982,6 +2001,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [true, "pending"]
 	 *           [false, "missing_row"]
 	 *           [true, "missing_row"]
+	 *           [true, "synced"]
 	 *           [true, "shipping"]
 	 *           [true, "external"]
 	 *           [true, "external_import"]
@@ -2022,7 +2042,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$_POST['security'] = wp_create_nonce( 'order-item' );
 		$_POST['order_id'] = $order->get_id();
 		$_POST['rate_id']  = reset( $taxes )->get_id();
-		if ( in_array( $history, array( 'missing_row', 'shipping', 'external_import' ), true ) ) {
+		if ( in_array( $history, array( 'missing_row', 'synced', 'shipping', 'external_import' ), true ) ) {
 			wc_delete_order_item( reset( $taxes )->get_id() );
 		} elseif ( 'formatted' === $history ) {
 			add_action(
@@ -2056,6 +2076,21 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 			$this->assertEmpty( ( new WC_Order( $order->get_id() ) )->get_taxes() );
 		}
+		if ( 'synced' === $history ) {
+			add_action(
+				'woocommerce_ajax_order_items_added',
+				static function ( $items, $current ) use ( $rate ) {
+					$rows = $current->get_taxes();
+					$tax  = $rows ? reset( $rows ) : new WC_Order_Item_Tax();
+					$tax->set_rate_id( $rate );
+					$tax->set_tax_total( (float) $current->get_cart_tax() + 1 );
+					$current->add_item( $tax );
+					$current->save();
+				},
+				10,
+				2
+			);
+		}
 		if ( 'external' === $history ) {
 			$rate = 'EXT-STATE';
 		}
@@ -2076,7 +2111,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			);
 		}
 		// A missing row cannot distinguish an import from a column removed before completion.
-		$line_tax  = in_array( $history, array( 'pending', 'missing_row', 'shipping', 'external_import', 'formatted' ), true ) ? 5 : 0;
+		$line_tax  = in_array( $history, array( 'pending', 'missing_row', 'synced', 'shipping', 'external_import', 'formatted' ), true ) ? 5 : 0;
 		$initial   = in_array( $history, array( 'removed', 'external' ), true ) ? 50 : 55;
 		$additions = array(
 			array(
