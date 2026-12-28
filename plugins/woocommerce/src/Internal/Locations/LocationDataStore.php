@@ -254,6 +254,7 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 	 *
 	 * @param string $capability A LocationCapability value.
 	 * @return int[]
+	 * @throws \Exception When the query fails, so that a failure is not read as "no locations".
 	 */
 	public function get_location_ids_with_capability( string $capability ): array {
 		global $wpdb;
@@ -265,6 +266,9 @@ class LocationDataStore extends \WC_Data_Store_WP implements \WC_Object_Data_Sto
 				$capability
 			)
 		);
+		if ( '' !== $wpdb->last_error ) {
+			throw new \Exception( esc_html__( 'Failed to read locations.', 'woocommerce' ) );
+		}
 		return array_map( 'intval', $ids );
 	}
 

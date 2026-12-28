@@ -285,6 +285,21 @@ class LocationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Looking up locations by capability throws when the query fails.
+	 */
+	public function test_failed_capability_lookup_throws(): void {
+		$data_store = new LocationDataStore();
+
+		$this->assert_query_failure_throws(
+			'SELECT',
+			'wc_location_capabilities',
+			function () use ( $data_store ) {
+				$data_store->get_location_ids_with_capability( LocationCapability::POS );
+			}
+		);
+	}
+
+	/**
 	 * @testdox get_location_ids() returns existing ids and excludes deleted ones.
 	 */
 	public function test_get_location_ids_excludes_deleted(): void {

@@ -60,6 +60,7 @@ class ProductInventoryController {
 		add_action( 'woocommerce_feature_enabled_changed', array( $this, 'on_feature_enabled_changed' ), 10, 2 );
 		// Fires after every WooCommerce install and update.
 		add_action( 'woocommerce_installed', array( $this, 'maybe_install' ) );
+		add_action( 'admin_init', array( $this, 'maybe_finish_install' ) );
 	}
 
 	/**
@@ -126,6 +127,18 @@ class ProductInventoryController {
 				array( 'source' => 'multi-location-inventory' )
 			);
 		}
+	}
+
+	/**
+	 * Install on the next admin page load if the feature is enabled but not installed, because an
+	 * earlier attempt failed or the feature was turned on before this class could see the change.
+	 * Skips Ajax requests, because one page can send several at the same time.
+	 */
+	public function maybe_finish_install(): void {
+		if ( wp_doing_ajax() || ! $this->is_enabled() || 'yes' === get_option( self::TABLES_CREATED_OPTION ) ) {
+			return;
+		}
+		$this->maybe_install();
 	}
 
 	/**
