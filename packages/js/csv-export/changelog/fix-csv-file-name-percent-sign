@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix the CSV download of a report when the search term has a percent sign.
