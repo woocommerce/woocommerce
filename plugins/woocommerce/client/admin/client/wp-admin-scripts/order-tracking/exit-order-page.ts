@@ -33,7 +33,7 @@ if ( forms?.post || forms?.order ) {
 		( forms?.post || forms?.order ) as HTMLFormElement
 	);
 	// The listener reads woocommerce_allow_tracking straight away. Without the WooCommerce header
-	// nothing else hydrates options on this page; where it does, this call does nothing.
+	// nothing else hydrates options on this page. With it, whichever call runs first does the work.
 	hydratePreloadedOptions();
 	addCustomerEffortScoreExitPageListener( 'shop_order_update', () => {
 		if ( triggeredSaveOrDeleteButton ) {

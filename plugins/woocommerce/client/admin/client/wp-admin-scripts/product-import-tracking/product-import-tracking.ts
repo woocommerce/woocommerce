@@ -26,8 +26,8 @@ const ACTION_NAME = 'import_products';
 		return;
 	}
 
-	// The listener reads woocommerce_allow_tracking straight away. Without the WooCommerce header
-	// nothing else hydrates options on this page; where it does, this call does nothing.
+	// addExitPage reads woocommerce_allow_tracking straight away. Without the WooCommerce header
+	// nothing else hydrates options on this page. With it, whichever call runs first does the work.
 	hydratePreloadedOptions();
 	void addExitPage( ACTION_NAME );
 } )();
