@@ -126,19 +126,25 @@ class WC_REST_System_Status_Tools_V2_Controller extends WC_REST_Controller {
 	 * A list of available tools for use in the system status section.
 	 * 'button' becomes 'action' in the API.
 	 *
+	 * AI agents can run a tool only when it sets 'abilities' => array( 'run' => true ), also one that an extension adds.
+	 * Set it only on a tool that clears caches or rebuilds derived data and is safe to repeat, because the
+	 * system-status-tool-run ability tells clients that every tool it runs is.
+	 *
 	 * @return array
 	 */
 	public function get_tools() {
 		$tools = array(
 			'clear_transients'                     => array(
-				'name'   => __( 'WooCommerce transients', 'woocommerce' ),
-				'button' => __( 'Clear transients', 'woocommerce' ),
-				'desc'   => __( 'This tool will clear the product/shop transients cache.', 'woocommerce' ),
+				'name'      => __( 'WooCommerce transients', 'woocommerce' ),
+				'button'    => __( 'Clear transients', 'woocommerce' ),
+				'desc'      => __( 'This tool will clear the product/shop transients cache.', 'woocommerce' ),
+				'abilities' => array( 'run' => true ),
 			),
 			'clear_expired_transients'             => array(
-				'name'   => __( 'Expired transients', 'woocommerce' ),
-				'button' => __( 'Clear transients', 'woocommerce' ),
-				'desc'   => __( 'This tool will clear ALL expired transients from WordPress.', 'woocommerce' ),
+				'name'      => __( 'Expired transients', 'woocommerce' ),
+				'button'    => __( 'Clear transients', 'woocommerce' ),
+				'desc'      => __( 'This tool will clear ALL expired transients from WordPress.', 'woocommerce' ),
+				'abilities' => array( 'run' => true ),
 			),
 			'delete_orphaned_variations'           => array(
 				'name'   => __( 'Orphaned variations', 'woocommerce' ),
@@ -155,11 +161,13 @@ class WC_REST_System_Status_Tools_V2_Controller extends WC_REST_Controller {
 				'button'           => __( 'Regenerate', 'woocommerce' ),
 				'desc'             => __( 'This tool will regenerate product lookup table data. This process may take a while.', 'woocommerce' ),
 				'requires_refresh' => true,
+				'abilities'        => array( 'run' => true ),
 			),
 			'repair_coupons_lookup_table'          => array(
-				'name'   => __( 'Coupons lookup table', 'woocommerce' ),
-				'button' => __( 'Repair', 'woocommerce' ),
-				'desc'   => __( 'This tool will repair the coupons lookup table data with missing discount amounts. This process may take a while.', 'woocommerce' ),
+				'name'      => __( 'Coupons lookup table', 'woocommerce' ),
+				'button'    => __( 'Repair', 'woocommerce' ),
+				'desc'      => __( 'This tool will repair the coupons lookup table data with missing discount amounts. This process may take a while.', 'woocommerce' ),
+				'abilities' => array( 'run' => true ),
 			),
 			'recount_terms'                        => array(
 				'name'   => __( 'Term counts', 'woocommerce' ),
@@ -181,22 +189,24 @@ class WC_REST_System_Status_Tools_V2_Controller extends WC_REST_Controller {
 				),
 			),
 			'clear_template_cache'                 => array(
-				'name'   => __( 'Clear template cache', 'woocommerce' ),
-				'button' => __( 'Clear', 'woocommerce' ),
-				'desc'   => sprintf(
+				'name'      => __( 'Clear template cache', 'woocommerce' ),
+				'button'    => __( 'Clear', 'woocommerce' ),
+				'desc'      => sprintf(
 					'<strong class="red">%1$s</strong> %2$s',
 					__( 'Note:', 'woocommerce' ),
 					__( 'This tool will empty the template cache.', 'woocommerce' )
 				),
+				'abilities' => array( 'run' => true ),
 			),
 			'clear_system_status_theme_info_cache' => array(
-				'name'   => __( 'Clear system status theme info cache', 'woocommerce' ),
-				'button' => __( 'Clear', 'woocommerce' ),
-				'desc'   => sprintf(
+				'name'      => __( 'Clear system status theme info cache', 'woocommerce' ),
+				'button'    => __( 'Clear', 'woocommerce' ),
+				'desc'      => sprintf(
 					'<strong class="red">%1$s</strong> %2$s',
 					__( 'Note:', 'woocommerce' ),
 					__( 'This tool will empty the system status theme info cache.', 'woocommerce' )
 				),
+				'abilities' => array( 'run' => true ),
 			),
 			'install_pages'                        => array(
 				'name'   => __( 'Create default WooCommerce pages', 'woocommerce' ),

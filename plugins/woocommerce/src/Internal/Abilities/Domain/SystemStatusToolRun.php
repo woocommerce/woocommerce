@@ -12,23 +12,11 @@ use Automattic\WooCommerce\Abilities\AbilityDefinition;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Runs a status tool from an allowlist of tools that only clear caches or
- * rebuild derived data. Tools that delete store data, reset roles or update
- * the database, and every tool an extension adds, cannot be run.
+ * Runs a status tool whose definition opts in. Only tools that clear caches or
+ * rebuild derived data should, so Core's tools that delete store data, reset
+ * roles or update the database do not.
  */
 class SystemStatusToolRun extends AbstractDomainAbility implements AbilityDefinition {
-
-	/**
-	 * Tools that can be run. An extension tool's callback is unknown code, so none is listed.
-	 */
-	public const RUNNABLE_TOOLS = array(
-		'clear_transients',
-		'clear_expired_transients',
-		'clear_template_cache',
-		'clear_system_status_theme_info_cache',
-		'regenerate_product_lookup_tables',
-		'repair_coupons_lookup_table',
-	);
 
 	/**
 	 * Ability ID, stable once released.
@@ -96,8 +84,16 @@ class SystemStatusToolRun extends AbstractDomainAbility implements AbilityDefini
 			);
 		}
 
+		$tool = $tools[ $id ];
+		if ( ! self::is_runnable( $tool ) ) {
+			return new \WP_Error(
+				'woocommerce_system_status_tool_not_allowed',
+				__( 'This status tool cannot be run here, because its definition does not allow it.', 'woocommerce' ),
+				array( 'status' => 403 )
+			);
+		}
+
 		$result = $controller->execute_tool( $id );
-		$tool   = $tools[ $id ];
 
 		// phpcs:disable WooCommerce.Commenting.CommentHooks.MissingSinceComment
 		/** This action is documented in includes/admin/class-wc-admin-status.php */
@@ -133,6 +129,20 @@ class SystemStatusToolRun extends AbstractDomainAbility implements AbilityDefini
 	}
 
 	/**
+	 * Extensions define tools too, so only a strict true counts as the opt-in.
+	 *
+	 * @internal
+	 *
+	 * @param array $tool Tool definition.
+	 * @return bool
+	 *
+	 * @since 11.5.0
+	 */
+	public static function is_runnable( array $tool ): bool {
+		return is_array( $tool['abilities'] ?? null ) && true === ( $tool['abilities']['run'] ?? false );
+	}
+
+	/**
 	 * Same check as running a tool through the REST API.
 	 *
 	 * @return bool
@@ -144,7 +154,7 @@ class SystemStatusToolRun extends AbstractDomainAbility implements AbilityDefini
 	}
 
 	/**
-	 * The enum refuses every tool outside the allowlist before the callback runs.
+	 * No enum of tool IDs, because an extension can add its tools after the ability registers.
 	 *
 	 * @return array
 	 */
@@ -154,8 +164,9 @@ class SystemStatusToolRun extends AbstractDomainAbility implements AbilityDefini
 			'properties'           => array(
 				'id' => array(
 					'type'        => 'string',
-					'description' => __( 'Status tool ID.', 'woocommerce' ),
-					'enum'        => self::RUNNABLE_TOOLS,
+					'description' => __( 'ID of a runnable tool from woocommerce/system-status-tools-query, at most 191 characters.', 'woocommerce' ),
+					'minLength'   => 1,
+					'maxLength'   => 191,
 				),
 			),
 			'required'             => array( 'id' ),

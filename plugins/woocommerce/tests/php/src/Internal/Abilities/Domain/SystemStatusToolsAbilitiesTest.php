@@ -17,6 +17,18 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\SystemStatusToolsQuery;
 class SystemStatusToolsAbilitiesTest extends \WC_Unit_Test_Case {
 
 	/**
+	 * Core tools that opt in, in screen order. Adding one is a decision, so the list is written out.
+	 */
+	private const RUNNABLE_TOOLS = array(
+		'clear_transients',
+		'clear_expired_transients',
+		'regenerate_product_lookup_tables',
+		'repair_coupons_lookup_table',
+		'clear_template_cache',
+		'clear_system_status_theme_info_cache',
+	);
+
+	/**
 	 * Administrator used as the current user.
 	 *
 	 * @var int
@@ -31,7 +43,7 @@ class SystemStatusToolsAbilitiesTest extends \WC_Unit_Test_Case {
 	private $query;
 
 	/**
-	 * Runs an allowlisted tool.
+	 * Runs a tool that opts in.
 	 *
 	 * @var Ability
 	 */
@@ -57,7 +69,7 @@ class SystemStatusToolsAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should list every tool in screen order and mark only the allowlisted ones runnable.
+	 * @testdox Should list every tool in screen order and mark only the six that opt in runnable.
 	 */
 	public function test_tools_are_listed_with_runnable_flag(): void {
 		$result = $this->query->execute();
@@ -68,9 +80,7 @@ class SystemStatusToolsAbilitiesTest extends \WC_Unit_Test_Case {
 		$this->assertSame( count( $expected_ids ), $result['total'] );
 
 		$runnable = array_column( $result['tools'], 'runnable', 'id' );
-		$this->assertTrue( $runnable['clear_transients'] );
-		$this->assertFalse( $runnable['recount_terms'], 'Recounting terms should not be runnable.' );
-		$this->assertFalse( $runnable['delete_taxes'], 'A tool that deletes store data should not be runnable.' );
+		$this->assertSame( self::RUNNABLE_TOOLS, array_keys( array_filter( $runnable ) ) );
 		$this->assertSame( array( 'id', 'name', 'description', 'runnable' ), array_keys( $result['tools'][0] ) );
 	}
 
@@ -87,7 +97,7 @@ class SystemStatusToolsAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should list an extension tool as not runnable, without its callback.
+	 * @testdox Should list an extension tool without the opt-in as not runnable, without its callback.
 	 */
 	public function test_extension_tool_is_listed_as_not_runnable(): void {
 		$this->add_extension_tool( static fn() => 'ran' );
@@ -103,10 +113,10 @@ class SystemStatusToolsAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should run every allowlisted tool.
+	 * @testdox Should run every Core tool that opts in.
 	 */
-	public function test_every_allowlisted_tool_runs(): void {
-		foreach ( SystemStatusToolRun::RUNNABLE_TOOLS as $id ) {
+	public function test_every_runnable_tool_runs(): void {
+		foreach ( self::RUNNABLE_TOOLS as $id ) {
 			$result = $this->run->execute( array( 'id' => $id ) );
 
 			$this->assertNotWPError( $result, "{$id} should run." );
@@ -177,27 +187,98 @@ class SystemStatusToolsAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->run->execute( array( 'id' => 'delete_taxes' ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'ability_invalid_input', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_system_status_tool_not_allowed', $result->get_error_code() );
 		$this->assertNotEmpty( \WC_Tax::_get_tax_rate( $rate_id ), 'The tax rate should still exist.' );
 	}
 
 	/**
-	 * @testdox Should refuse an extension tool without calling its callback.
+	 * @testdox Should list and run an extension tool that opts in, also when it is added after the ability registered.
 	 */
-	public function test_extension_tool_is_refused(): void {
+	public function test_extension_tool_with_opt_in_runs(): void {
+		$calls = 0;
+		$this->add_extension_tool(
+			static function () use ( &$calls ): string {
+				++$calls;
+				return 'Cleared the <b>extension</b> cache.';
+			},
+			array( 'abilities' => array( 'run' => true ) )
+		);
+
+		$listed = $this->query->execute( array( 'include' => array( 'extension_tool' ) ) );
+		$this->assertSame( 0, $calls, 'Listing should not run the tool.' );
+		$result = $this->run->execute( array( 'id' => 'extension_tool' ) );
+
+		$this->assertTrue( $listed['tools'][0]['runnable'] );
+		$this->assertSame(
+			array(
+				'id'      => 'extension_tool',
+				'message' => 'Cleared the extension cache.',
+			),
+			$result
+		);
+		$this->assertSame( 1, $calls );
+	}
+
+	/**
+	 * @testdox Should refuse an extension tool without calling its callback when the opt-in is not exactly true.
+	 * @dataProvider provider_missing_opt_ins
+	 *
+	 * @param array $definition Keys to add to the tool.
+	 */
+	public function test_extension_tool_without_opt_in_is_refused( array $definition ): void {
 		$called = false;
 		$this->add_extension_tool(
 			static function () use ( &$called ): string {
 				$called = true;
 				return 'ran';
-			}
+			},
+			$definition
 		);
 
+		$listed = $this->query->execute( array( 'include' => array( 'extension_tool' ) ) );
 		$result = $this->run->execute( array( 'id' => 'extension_tool' ) );
 
+		$this->assertFalse( $listed['tools'][0]['runnable'] );
 		$this->assertWPError( $result );
-		$this->assertSame( 'ability_invalid_input', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_system_status_tool_not_allowed', $result->get_error_code() );
 		$this->assertFalse( $called, 'The extension callback should not run.' );
+	}
+
+	/**
+	 * Definitions that do not opt in.
+	 *
+	 * @return array<string, array{0: array}>
+	 */
+	public function provider_missing_opt_ins(): array {
+		return array(
+			'no key'       => array( array() ),
+			'empty'        => array( array( 'abilities' => array() ) ),
+			'false'        => array( array( 'abilities' => array( 'run' => false ) ) ),
+			'string'       => array( array( 'abilities' => array( 'run' => 'yes' ) ) ),
+			'integer'      => array( array( 'abilities' => array( 'run' => 1 ) ) ),
+			'not an array' => array( array( 'abilities' => true ) ),
+			'object'       => array( array( 'abilities' => (object) array( 'run' => true ) ) ),
+		);
+	}
+
+	/**
+	 * @testdox Should answer an unknown tool ID with not found.
+	 */
+	public function test_unknown_tool_is_not_found(): void {
+		$result = $this->run->execute( array( 'id' => 'no_such_tool' ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_system_status_tool_not_found', $result->get_error_code() );
+	}
+
+	/**
+	 * @testdox Should keep the opt-in out of the REST response.
+	 */
+	public function test_rest_response_has_no_opt_in(): void {
+		$response = rest_do_request( new \WP_REST_Request( 'GET', '/wc/v3/system_status/tools/clear_transients' ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( 'id', 'name', 'action', 'description' ), array_keys( $response->get_data() ) );
 	}
 
 	/**
@@ -207,11 +288,11 @@ class SystemStatusToolsAbilitiesTest extends \WC_Unit_Test_Case {
 		$result = $this->run->execute( array( 'id' => 'recount_terms' ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'ability_invalid_input', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_system_status_tool_not_allowed', $result->get_error_code() );
 	}
 
 	/**
-	 * @testdox Should refuse an allowlisted tool that a filter removed from the Tools screen.
+	 * @testdox Should refuse a runnable tool that a filter removed from the Tools screen.
 	 */
 	public function test_tool_removed_by_filter_is_not_found(): void {
 		add_filter(
@@ -244,18 +325,19 @@ class SystemStatusToolsAbilitiesTest extends \WC_Unit_Test_Case {
 	/**
 	 * Add a tool through the filter extensions use.
 	 *
-	 * @param callable $callback Tool callback.
+	 * @param callable $callback   Tool callback.
+	 * @param array    $definition More keys of the tool.
 	 */
-	private function add_extension_tool( callable $callback ): void {
+	private function add_extension_tool( callable $callback, array $definition = array() ): void {
 		add_filter(
 			'woocommerce_debug_tools',
-			static function ( array $tools ) use ( $callback ): array {
+			static function ( array $tools ) use ( $callback, $definition ): array {
 				$tools['extension_tool'] = array(
 					'name'     => 'Extension tool',
 					'button'   => 'Run',
 					'desc'     => '<em>Added by an extension.</em>',
 					'callback' => $callback,
-				);
+				) + $definition;
 				return $tools;
 			}
 		);
