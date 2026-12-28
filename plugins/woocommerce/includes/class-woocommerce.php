@@ -1142,7 +1142,11 @@ final class WooCommerce {
 		// we unload the existing translation, then essentially layer the custom translation on top of the canonical
 		// translation. Otherwise, we simply step back and let WP manage things.
 		if ( is_readable( $custom_translation_path ) ) {
-			unload_textdomain( 'woocommerce' );
+			// Unload as reloadable so WordPress doesn't mark the domain as permanently unloaded, which would stop it
+			// being loaded again after a locale switch. Reloadable unloads keep loaded files, so also drop the
+			// already-loaded language pack from the controller, letting the custom file load first and win.
+			unload_textdomain( 'woocommerce', true );
+			WP_Translation_Controller::get_instance()->unload_textdomain( 'woocommerce' );
 			load_textdomain( 'woocommerce', $custom_translation_path );
 			load_textdomain( 'woocommerce', $plugin_translation_path );
 		}

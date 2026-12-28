@@ -487,4 +487,104 @@ class WooCommerce_Test extends \WC_Unit_Test_Case {
 		$this->assertArrayHasKey( '/jetpack/v4/identity-crisis/confirm-safe-mode', rest_get_server()->get_routes() );
 		$this->assertContains( 'woocommerce', array_column( apply_filters( 'jetpack_idc_consumers', array() ), 'slug' ) );
 	}
+
+	/**
+	 * @testdox Should keep the shop's custom translation ahead of the language pack after locale switches.
+	 */
+	public function test_custom_translation_stays_loaded_after_a_locale_switch(): void {
+		global $l10n, $l10n_unloaded, $wp_textdomain_registry;
+
+		$locale                   = 'wc_SWITCH';
+		$pack_dir                 = WP_LANG_DIR . '/plugins/';
+		$pack_file                = $pack_dir . 'woocommerce-' . $locale . '.mo';
+		$custom_file              = WP_LANG_DIR . '/woocommerce/woocommerce-' . $locale . '.mo';
+		$translation_controller   = WP_Translation_Controller::get_instance();
+		$original_locale          = $translation_controller->get_locale();
+		$original_locale_switcher = $GLOBALS['wp_locale_switcher'];
+		$previous_path            = $wp_textdomain_registry->get( 'woocommerce', $locale );
+		$previous_translations    = $l10n['woocommerce'] ?? null;
+		$previous_unloaded        = $l10n_unloaded['woocommerce'] ?? null;
+
+		// Make the test locale the site locale while the request itself stays in English.
+		add_filter( 'locale', static fn() => $locale );
+		add_filter( 'determine_locale', static fn() => 'en_US' );
+		add_filter( 'get_available_languages', static fn( $languages ) => array_merge( (array) $languages, array( $locale ) ) );
+		add_filter(
+			'lang_dir_for_domain',
+			static fn( $path, $domain, $file_locale ) => 'woocommerce' === $domain && $locale === $file_locale ? $pack_dir : $path,
+			10,
+			3
+		);
+
+		// The switcher reads the available languages on construction, and its locale filters must run after the ones above.
+		$GLOBALS['wp_locale_switcher'] = new WP_Locale_Switcher(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restored in the finally block.
+		$GLOBALS['wp_locale_switcher']->init();
+
+		try {
+			$this->write_translation_file(
+				$pack_file,
+				array(
+					'Add to cart' => 'Pack add to cart',
+					'Checkout'    => 'Pack checkout',
+				)
+			);
+			$this->write_translation_file( $custom_file, array( 'Add to cart' => 'Custom add to cart' ) );
+			unset( $l10n_unloaded['woocommerce'] );
+
+			// Put the domain in $l10n so the locale switch loads the language pack before WooCommerce's loader runs.
+			__( 'Add to cart', 'woocommerce' );
+
+			wc_switch_to_site_locale();
+			$this->assertTrue( is_locale_switched(), 'The switch to the site locale should happen.' );
+			$this->assertSame( 'Custom add to cart', __( 'Add to cart', 'woocommerce' ), 'The custom translation should win over the language pack.' );
+			$this->assertSame( 'Pack checkout', __( 'Checkout', 'woocommerce' ), 'The language pack should still provide the other strings.' );
+
+			$this->assertTrue( switch_to_locale( 'en_US' ), 'The switch to English should happen.' );
+			$this->assertSame( $locale, restore_previous_locale(), 'The site locale should be restored.' );
+			$this->assertSame( 'Custom add to cart', __( 'Add to cart', 'woocommerce' ), 'The custom translation should be loaded again after the locale is restored.' );
+			$this->assertSame( 'Pack checkout', __( 'Checkout', 'woocommerce' ), 'The language pack should be loaded again after the locale is restored.' );
+
+			wc_restore_locale();
+			$this->assertSame( 'Add to cart', __( 'Add to cart', 'woocommerce' ), 'The texts should be back in English after restoring the locale.' );
+			$this->assertArrayNotHasKey( 'woocommerce', (array) $l10n_unloaded, 'The text domain should not be marked as unloaded.' );
+		} finally {
+			restore_current_locale();
+			$GLOBALS['wp_locale_switcher'] = $original_locale_switcher; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restores the switcher replaced by the test.
+			$translation_controller->unload_textdomain( 'woocommerce', $locale );
+			$translation_controller->set_locale( $original_locale );
+			$wp_textdomain_registry->set( 'woocommerce', $locale, $previous_path );
+			if ( null === $previous_translations ) {
+				unset( $l10n['woocommerce'] );
+			} else {
+				$l10n['woocommerce'] = $previous_translations; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the test's original translations.
+			}
+			if ( null === $previous_unloaded ) {
+				unset( $l10n_unloaded['woocommerce'] );
+			} else {
+				$l10n_unloaded['woocommerce'] = $previous_unloaded; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the test's original unloaded flag.
+			}
+			wp_delete_file( $pack_file );
+			wp_delete_file( $custom_file );
+		}
+	}
+
+	/**
+	 * Write a translation file with the given strings.
+	 *
+	 * @param string                $file         Path of the .mo file to write.
+	 * @param array<string, string> $translations Translations keyed by original string.
+	 */
+	private function write_translation_file( string $file, array $translations ): void {
+		$catalog = new MO();
+		foreach ( $translations as $original => $translation ) {
+			$catalog->add_entry(
+				array(
+					'singular'     => $original,
+					'translations' => array( $translation ),
+				)
+			);
+		}
+		wp_mkdir_p( dirname( $file ) );
+		$this->assertTrue( $catalog->export_to_file( $file ), 'The translation file should be written.' );
+	}
 }
