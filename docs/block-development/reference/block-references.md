@@ -1277,8 +1277,7 @@ Display filter options as a list.
 - **Name:** woocommerce/product-filter-checkbox-list
 - **Category:** woocommerce
 - **Ancestor:** woocommerce/product-filter-attribute, woocommerce/product-filter-status, woocommerce/product-filter-taxonomy, woocommerce/product-filter-rating, woocommerce/product-filter-price
-- **Supports:** interactivity, woocommerce (innerBlockDisplayStyle)
-- **Attributes:** customLabelElement, customOptionElement, customOptionElementBorder, customOptionElementSelected, labelElement, optionElement, optionElementBorder, optionElementSelected
+- **Supports:** color (text, ~~background~~), interactivity, woocommerce (innerBlockDisplayStyle)
 
 ## Chips - woocommerce/product-filter-chips
 
