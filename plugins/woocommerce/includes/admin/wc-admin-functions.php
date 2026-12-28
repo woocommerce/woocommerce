@@ -330,6 +330,7 @@ function wc_maybe_adjust_line_item_product_stock( $item, $item_quantity = -1 ) {
  * @param int   $order_id   Order ID.
  * @param array $items      Order items to save.
  * @param bool  $items_only Whether the order editor is saving items without submitting a status.
+ * @throws WC_Data_Exception When the items editor cannot read the order before saving.
  * @return false|void False if the editor could not save the order totals.
  */
 function wc_save_order_items( $order_id, $items, $items_only = false ) {
@@ -341,6 +342,17 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 		$before = wc_get_order( $order_id );
 		if ( $before instanceof WC_Order && $before->has_status( OrderStatus::COMPLETED ) ) {
 			$original_cost_inputs = OrderItemCostInputs::capture_order( $before );
+			if ( null === $original_cost_inputs ) {
+				$message = __( 'Could not load all order items. Check the order before making more changes.', 'woocommerce' );
+				if ( $items_only ) {
+					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Plain text for the editor's JSON error response.
+					throw new WC_Data_Exception( 'woocommerce_unreadable_order_items', $message );
+				}
+				if ( class_exists( 'WC_Admin_Meta_Boxes' ) ) {
+					WC_Admin_Meta_Boxes::add_error( $message );
+				}
+				return false;
+			}
 			if ( ! empty( $items['meta_key'] ) ) {
 				foreach ( $before->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $line ) {
 					$id = $line->get_id();
@@ -598,6 +610,17 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 	if ( ! empty( $qty_change_order_notes ) ) {
 		/* translators: %s item name. */
 		$order->add_order_note( sprintf( __( 'Adjusted stock: %s', 'woocommerce' ), implode( ', ', $qty_change_order_notes ) ), false, true, array( 'note_group' => OrderNoteGroup::PRODUCT_STOCK ) );
+	}
+
+	// A callback can prevent loading a saved row after the first read succeeded.
+	if ( null !== $original_cost_inputs && $order instanceof WC_Order ) {
+		$order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX ) );
+		if ( $order->has_item_read_error() ) {
+			if ( ! $items_only && class_exists( 'WC_Admin_Meta_Boxes' ) ) {
+				WC_Admin_Meta_Boxes::add_error( __( 'Could not load all order items. Check the order before making more changes.', 'woocommerce' ) );
+			}
+			return false;
+		}
 	}
 
 	$order->update_taxes();

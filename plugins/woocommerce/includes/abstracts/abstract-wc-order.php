@@ -50,6 +50,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	private $shares_split_line_taxes = false;
 
 	/**
+	 * Whether the data store returned an unreadable item while loading this order.
+	 *
+	 * @var bool
+	 */
+	private $item_read_failed = false;
+
+	/**
 	 * Product details before the current admin edit, or null for a full cost recalculation.
 	 *
 	 * @var array|null
@@ -1410,7 +1417,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 			if ( $group ) {
 				if ( ! isset( $this->items[ $group ] ) ) {
-					$read_items = array_filter( $this->data_store->read_items( $this, $type ) );
+					$rows       = $this->data_store->read_items( $this, $type );
+					$read_items = array_filter( $rows );
+					if ( count( $rows ) !== count( $read_items ) ) {
+						$this->item_read_failed = true;
+					}
+					unset( $rows );
 
 					// Prime the product cache to ensure that methods such as needs_processing, get_downloadable_items, and has_downloadable_item run
 					// on warm post meta caches for products. This addresses scenarios where the order object was not populated during a batch population.
@@ -1430,6 +1442,16 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		return apply_filters( 'woocommerce_order_get_items', $items, $this, $types );
+	}
+
+	/**
+	 * Whether an item failed to load before the order's item filters ran.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 */
+	public function has_item_read_error(): bool {
+		return $this->item_read_failed;
 	}
 
 	/**
@@ -2949,8 +2971,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return bool Whether the cost calculation succeeded.
 	 */
 	public function calculate_totals_for_editor( ?array $original_cost_inputs = null, bool $preserve_costs = true ): bool {
+		$original_cost_inputs = $original_cost_inputs ?? OrderItemCostInputs::capture_order( $this );
+		if ( null === $original_cost_inputs ) {
+			return false;
+		}
 		$previous                              = $this->original_cost_inputs;
-		$this->original_cost_inputs            = $original_cost_inputs ?? OrderItemCostInputs::capture_order( $this );
+		$this->original_cost_inputs            = $original_cost_inputs;
 		$this->original_cost_inputs['reprice'] = ! $preserve_costs;
 
 		try {
@@ -2972,6 +2998,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return bool Whether the recalculated cost was saved.
 	 */
 	public function recalculate_costs_after_item_edit( array $original_cost_inputs, bool $reapply_coupons = false ): bool {
+		$this->get_items();
+		if ( $this->has_item_read_error() ) {
+			return false;
+		}
 		$previous                   = $this->original_cost_inputs;
 		$this->original_cost_inputs = $original_cost_inputs;
 		try {
@@ -3753,7 +3783,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 		if ( empty( $this->original_cost_inputs['reprice'] ) ) {
 			$previous = $this->original_cost_inputs['items'] ?? array();
-			$current  = OrderItemCostInputs::capture_items( $this );
+			$current  = OrderItemCostInputs::capture_items( $this, null, ! empty( $this->original_cost_inputs['use_getter'] ) );
+			if ( null === $current ) {
+				$this->original_cost_inputs['failed'] = true;
+				return;
+			}
 			if ( $previous === $current ) {
 				return;
 			}
@@ -3856,12 +3890,14 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 
 			$previous = $this->original_cost_inputs['items'][ $item->get_id() ] ?? null;
-			// Deleted products and productless service lines keep their recorded cost.
-			if ( $item instanceof WC_Order_Item_Product && ( $previous || ! $item->get_product_id( 'edit' ) ) && ! $item->get_product() ) {
+			$current  = isset( $previous['inputs']['sale_id'] ) ? OrderItemCostInputs::refund_inputs( $item ) : OrderItemCostInputs::capture( $item, array() );
+			// Keep the cost of a deleted product or service, but report a failed replacement.
+			if ( $item instanceof WC_Order_Item_Product && ! $item->get_product()
+				&& ( $previous['inputs']['product_id'] ?? 0 ) === $current['product_id']
+				&& ( $previous['inputs']['variation_id'] ?? 0 ) === $current['variation_id'] ) {
 				return false;
 			}
 
-			$current = isset( $previous['inputs']['sale_id'] ) ? OrderItemCostInputs::refund_inputs( $item ) : OrderItemCostInputs::capture( $item, array() );
 			if ( ! empty( $this->original_cost_inputs['changed'][ $item->get_id() ] ) || ( $previous && $current !== $previous['inputs'] ) ) {
 				$this->original_cost_inputs['failed'] = true;
 			} elseif ( ! $previous && ! $item->get_cogs_value( 'edit' ) ) {

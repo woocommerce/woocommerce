@@ -1313,7 +1313,10 @@ class WC_AJAX {
 				$save_items = array();
 				parse_str( $items, $save_items );
 				wc_get_container()->get( ItemQuantityLimits::class )->validate_posted_item_quantities( $order, $save_items );
-				if ( false === wc_save_order_items( $order->get_id(), $save_items, true ) ) {
+				$saved = wc_save_order_items( $order->get_id(), $save_items, true );
+				// Saved fields have real metadata IDs even if a later calculation fails.
+				$reload_items = true;
+				if ( false === $saved ) {
 					throw new Exception( __( 'Reload the order and check costs and totals before adding products.', 'woocommerce' ) );
 				}
 				$order = wc_get_order( $order_id );
@@ -1328,6 +1331,9 @@ class WC_AJAX {
 			$original_costs = null;
 			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
 				$original_costs = OrderItemCostInputs::capture_order( $order );
+				if ( null === $original_costs ) {
+					throw new Exception( __( 'Could not load all order items. Check the order before adding products.', 'woocommerce' ) );
+				}
 			}
 
 			foreach ( $items_to_add as $item ) {
@@ -1388,7 +1394,7 @@ class WC_AJAX {
 			$order = wc_get_order( $order_id );
 
 			$adding_items = false;
-			$reload_items = $added_items && null !== $original_costs;
+			$reload_items = $reload_items || ( $added_items && null !== $original_costs );
 			if ( $added_items && $order instanceof WC_Order ) {
 				self::update_added_item_costs_and_coupons( $order, $order->has_status( OrderStatus::COMPLETED ) ? $original_costs : null, $tax_location );
 			}
@@ -1418,7 +1424,7 @@ class WC_AJAX {
 				// A save callback can interrupt creation between the database insert and cache invalidation.
 				wp_cache_delete( 'order-items-' . $order_id, 'orders' );
 				$order = wc_get_order( $order_id );
-				if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && OrderItemCostInputs::capture_items( $order ) !== $original_costs['items'] ) {
+				if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && OrderItemCostInputs::capture_items( $order, null, ! empty( $original_costs['use_getter'] ) ) !== $original_costs['items'] ) {
 					$reload_items = true;
 					self::update_added_item_costs_and_coupons( $order, $original_costs, $tax_location );
 				}
@@ -1925,6 +1931,7 @@ class WC_AJAX {
 	/**
 	 * Save order items via ajax.
 	 *
+	 * @throws WC_Data_Exception When a save callback raises an unrelated error.
 	 * @return void
 	 */
 	public static function save_order_items() {
@@ -1951,9 +1958,21 @@ class WC_AJAX {
 				wp_send_json_error( array( 'error' => $e->getMessage() ) );
 			}
 
-			// Save order items.
-			if ( false === wc_save_order_items( $order_id, $items, true ) ) {
-				wp_send_json_error( array( 'error' => __( 'Reload the order and check costs and totals before making more changes.', 'woocommerce' ) ) );
+			try {
+				$saved = wc_save_order_items( $order_id, $items, true );
+			} catch ( WC_Data_Exception $e ) {
+				if ( 'woocommerce_unreadable_order_items' !== $e->getErrorCode() ) {
+					throw $e;
+				}
+				wp_send_json_error( array( 'error' => $e->getMessage() ) );
+			}
+			if ( false === $saved ) {
+				wp_send_json_error(
+					array(
+						'error'        => __( 'Reload the order and check costs and totals before making more changes.', 'woocommerce' ),
+						'reload_items' => true,
+					)
+				);
 			}
 
 			// Return HTML items.
@@ -3231,8 +3250,12 @@ class WC_AJAX {
 						break;
 					}
 					if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs()
-						&& ( $refund->get_items() || OrderItemCostInputs::has_order_adjustment( $order ) ) ) {
+						&& ( $refund->get_items() || $refund->has_item_read_error() || OrderItemCostInputs::has_order_adjustment( $order ) ) ) {
 						$before = OrderItemCostInputs::capture_order( $order );
+						if ( null === $before || $refund->has_item_read_error() ) {
+							$callback_failed = true;
+							break;
+						}
 					}
 					$capturing = false;
 				}

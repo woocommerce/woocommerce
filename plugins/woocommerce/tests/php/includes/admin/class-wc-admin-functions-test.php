@@ -1073,6 +1073,48 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A pending cost in order units can equal the previous amount in storage units.
+	 */
+	public function test_repriced_item_matching_stored_cost(): void {
+		$this->enable_cogs_feature();
+		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
+		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => $value / 2 );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 1 );
+		$order->calculate_totals();
+		$this->assertSame( 16.0, $order->get_cogs_total_value() );
+		$product->set_cogs_value( 4 );
+		$product->save();
+		add_action(
+			'woocommerce_order_before_calculate_totals',
+			static fn( $taxes, $current ) => $current->get_items()[ $item_id ]->calculate_cogs_value(),
+			10,
+			2
+		);
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( 8.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( 8.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A replacement product cannot silently inherit an unavailable cost from the original product.
+	 */
+	public function test_replaced_product_with_unavailable_cost(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$other   = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 1 );
+		$order->calculate_totals();
+		add_action( 'woocommerce_before_save_order_item', static fn( $item ) => $item->set_product( $other ) );
+		add_filter( 'woocommerce_order_item_product', static fn( $value, $item ) => $item->get_product_id() === $other->get_id() ? false : $value, 10, 2 );
+		$result = wc_save_order_items( $order->get_id(), array( 'order_item_id' => array( $item_id ) ), true );
+		$this->assertSame( $other->get_id(), ( new WC_Order_Item_Product( $item_id ) )->get_product_id() );
+		$this->assertFalse( $result );
+	}
+
+	/**
 	 * @testdox An extension can reprice one line on Update without repricing the other lines.
 	 *
 	 * @testWith [false]

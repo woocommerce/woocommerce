@@ -2728,8 +2728,8 @@ class WC_Order extends WC_Abstract_Order {
 		$original = $this->preserved_cost_inputs;
 		// Existing refunds are already included in the recorded total. Recheck the sale after new item callbacks.
 		if ( ! empty( $original['added_costs'] ) && $original['cost_total'] === (float) $this->get_prop( 'cogs_total_value', 'edit' ) && ! OrderItemCostInputs::has_order_adjustment( $this ) ) {
-			$current = OrderItemCostInputs::capture_items( $this, $refunds );
-			if ( array_diff_key( $current, $original['added_costs'] ) === $original['items'] ) {
+			$current = OrderItemCostInputs::capture_items( $this, $refunds, ! empty( $original['use_getter'] ) );
+			if ( null !== $current && array_diff_key( $current, $original['added_costs'] ) === $original['items'] ) {
 				return $original['cost_total'] + array_sum( $original['added_costs'] );
 			}
 		}
@@ -2758,10 +2758,10 @@ class WC_Order extends WC_Abstract_Order {
 				$previous   = OrderItemCostInputs::recorded_refund_cost( $refund_item, $recorded );
 				$keep       = null !== $previous;
 				$saved      = $before['items'][ $id ]['cost'] ?? null;
-				$current    = null !== $this->preserved_cost_inputs && null !== $saved ? OrderItemCostInputs::recorded_item_cost( $refund_item ) : null;
+				$current    = null !== $this->preserved_cost_inputs && null !== $saved ? OrderItemCostInputs::recorded_item_cost( $refund_item, ! empty( $before['use_getter'] ) ) : null;
 				if ( $calculated || ( null !== $current && $current !== $saved ) ) {
 					// A callback can explicitly reprice only this refund line.
-					$cost = abs( $calculated || ! empty( $before['use_getter'] ) ? $refund_item->get_cogs_value() : $current );
+					$cost = abs( $current ?? $refund_item->get_cogs_value() );
 					$keep = abs( $cost - $standard ) > 0.000001;
 				} elseif ( null === $previous && isset( $before['items'][ $id ]['inputs'] ) && OrderItemCostInputs::refund_inputs( $refund_item ) !== $before['items'][ $id ]['inputs'] ) {
 					// A prior deduction belongs to the original sale and quantity.

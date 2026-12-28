@@ -1703,6 +1703,97 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A failed read of an existing product cannot make the new product the entire order cost.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $late Whether the read starts failing after the new product is saved.
+	 */
+	public function test_editor_unreadable_line_during_addition( bool $late ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$product->set_cogs_value( 10 );
+		$product->save();
+		$fail = static function ( $cost, $line ) use ( $item_id ) {
+			if ( $line->get_id() === $item_id ) {
+				throw new Exception( 'Unreadable cost.' );
+			}
+			return $cost;
+		};
+		if ( $late ) {
+			add_action( 'woocommerce_ajax_order_items_added', static fn() => add_filter( 'woocommerce_load_order_item_cogs_value', $fail, 10, 2 ) );
+		} else {
+			add_filter( 'woocommerce_load_order_item_cogs_value', $fail, 10, 2 );
+		}
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		$_POST['data']     = array(
+			array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			),
+		);
+
+		$response = $this->do_ajax( 'woocommerce_add_order_item' );
+		remove_filter( 'woocommerce_load_order_item_cogs_value', $fail );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( 40.0, $updated->get_cogs_total_value() );
+		$this->assertFalse( $response['success'] ?? null );
+		$this->assertCount( $late ? 2 : 1, $updated->get_items() );
+	}
+
+	/**
+	 * @testdox An editor error after a new field is saved requires fresh metadata IDs before retrying.
+	 *
+	 * @testWith ["save_order_items"]
+	 *           ["add_order_item"]
+	 *           ["save_order_items", true]
+	 *           ["add_order_item", true]
+	 *
+	 * @param string $action     Editor operation.
+	 * @param bool   $unreadable Whether loading the line fails before saving anything.
+	 */
+	public function test_reload_after_saved_item_meta( string $action, bool $unreadable = false ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		if ( $unreadable ) {
+			add_filter(
+				'woocommerce_load_order_item_cogs_value',
+				static function () {
+					throw new Exception( 'Cannot load the item.' );
+				}
+			);
+		} else {
+			add_filter( 'woocommerce_calculated_order_item_cogs_value', '__return_null' );
+		}
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		// phpcs:disable WordPress.DB.SlowDBQuery -- The order editor submits these form fields.
+		$_POST['items'] = http_build_query(
+			array(
+				'order_item_id' => array( $item_id ),
+				'meta_key'      => array( $item_id => array( 'new-1' => 'Label' ) ),
+				'meta_value'    => array( $item_id => array( 'new-1' => 'Gift' ) ),
+			)
+		);
+		// phpcs:enable WordPress.DB.SlowDBQuery
+
+		$response = $this->do_ajax( 'woocommerce_' . $action );
+		$this->assertFalse( $response['success'] ?? null );
+		$this->assertSame( $unreadable ? array() : array( 'Gift' ), wc_get_order_item_meta( $item_id, 'Label', false ) );
+		$this->assertSame( ! $unreadable, $response['data']['reload_items'] ?? false );
+	}
+
+	/**
 	 * @testdox When part of a batch was saved, the editor must reload the redistributed coupon before Update.
 	 *
 	 * @testWith [true]

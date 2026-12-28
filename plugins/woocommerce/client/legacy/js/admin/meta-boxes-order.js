@@ -424,6 +424,17 @@ jQuery( function ( $ ) {
 			return data;
 		},
 
+		handle_save_error: function( data ) {
+			if ( data.reload_items ) {
+				// Avoid resubmitting temporary metadata IDs or stale discounts after a partial save.
+				$( '#woocommerce-order-items .inside :input' ).prop( 'disabled', true );
+				wc_meta_boxes_order_items.reload_items();
+			} else {
+				wc_meta_boxes_order_items.unblock();
+			}
+			window.alert( data.error );
+		},
+
 		reload_items: function() {
 			var data = {
 				order_id: woocommerce_admin_meta_boxes.post_id,
@@ -1053,8 +1064,7 @@ jQuery( function ( $ ) {
 						wc_meta_boxes_order_items.reloaded_items();
 						wc_meta_boxes_order_items.unblock();
 					} else {
-						wc_meta_boxes_order_items.unblock();
-						window.alert( response.data.error );
+						wc_meta_boxes_order_items.handle_save_error( response.data );
 					}
 				},
 				complete: function() {
@@ -1944,14 +1954,7 @@ jQuery( function ( $ ) {
 							wc_meta_boxes_order_items.reloaded_items();
 							wc_meta_boxes_order_items.unblock();
 						} else {
-							if ( response.data.reload_items ) {
-								// A partial batch may have redistributed discounts. Don't submit stale line amounts.
-								$( '#woocommerce-order-items .inside :input' ).prop( 'disabled', true );
-								wc_meta_boxes_order_items.reload_items();
-							} else {
-								wc_meta_boxes_order_items.unblock();
-							}
-							window.alert( response.data.error );
+							wc_meta_boxes_order_items.handle_save_error( response.data );
 						}
 					},
 					complete: function() {

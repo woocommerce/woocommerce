@@ -32,13 +32,17 @@ final class OrderItemCostInputs {
 	 *
 	 * @since 11.6.0
 	 * @param WC_Abstract_Order $order Order being edited.
-	 * @return array
+	 * @return array|null Null when an item could not be loaded.
 	 */
-	public static function capture_order( WC_Abstract_Order $order ): array {
-		$refunds  = $order instanceof WC_Order ? $order->get_refunds() : array();
+	public static function capture_order( WC_Abstract_Order $order ): ?array {
+		$refunds = $order instanceof WC_Order ? $order->get_refunds() : array();
+		$items   = self::capture_items( $order, $refunds );
+		if ( null === $items ) {
+			return null;
+		}
 		$original = array(
 			'completed' => $order->has_status( OrderStatus::COMPLETED ),
-			'items'     => self::capture_items( $order, $refunds ),
+			'items'     => $items,
 			'refunds'   => $refunds ? self::capture_refunds( $order, $refunds ) : array(),
 		);
 		$getter   = has_filter( 'woocommerce_order_item_get_cogs_value' );
@@ -65,6 +69,7 @@ final class OrderItemCostInputs {
 				$filtered = self::capture_refunds( $order, $refunds, true );
 				if ( self::matches_order_cost( $filtered ) ) {
 					$original['use_getter'] = true;
+					$original['items']      = self::capture_items( $order, $refunds, true );
 					$original['refunds']    = $refunds ? $filtered : array();
 				}
 			}
@@ -107,12 +112,17 @@ final class OrderItemCostInputs {
 	 * Compare saved costs separately from the inputs so a hook can reprice a line itself.
 	 *
 	 * @since 11.6.0
-	 * @param WC_Abstract_Order $order   Order being edited.
-	 * @param array|null        $refunds Refunds already loaded for this order.
+	 * @param WC_Abstract_Order $order      Order being edited.
+	 * @param array|null        $refunds    Refunds already loaded for this order.
+	 * @param bool              $use_getter Whether to compare costs in filtered units.
+	 * @return array|null Null when an item could not be loaded.
 	 */
-	public static function capture_items( WC_Abstract_Order $order, ?array $refunds = null ): array {
+	public static function capture_items( WC_Abstract_Order $order, ?array $refunds = null, bool $use_getter = false ): ?array {
 		$items = array();
 		$lines = $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) );
+		if ( $order->has_item_read_error() ) {
+			return null;
+		}
 		if ( $order instanceof WC_Order ) {
 			$refunds = $refunds ?? $order->get_refunds();
 			$adjusts = $refunds && self::has_order_adjustment( $order );
@@ -121,10 +131,14 @@ final class OrderItemCostInputs {
 					// An order adjustment can depend on refunds without product lines.
 					$items[ 'refund_' . $refund->get_id() ] = $refund->get_amount( 'edit' );
 				}
-				foreach ( $refund->get_items() as $line ) {
+				$refund_lines = $refund->get_items();
+				if ( $refund->has_item_read_error() ) {
+					return null;
+				}
+				foreach ( $refund_lines as $line ) {
 					$items[ $line->get_id() ] = array(
 						'inputs' => self::refund_inputs( $line ),
-						'cost'   => self::recorded_item_cost( $line ),
+						'cost'   => self::recorded_item_cost( $line, $use_getter ),
 					);
 				}
 			}
@@ -136,7 +150,7 @@ final class OrderItemCostInputs {
 			}
 			$items[ $item->get_id() ] = array(
 				'inputs' => self::capture( $item, array() ),
-				'cost'   => self::recorded_item_cost( $item ),
+				'cost'   => self::recorded_item_cost( $item, $use_getter ),
 			);
 		}
 		ksort( $items );
