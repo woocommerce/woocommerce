@@ -117,8 +117,8 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 
 		$bounds = array();
 
-		// Versions after Utils::VERSION cap an amount at 2^53 - 1; before them the limit is what the integer cast below can hold.
-		$limit = Utils::VERSION === Utils::negotiated_version() ? (float) PHP_INT_MAX : 9007199254740992.0;
+		// From 2026-08-25 an amount is capped at 2^53 - 1; before it the limit is what the integer cast below can hold.
+		$limit = strcmp( Utils::negotiated_version(), '2026-08-25' ) >= 0 ? 9007199254740992.0 : (float) PHP_INT_MAX;
 
 		foreach ( array( 'min', 'max' ) as $bound ) {
 			if ( ! isset( $filters['price'][ $bound ] ) ) {

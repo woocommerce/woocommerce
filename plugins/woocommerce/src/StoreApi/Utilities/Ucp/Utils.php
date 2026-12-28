@@ -359,8 +359,8 @@ class Utils {
 	 * @return array
 	 */
 	public static function capability_declarations( string $version = self::VERSION ): array {
-		// Versions after VERSION publish these pages under `shopping/`, and the extensions under `shopping/extensions/`.
-		$moved = self::VERSION !== $version;
+		// From 2026-08-25 these pages are published under `shopping/`, and the extensions under `shopping/extensions/`.
+		$moved = strcmp( $version, '2026-08-25' ) >= 0;
 		$spec  = 'https://ucp.dev/' . $version . '/specification/' . ( $moved ? 'shopping/' : '' );
 
 		$declarations = array(
