@@ -339,26 +339,27 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 	$submitted_inputs     = array();
 	if ( ( $items_only || OrderInternalStatus::COMPLETED === ( $items['order_status'] ?? null ) )
 		&& FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
-		$before = wc_get_order( $order_id );
-		if ( $before instanceof WC_Order && $before->has_status( OrderStatus::COMPLETED ) ) {
+		$before    = wc_get_order( $order_id );
+		$completed = $before instanceof WC_Order && $before->has_status( OrderStatus::COMPLETED );
+		if ( $completed ) {
 			$original_cost_inputs = OrderItemCostInputs::capture_order( $before );
-			if ( null === $original_cost_inputs ) {
-				$message = __( 'Could not load all order items. Check the order before making more changes.', 'woocommerce' );
-				if ( $items_only ) {
-					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Plain text for the editor's JSON error response.
-					throw new WC_Data_Exception( 'woocommerce_unreadable_order_items', $message );
-				}
-				if ( class_exists( 'WC_Admin_Meta_Boxes' ) ) {
-					WC_Admin_Meta_Boxes::add_error( $message );
-				}
-				return false;
+		}
+		if ( ! $before || ( $completed && null === $original_cost_inputs ) ) {
+			$message = __( 'Order item changes were not saved. Reload the order and try again.', 'woocommerce' );
+			if ( $items_only ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Plain text for the editor's JSON error response.
+				throw new WC_Data_Exception( 'woocommerce_unreadable_order_items', $message );
 			}
-			if ( ! empty( $items['meta_key'] ) ) {
-				foreach ( $before->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $line ) {
-					$id = $line->get_id();
-					if ( ! empty( $items['meta_key'][ $id ] ) ) {
-						$submitted_inputs[ $id ] = OrderItemCostInputs::capture( $line, (array) $items['meta_key'][ $id ] );
-					}
+			if ( class_exists( 'WC_Admin_Meta_Boxes' ) ) {
+				WC_Admin_Meta_Boxes::add_error( $message );
+			}
+			return false;
+		}
+		if ( $completed && ! empty( $items['meta_key'] ) ) {
+			foreach ( $before->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $line ) {
+				$id = $line->get_id();
+				if ( ! empty( $items['meta_key'][ $id ] ) ) {
+					$submitted_inputs[ $id ] = OrderItemCostInputs::capture( $line, (array) $items['meta_key'][ $id ] );
 				}
 			}
 		}

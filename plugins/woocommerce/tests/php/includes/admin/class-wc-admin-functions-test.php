@@ -584,6 +584,34 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A transient failure loading the completed order cannot turn Update into a reprice.
+	 */
+	public function test_completed_order_initial_lookup_failure(): void {
+		$this->enable_cogs_feature();
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$product->set_cogs_value( 10 );
+		$product->save();
+		wc_get_container()->get( \Automattic\WooCommerce\Caches\OrderCache::class )->remove( $order->get_id() );
+		$fail_once = static function () use ( &$fail_once ) {
+			remove_filter( 'woocommerce_order_class', $fail_once );
+			return 'MissingOrderClass';
+		};
+		add_filter( 'woocommerce_order_class', $fail_once );
+		$errors = WC_Admin_Meta_Boxes::$meta_box_errors;
+		try {
+			$result = wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+			$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			$this->assertFalse( $result );
+			$this->assertCount( count( $errors ) + 1, WC_Admin_Meta_Boxes::$meta_box_errors );
+		} finally {
+			WC_Admin_Meta_Boxes::$meta_box_errors = $errors;
+		}
+	}
+
+	/**
 	 * @testdox The full order form reports a failed save after a cost calculation.
 	 */
 	public function test_completed_order_cost_save_error(): void {
