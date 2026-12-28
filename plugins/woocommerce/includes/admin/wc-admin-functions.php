@@ -395,14 +395,10 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 				if ( $changed_stock && ! is_wp_error( $changed_stock ) ) {
 					$qty_change_order_notes[] = $item->get_name() . ' &ndash; ' . $changed_stock['from'] . '&rarr;' . $changed_stock['to'];
 				}
+				$deleted_id = $item->get_id();
 				$item->delete();
-				if ( $share_order ) {
-					// Discard the item list populated by earlier rows before sharing this parent again.
-					$primed_types = array();
-					$order        = wc_get_order( $order_id );
-					if ( ! $order instanceof WC_Order ) {
-						return false;
-					}
+				if ( $share_order && ! $item->get_id() ) {
+					$order->forget_deleted_item( $deleted_id );
 				}
 				continue;
 			}

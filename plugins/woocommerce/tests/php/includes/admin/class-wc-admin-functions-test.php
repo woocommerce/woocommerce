@@ -732,18 +732,23 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$order->calculate_totals();
 		add_filter( 'woocommerce_load_order_item_cogs_value', 'floatval' );
 		$reads = array();
-		foreach ( array( array( $ids[0] ), $ids ) as $rows ) {
+		$loads = array();
+		foreach ( array( array( $ids[0] ), $ids, $ids ) as $index => $rows ) {
 			$before = did_filter( 'woocommerce_order_class' );
+			$loaded = did_filter( 'woocommerce_load_order_item_cogs_value' );
 			wc_save_order_items(
 				$order->get_id(),
 				array(
-					'order_status'  => $completed ? OrderInternalStatus::COMPLETED : OrderInternalStatus::PENDING,
-					'order_item_id' => $rows,
+					'order_status'   => $completed ? OrderInternalStatus::COMPLETED : OrderInternalStatus::PENDING,
+					'order_item_id'  => $rows,
+					'order_item_qty' => 2 === $index ? array_fill_keys( array( $ids[1], $ids[3] ), '0' ) : array(),
 				)
 			);
+			$loads[] = did_filter( 'woocommerce_load_order_item_cogs_value' ) - $loaded;
 			$reads[] = did_filter( 'woocommerce_order_class' ) - $before;
 		}
 		$this->assertLessThanOrEqual( $reads[0], $reads[1] );
+		$this->assertLessThanOrEqual( $loads[1], $loads[2] );
 	}
 
 	/**
