@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Show the "Create your first coupon" screen again when a store has no coupons.
+Show the empty screens for coupons, products and legacy orders again on WordPress 6.9 and later.
