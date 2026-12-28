@@ -432,10 +432,14 @@ class ProductPageIntegration {
 			'is_visible'       => $is_visible,
 		);
 
-		add_filter( 'wc_get_template', array( wc_get_container()->get( LegacyExtensionSupport::class ), 'handle_wc_get_template' ), PHP_INT_MAX, 5 ); // Remove with LegacyExtensionSupport.
+		// Only while this form renders. Remove with LegacyExtensionSupport.
+		$legacy_filter = array( wc_get_container()->get( LegacyExtensionSupport::class ), 'handle_wc_get_template' );
+		add_filter( 'wc_get_template', $legacy_filter, PHP_INT_MAX, 5 );
+		$form = wc_get_template_html( 'single-product/back-in-stock-form.php', $args );
+		remove_filter( 'wc_get_template', $legacy_filter, PHP_INT_MAX );
 
 		// Changed in the rendered markup, so template overrides get it too.
-		$html = new \WP_HTML_Tag_Processor( wc_get_template_html( 'single-product/back-in-stock-form.php', $args ) );
+		$html = new \WP_HTML_Tag_Processor( $form );
 		$ids  = array();
 		while ( $html->next_tag() ) {
 			if ( $signed_up_variation_ids && $html->has_class( 'wc_bis_form' ) ) {

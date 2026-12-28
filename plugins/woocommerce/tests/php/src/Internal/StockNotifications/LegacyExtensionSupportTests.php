@@ -262,6 +262,7 @@ class LegacyExtensionSupportTests extends \WC_Unit_Test_Case {
 		$html = ob_get_clean();
 
 		$this->assertStringContainsString( 'name="wc_bis_register"', $html );
+		$this->assertFalse( has_filter( 'wc_get_template', array( wc_get_container()->get( LegacyExtensionSupport::class ), 'handle_wc_get_template' ) ), 'The filter is removed once the form is rendered' );
 	}
 
 	/**
