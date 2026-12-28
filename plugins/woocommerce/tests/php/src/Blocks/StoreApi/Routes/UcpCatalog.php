@@ -130,6 +130,7 @@ class UcpCatalog extends ControllerTestCase {
 		$this->assertSame( self::SKU, $product['variants'][0]['sku'] );
 		$this->assertSame( 1450, $product['variants'][0]['price']['amount'] );
 		$this->assertTrue( $product['variants'][0]['availability']['available'] );
+		$this->assertSame( 'in_stock', $product['variants'][0]['availability']['status'] );
 	}
 
 	/**
@@ -216,6 +217,7 @@ class UcpCatalog extends ControllerTestCase {
 
 		$data = $this->post( '/catalog/lookup', $body )->get_data();
 		$this->assertFalse( $data['products'][0]['variants'][0]['availability']['available'] );
+		$this->assertSame( 'out_of_stock', $data['products'][0]['variants'][0]['availability']['status'] );
 
 		update_option( 'woocommerce_hide_out_of_stock_items', 'yes' );
 		$data = $this->post( '/catalog/lookup', $body )->get_data();
