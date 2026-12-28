@@ -125,19 +125,18 @@
 		]
 	},
 	"scripts": {
-		"pre-install-cmd": [
-			"@putenv WC_COMPOSER_INSTALL=1"
-		],
-		"pre-update-cmd": [
-			"@putenv WC_COMPOSER_INSTALL=1"
-		],
 		"pre-operations-exec": [
-			"sh ./bin/pre-install.sh"
+			"@putenv WC_COMPOSER_INSTALL=1"
+		],
+		"pre-autoload-dump": [
+			"if [ \"$WC_COMPOSER_INSTALL\" = 1 ]; then sh ./bin/pre-install.sh; fi"
 		],
 		"post-install-cmd": [
+			"@putenv WC_COMPOSER_INSTALL",
 			"sh ./bin/post-install.sh"
 		],
 		"post-update-cmd": [
+			"@putenv WC_COMPOSER_INSTALL",
 			"sh ./bin/post-update.sh"
 		],
 		"test": [
