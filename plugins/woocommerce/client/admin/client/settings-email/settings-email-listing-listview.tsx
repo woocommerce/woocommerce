@@ -1,19 +1,20 @@
 /**
  * External dependencies
  */
-import { useState, useMemo, useCallback } from '@wordpress/element';
+import { useMemo, useCallback } from '@wordpress/element';
 import { dispatch } from '@wordpress/data';
 import { pencil, external } from '@wordpress/icons';
 import { Icon } from '@wordpress/components';
 import { getAdminLink } from '@woocommerce/settings';
 import { __ } from '@wordpress/i18n';
 // @ts-expect-error - We need to use this /wp see https://developer.wordpress.org/block-editor/reference-guides/packages/packages-dataviews/#dataviews
-import { DataViews, View } from '@wordpress/dataviews/wp';
+import { DataViews } from '@wordpress/dataviews/wp';
 
 /**
  * Internal dependencies
  */
 import { EmailType } from './settings-email-listing-slotfill';
+import { useEmailListingView } from './use-email-listing-view';
 import { useTransactionalEmails } from './settings-email-listing-data';
 import { shouldShowReviewUpdate } from './settings-email-listing-update-state';
 import { Status, EMAIL_STATUSES } from './settings-email-listing-status';
@@ -74,18 +75,7 @@ const SendTestEmailModalContent = ( {
 };
 
 export const ListView = ( { emailTypes }: { emailTypes: EmailType[] } ) => {
-	const [ view, setView ] = useState< View >( {
-		type: 'table',
-		search: '',
-		fields: [ 'recipients', 'status', 'updates' ],
-		filters: [],
-		page: 1,
-		perPage: 20,
-		titleField: 'title',
-		descriptionField: 'description',
-		showTitle: true,
-		layout: {},
-	} );
+	const { view, onChangeView } = useEmailListingView();
 
 	const { emails, total, updateEmailEnabledStatus, recreateEmailPost } =
 		useTransactionalEmails( emailTypes, view );
@@ -310,13 +300,13 @@ export const ListView = ( { emailTypes }: { emailTypes: EmailType[] } ) => {
 			view={ view }
 			form={ form }
 			actions={ actions }
-			onChangeView={ setView }
+			onChangeView={ onChangeView }
 			onClickItem={ editEmail }
 			fields={ fields }
 			data={ emails ?? [] }
 			paginationInfo={ {
 				totalItems: total,
-				totalPages: Math.ceil( total / view.perPage ),
+				totalPages: Math.ceil( total / ( view.perPage ?? 20 ) ),
 			} }
 			defaultLayouts={ {
 				table: {
