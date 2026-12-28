@@ -21,6 +21,7 @@ jq --arg plugin "$root/vendor/bamarni/composer-bin-plugin" --arg tool "$fixture/
 echo '{"name":"test/tools","version":"1.0.0","bin":["phpunit","php-parse"]}' > tool/composer.json
 for binary in phpunit php-parse; do
 	printf '#!/bin/sh\necho %s\n' "$binary" > "tool/$binary"
+	chmod +x "tool/$binary"
 done
 composer install --no-scripts --quiet
 # The first checkout has only the legacy tool. The second also has a Core copy.
