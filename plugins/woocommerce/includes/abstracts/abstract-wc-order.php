@@ -3998,12 +3998,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Get the original refund amounts for recovery if a calculation fails during an edit.
+	 * Get the original line identities and deductions for recovery when a refund calculation fails.
 	 *
 	 * @since 11.6.0
 	 */
-	protected function get_previous_refund_costs(): array {
-		return $this->original_cost_inputs['refunds'] ?? array();
+	protected function get_original_cost_inputs(): array {
+		return $this->original_cost_inputs ?? array();
 	}
 
 	/**

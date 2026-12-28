@@ -2739,7 +2739,8 @@ class WC_Order extends WC_Abstract_Order {
 
 		$recorded = $this->get_meta( OrderItemCostInputs::REFUND_COSTS_META_KEY, true, 'edit' );
 		$recorded = is_array( $recorded ) ? $recorded : array();
-		$history  = $this->get_previous_refund_costs();
+		$before   = $this->get_original_cost_inputs();
+		$history  = $before['refunds'] ?? array();
 		$items    = array();
 		$custom   = array();
 		foreach ( $this->get_items() as $item ) {
@@ -2759,6 +2760,9 @@ class WC_Order extends WC_Abstract_Order {
 				if ( $calculated ) {
 					$cost = abs( $refund_item->get_cogs_value() );
 					$keep = abs( $cost - $standard ) > 0.000001;
+				} elseif ( null === $previous && isset( $before['items'][ $id ]['inputs'] ) && OrderItemCostInputs::refund_inputs( $refund_item ) !== $before['items'][ $id ]['inputs'] ) {
+					// A prior deduction belongs to the original sale and quantity.
+					$cost = $standard;
 				} elseif ( null === $this->preserved_cost_inputs ) {
 					// Keep a known deduction across edits, but never turn a legacy estimate into a permanent override.
 					$cost = $previous ?? $inferred[ $id ] ?? $history['standard'][ $id ] ?? abs( $refund_item->get_cogs_value() );

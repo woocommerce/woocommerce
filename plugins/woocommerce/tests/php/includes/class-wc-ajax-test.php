@@ -1148,10 +1148,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith [8]
 	 *           [14]
+	 *           [8, true]
 	 *
 	 * @param float $cost Current unit cost.
+	 * @param bool  $fail Whether the new refund calculation fails.
 	 */
-	public function test_completed_order_edited_refund_quantity( float $cost ): void {
+	public function test_completed_order_edited_refund_quantity( float $cost, bool $fail = false ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
@@ -1167,6 +1169,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		);
 		$refund = $this->refund_units( $order, $item_id );
 		$this->assertSame( 36.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		if ( $fail ) {
+			add_filter(
+				'woocommerce_calculated_order_item_cogs_value',
+				static function ( $value, $item ) {
+					return $item->get_quantity() < 0 ? null : $value;
+				},
+				20,
+				2
+			);
+		}
 		$product->set_cogs_value( $cost );
 		$product->save();
 		add_action(
@@ -1180,7 +1192,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		);
 		for ( $i = 0; $i < 2; ++$i ) {
 			wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
-			$this->assertSame( 4 * $cost, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			$updated = new WC_Order( $order->get_id() );
+			$this->assertSame( ( $fail ? 3 : 4 ) * $cost, $updated->get_cogs_total_value() );
+			if ( $fail ) {
+				$this->assertFalse( $updated->meta_exists( OrderItemCostInputs::REFUND_COSTS_META_KEY ) );
+			}
 			$this->assertSame( 5 * $cost, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
 		}
 	}
