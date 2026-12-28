@@ -63,7 +63,8 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 	 *
 	 * @testWith ["screen"]
 	 *           ["tracking"]
-	 *           ["locale"]
+	 *           ["site_locale"]
+	 *           ["user_locale"]
 	 *           ["suggestions"]
 	 *           ["anon_id"]
 	 *
@@ -78,7 +79,11 @@ class WC_Marketplace_Suggestions_Test extends WC_Unit_Test_Case {
 			case 'tracking':
 				update_option( 'woocommerce_allow_tracking', 'no' );
 				break;
-			case 'locale':
+			case 'site_locale':
+				$this->set_site_language( 'de_DE' );
+				update_user_meta( get_current_user_id(), 'locale', 'en_US' );
+				break;
+			case 'user_locale':
 				update_user_meta( get_current_user_id(), 'locale', 'de_DE' );
 				break;
 			case 'suggestions':

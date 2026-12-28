@@ -131,7 +131,7 @@ class WC_Marketplace_Suggestions {
 	}
 
 	/**
-	 * Request the product tab test variation from ExPlat for English admins who allow tracking, on the product edit screen, before the end date.
+	 * Request the product tab test variation from ExPlat for English admins on English sites who allow tracking, on the product edit screen, before the end date.
 	 *
 	 * @param int $now Current Unix timestamp.
 	 * @return string
@@ -144,6 +144,7 @@ class WC_Marketplace_Suggestions {
 			|| ! $screen
 			|| 'product' !== $screen->id
 			|| 'yes' !== get_option( 'woocommerce_allow_tracking' )
+			|| 0 !== strpos( SiteLocale::get(), 'en_' )
 			|| 0 !== strpos( get_user_locale(), 'en_' )
 			|| ! self::allow_feed_suggestions()
 			|| ! class_exists( \WooCommerce\Admin\Experimental_Abtest::class )
