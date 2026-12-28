@@ -24,8 +24,15 @@ let workPath;
 
 // Lists the runs and each run's artifacts through the script's own jq filters, and downloads from artifacts/<run>/<name>.
 // As on GitHub, the listing can be limited to an event, and the runs past the first page are listed only with --paginate.
+// Only a comparison from the commit to the trunk branch gets an answer, and a failed call prints its body to stdout.
 const GH_STUB = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_DIR/calls"
+if [[ $1 == api && $2 == */compare/* ]]; then
+	comparison="$STUB_DIR/comparisons/none"
+	[[ $2 =~ ^repos/woocommerce/woocommerce/compare/([0-9a-f]{40})\\.\\.\\.refs/heads/trunk(\\?per_page=[0-9]+)?$ ]] && comparison="$STUB_DIR/comparisons/\${BASH_REMATCH[1]}.json"
+	[[ -f "$comparison" ]] || { echo '{"message":"Not Found","status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+	exec jq -r "\${@: -1}" "$comparison"
+fi
 if [[ $1 == api ]]; then
 	response="$STUB_DIR/runs.json"
 	[[ "$*" =~ runs/([0-9]+)/artifacts ]] && response="$STUB_DIR/artifacts/\${BASH_REMATCH[1]}/list.json"
@@ -46,11 +53,21 @@ artifact="$STUB_DIR/artifacts/$3/$7"
 mkdir -p "$9" && cp "$artifact"/* "$9"
 `;
 
+// The status is where trunk stands from the commit: ahead when the commit is in its history, identical at its head.
+const compareToTrunk = ( commit, status ) =>
+	writeFileSync(
+		path.join( workPath, `comparisons/${ commit }.json` ),
+		JSON.stringify( { status } )
+	);
+
 beforeEach( () => {
 	workPath = mkdtempSync( path.join( tmpdir(), 'nightly-commit-' ) );
 	mkdirSync( path.join( workPath, 'bin' ) );
 	writeFileSync( path.join( workPath, 'bin/gh' ), GH_STUB );
 	chmodSync( path.join( workPath, 'bin/gh' ), 0o755 );
+	mkdirSync( path.join( workPath, 'comparisons' ) );
+	compareToTrunk( MONDAY, 'ahead' );
+	compareToTrunk( TUESDAY, 'identical' );
 } );
 
 afterEach( () => {
@@ -293,5 +310,41 @@ test( 'fails when the run recorded no commit, or not a commit', () => {
 	for ( const invalid of [ '', 'nightly', `${ MONDAY }\n${ TUESDAY }` ] ) {
 		recordCommit( 1, 1, invalid );
 		assertFails( nightlyCommit( '1', '1' ), /recorded no valid commit/ );
+	}
+} );
+
+test( "refuses a commit outside trunk's history, from the given run or the newest record", () => {
+	listRuns( TUESDAY_RUN, MONDAY_RUN );
+	recordCommit( 1, 1, MONDAY, '2026-12-21T00:07:00Z' );
+	recordCommit( 2, 1, TUESDAY, '2026-12-22T00:07:00Z' );
+
+	for ( const status of [ 'diverged', 'behind' ] ) {
+		compareToTrunk( TUESDAY, status );
+		for ( const args of [ [ '2', '1' ], [] ] ) {
+			assertFails(
+				nightlyCommit( ...args ),
+				new RegExp( `${ TUESDAY }.* is not in the history of trunk` )
+			);
+		}
+	}
+} );
+
+test( "says it couldn't check the commit when GitHub doesn't compare it to trunk", () => {
+	recordCommit( 1, 1, FORK );
+	const assertNotChecked = () => {
+		const result = nightlyCommit( '1', '1' );
+		assertFails(
+			result,
+			new RegExp(
+				`Could not check whether ${ FORK } is in the history of trunk`
+			)
+		);
+		assert.doesNotMatch( result.stderr, /is not in the history/ );
+	};
+
+	assertNotChecked();
+	for ( const status of [ '', null, 'unknown' ] ) {
+		compareToTrunk( FORK, status );
+		assertNotChecked();
 	}
 } );
