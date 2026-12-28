@@ -2829,13 +2829,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Synchronize entered line taxes with the order's tax rows and totals.
+	 * Sum the tax amounts entered on the order's lines by rate.
 	 *
-	 * @param bool $preserve_rates Keep existing tax details and empty columns when adding products.
+	 * @return array{array<int, float>, array<int, float>} Cart and shipping taxes.
 	 */
-	private function update_tax_lines( bool $preserve_rates = false ): void {
-		$existing_taxes = $this->get_taxes();
-		$saved_rate_ids = array();
+	private function get_line_tax_totals(): array {
 		$cart_taxes     = array();
 		$shipping_taxes = array();
 
@@ -2858,6 +2856,55 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				}
 
 				$shipping_taxes[ $tax_rate_id ] = isset( $shipping_taxes[ $tax_rate_id ] ) ? (float) $shipping_taxes[ $tax_rate_id ] + $tax_amount : $tax_amount;
+			}
+		}
+
+		return array( $cart_taxes, $shipping_taxes );
+	}
+
+	/**
+	 * Imported orders can include tax that was never assigned to individual lines.
+	 * Keep that difference when the editor adds products to the order.
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 */
+	public function get_unallocated_taxes_for_editor(): array {
+		$taxes = $this->get_taxes();
+		if ( ! $taxes ) {
+			return array();
+		}
+
+		list( $cart, $shipping ) = $this->get_line_tax_totals();
+		$unallocated             = array();
+		foreach ( $taxes as $tax ) {
+			$id = $tax->get_rate_id();
+			if ( ! isset( $unallocated[ $id ] ) ) {
+				$unallocated[ $id ] = array(
+					'cart'     => -( $cart[ $id ] ?? 0 ),
+					'shipping' => -( $shipping[ $id ] ?? 0 ),
+				);
+			}
+			$unallocated[ $id ]['cart']     += (float) $tax->get_tax_total();
+			$unallocated[ $id ]['shipping'] += (float) $tax->get_shipping_tax_total();
+		}
+		return $unallocated;
+	}
+
+	/**
+	 * Synchronize entered line taxes with the order's tax rows and totals.
+	 *
+	 * @param array<int, array{cart: float, shipping: float}>|null $unallocated Original unallocated amounts when adding products in the editor.
+	 */
+	private function update_tax_lines( ?array $unallocated = null ): void {
+		$existing_taxes                      = $this->get_taxes();
+		$saved_rate_ids                      = array();
+		$preserve_rates                      = null !== $unallocated;
+		list( $cart_taxes, $shipping_taxes ) = $this->get_line_tax_totals();
+		foreach ( $unallocated ?? array() as $id => $amounts ) {
+			if ( $amounts['cart'] || $amounts['shipping'] ) {
+				$cart_taxes[ $id ]     = ( $cart_taxes[ $id ] ?? 0 ) + $amounts['cart'];
+				$shipping_taxes[ $id ] = ( $shipping_taxes[ $id ] ?? 0 ) + $amounts['shipping'];
 			}
 		}
 
@@ -2981,7 +3028,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$this->recalculate_coupons();
 			} elseif ( $products_added ) {
 				// Order cost filters can depend on the new total, including taxes entered on the lines.
-				$this->update_tax_lines( true );
+				$this->update_tax_lines( $original_cost_inputs['unallocated_taxes'] ?? array() );
 				$this->calculate_totals( false );
 			} else {
 				$this->rebuild_costs_from_items();

@@ -1321,7 +1321,8 @@ class WC_AJAX {
 			$added_items    = array();
 			$original_costs = null;
 			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
-				$original_costs = OrderItemCostInputs::capture_order( $order );
+				$original_costs                      = OrderItemCostInputs::capture_order( $order );
+				$original_costs['unallocated_taxes'] = $order->get_unallocated_taxes_for_editor();
 			}
 
 			foreach ( $items_to_add as $item ) {

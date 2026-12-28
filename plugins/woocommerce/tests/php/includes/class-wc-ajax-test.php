@@ -643,14 +643,17 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox Adding a product after removing a tax column counts only newly entered taxes.
+	 * @testdox Adding products preserves imported tax amounts and respects removed tax columns.
 	 *
 	 * @testWith [false]
 	 *           [true]
+	 *           [false, true]
+	 *           [true, true]
 	 *
 	 * @param bool $reuse_rate Whether the new product uses the removed rate.
+	 * @param bool $imported   Whether tax exists only at order level.
 	 */
-	public function test_completed_order_add_after_removing_tax( bool $reuse_rate ): void {
+	public function test_completed_order_add_after_removing_tax( bool $reuse_rate, bool $imported = false ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		add_filter( 'wc_order_is_editable', '__return_true' );
@@ -673,8 +676,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$_POST['security'] = wp_create_nonce( 'order-item' );
 		$_POST['order_id'] = $order->get_id();
 		$_POST['rate_id']  = reset( $taxes )->get_id();
-		$this->do_ajax( 'woocommerce_remove_order_tax' );
-		$this->assertEmpty( ( new WC_Order( $order->get_id() ) )->get_taxes() );
+		if ( $imported ) {
+			$item->set_taxes( array() );
+			$item->save();
+		} else {
+			$this->do_ajax( 'woocommerce_remove_order_tax' );
+			$this->assertEmpty( ( new WC_Order( $order->get_id() ) )->get_taxes() );
+		}
 		if ( $reuse_rate ) {
 			add_action(
 				'woocommerce_ajax_add_order_item_meta',
@@ -691,20 +699,20 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				2
 			);
 		}
-		$this->add_items_to_order(
-			$order->get_id(),
+		$additions = array(
 			array(
-				array(
-					'id'  => $product->get_id(),
-					'qty' => 1,
-				),
-			)
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			),
 		);
-		$updated = new WC_Order( $order->get_id() );
-		$this->assertCount( 2, $updated->get_items() );
-		$this->assertCount( $reuse_rate ? 1 : 0, $updated->get_taxes() );
-		$this->assertEquals( $reuse_rate ? 61 : 60, $updated->get_total() );
-		$this->assertEquals( 0, $updated->get_item( $item_id )->get_total_tax() );
+		for ( $count = 1; $count <= 2; ++$count ) {
+			$this->add_items_to_order( $order->get_id(), $additions );
+			$updated = new WC_Order( $order->get_id() );
+			$this->assertCount( 1 + $count, $updated->get_items() );
+			$this->assertCount( $reuse_rate || $imported ? 1 : 0, $updated->get_taxes() );
+			$this->assertEquals( 50 + ( $imported ? 5 : 0 ) + $count * ( $reuse_rate ? 11 : 10 ), $updated->get_total() );
+			$this->assertEquals( 0, $updated->get_item( $item_id )->get_total_tax() );
+		}
 	}
 
 	/**
