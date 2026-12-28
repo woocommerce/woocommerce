@@ -111,7 +111,7 @@ describe( 'generateCSVFileName', () => {
 			search: '50% off',
 		} );
 
-		expect( fileName ).toMatch( /^coupons_.+_search-50--off\.csv$/ );
+		expect( fileName ).toBe( 'coupons_2024-12-23_search-50--off.csv' );
 	} );
 } );
 
