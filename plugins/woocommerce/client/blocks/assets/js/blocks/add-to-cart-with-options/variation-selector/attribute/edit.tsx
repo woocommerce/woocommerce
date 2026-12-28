@@ -251,7 +251,6 @@ export default function AttributeItemTemplateEdit(
 							</span>
 							<DisplayStyleSwitcher
 								clientId={ clientId }
-								currentStyle={ displayStyle }
 								getFallbackDisplayStyleInsertionPoint={
 									getFallbackDisplayStyleInsertionPoint
 								}

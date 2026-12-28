@@ -311,7 +311,6 @@ export const Inspector = ( {
 				>
 					<DisplayStyleSwitcher
 						clientId={ clientId }
-						currentStyle={ currentStyle }
 						contextKey={ DISPLAY_STYLE_CONTEXT_KEYS }
 						onChange={ ( value ) =>
 							setAttributes( {

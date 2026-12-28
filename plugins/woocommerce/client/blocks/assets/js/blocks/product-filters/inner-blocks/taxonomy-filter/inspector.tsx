@@ -127,7 +127,6 @@ export const TaxonomyFilterInspectorControls = ( {
 				>
 					<DisplayStyleSwitcher
 						clientId={ clientId }
-						currentStyle={ displayStyle }
 						onChange={ ( value ) =>
 							setAttributes( { displayStyle: value } )
 						}

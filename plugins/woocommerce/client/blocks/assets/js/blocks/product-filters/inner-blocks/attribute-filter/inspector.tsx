@@ -165,7 +165,6 @@ export const Inspector = ( {
 					>
 						<DisplayStyleSwitcher
 							clientId={ clientId }
-							currentStyle={ displayStyle }
 							onChange={ ( value ) =>
 								setAttributes( { displayStyle: value } )
 							}
