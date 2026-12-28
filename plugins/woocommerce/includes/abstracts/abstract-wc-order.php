@@ -3050,11 +3050,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		if ( ! $this->get_items( OrderItemType::COUPON ) ) {
 			// Match calculate_totals() rounding so fractional prices never look like an imported discount.
-			$discount                       = NumberUtil::round( $this->get_cart_subtotal_for_order() - $this->get_cart_total_for_order(), wc_get_price_decimals() );
-			$original['discount_total']     = (float) $this->get_discount_total( 'edit' );
-			$original['discount_tax']       = (float) $this->get_discount_tax( 'edit' );
-			$original['extra_discount']     = max( 0, $original['discount_total'] - $discount );
-			$original['extra_discount_tax'] = max( 0, $original['discount_tax'] - wc_round_tax_total( $discount_tax ) );
+			$original['line_discount']      = NumberUtil::round( $this->get_cart_subtotal_for_order() - $this->get_cart_total_for_order(), wc_get_price_decimals() );
+			$original['line_discount_tax']  = wc_round_tax_total( $discount_tax );
+			$original['extra_discount']     = max( 0, (float) $this->get_discount_total( 'edit' ) - $original['line_discount'] );
+			$original['extra_discount_tax'] = max( 0, (float) $this->get_discount_tax( 'edit' ) - $original['line_discount_tax'] );
 		}
 		return $original;
 	}
@@ -3149,6 +3148,23 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Return the imported discount or discount tax still missing from the lines after adding products.
+	 *
+	 * @param float $extra    Original amount recorded only on the order.
+	 * @param float $before   Original line discounts.
+	 * @param float $recorded Current order discount.
+	 * @param float $existing Current discounts on the original lines.
+	 * @param float $all      Current discounts on all lines.
+	 */
+	private static function remaining_imported_discount( float $extra, float $before, float $recorded, float $existing, float $all ): float {
+		// When old lines absorb part of the discount, the new lines can carry the rest.
+		if ( $existing > $before && $all >= $recorded ) {
+			return 0;
+		}
+		return min( $extra, max( 0, min( $before + $extra, $recorded ) - $existing ) );
+	}
+
+	/**
 	 * Calculate totals by looking at the contents of the order. Stores the totals and returns the orders final total.
 	 *
 	 * @since 2.2
@@ -3231,17 +3247,25 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		// An extension can distribute the imported discount and include new line discounts in the saved totals.
 		if ( $extra_discount > 0 ) {
-			$allocated   = NumberUtil::round( $cart_subtotal - $cart_total - $new_discount, $price_decimals );
-			$recorded    = min( $this->original_cost_inputs['discount_total'] ?? $extra_discount, (float) $this->get_discount_total( 'edit' ) );
-			$cart_total -= min( $extra_discount, max( 0, $recorded - $allocated ) );
+			$cart_total -= self::remaining_imported_discount(
+				$extra_discount,
+				$this->original_cost_inputs['line_discount'] ?? 0,
+				(float) $this->get_discount_total( 'edit' ),
+				NumberUtil::round( $cart_subtotal - $cart_total - $new_discount, $price_decimals ),
+				NumberUtil::round( $cart_subtotal - $cart_total, $price_decimals )
+			);
 			if ( $fee_totals ) {
 				list( $fees_total ) = $this->cap_negative_fees( $cart_total, $shipping_total, $fee_totals, true );
 			}
 		}
 		if ( $extra_discount_tax > 0 ) {
-			$allocated_tax      = wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax - $new_discount_tax );
-			$recorded_tax       = min( $this->original_cost_inputs['discount_tax'] ?? $extra_discount_tax, (float) $this->get_discount_tax( 'edit' ) );
-			$extra_discount_tax = min( $extra_discount_tax, max( 0, $recorded_tax - $allocated_tax ) );
+			$extra_discount_tax = self::remaining_imported_discount(
+				$extra_discount_tax,
+				$this->original_cost_inputs['line_discount_tax'] ?? 0,
+				(float) $this->get_discount_tax( 'edit' ),
+				wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax - $new_discount_tax ),
+				wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax )
+			);
 		}
 		$this->set_discount_total( NumberUtil::round( $cart_subtotal - $cart_total, $price_decimals ) );
 		$this->set_discount_tax( wc_round_tax_total( $cart_subtotal_tax - $cart_total_tax + $extra_discount_tax ) );

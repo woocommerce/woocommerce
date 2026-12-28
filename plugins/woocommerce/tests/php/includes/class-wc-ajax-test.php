@@ -1355,6 +1355,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [false, "additional"]
 	 *           [false, "fractional"]
 	 *           [false, "combined"]
+	 *           [false, "proportional"]
 	 *
 	 * @param bool   $with_rows Whether the importer supplied tax rows.
 	 * @param string $scenario  Additional change to the order.
@@ -1384,7 +1385,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$order->add_item( $shipping );
 		}
 		$order->set_shipping_total( '15' );
-		$discount = in_array( $scenario, array( 'discount', 'redistributed', 'additional', 'fractional', 'combined' ), true ) ? 10 : 0;
+		$discount = in_array( $scenario, array( 'discount', 'redistributed', 'additional', 'fractional', 'combined', 'proportional' ), true ) ? 10 : 0;
 		if ( 'additional' === $scenario || 'fractional' === $scenario ) {
 			update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
 			add_action(
@@ -1398,7 +1399,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				2
 			);
 		}
-		if ( 'redistributed' === $scenario || 'combined' === $scenario ) {
+		if ( in_array( $scenario, array( 'redistributed', 'combined', 'proportional' ), true ) ) {
 			$shipping = new WC_Order_Item_Shipping();
 			$shipping->set_total( '15' );
 			$order->add_item( $shipping );
@@ -1407,19 +1408,20 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				static function ( $added, $current ) use ( $scenario ) {
 					$lines = $current->get_items();
 					$line  = reset( $lines );
-					$line->set_total( '40' );
+					$split = 'proportional' === $scenario;
+					$line->set_total( $split ? '41.67' : '40' );
 					$line->set_taxes(
 						array(
-							'subtotal' => array( 1 => '7' ),
+							'subtotal' => array( 1 => $split ? '6.67' : '7' ),
 							'total'    => array( 1 => '5' ),
 						)
 					);
-					if ( 'combined' === $scenario ) {
+					if ( $split || 'combined' === $scenario ) {
 						$new = end( $lines );
-						$new->set_total( '5' );
+						$new->set_total( $split ? '8.33' : '5' );
 						$new->set_taxes(
 							array(
-								'subtotal' => array( 1 => '1' ),
+								'subtotal' => array( 1 => $split ? '0.33' : '1' ),
 								'total'    => array( 1 => '0' ),
 							)
 						);
