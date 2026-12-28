@@ -809,6 +809,50 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox An extension can supply a saved cost without using the core cost metadata.
+	 */
+	public function test_external_line_cost_storage(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$costs = array();
+		add_filter(
+			'woocommerce_save_order_item_cogs_value',
+			static function ( $cost, $item ) use ( &$costs ) {
+				$costs[ $item->get_id() ] = $cost;
+				return null;
+			},
+			10,
+			2
+		);
+		add_filter(
+			'woocommerce_order_item_get_cogs_value',
+			static function ( $cost, $item ) use ( &$costs ) {
+				return isset( $item->get_changes()['cogs_value'] ) ? $cost : ( $costs[ $item->get_id() ] ?? $cost );
+			},
+			10,
+			2
+		);
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$refund = $this->refund_units( $order, $item_id );
+		$this->assertSame( 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$product->set_cogs_value( 10 );
+		$product->save();
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( 42.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$_POST['security']  = wp_create_nonce( 'order-item' );
+		$_POST['refund_id'] = $refund->get_id();
+		$this->do_ajax( 'woocommerce_delete_refund' );
+		$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox An unchanged sale keeps its recorded contribution across separate and batched additions.
 	 *
 	 * @testWith [false]

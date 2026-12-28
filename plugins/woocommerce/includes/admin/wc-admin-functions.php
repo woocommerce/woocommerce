@@ -361,7 +361,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 	$order                  = wc_get_order( $order_id );
 
 	$preserve_cogs = null !== $original_cost_inputs;
-	// Filtered item saves check the parent status. Avoid reloading the same order for every row.
+	// Filtered saves check the parent status. Share the order and keep its item list current for callbacks.
 	$share_order = $order instanceof WC_Order && ( has_filter( 'woocommerce_load_order_item_cogs_value' ) || has_filter( 'woocommerce_order_item_get_cogs_value' ) );
 
 	// Line items and fees.
@@ -458,7 +458,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 			/* phpcs: enable */
 
 			if ( $share_order && $item->get_order_id( 'edit' ) === $order->get_id() ) {
-				$item->set_order( $order );
+				$order->add_item( $item );
 			}
 			$item->save();
 
@@ -569,7 +569,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 			}
 
 			if ( $share_order && $item->get_order_id( 'edit' ) === $order->get_id() ) {
-				$item->set_order( $order );
+				$order->add_item( $item );
 			}
 			$item->save();
 			if ( null !== $original_cost_inputs && ( $line_changed || OrderItemCostInputs::capture( $item, $meta_keys ) !== $cost_inputs ) ) {
