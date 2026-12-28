@@ -41,6 +41,7 @@
 			return marketplace_suggestions.admin_base_url + cleanPath;
 		}
 
+		var dismissedSlugs = [];
 		var pendingDismissals = [];
 		var dismissalInFlight = false;
 
@@ -67,6 +68,12 @@
 
 		// Dismiss the specified suggestion from the UI, and save the dismissal in settings.
 		function dismissSuggestion( context, product, promoted, url, suggestionSlug, dismissAll ) {
+			// The row can still be clicked while it fades out.
+			if ( _.contains( dismissedSlugs, suggestionSlug ) ) {
+				return;
+			}
+			dismissedSlugs.push( suggestionSlug );
+
 			// hide the suggestion in the UI
 			var selector = '[data-suggestion-slug=' + suggestionSlug + ']';
 			$( selector ).fadeOut( function() {
