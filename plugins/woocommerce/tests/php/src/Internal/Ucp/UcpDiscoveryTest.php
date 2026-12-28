@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Ucp;
 
+use Automattic\WooCommerce\Internal\Ucp\SigningKey;
 use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
@@ -66,6 +67,36 @@ class UcpDiscoveryTest extends \WC_Unit_Test_Case {
 		}
 		$this->assertSame( home_url( '/.well-known/ucp' ), $profile['links'][0]['href'] );
 		$this->assertSame( '{}', wp_json_encode( $profile['ucp']['payment_handlers'] ) );
+	}
+
+	/**
+	 * @testdox Turning UCP on with later versions served publishes a public P-256 JWK, and rotation replaces it, in the static file too.
+	 */
+	public function test_signing_key_is_published_and_rotated(): void {
+		$this->set_permalink_structure( '' );
+		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'yes' );
+		$this->assertFalse( get_option( SigningKey::OPTION ), 'No key while UCP is off' );
+		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+
+		$jwk = $this->sut->get_profile()['keys'][0];
+		$this->assertSame( array( 'kid', 'crv', 'kty', 'x', 'y', 'use', 'alg' ), array_keys( $jwk ), 'The private `d` must not be published' );
+		$this->assertMatchesRegularExpression( '/^[A-Za-z0-9_-]{43}$/', $jwk['x'] );
+		$this->assertMatchesRegularExpression( '/^[A-Za-z0-9_-]{43}$/', $jwk['y'] );
+		$this->assertArrayNotHasKey( SigningKey::OPTION, wp_load_alloptions( true ), 'The private key must not be autoloaded' );
+
+		// phpcs:disable WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		$this->assertSame( array( $jwk ), json_decode( file_get_contents( $this->file ), true )['keys'] );
+
+		$this->assertTrue( SigningKey::rotate() );
+		$rotated = $this->sut->get_profile()['keys'];
+		$this->assertCount( 1, $rotated );
+		$this->assertNotSame( $jwk['kid'], $rotated[0]['kid'] );
+		$this->assertSame( $rotated, json_decode( file_get_contents( $this->file ), true )['keys'] );
+		// phpcs:enable WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+
+		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'no' );
+		$this->assertArrayNotHasKey( 'keys', $this->sut->get_profile(), 'The 2026-04-08 profile is unchanged' );
+		$this->assertSame( 'file_outdated', UcpDiscovery::serve_status() );
 	}
 
 	/**

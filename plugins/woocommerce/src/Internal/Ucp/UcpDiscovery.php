@@ -80,10 +80,11 @@ final class UcpDiscovery implements RegisterHooksInterface {
 			return 'file_in_the_way';
 		}
 
-		// Compare the decoded `ucp` part, not the raw text, so formatting and the ownership link don't matter.
+		// Compare the decoded `ucp` and `keys` parts, not the raw text, so formatting and the ownership link don't matter.
 		// The current profile goes through the same JSON round trip, so objects and arrays compare alike.
-		$current = json_decode( (string) wp_json_encode( ( new self() )->get_profile()['ucp'] ), true );
-		return ( $profile['ucp'] ?? null ) === $current ? 'ok' : 'file_outdated';
+		$current = json_decode( (string) wp_json_encode( ( new self() )->get_profile() ), true );
+		$same    = ( $profile['ucp'] ?? null ) === $current['ucp'] && ( $profile['keys'] ?? null ) === ( $current['keys'] ?? null );
+		return $same ? 'ok' : 'file_outdated';
 	}
 
 	/**
@@ -373,7 +374,7 @@ final class UcpDiscovery implements RegisterHooksInterface {
 	 * @return array
 	 */
 	public function get_profile(): array {
-		return array(
+		$profile = array(
 			'ucp'   => array(
 				'version'          => Utils::VERSION,
 				'services'         => array(
@@ -407,5 +408,12 @@ final class UcpDiscovery implements RegisterHooksInterface {
 				),
 			),
 		);
+
+		$key = SigningKey::public_jwk();
+		if ( null !== $key ) {
+			$profile['keys'] = array( $key );
+		}
+
+		return $profile;
 	}
 }
