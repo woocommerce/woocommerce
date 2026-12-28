@@ -2757,8 +2757,11 @@ class WC_Order extends WC_Abstract_Order {
 				$calculated = null === $this->preserved_cost_inputs && $this->calculate_order_item_cost( $refund_item );
 				$previous   = OrderItemCostInputs::recorded_refund_cost( $refund_item, $recorded );
 				$keep       = null !== $previous;
-				if ( $calculated ) {
-					$cost = abs( $refund_item->get_cogs_value() );
+				$saved      = $before['items'][ $id ]['cost'] ?? null;
+				$current    = null !== $this->preserved_cost_inputs && null !== $saved ? OrderItemCostInputs::recorded_item_cost( $refund_item ) : null;
+				if ( $calculated || ( null !== $current && $current !== $saved ) ) {
+					// A callback can explicitly reprice only this refund line.
+					$cost = abs( $current ?? $refund_item->get_cogs_value() );
 					$keep = abs( $cost - $standard ) > 0.000001;
 				} elseif ( null === $previous && isset( $before['items'][ $id ]['inputs'] ) && OrderItemCostInputs::refund_inputs( $refund_item ) !== $before['items'][ $id ]['inputs'] ) {
 					// A prior deduction belongs to the original sale and quantity.
@@ -2784,7 +2787,7 @@ class WC_Order extends WC_Abstract_Order {
 				}
 			}
 		}
-		if ( null === $this->preserved_cost_inputs || $recorded ) {
+		if ( null === $this->preserved_cost_inputs || $recorded || $custom ) {
 			$this->calculated_refund_costs = $custom;
 		}
 
