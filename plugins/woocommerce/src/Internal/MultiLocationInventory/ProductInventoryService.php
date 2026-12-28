@@ -15,9 +15,30 @@ defined( 'ABSPATH' ) || exit;
  * Every $product_id here is the id of the product or variation that manages the stock, which is
  * what WC_Product::get_stock_managed_by_id() returns. Core's wc_reserved_stock table uses the same id.
  *
+ * Every write that changes a row also updates the product's modified date, after the row, so that the
+ * POS apps sync the change.
+ *
  * @internal
  */
 class ProductInventoryService {
+
+	/**
+	 * Modified date updater.
+	 *
+	 * @var ProductModifiedDateUpdater
+	 */
+	private $modified_date_updater;
+
+	/**
+	 * Dependency injection.
+	 *
+	 * @internal
+	 *
+	 * @param ProductModifiedDateUpdater $modified_date_updater Modified date updater.
+	 */
+	final public function init( ProductModifiedDateUpdater $modified_date_updater ): void {
+		$this->modified_date_updater = $modified_date_updater;
+	}
 
 	/**
 	 * Get the wc_product_inventory table name.
@@ -114,6 +135,7 @@ class ProductInventoryService {
 		if ( false === $result ) {
 			throw new \Exception( esc_html__( 'Failed to set product inventory.', 'woocommerce' ) );
 		}
+		$this->after_write( $product_id, $result );
 
 		return $quantity;
 	}
@@ -206,6 +228,7 @@ class ProductInventoryService {
 		if ( false === $result ) {
 			throw new \Exception( esc_html__( 'Failed to set the low stock amount.', 'woocommerce' ) );
 		}
+		$this->after_write( $product_id, $result );
 	}
 
 	/**
@@ -236,6 +259,20 @@ class ProductInventoryService {
 
 		if ( false === $result ) {
 			throw new \Exception( esc_html__( 'Failed to change product inventory.', 'woocommerce' ) );
+		}
+		$this->after_write( $product_id, $result );
+	}
+
+	/**
+	 * Update the product's modified date after a write. An upsert that leaves the row as it was affects no rows,
+	 * so it does not update the date.
+	 *
+	 * @param int $product_id    Id of the product or variation that manages the stock.
+	 * @param int $affected_rows Rows affected by the write.
+	 */
+	private function after_write( int $product_id, int $affected_rows ): void {
+		if ( $affected_rows > 0 ) {
+			$this->modified_date_updater->update( $product_id );
 		}
 	}
 }

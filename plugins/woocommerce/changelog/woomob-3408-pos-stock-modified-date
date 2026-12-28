@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Update the modified date of a product when its Point of Sale stock changes, when multiple inventory locations are enabled.
