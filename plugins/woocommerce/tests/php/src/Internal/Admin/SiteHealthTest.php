@@ -648,7 +648,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	 */
 	public function test_uploads_directory_protection_checks_folder_listing_with_redirect_method( string $folder_body, int $folder_code, bool $uploads_served, int $root_code, string $expected_status, string $root_body = '' ): void {
 		update_option( 'woocommerce_file_download_method', 'redirect' );
-		$this->use_temporary_uploads_directory();
+		$directory       = $this->use_temporary_uploads_directory();
 		$uploads         = wp_get_upload_dir();
 		$folder_paths    = array();
 		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $folder_body, $folder_code, $uploads_served, $root_code, $root_body, &$folder_paths ) {
@@ -701,7 +701,8 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 			$this->assertSame( 'WooCommerce uploads directory is browsable from the web', $result['label'], 'A listing should report that the directory is browsable.' );
 		}
 		$this->assertNotEmpty( $folder_paths, 'The check should request a folder inside the directory.' );
-		$this->assertSame( array(), glob( $uploads['basedir'] . '/woocommerce_uploads/wc-site-health-*' ), 'The temporary folder and files should be deleted after the requests.' );
+		$this->assertSame( array( 'woocommerce_uploads' ), array_values( array_diff( scandir( $directory ), array( '.', '..' ) ) ), 'The temporary files should be deleted after the requests.' );
+		$this->assertSame( array( '.', '..' ), scandir( $directory . '/woocommerce_uploads' ), 'The temporary folder and files should be deleted after the requests.' );
 	}
 
 	/**
