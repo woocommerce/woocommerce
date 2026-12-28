@@ -290,6 +290,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'WooCommerce could not verify uploads directory protection', $result['label'], 'Request failures should report that the result could not be verified.' );
 
 		$first_run_count = $request_count;
+		$this->assertGreaterThan( 0, $first_run_count, 'The check should make a request.' );
 		$this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
 		$this->assertSame( 2 * $first_run_count, $request_count, 'Each run should check again instead of reusing an earlier result.' );
@@ -643,6 +644,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	 */
 	public function test_uploads_directory_protection_checks_folder_listing_with_redirect_method( string $folder_body, int $folder_code, bool $uploads_served, int $root_code, string $expected_status, string $root_body = '' ): void {
 		update_option( 'woocommerce_file_download_method', 'redirect' );
+		$this->use_temporary_uploads_directory();
 		$uploads         = wp_get_upload_dir();
 		$folder_paths    = array();
 		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $folder_body, $folder_code, $uploads_served, $root_code, $root_body, &$folder_paths ) {
