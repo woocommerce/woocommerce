@@ -1465,7 +1465,7 @@ class WC_AJAX {
 
 		// A product hook can save an adjustment that only applies during its own calculation.
 		$explicit = $original_costs['explicit'] ?? null;
-		if ( ! $has_coupons && null !== $explicit && OrderItemCostInputs::capture_calculation( $order, ! empty( $original_costs['use_getter'] ) ) === $explicit ) {
+		if ( ! $has_coupons && null !== $explicit && OrderItemCostInputs::matches_calculation( $order, $explicit ) ) {
 			return;
 		}
 

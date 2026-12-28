@@ -3797,7 +3797,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		if ( null !== $this->added_item_calculation && ! $preserve ) {
 			$this->added_item_calculation['result'] = empty( $this->added_item_calculation['failed'] )
-				? OrderItemCostInputs::capture_calculation( $this, ! empty( $this->added_item_calculation['use_getter'] ) )
+				? OrderItemCostInputs::capture_calculation( $this )
 				: null;
 		}
 

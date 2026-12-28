@@ -1714,6 +1714,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["passthrough", 103]
 	 *           ["retry", 53]
 	 *           ["service", 53]
+	 *           ["bundle", 73]
 	 *
 	 * @param string $scenario Changes made by the extension.
 	 * @param float  $expected Expected order cost.
@@ -1742,6 +1743,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					add_filter( 'woocommerce_calculated_order_item_cogs_value', '__return_null' );
 					$current->calculate_totals( false );
 					remove_filter( 'woocommerce_calculated_order_item_cogs_value', '__return_null' );
+				} elseif ( 'bundle' === $scenario ) {
+					for ( $i = 0; $i < 2; $i++ ) {
+						$line = new WC_Order_Item_Product();
+						$line->set_product( $product );
+						$current->add_item( $line );
+					}
 				} elseif ( 'service' === $scenario ) {
 					$current->add_item( new WC_Order_Item_Product() );
 					$current->save();
@@ -1767,6 +1774,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		);
 		$this->add_items_to_order( $order->get_id(), array( $addition ) );
 		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		if ( in_array( $scenario, array( 'inverse', 'passthrough' ), true ) ) {
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+			$this->assertSame( 123.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
 	}
 
 	/**
