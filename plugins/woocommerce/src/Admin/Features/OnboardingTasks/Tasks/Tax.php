@@ -139,14 +139,14 @@ class Tax extends Task {
 			$third_party_complete = apply_filters( 'woocommerce_admin_third_party_tax_setup_complete', false );
 
 			/**
-			 * Ideally we would check against `wc_tax_enabled()` instead of `false !== get_option( 'woocommerce_no_sales_tax' )`,
+			 * Ideally we would check against `wc_tax_enabled()` instead of the `woocommerce_no_sales_tax` option,
 			 * however, tax is disabled by default making this task complete by default if we use it.  If we change taxes
 			 * to be enabled by default in the future, this can be updated to check against `wc_tax_enabled()` which is
 			 * more accurate for this evaluation.
 			 */
 			$this->is_complete_result = $is_wc_connect_taxes_enabled ||
 				$third_party_complete ||
-				false !== get_option( 'woocommerce_no_sales_tax' ) ||
+				wc_string_to_bool( get_option( 'woocommerce_no_sales_tax' ) ) ||
 				$this->has_existing_tax_rates();
 		}
 
