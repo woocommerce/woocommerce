@@ -389,6 +389,38 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should not report a cut when the log cleanup already deleted the rows below the log ID span.
+	 */
+	public function test_reads_database_log_whose_oldest_rows_were_deleted(): void {
+		global $wpdb;
+
+		update_option( 'woocommerce_logs_default_handler', WC_Log_Handler_DB::class );
+		// A temporary table shadows the log, because explicit IDs would raise its AUTO_INCREMENT for later tests.
+		$wpdb->query( "CREATE TEMPORARY TABLE {$wpdb->prefix}woocommerce_log SELECT * FROM {$wpdb->prefix}woocommerce_log LIMIT 0" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		foreach ( array( 60001, 60002, 60003 ) as $log_id ) {
+			$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+				"{$wpdb->prefix}woocommerce_log",
+				array(
+					'log_id'    => $log_id,
+					'timestamp' => gmdate( 'Y-m-d H:i:s' ),
+					'level'     => WC_Log_Levels::get_level_severity( 'info' ),
+					'source'    => 'wc_db_updates',
+					'message'   => "entry {$log_id}",
+				)
+			);
+		}
+
+		try {
+			$result = $this->query();
+		} finally {
+			$wpdb->query( "DROP TEMPORARY TABLE {$wpdb->prefix}woocommerce_log" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		}
+
+		$this->assertSame( array( 'entry 60003', 'entry 60002', 'entry 60001' ), array_column( $result['entries'], 'message' ), 'Rows of the same second should come newest first.' );
+		$this->assertArrayNotHasKey( 'scanned_from', $result, 'A read that reaches the oldest row should not report a cut.' );
+	}
+
+	/**
 	 * @testdox Should return an error, not an incomplete result, when a database log query fails.
 	 */
 	public function test_returns_an_error_when_the_database_log_read_fails(): void {
@@ -539,6 +571,43 @@ class StoreLogsQueryTest extends \WC_Unit_Test_Case {
 		self::log_to_file( 'wc_db_updates', 'info', 'second', $time );
 
 		$this->assertSame( 2, $this->query()['total'], 'A size cached by PHP should not hide the new entry.' );
+	}
+
+	/**
+	 * @testdox Should return the last of several entries written in the same second first.
+	 */
+	public function test_returns_later_entries_of_the_same_second_first(): void {
+		$time = time();
+		foreach ( array( 'first', 'second', 'third' ) as $message ) {
+			self::log_to_file( 'wc_db_updates', 'info', $message, $time );
+		}
+
+		$this->assertSame( array( 'third' ), array_column( $this->query( array( 'per_page' => 1 ) )['entries'], 'message' ) );
+	}
+
+	/**
+	 * @testdox Should apply the date filters before the file limit, so scanned_from says only what was left unread.
+	 */
+	public function test_filters_files_by_date_before_the_file_limit(): void {
+		$now = time();
+		for ( $day = 30; $day >= 0; $day-- ) {
+			$time = $now - $day * DAY_IN_SECONDS;
+			self::log_to_file( 'wc_db_updates', 'error', "day {$day}", $time );
+			foreach ( (array) glob( Settings::get_log_directory() . 'wc_db_updates-' . gmdate( 'Y-m-d', $time ) . '-*.log' ) as $path ) {
+				touch( $path, $time ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_touch
+			}
+		}
+
+		$all    = $this->query();
+		$oldest = $this->query( array( 'before' => gmdate( DATE_ATOM, $now - 30 * DAY_IN_SECONDS ) ) );
+		$newest = $this->query( array( 'after' => gmdate( DATE_ATOM, $now - 60 ) ) );
+
+		$this->assertSame( 30, $all['total'], 'Only the 30 newest files should be read.' );
+		$this->assertArrayHasKey( 'scanned_from', $all, 'A read that leaves a file unread should say so.' );
+		$this->assertSame( array( 'day 30' ), array_column( $oldest['entries'], 'message' ), 'A file outside the 30 newest should be read when the dates select it.' );
+		$this->assertArrayNotHasKey( 'scanned_from', $oldest );
+		$this->assertSame( array( 'day 0' ), array_column( $newest['entries'], 'message' ) );
+		$this->assertArrayNotHasKey( 'scanned_from', $newest, 'Files outside the dates should not count as unread.' );
 	}
 
 	/**

@@ -48,7 +48,7 @@ class StoreLogReader {
 	 * @param array    $filters      Minimum severity and Unix timestamp bounds.
 	 * @param bool     $failed       Set when a file cannot be read, so an incomplete read is not reported as complete.
 	 * @param int      $scanned_from Receives the time of the oldest entry read when a read limit left older entries of a source unread.
-	 * @return \Generator<array{source: string, timestamp: int, level: string, message: string}>
+	 * @return \Generator<int, array{source: string, timestamp: int, level: string, message: string}> Keyed by a position that is higher for later entries of a source.
 	 *
 	 * @since 11.5.0
 	 */
@@ -62,24 +62,26 @@ class StoreLogReader {
 				array(
 					'source'       => $source,
 					'exact_source' => true,
-					'per_page'     => self::MAX_FILES_PER_SOURCE + 1,
+					'per_page'     => PHP_INT_MAX,
 				)
 			);
 			if ( ! is_array( $files ) ) {
 				continue;
 			}
+			// A file holds entries from its creation day until it was last written.
+			$files = array_values(
+				array_filter(
+					$files,
+					static fn( File $file ): bool => ( ! $filters['after'] || (int) $file->get_modified_timestamp() >= $filters['after'] )
+						&& ( ! $filters['before'] || $file->get_created_timestamp() <= $filters['before'] )
+				)
+			);
 
 			$cut        = count( $files ) > self::MAX_FILES_PER_SOURCE;
+			$files      = array_slice( $files, 0, self::MAX_FILES_PER_SOURCE );
 			$bytes_left = self::MAX_BYTES_PER_SOURCE;
 			$oldest     = null;
-			foreach ( array_slice( $files, 0, self::MAX_FILES_PER_SOURCE ) as $file ) {
-				if ( $filters['after'] && (int) $file->get_modified_timestamp() < $filters['after'] ) {
-					continue;
-				}
-				// A file holds entries from its creation day onwards.
-				if ( $filters['before'] && $file->get_created_timestamp() > $filters['before'] ) {
-					continue;
-				}
+			foreach ( $files as $index => $file ) {
 				if ( $bytes_left <= 0 ) {
 					$cut = true;
 					break;
@@ -97,11 +99,14 @@ class StoreLogReader {
 				$cut         = $cut || $read_bytes < $size;
 				$oldest      = $oldest ?? (int) $file->get_modified_timestamp();
 				$file_oldest = null;
+				// Files come newest first and entries oldest first, and a file has fewer entries than bytes read.
+				$position = ( count( $files ) - $index ) * ( self::MAX_BYTES_PER_SOURCE + 1 );
 				foreach ( self::parse_file( $file, $source, $size - $read_bytes, $size, $failed ) as $entry ) {
 					$file_oldest = $file_oldest ?? $entry['timestamp'];
 					if ( self::matches( $entry, $filters ) ) {
-						yield $entry;
+						yield $position => $entry;
 					}
+					++$position;
 				}
 				$oldest = $file_oldest ?? $oldest;
 				if ( $read_bytes < $size ) {
@@ -264,7 +269,7 @@ class StoreLogReader {
 	 * @param array<string, array<string, mixed>> $metadata     Receives counts by level and the first and last time, by source.
 	 * @param bool                                $failed       Set when a query fails, so an incomplete read is not reported as complete.
 	 * @param int                                 $scanned_from Receives the time of the oldest row in the span when the span does not reach the start of the log.
-	 * @return \Generator<array{source: string, timestamp: int, level: string, message: string}>
+	 * @return \Generator<int, array{source: string, timestamp: int, level: string, message: string}> Keyed by log ID.
 	 *
 	 * @since 11.5.0
 	 */
@@ -278,15 +283,17 @@ class StoreLogReader {
 		$table        = "{$wpdb->prefix}woocommerce_log";
 		$placeholders = implode( ',', array_fill( 0, count( $sources ), '%s' ) );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The log has no read API.
-		$max_row = $wpdb->get_row( "SELECT MAX(log_id) AS max_id FROM {$table}", ARRAY_A );
+		$bounds = $wpdb->get_row( "SELECT MIN(log_id) AS min_id, MAX(log_id) AS max_id FROM {$table}", ARRAY_A );
 		// The aggregate returns a row even for an empty table, so no row means the query failed.
-		if ( null === $max_row || self::last_query_failed() ) {
+		if ( null === $bounds || self::last_query_failed() ) {
 			$failed = true;
 			return;
 		}
-		$upper = (int) $max_row['max_id'];
-		$lower = max( 0, $upper - self::MAX_DB_LOG_ID_SPAN );
-		if ( $lower > 0 ) {
+		// The log cleanup deletes the oldest rows while IDs keep growing, so the span starts no lower than the oldest row.
+		$first = (int) $bounds['min_id'];
+		$upper = (int) $bounds['max_id'];
+		$lower = max( 0, $first - 1, $upper - self::MAX_DB_LOG_ID_SPAN );
+		if ( $first > 0 && $lower >= $first ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The log has no read API.
 			$oldest = $wpdb->get_var( $wpdb->prepare( "SELECT timestamp FROM {$table} WHERE log_id > %d ORDER BY log_id ASC LIMIT 1", $lower ) );
 			if ( self::last_query_failed() ) {
@@ -299,7 +306,7 @@ class StoreLogReader {
 		while ( $upper > $lower ) {
 			$window_start = max( $lower, $upper - self::DB_WINDOW_SIZE );
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- One placeholder per source; the log has no read API.
-			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT timestamp, level, source, LEFT(message, %d) AS message FROM {$table} WHERE log_id > %d AND log_id <= %d AND source IN ({$placeholders}) ORDER BY log_id DESC", array_merge( array( LogMessageMasker::MAX_INPUT_BYTES, $window_start, $upper ), $sources ) ), ARRAY_A );
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT log_id, timestamp, level, source, LEFT(message, %d) AS message FROM {$table} WHERE log_id > %d AND log_id <= %d AND source IN ({$placeholders}) ORDER BY log_id DESC", array_merge( array( LogMessageMasker::MAX_INPUT_BYTES, $window_start, $upper ), $sources ) ), ARRAY_A );
 			if ( self::last_query_failed() ) {
 				$failed = true;
 				return;
@@ -335,7 +342,7 @@ class StoreLogReader {
 				$metadata[ $source ]['counts'][ $level ] = ( $metadata[ $source ]['counts'][ $level ] ?? 0 ) + 1;
 
 				if ( self::matches( $entry, $filters ) ) {
-					yield $entry;
+					yield (int) $row['log_id'] => $entry;
 				}
 			}
 		}

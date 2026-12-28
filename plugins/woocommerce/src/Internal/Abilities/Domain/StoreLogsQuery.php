@@ -130,7 +130,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 		$read_failed  = false;
 		$scanned_from = 0;
 		$raw_entries  = $use_files ? $reader->read_files( $requested, $filters, $read_failed, $scanned_from ) : $reader->read_database( $requested, $filters, $db_sources, $read_failed, $scanned_from );
-		foreach ( $raw_entries as $entry ) {
+		foreach ( $raw_entries as $position => $entry ) {
 			// Search runs on masked text, so it cannot find masked values. Without a search only the kept entries are masked.
 			if ( '' !== $search ) {
 				$entry['message'] = self::mask_message( $masker, $entry );
@@ -139,7 +139,8 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 				}
 			}
 			++$total;
-			$entries[] = $entry;
+			$entry['position'] = $position;
+			$entries[]         = $entry;
 			if ( count( $entries ) > 2 * $per_page ) {
 				$entries = self::newest( $entries, $per_page );
 			}
@@ -163,6 +164,7 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 						$entry['message'] = self::mask_message( $masker, $entry );
 					}
 					$entry['timestamp'] = gmdate( DATE_ATOM, $entry['timestamp'] );
+					unset( $entry['position'] );
 					return $entry;
 				},
 				self::newest( $entries, $per_page )
@@ -261,15 +263,14 @@ class StoreLogsQuery extends AbstractDomainAbility implements AbilityDefinition 
 	}
 
 	/**
-	 * Keep the newest entries; entries with the same time keep their read order.
+	 * Keep the newest entries; of entries with the same time, the one written later in its log comes first.
 	 *
-	 * @param array $entries Parsed entries.
+	 * @param array $entries Parsed entries with their position in the log.
 	 * @param int   $limit   Number of entries to keep.
 	 * @return array
 	 */
 	private static function newest( array $entries, int $limit ): array {
-		$order = array_keys( $entries );
-		array_multisort( array_column( $entries, 'timestamp' ), SORT_DESC, $order, SORT_ASC, $entries );
+		array_multisort( array_column( $entries, 'timestamp' ), SORT_DESC, array_column( $entries, 'position' ), SORT_DESC, $entries );
 		return array_slice( $entries, 0, $limit );
 	}
 
