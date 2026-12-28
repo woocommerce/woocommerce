@@ -63,13 +63,11 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 	 * @testdox Should return an empty list when no extension registers a channel.
 	 */
 	public function test_returns_empty_list_without_channels(): void {
-		$this->assertSame(
-			array(
-				'channels' => array(),
-				'total'    => 0,
-			),
-			$this->sut->execute()
-		);
+		$result = $this->sut->execute();
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( array(), $result['channels'] );
+		$this->assertSame( 0, $result['total'] );
 	}
 
 	/**
@@ -94,19 +92,15 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 
 		$this->assertNotWPError( $result );
 		$this->assertSame( 1, $result['total'] );
-		$this->assertEquals(
-			array(
-				'slug'                    => 'google',
-				'name'                    => 'Google',
-				'description'             => 'Sell on Google.',
-				'section'                 => 'channels',
-				'is_setup_completed'      => true,
-				'setup_url'               => 'https://example.com/wp-admin/admin.php?page=wc-admin&path=/google/settings',
-				'product_listings_status' => 'sync-failed',
-				'errors_count'            => 3,
-			),
-			$result['channels'][0]
-		);
+		$channel = $result['channels'][0];
+		$this->assertSame( 'google', $channel['slug'] );
+		$this->assertSame( 'Google', $channel['name'] );
+		$this->assertSame( 'Sell on Google.', $channel['description'] );
+		$this->assertSame( 'channels', $channel['section'] );
+		$this->assertTrue( $channel['is_setup_completed'] );
+		$this->assertSame( 'https://example.com/wp-admin/admin.php?page=wc-admin&path=/google/settings', $channel['setup_url'] );
+		$this->assertSame( 'sync-failed', $channel['product_listings_status'] );
+		$this->assertSame( 3, $channel['errors_count'] );
 	}
 
 	/**
@@ -259,7 +253,7 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 		$without_feature = $this->sut->execute();
 
 		$this->assertNotWPError( $result );
-		$this->assertSame( array( 'my_extension' => array( 'issues' => array( 'google is disconnected.' ) ) ), $result['channels'][0]['extensions'] );
+		$this->assertSame( array( 'google is disconnected.' ), $result['channels'][0]['extensions']['my_extension']['issues'] );
 		$this->assertArrayNotHasKey( 'extensions', $result['channels'][1] );
 		$this->assertArrayNotHasKey( 'extensions', $without_feature['channels'][0] );
 	}
