@@ -125,15 +125,6 @@
 		"wp-env:e2e": "wp-env --config .wp-env.e2e.json",
 		"wp-env:test": "wp-env --config \"${WC_TEST_ENV_CONFIG:-.wp-env.test.json}\""
 	},
-	"lint-staged": {
-		"*.php": [
-			"php -d display_errors=1 -l",
-			"composer run-script lint-staged"
-		],
-		"!(*min).js": [
-			"eslint --fix"
-		]
-	},
 	"config": {
 		"wp_org_slug": "woocommerce",
 		"build_step": "pnpm build:zip",
@@ -1574,6 +1565,7 @@
 		}
 	},
 	"devDependencies": {
+		"@actions/expressions": "0.3.62",
 		"@babel/cli": "catalog:tooling",
 		"@babel/core": "catalog:tooling",
 		"@babel/preset-env": "catalog:tooling",
@@ -1599,6 +1591,7 @@
 		"globals": "^16.5.0",
 		"handlebars": "^4.7.9",
 		"jest": "catalog:tooling",
+		"js-yaml": "4.3.2",
 		"playwright-ctrf-json-reporter": "0.0.27",
 		"prettier": "catalog:tooling",
 		"rimraf": "catalog:tooling",
