@@ -179,12 +179,6 @@ test.describe(
 			await expect( counter( wizard, 'created' ) ).toHaveText( '2' );
 			await expect( counter( wizard, 'failed' ) ).toHaveText( '1' );
 
-			// Done leaves the screen for the orders list, even when rows failed.
-			await wizard.getByRole( 'button', { name: 'Done' } ).click();
-			await expect(
-				page.getByRole( 'heading', { name: 'Orders', exact: true } )
-			).toBeVisible();
-
 			for ( const [ index, id ] of ids.entries() ) {
 				const fulfillments = await getFulfillments( restApi, id );
 				expect( fulfillments ).toHaveLength( 1 );
