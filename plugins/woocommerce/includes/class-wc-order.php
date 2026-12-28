@@ -2726,11 +2726,17 @@ class WC_Order extends WC_Abstract_Order {
 
 		$refunds  = $this->get_refunds();
 		$original = $this->preserved_cost_inputs;
-		// Existing refunds are already included in the recorded total. Recheck the sale after new item callbacks.
-		if ( ! empty( $original['added_costs'] ) && $original['cost_total'] === (float) $this->get_prop( 'cogs_total_value', 'edit' ) && ! OrderItemCostInputs::has_order_adjustment( $this ) ) {
+		// Use the recorded contribution only when all other lines and adjustments are unchanged.
+		if ( isset( $original['cost_total'] ) && $original['cost_total'] === (float) $this->get_prop( 'cogs_total_value', 'edit' ) && ! OrderItemCostInputs::has_order_adjustment( $this ) ) {
 			$current = OrderItemCostInputs::capture_items( $this, $refunds );
-			if ( array_diff_key( $current, $original['added_costs'] ) === $original['items'] ) {
+			if ( ! empty( $original['added_costs'] ) && array_diff_key( $current, $original['added_costs'] ) === $original['items'] ) {
 				return $original['cost_total'] + array_sum( $original['added_costs'] );
+			}
+			if ( ! empty( $original['refund_deductions'] ) ) {
+				$removed = array_diff_key( $original['refund_deductions'], $current );
+				if ( $removed && array_diff_key( $original['items'], $removed ) === $current ) {
+					return $original['cost_total'] + array_sum( $removed );
+				}
 			}
 		}
 		if ( ! $refunds && empty( $this->preserved_cost_inputs['refunds'] ) ) {

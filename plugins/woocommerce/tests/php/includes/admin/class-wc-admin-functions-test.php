@@ -1220,11 +1220,17 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	 *
 	 * @testWith ["woocommerce_before_save_order_items"]
 	 *           ["woocommerce_before_order_object_save"]
+	 *           ["woocommerce_before_save_order_items", true]
 	 *
-	 * @param string $hook Hook used to add the line.
+	 * @param string $hook    Hook used to add the line.
+	 * @param bool   $convert Whether the getter and save filter convert costs.
 	 */
-	public function test_completed_order_cost_after_hook_adds_product( string $hook ): void {
+	public function test_completed_order_cost_after_hook_adds_product( string $hook, bool $convert = false ): void {
 		$this->enable_cogs_feature();
+		if ( $convert ) {
+			add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
+			add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => $value / 2 );
+		}
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = new WC_Order();
 		$order->set_status( OrderStatus::COMPLETED );
@@ -1251,8 +1257,8 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 				'order_item_id' => array( $item_id ),
 			)
 		);
-		$this->assertSame( 10.0, ( new WC_Order_Item_Product( $added_id ) )->get_cogs_value() );
-		$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( $convert ? 20.0 : 10.0, ( new WC_Order_Item_Product( $added_id ) )->get_cogs_value() );
+		$this->assertSame( $convert ? 100.0 : 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**

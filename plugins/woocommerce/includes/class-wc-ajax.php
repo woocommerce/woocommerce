@@ -3224,7 +3224,7 @@ class WC_AJAX {
 					}
 					if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs()
 						&& ( $refund->get_items() || OrderItemCostInputs::has_order_adjustment( $order ) ) ) {
-						$before = OrderItemCostInputs::capture_order( $order );
+						$before = OrderItemCostInputs::capture_before_refund_deletion( $order );
 					}
 					$capturing = false;
 				}

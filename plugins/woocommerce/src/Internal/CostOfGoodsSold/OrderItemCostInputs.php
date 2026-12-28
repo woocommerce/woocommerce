@@ -70,6 +70,40 @@ final class OrderItemCostInputs {
 	}
 
 	/**
+	 * A getter can reverse a storage conversion or just change the displayed cost.
+	 * Use filtered costs only when they alone explain the recorded net cost.
+	 *
+	 * @since 11.6.0
+	 * @param WC_Order $order Parent order before removing refunds.
+	 */
+	public static function capture_before_refund_deletion( WC_Order $order ): array {
+		$original = self::capture_order( $order );
+		if ( ! has_filter( 'woocommerce_order_item_get_cogs_value' ) || ! has_filter( 'woocommerce_save_order_item_cogs_value' )
+			|| abs( $original['refunds']['adjustment'] ?? 0 ) < 0.000001 || $order->get_meta( self::REFUND_COSTS_META_KEY, true, 'edit' )
+			|| self::custom_refund_costs( $original['refunds'] ) ) {
+			return $original;
+		}
+
+		$total = 0.0;
+		foreach ( $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) ) as $line ) {
+			if ( $line->has_cogs() ) {
+				$total += $line->get_cogs_value();
+			}
+		}
+		$deductions = array();
+		foreach ( $order->get_refunds() as $refund ) {
+			foreach ( $refund->get_items() as $item ) {
+				$deductions[ $item->get_id() ] = abs( $item->get_cogs_value() );
+			}
+		}
+		if ( abs( $total - array_sum( $deductions ) - $original['refunds']['total'] ) < 0.000001 ) {
+			$original['cost_total']        = $original['refunds']['total'];
+			$original['refund_deductions'] = $deductions;
+		}
+		return $original;
+	}
+
+	/**
 	 * Read the current cost without applying display filters.
 	 *
 	 * @param WC_Abstract_Order $order Order being edited.
