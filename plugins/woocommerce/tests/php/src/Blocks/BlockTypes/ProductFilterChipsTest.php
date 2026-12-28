@@ -11,7 +11,7 @@ use WC_Unit_Test_Case;
 class ProductFilterChipsTest extends WC_Unit_Test_Case {
 
 	/**
-	 * @testdox Inherited typography is applied to the wrapper; border, font weight and line height to chip items.
+	 * @testdox Inherited typography is applied to the wrapper; border, font weight and line height to chip items, but not the border color.
 	 * @covers \Automattic\WooCommerce\Blocks\BlockTypes\ProductFilterChips::render
 	 */
 	public function test_renders_typography_on_wrapper_and_border_and_font_weight_on_items(): void {
@@ -19,9 +19,11 @@ class ProductFilterChipsTest extends WC_Unit_Test_Case {
 			array(
 				'style' => array(
 					'border'     => array(
+						'color'  => '#e63946',
 						'radius' => '12px',
 						'width'  => '3px',
 						'style'  => 'dashed',
+						'top'    => array( 'color' => '#0000ff' ),
 					),
 					'typography' => array(
 						'textTransform' => 'uppercase',
@@ -48,6 +50,7 @@ class ProductFilterChipsTest extends WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'border-radius:12px', $item_style, 'Item should have border-radius: 12px.' );
 		$this->assertStringContainsString( 'border-width:3px', $item_style, 'Item should have border-width: 3px.' );
 		$this->assertStringContainsString( 'border-style:dashed', $item_style, 'Item should have border-style: dashed.' );
+		$this->assertStringNotContainsString( 'color', $item_style, 'Item should not have a border color, so a selected chip can change it.' );
 		$this->assertStringContainsString( 'font-style:italic', $item_style, 'Item should have font-style: italic, because buttons do not inherit it.' );
 		$this->assertStringContainsString( 'font-weight:700', $item_style, 'Item should have font-weight: 700, because buttons do not inherit it.' );
 		$this->assertStringContainsString( 'line-height:1.8', $item_style, 'Item should have line-height: 1.8, because buttons do not inherit it.' );

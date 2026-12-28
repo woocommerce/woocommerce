@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Product Filters Chips and Active filters chips now use block supports for colors and borders. Button colors style selected and hovered chips.

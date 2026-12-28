@@ -64,11 +64,20 @@ final class ProductFilterChips extends AbstractBlock {
 			$style         = is_string( $saved_style ) ? $saved_style : '';
 		}
 
+		// The border color reaches the chips through a variable in the saved markup, so the selected chip can override it.
+		$item_border = $attributes['style']['border'] ?? null;
+		if ( is_array( $item_border ) ) {
+			unset( $item_border['color'] );
+			foreach ( array( 'top', 'right', 'bottom', 'left' ) as $side ) {
+				unset( $item_border[ $side ]['color'] );
+			}
+		}
+
 		$has_visual_swatches     = self::has_visual_swatches( $items );
 		$item_classes_and_styles = wp_parse_args(
 			$has_visual_swatches ? array() : wp_style_engine_get_styles(
 				array(
-					'border'     => $attributes['style']['border'] ?? null,
+					'border'     => $item_border,
 					'spacing'    => array(
 						'padding' => $attributes['style']['spacing']['padding'] ?? null,
 					),
