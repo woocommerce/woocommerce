@@ -362,7 +362,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 
 	$preserve_cogs = null !== $original_cost_inputs;
 	// Filtered item saves check the parent status. Avoid reloading the same order for every row.
-	$share_order = $preserve_cogs && $order instanceof WC_Order && ( has_filter( 'woocommerce_load_order_item_cogs_value' ) || has_filter( 'woocommerce_order_item_get_cogs_value' ) );
+	$share_order = $order instanceof WC_Order && ( has_filter( 'woocommerce_load_order_item_cogs_value' ) || has_filter( 'woocommerce_order_item_get_cogs_value' ) );
 
 	// Line items and fees.
 	if ( isset( $items['order_item_id'] ) ) {

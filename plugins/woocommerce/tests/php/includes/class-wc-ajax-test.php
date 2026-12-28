@@ -962,6 +962,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["late", 32]
 	 *           ["late_saved", 20]
 	 *           ["pass_through", 20]
+	 *           ["zero", 0]
 	 *
 	 * @param string $edit     Change before the second save.
 	 * @param float  $expected Stored cost of the original line.
@@ -995,7 +996,17 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					$line->calculate_cogs_value();
 				}
 			);
-		} elseif ( in_array( $edit, array( 'late', 'late_saved', 'pass_through' ), true ) ) {
+		} elseif ( in_array( $edit, array( 'late', 'late_saved', 'pass_through', 'zero' ), true ) ) {
+			if ( 'zero' === $edit ) {
+				add_filter(
+					'woocommerce_order_item_get_cogs_value',
+					static function ( $value, $item ) use ( $item_id ) {
+						return $item_id === $item->get_id() ? 0 : $value;
+					},
+					20,
+					2
+				);
+			}
 			if ( 'pass_through' === $edit ) {
 				add_filter( 'woocommerce_save_order_item_cogs_value', 'floatval' );
 			}

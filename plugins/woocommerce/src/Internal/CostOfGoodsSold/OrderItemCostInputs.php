@@ -112,7 +112,8 @@ final class OrderItemCostInputs {
 		if ( $item->get_id() && ( $filtered_load || has_filter( 'woocommerce_order_item_get_cogs_value' ) )
 			&& ! ( $filtered_load && has_filter( 'woocommerce_save_order_item_cogs_value' ) ) ) {
 			$stored = wc_get_order_item_meta( $item->get_id(), '_cogs_value', true );
-			if ( is_numeric( $stored ) ) {
+			// A zero cost is stored by removing the metadata.
+			if ( is_numeric( $stored ) || '' === $stored ) {
 				return (float) $stored;
 			}
 		}

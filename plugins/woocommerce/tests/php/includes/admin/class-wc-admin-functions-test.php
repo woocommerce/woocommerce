@@ -667,11 +667,16 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Resolving the parent for a filtered cost does not reload the order for every submitted row.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $completed Whether the order is completed or pending.
 	 */
-	public function test_filtered_item_save_parent_reads(): void {
+	public function test_filtered_item_save_parent_reads( bool $completed ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
-		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order   = wc_create_order( array( 'status' => $completed ? OrderStatus::COMPLETED : OrderStatus::PENDING ) );
 		$ids     = array();
 		for ( $i = 0; $i < 5; ++$i ) {
 			$ids[] = $order->add_product( $product, 1 );
@@ -684,7 +689,7 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 			wc_save_order_items(
 				$order->get_id(),
 				array(
-					'order_status'  => OrderInternalStatus::COMPLETED,
+					'order_status'  => $completed ? OrderInternalStatus::COMPLETED : OrderInternalStatus::PENDING,
 					'order_item_id' => $rows,
 				)
 			);
