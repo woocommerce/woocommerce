@@ -52,6 +52,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testWith ["add", 50]
 	 *           ["add_adjusted", 56.1]
 	 *           ["add_explicit", 66]
+	 *           ["add_nested", 60]
 	 *           ["add_explicit_refund", 63]
 	 *           ["add_serialized", 50]
 	 *           ["add_with_coupon", 50]
@@ -127,6 +128,21 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					'qty' => 1,
 				),
 			);
+			if ( 'add_nested' === $action ) {
+				add_filter(
+					'woocommerce_calculated_order_cogs_value',
+					static function ( $value, $current ) {
+						static $called = false;
+						if ( $called ) {
+							return $value;
+						}
+						$called = true;
+						return $current->calculate_cogs_total_value();
+					},
+					10,
+					2
+				);
+			}
 			if ( 'add_adjusted' === $action ) {
 				$empty_tax = new WC_Order_Item_Tax();
 				$empty_tax->set_rate_id( WC_Tax::_insert_tax_rate( array( 'tax_rate' => '5.0000' ) ) );
@@ -371,7 +387,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 		$order = new WC_Order( $order->get_id() );
 		$this->assertSame( $expected, $order->get_cogs_total_value() );
-		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_totals_status', 'add_coupon_status', 'add_explicit', 'add_explicit_refund' ), true );
+		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_totals_status', 'add_coupon_status', 'add_nested', 'add_explicit', 'add_explicit_refund' ), true );
 		$this->assertSame( $repriced ? 50.0 : 40.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
 		if ( 'add' === $action ) {
 			$_POST['items'] = http_build_query( array( 'order_item_id' => array_keys( $order->get_items() ) ) );
@@ -690,6 +706,37 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$updated = new WC_Order( $order->get_id() );
 		$this->assertEquals( 10, $updated->get_total() );
 		$this->assertSame( 1.0, $updated->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Order subclasses can adjust costs for refunds without product lines.
+	 */
+	public function test_completed_order_subclass_amount_refund(): void {
+		$this->enable_cogs_feature();
+		$order = new class() extends WC_Order {
+			/**
+			 * Deduct the amount reimbursed by the merchant.
+			 */
+			protected function calculate_cogs_total_value_core(): float {
+				return parent::calculate_cogs_total_value_core() - $this->get_total_refunded();
+			}
+		};
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) ), 5 );
+		$order->calculate_totals();
+		$refund = wc_create_refund(
+			array(
+				'order_id' => $order->get_id(),
+				'amount'   => 10,
+			)
+		);
+		$order->calculate_totals( false );
+		$this->assertSame( 30.0, $order->get_cogs_total_value() );
+		$inputs = OrderItemCostInputs::capture_order( $order );
+		$refund->delete( true );
+		$order->calculate_totals_for_editor( $inputs );
+		$this->assertSame( 40.0, $order->get_cogs_total_value() );
 	}
 
 	/**

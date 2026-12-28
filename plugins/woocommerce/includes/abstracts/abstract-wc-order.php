@@ -3755,9 +3755,18 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			return 0;
 		}
 
-		$cogs_value                    = $this->calculate_cogs_total_value_core();
-		$refund_costs                  = $this->calculated_refund_costs;
-		$this->calculated_refund_costs = null;
+		// Only the automatic invocation consumes the request to preserve line costs.
+		$preserve = ! empty( $this->original_cost_inputs['preserve_next'] );
+		unset( $this->original_cost_inputs['preserve_next'] );
+		$previous                    = $this->preserved_cost_inputs;
+		$this->preserved_cost_inputs = $preserve ? $this->original_cost_inputs : null;
+		try {
+			$cogs_value   = $this->calculate_cogs_total_value_core();
+			$refund_costs = $this->calculated_refund_costs;
+		} finally {
+			$this->calculated_refund_costs = null;
+			$this->preserved_cost_inputs   = $previous;
+		}
 
 		/**
 		 * Filter to modify the Cost of Goods Sold value that gets calculated for a given order.
@@ -3774,7 +3783,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			return $this->get_cogs_total_value();
 		}
 		$this->set_cogs_total_value( $cogs_value );
-		if ( null !== $refund_costs ) {
+		if ( null !== $refund_costs && ( ! $preserve || empty( $this->original_cost_inputs['reprice'] ) ) ) {
 			if ( $refund_costs ) {
 				$this->update_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY, $refund_costs );
 			} else {
@@ -3783,7 +3792,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		// Repeat an explicit calculation at the final total if an order filter can adjust the result.
-		if ( null !== $this->original_cost_inputs && null === $this->preserved_cost_inputs && empty( $this->original_cost_inputs['reprice'] ) && empty( $this->original_cost_inputs['failed'] ) ) {
+		if ( null !== $this->original_cost_inputs && ! $preserve && empty( $this->original_cost_inputs['reprice'] ) && empty( $this->original_cost_inputs['failed'] ) ) {
 			if ( has_filter( 'woocommerce_calculated_order_cogs_value' ) ) {
 				$this->original_cost_inputs['reprice'] = true;
 			} else {
@@ -3798,8 +3807,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * Rebuild the order cost, keeping unchanged line costs unless a submitted edit requires repricing.
 	 */
 	private function rebuild_costs_from_items(): void {
-		$previous                    = $this->preserved_cost_inputs;
-		$this->preserved_cost_inputs = empty( $this->original_cost_inputs['reprice'] ) ? $this->original_cost_inputs : null;
+		$this->original_cost_inputs['preserve_next'] = empty( $this->original_cost_inputs['reprice'] );
 		try {
 			$this->calculate_cogs_total_value();
 		} catch ( Throwable $e ) {
@@ -3807,7 +3815,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$this->original_cost_inputs['failed'] = true;
 			wc_get_logger()->error( 'Could not calculate order costs.', array( 'exception' => $e ) );
 		} finally {
-			$this->preserved_cost_inputs = $previous;
+			unset( $this->original_cost_inputs['preserve_next'] );
 		}
 	}
 

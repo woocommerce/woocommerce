@@ -2723,7 +2723,7 @@ class WC_Order extends WC_Abstract_Order {
 	 */
 	protected function calculate_cogs_total_value_core(): float {
 		// Deleting a refund clears the refund IDs before the parent save clears its cached amounts.
-		if ( null !== $this->preserved_cost_inputs && has_filter( 'woocommerce_calculated_order_cogs_value' ) ) {
+		if ( null !== $this->preserved_cost_inputs && OrderItemCostInputs::has_order_adjustment( $this ) ) {
 			$prefix = WC_Cache_Helper::get_cache_prefix( 'orders' );
 			foreach ( array( 'total_refunded', 'total_tax_refunded', 'total_shipping_tax_refunded', 'total_shipping_refunded' ) as $key ) {
 				wp_cache_delete( $prefix . $key . $this->get_id(), $this->cache_group );

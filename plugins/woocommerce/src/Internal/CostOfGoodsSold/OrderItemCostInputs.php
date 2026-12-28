@@ -42,6 +42,19 @@ final class OrderItemCostInputs {
 	}
 
 	/**
+	 * A subclass or filter can adjust costs even for refunds without product lines.
+	 *
+	 * @since 11.5.0
+	 * @param WC_Abstract_Order $order Order being edited.
+	 */
+	public static function has_order_adjustment( WC_Abstract_Order $order ): bool {
+		// The admin order subclass inherits both cost methods unchanged.
+		return has_filter( 'woocommerce_calculated_order_cogs_value' )
+			|| WC_Order::class !== ( new \ReflectionMethod( $order, 'calculate_cogs_total_value_core' ) )->getDeclaringClass()->getName()
+			|| WC_Abstract_Order::class !== ( new \ReflectionMethod( $order, 'calculate_cogs_total_value' ) )->getDeclaringClass()->getName();
+	}
+
+	/**
 	 * Compare saved costs separately from the inputs so a hook can reprice a line itself.
 	 *
 	 * @since 11.5.0
@@ -52,8 +65,10 @@ final class OrderItemCostInputs {
 		$items = array();
 		$lines = $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) );
 		if ( $order instanceof WC_Order ) {
-			foreach ( $refunds ?? $order->get_refunds() as $refund ) {
-				if ( has_filter( 'woocommerce_calculated_order_cogs_value' ) ) {
+			$refunds = $refunds ?? $order->get_refunds();
+			$adjusts = $refunds && self::has_order_adjustment( $order );
+			foreach ( $refunds as $refund ) {
+				if ( $adjusts ) {
 					// An order adjustment can depend on refunds without product lines.
 					$items[ 'refund_' . $refund->get_id() ] = $refund->get_amount( 'edit' );
 				}
@@ -106,7 +121,7 @@ final class OrderItemCostInputs {
 
 		// Keep standard deductions for recovery even when an order adjustment makes inference unsafe.
 		$recorded = $order->get_meta( self::REFUND_COSTS_META_KEY, true, 'edit' );
-		if ( ( is_array( $recorded ) && $recorded ) || has_filter( 'woocommerce_calculated_order_cogs_value' ) ) {
+		if ( ( is_array( $recorded ) && $recorded ) || self::has_order_adjustment( $order ) ) {
 			return array( 'standard' => $standard );
 		}
 

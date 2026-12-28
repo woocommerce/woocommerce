@@ -3278,9 +3278,10 @@ class WC_AJAX {
 
 				$order_id = $refund->get_parent_id();
 				$before   = null;
-				if ( $order_id && ! isset( $affected_orders[ $order_id ] ) && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) && ( $refund->get_items() || has_filter( 'woocommerce_calculated_order_cogs_value' ) ) ) {
+				if ( $order_id && ! isset( $affected_orders[ $order_id ] ) && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
 					$order = wc_get_order( $order_id );
-					if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() ) {
+					if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs()
+						&& ( $refund->get_items() || OrderItemCostInputs::has_order_adjustment( $order ) ) ) {
 						$before = OrderItemCostInputs::capture_order( $order );
 					}
 				}
