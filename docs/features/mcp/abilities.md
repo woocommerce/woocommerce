@@ -90,7 +90,7 @@ The product term abilities accept categories, tags, brands, shipping classes and
 | Ability ID | What it does | Effect |
 | --- | --- | --- |
 | `woocommerce/payment-gateways-query` | Lists payment gateways or retrieves a specific gateway. | Read |
-| `woocommerce/payment-gateway-update` | Changes a gateway's availability or how it appears at checkout. | Write |
+| `woocommerce/payment-gateway-update` | Changes a gateway's availability, checkout position, or the title, description and instructions customers see. | Write |
 
 ## Store settings
 

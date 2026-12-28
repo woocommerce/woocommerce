@@ -13,7 +13,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\PaymentGatewayAbilit
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Lists payment gateways from their public properties, never their settings.
+ * Lists payment gateways with the texts customers see, never their other settings.
  */
 class PaymentGatewaysQuery extends AbstractDomainAbility implements AbilityDefinition {
 

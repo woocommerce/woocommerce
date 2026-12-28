@@ -160,9 +160,9 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse any field other than enabled, title and order, and leave the settings unchanged.
+	 * @testdox Should refuse any field outside the allowlist, and leave the settings unchanged.
 	 *
-	 * @testWith ["description", "Changed description"]
+	 * @testWith ["account_details", "Changed account"]
 	 *           ["api_password", "stolen-password"]
 	 *           ["settings", {"account_name": "Attacker"}]
 	 *           ["method_title", "Changed"]
@@ -474,6 +474,167 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_payment_gateway_title_invalid', $result->get_error_code() );
 		$this->assertSame( 'Check payments', get_option( 'woocommerce_cheque_settings' )['title'] );
+	}
+
+	/**
+	 * @testdox Should change the description and instructions, and return them from the update and the query.
+	 *
+	 * @testWith ["bacs"]
+	 *           ["cheque"]
+	 *           ["cod"]
+	 *
+	 * @param string $id Offline gateway ID.
+	 */
+	public function test_changes_description_and_instructions( string $id ): void {
+		$texts = array(
+			'description'  => 'Pay by cash or card when you collect your order.',
+			'instructions' => "Bring your order number.\nPath C:\\shop <strong>open daily</strong>",
+		);
+
+		$result = $this->run_ability( 'woocommerce/payment-gateway-update', array( 'id' => $id ) + $texts );
+
+		$this->assertNotWPError( $result );
+		$saved = get_option( "woocommerce_{$id}_settings" );
+		self::reload_payment_gateways();
+		$queried = $this->run_ability( 'woocommerce/payment-gateways-query', array( 'id' => $id ) );
+		foreach ( $texts as $key => $text ) {
+			$this->assertSame( $text, $result['payment_gateway'][ $key ], "The response should give the new {$key}." );
+			$this->assertSame( $text, $saved[ $key ], "The new {$key} should be saved." );
+			$this->assertSame( $text, $queried['gateways'][0][ $key ], "The query should return the new {$key}." );
+		}
+	}
+
+	/**
+	 * @testdox Should clear the description and instructions when sent empty.
+	 */
+	public function test_clears_description_and_instructions(): void {
+		$result = $this->run_ability(
+			'woocommerce/payment-gateway-update',
+			array(
+				'id'           => 'cod',
+				'description'  => '',
+				'instructions' => '',
+			)
+		);
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( '', $result['payment_gateway']['description'] );
+		$this->assertSame( '', $result['payment_gateway']['instructions'] );
+		$this->assertSame( '', get_option( 'woocommerce_cod_settings' )['description'] );
+	}
+
+	/**
+	 * @testdox Should remove scripts from the description and instructions, as the gateway settings screen does.
+	 */
+	public function test_sanitizes_description_and_instructions(): void {
+		$result = $this->run_ability(
+			'woocommerce/payment-gateway-update',
+			array(
+				'id'           => 'cod',
+				'description'  => 'Pay <script>alert(1)</script>later',
+				'instructions' => 'Bring <script>alert(1)</script>cash',
+			)
+		);
+
+		$this->assertNotWPError( $result );
+		$saved = get_option( 'woocommerce_cod_settings' );
+		$this->assertStringNotContainsString( '<script', $saved['description'] );
+		$this->assertStringNotContainsString( '<script', $saved['instructions'] );
+	}
+
+	/**
+	 * @testdox Should refuse a text the gateway has no setting for, save nothing, and keep the description set in code.
+	 *
+	 * @testWith ["description"]
+	 *           ["instructions"]
+	 *
+	 * @param string $field Unsupported field.
+	 */
+	public function test_refuses_texts_without_a_setting( string $field ): void {
+		$gateway  = new class() extends \WC_Payment_Gateway {
+			/**
+			 * A gateway with a fixed description and a section heading keyed instructions.
+			 */
+			public function __construct() {
+				$this->id          = 'fixed_text_gateway';
+				$this->description = 'Set in code';
+				$this->form_fields = array(
+					'enabled'      => array( 'type' => 'checkbox' ),
+					'title'        => array( 'type' => 'text' ),
+					'instructions' => array( 'type' => 'title' ),
+				);
+				$this->init_settings();
+			}
+		};
+		$register = static function ( $gateways ) use ( $gateway ) {
+			$gateways[] = $gateway;
+			return $gateways;
+		};
+		add_filter( 'woocommerce_payment_gateways', $register );
+		$settings = array( 'title' => 'Original' );
+		update_option( 'woocommerce_fixed_text_gateway_settings', $settings );
+		self::reload_payment_gateways();
+
+		$refused = $this->run_ability(
+			'woocommerce/payment-gateway-update',
+			array(
+				'id'    => 'fixed_text_gateway',
+				'title' => 'Changed',
+				$field  => 'New text',
+			)
+		);
+		$saved   = get_option( 'woocommerce_fixed_text_gateway_settings' );
+		$renamed = $this->run_ability(
+			'woocommerce/payment-gateway-update',
+			array(
+				'id'    => 'fixed_text_gateway',
+				'title' => 'Changed',
+			)
+		);
+
+		remove_filter( 'woocommerce_payment_gateways', $register );
+
+		$this->assertWPError( $refused );
+		$this->assertSame( "woocommerce_payment_gateway_{$field}_unsupported", $refused->get_error_code() );
+		$this->assertSame( 400, $refused->get_error_data()['status'] );
+		$this->assertSame( $settings, $saved, 'A refused call should not save the title either.' );
+		$this->assertNotWPError( $renamed );
+		$this->assertSame( 'Set in code', $renamed['payment_gateway']['description'] );
+		$this->assertArrayNotHasKey( 'instructions', $renamed['payment_gateway'] );
+	}
+
+	/**
+	 * @testdox Should accept a text at its length limit and refuse one character more without saving it.
+	 *
+	 * @testWith ["title", 200]
+	 *           ["description", 5000]
+	 *           ["instructions", 5000]
+	 *
+	 * @param string $field Text field.
+	 * @param int    $limit Maximum length.
+	 */
+	public function test_limits_text_length( string $field, int $limit ): void {
+		$longest = str_repeat( 'é', $limit );
+
+		$accepted = $this->run_ability(
+			'woocommerce/payment-gateway-update',
+			array(
+				'id'   => 'cod',
+				$field => $longest,
+			)
+		);
+		$refused  = $this->run_ability(
+			'woocommerce/payment-gateway-update',
+			array(
+				'id'   => 'cod',
+				$field => $longest . 'é',
+			)
+		);
+
+		$this->assertNotWPError( $accepted );
+		$this->assertWPError( $refused );
+		$this->assertSame( 'ability_invalid_input', $refused->get_error_code() );
+		$this->assertSame( $longest, get_option( 'woocommerce_cod_settings' )[ $field ] );
 	}
 
 	/**
