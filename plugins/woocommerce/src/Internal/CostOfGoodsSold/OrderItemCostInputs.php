@@ -73,7 +73,10 @@ final class OrderItemCostInputs {
 					$items[ 'refund_' . $refund->get_id() ] = $refund->get_amount( 'edit' );
 				}
 				foreach ( $refund->get_items() as $line ) {
-					$lines[] = $line;
+					$items[ $line->get_id() ] = array(
+						'inputs' => self::refund_inputs( $line ),
+						'cost'   => self::recorded_item_cost( $line ),
+					);
 				}
 			}
 		}

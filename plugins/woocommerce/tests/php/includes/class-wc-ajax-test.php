@@ -360,6 +360,15 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					}
 				);
 			} elseif ( 'delete_replacement' === $action ) {
+				$this->assertEquals( 10, $order->get_total_refunded() );
+				add_filter(
+					'woocommerce_calculated_order_item_cogs_value',
+					static function ( $cost, $line ) {
+						return $cost + $line->get_order()->get_total_refunded();
+					},
+					10,
+					2
+				);
 				add_action(
 					'woocommerce_refund_deleted',
 					static function ( $refund_id, $order_id ) use ( $product ) {
@@ -956,6 +965,39 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		);
 		( new WC_Order_Item_Product( $item_id ) )->save();
 		$this->assertSame( 17.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value( 'edit' ) );
+	}
+
+	/**
+	 * @testdox Relinking a refund to a different sale of the same product recalculates its deduction.
+	 */
+	public function test_refund_relinked_on_update(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$first   = $order->add_product( $product, 2 );
+		$second  = $order->add_product( $product, 2 );
+		$order->calculate_totals();
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $cost, $item ) use ( $second ) {
+				return $second === (int) $item->get_meta( '_refunded_item_id' ) ? -4 : $cost;
+			},
+			10,
+			2
+		);
+		$refund = $this->refund_units( $order, $first );
+		$this->assertSame( 24.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		add_action(
+			'woocommerce_before_save_order_items',
+			static function () use ( $refund, $second ) {
+				$items = $refund->get_items();
+				$line  = reset( $items );
+				$line->update_meta_data( '_refunded_item_id', $second );
+				$line->save();
+			}
+		);
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( 28.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**

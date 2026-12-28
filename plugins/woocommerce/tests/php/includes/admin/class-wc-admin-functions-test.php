@@ -670,10 +670,13 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	 *
 	 * @testWith [true]
 	 *           [false]
+	 *           [true, true]
+	 *           [false, true]
 	 *
-	 * @param bool $deleted Whether the product was deleted or its calculation failed.
+	 * @param bool $deleted  Whether the product was deleted or its calculation failed.
+	 * @param bool $filtered Whether an extension transforms costs on load.
 	 */
-	public function test_completed_order_reprice_with_unavailable_cost( bool $deleted ): void {
+	public function test_completed_order_reprice_with_unavailable_cost( bool $deleted, bool $filtered = false ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$other   = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -683,6 +686,14 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$order->calculate_totals();
 		$other->set_cogs_value( 10 );
 		$other->save();
+		if ( $filtered ) {
+			add_filter(
+				'woocommerce_load_order_item_cogs_value',
+				static function ( $value ) {
+					return 2 * $value;
+				}
+			);
+		}
 		if ( $deleted ) {
 			$product->delete( true );
 		} else {

@@ -3906,7 +3906,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 		// Deleting a refund clears the refund IDs before the parent save clears its cached amounts.
-		if ( $this instanceof WC_Order && ! empty( $this->original_cost_inputs['refunds'] ) && OrderItemCostInputs::has_order_adjustment( $this ) ) {
+		if ( $this instanceof WC_Order && ! empty( $this->original_cost_inputs['refunds'] ) ) {
 			$prefix = WC_Cache_Helper::get_cache_prefix( 'orders' );
 			foreach ( array( 'total_refunded', 'total_tax_refunded', 'total_shipping_tax_refunded', 'total_shipping_refunded' ) as $key ) {
 				wp_cache_delete( $prefix . $key . $this->get_id(), $this->cache_group );
@@ -3943,7 +3943,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 				$original = $this->preserved_cost_inputs['items'][ $item->get_id() ] ?? null;
 				if ( ! $original || OrderItemCostInputs::capture( $item, array() ) !== $original['inputs'] ) {
-					$this->calculate_order_item_cost( $item );
+					$calculated = $this->calculate_order_item_cost( $item );
+					if ( ! $calculated && null !== $this->original_cost_inputs && null === $this->preserved_cost_inputs ) {
+						$value += OrderItemCostInputs::recorded_item_cost( $item );
+						continue;
+					}
 				}
 				if ( null === $this->preserved_cost_inputs ) {
 					$value += $item->get_cogs_value();
