@@ -1,0 +1,4 @@
+Significance: minor
+Type: enhancement
+
+Let translators change the colon after shipping method names in the cart, so French stores can show a space before it.
