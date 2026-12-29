@@ -3850,6 +3850,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		 * Extensions that depend on the new total must explicitly recalculate costs after totals
 		 * are updated. This also reprices existing lines at current product costs.
 		 *
+		 * With an order cost filter or override, the editor cannot infer whether an item getter
+		 * converts stored costs. It uses stored amounts for unchanged lines when adding products
+		 * or deleting refunds. Extensions that need converted costs must explicitly call
+		 * calculate_cogs_total_value() and save the order. This uses current product costs.
+		 *
 		 * @since 9.5.0
 		 *
 		 * @param float $value The value originally calculated.

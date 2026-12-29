@@ -1090,6 +1090,63 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox An order cost filter makes an item conversion indistinguishable from an order adjustment.
+	 *
+	 * @testWith ["adjustment", 48]
+	 *           ["conversion", 24]
+	 *           ["refund", 32]
+	 *
+	 * @param string $scenario Extension behavior and editor action.
+	 * @param float  $expected Cost using the stored amount for unchanged items.
+	 */
+	public function test_editor_ambiguous_order_adjustment( string $scenario, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$double = static fn( $value ) => 2 * $value;
+		if ( 'adjustment' === $scenario ) {
+			add_filter( 'woocommerce_calculated_order_cogs_value', $double );
+		} else {
+			add_filter( 'woocommerce_order_item_get_cogs_value', $double );
+			add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => $value / 2 );
+		}
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 'refund' === $scenario ? 5 : 1 );
+		$order->calculate_totals();
+
+		if ( 'adjustment' === $scenario ) {
+			// The getter was added after the order adjustment was recorded.
+			add_filter( 'woocommerce_order_item_get_cogs_value', $double );
+			add_filter( 'woocommerce_save_order_item_cogs_value', 'floatval' );
+		} else {
+			add_filter( 'woocommerce_calculated_order_cogs_value', 'floatval' );
+		}
+		if ( 'refund' === $scenario ) {
+			$refund = $this->refund_units( $order, $item_id );
+			$this->refund_units( $order, $item_id );
+			$_POST['security']  = wp_create_nonce( 'order-item' );
+			$_POST['refund_id'] = $refund->get_id();
+			$this->do_ajax( 'woocommerce_delete_refund' );
+		} else {
+			$this->assertSame( 16.0, $order->get_cogs_total_value() );
+			$this->assertSame( 8.0, (float) wc_get_order_item_meta( $item_id, '_cogs_value', true ) );
+			$addition = array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			);
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		}
+
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( $expected, $updated->get_cogs_total_value() );
+		if ( 'adjustment' !== $scenario ) {
+			$updated->calculate_cogs_total_value();
+			$updated->save();
+			$this->assertSame( 'refund' === $scenario ? 64.0 : 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
+	}
+
+	/**
 	 * @testdox Editor additions honor explicit prices during coupon callbacks and the final save.
 	 *
 	 * @testWith ["coupon"]
