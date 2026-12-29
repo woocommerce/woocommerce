@@ -51,6 +51,11 @@ declare global {
 			timeZone?: string;
 			admin?: {
 				timeZone?: string;
+				preloadSettings?: {
+					general?: {
+						woocommerce_default_country?: string;
+					};
+				};
 			};
 		};
 	}
@@ -1527,6 +1532,43 @@ describe( 'getShortDateFormat', () => {
 	] )( 'returns %s as %s', ( translation, expected ) => {
 		translateShortDateFormat( translation );
 		expect( getShortDateFormat() ).toBe( expected );
+	} );
+
+	describe( 'with a store country', () => {
+		const originalWcSettings = window.wcSettings;
+
+		afterEach( () => {
+			window.wcSettings = originalWcSettings;
+		} );
+
+		it.each( [
+			// Untranslated, or a translation that isn't a Moment.js format.
+			[ 'PT', 'MM/DD/YYYY', 'YYYY-MM-DD' ],
+			[ 'GB', 'M/D/YYYY', 'YYYY-MM-DD' ],
+			[ 'CA:ON', 'MM/DD/YYYY', 'YYYY-MM-DD' ],
+			[ 'CZ', 'MM/DD/RRRR', 'YYYY-MM-DD' ],
+			[ 'FR', 'L', 'YYYY-MM-DD' ],
+			[ 'US', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'US:CA', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'US:CA', 'MM/DD/RRRR', 'MM/DD/YYYY' ],
+			[ '', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			// Usable translations win whatever the store country is.
+			[ 'DE:DE-BE', 'DD.MM.YYYY', 'DD.MM.YYYY' ],
+			[ 'US:CA', 'DD/MM/YYYY', 'DD/MM/YYYY' ],
+		] )(
+			'for a store in "%s", returns %s as %s',
+			( country, translation, expected ) => {
+				window.wcSettings = {
+					admin: {
+						preloadSettings: {
+							general: { woocommerce_default_country: country },
+						},
+					},
+				};
+				translateShortDateFormat( translation );
+				expect( getShortDateFormat() ).toBe( expected );
+			}
+		);
 	} );
 
 	it( 'validates month names with the current locale', () => {
