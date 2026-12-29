@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\Internal\POS\StoreApi;
 use Automattic\WooCommerce\Internal\POS\StoreApi\Routes\AbstractPosRoute;
 use Automattic\WooCommerce\Internal\POS\StoreApi\Routes\Cart;
 use Automattic\WooCommerce\Internal\POS\StoreApi\Routes\CartAddItems;
+use Automattic\WooCommerce\Internal\POS\StoreApi\Routes\CartApplyCoupon;
 use Automattic\WooCommerce\Internal\RegisterHooksInterface;
 use Automattic\WooCommerce\StoreApi\SchemaController;
 use Automattic\WooCommerce\StoreApi\StoreApi;
@@ -28,6 +29,7 @@ class PosStoreApi implements RegisterHooksInterface {
 	private const ROUTES = array(
 		Cart::class,
 		CartAddItems::class,
+		CartApplyCoupon::class,
 	);
 
 	/**
