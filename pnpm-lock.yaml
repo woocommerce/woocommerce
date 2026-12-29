@@ -1828,22 +1828,22 @@ importers:
         version: 1.0.4(cssnano@6.1.2(postcss@8.5.33))(esbuild@0.28.2)(postcss@8.5.33)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
     devDependencies:
       '@types/wordpress__block-editor':
-        specifier: 15.0.6
+        specifier: catalog:wp-min
         version: 15.0.6(@emotion/is-prop-valid@1.4.0)(@types/react-dom@18.3.7(@types/react@18.3.28))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@10.2.2)
       '@woocommerce/eslint-config':
         specifier: workspace:*
         version: link:../../../tools/eslint-config
       '@wordpress/core-data':
-        specifier: 7.33.9
+        specifier: catalog:wp-min
         version: 7.33.9(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(date-fns@4.4.0)(esbuild@0.28.2)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))(supports-color@10.2.2)
       '@wordpress/data':
-        specifier: 10.33.1
+        specifier: catalog:wp-min
         version: 10.33.1(@types/react@18.3.28)(react@18.3.1)
       '@wordpress/editor':
-        specifier: 14.33.11
+        specifier: catalog:wp-min
         version: 14.33.11(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(esbuild@0.28.2)(postcss@8.5.33)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))(supports-color@10.2.2)
       '@wordpress/notices':
-        specifier: 5.33.1
+        specifier: catalog:wp-min
         version: 5.33.1(@types/react@18.3.28)(react@18.3.1)
       eslint:
         specifier: catalog:tooling
