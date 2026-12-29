@@ -113,10 +113,11 @@ diff -ruN a/type-overrides/@wordpress/data/types.d.ts b/type-overrides/@wordpres
  	}
 -	export type UseSelectReturn<F extends MapSelect | StoreDescriptor<any>> = F extends MapSelect ? ReturnType<F> : F extends StoreDescriptor<any> ? CurriedSelectorsOf<F> : never;
 -	export type UseDispatchReturn<StoreNameOrDescriptor> = StoreNameOrDescriptor extends StoreDescriptor<any> ? ActionCreatorsOf<StoreNameOrDescriptor> : StoreNameOrDescriptor extends undefined ? DispatchFunction : any;
+-	export type DispatchFunction = <StoreNameOrDescriptor>(store: StoreNameOrDescriptor) => DispatchReturn<StoreNameOrDescriptor>;
+-	export type DispatchReturn<StoreNameOrDescriptor> = StoreNameOrDescriptor extends StoreDescriptor<any> ? ActionCreatorsOf<StoreNameOrDescriptor> : unknown;
 +	export type UseSelectReturn<F extends MapSelect | StoreNameOrDescriptor> = F extends MapSelect ? ReturnType<F> : CurriedSelectorsOf<StoreDescriptorFor<F>>;
 +	export type UseDispatchReturn<S> = S extends undefined ? DispatchFunction : DispatchReturn<S>;
- 	export type DispatchFunction = <StoreNameOrDescriptor>(store: StoreNameOrDescriptor) => DispatchReturn<StoreNameOrDescriptor>;
--	export type DispatchReturn<StoreNameOrDescriptor> = StoreNameOrDescriptor extends StoreDescriptor<any> ? ActionCreatorsOf<StoreNameOrDescriptor> : unknown;
++	export type DispatchFunction = <S extends StoreNameOrDescriptor>(store: S) => DispatchReturn<S>;
 +	export type DispatchReturn<S> = ActionCreatorsOf<StoreDescriptorFor<S>>;
  	export type MapSelect = (select: SelectFunction, registry: DataRegistry) => any;
 -	export type SelectFunction = <S>(store: S) => CurriedSelectorsOf<S>;
