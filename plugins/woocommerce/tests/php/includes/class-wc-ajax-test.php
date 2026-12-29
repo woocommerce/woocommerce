@@ -1808,11 +1808,17 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testWith [true]
 	 *           [false]
 	 *           [false, false]
+	 *           [false, false, true]
 	 *
 	 * @param bool $throws Whether a callback throws while reading the second refund.
 	 * @param bool $batch  Whether the second refund is also requested for deletion.
+	 * @param bool $query  Whether the HPOS refund query fails before loading the objects.
 	 */
-	public function test_interrupted_refund_lookup( bool $throws, bool $batch = true ): void {
+	public function test_interrupted_refund_lookup( bool $throws, bool $batch = true, bool $query = false ): void {
+		if ( $query && ! Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$this->markTestSkipped( 'Only HPOS uses the orders table query filter.' );
+		}
+		delete_option( WC_Install::NEWLY_INSTALLED_OPTION );
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -1823,7 +1829,18 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$second = $this->refund_units( $order, $item_id );
 		add_action(
 			'woocommerce_refund_deleted',
-			static function () use ( $second, $throws ) {
+			static function () use ( $second, $throws, $query ) {
+				if ( $query ) {
+					$fail_query = static function ( $result, $orders ) use ( &$fail_query ) {
+						if ( in_array( 'shop_order_refund', (array) $orders->get( 'type' ), true ) ) {
+							remove_filter( 'woocommerce_hpos_pre_query', $fail_query );
+							throw new Exception( 'Cannot query refunds.' );
+						}
+						return $result;
+					};
+					add_filter( 'woocommerce_hpos_pre_query', $fail_query, 10, 2 );
+					return;
+				}
 				wc_get_container()->get( \Automattic\WooCommerce\Caches\OrderCache::class )->remove( $second->get_id() );
 				$fail_once = static function ( $order_class, $type, $id ) use ( $second, $throws, &$fail_once ) {
 					if ( $second->get_id() !== (int) $id ) {

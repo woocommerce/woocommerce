@@ -5,7 +5,6 @@ namespace Automattic\WooCommerce\Internal\CostOfGoodsSold;
 
 use Automattic\WooCommerce\Enums\OrderItemType;
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Abstract_Order;
 use WC_Cache_Helper;
 use WC_Order;
@@ -30,14 +29,14 @@ final class OrderItemCostInputs {
 	public const REFUND_COSTS_META_KEY = '_cogs_refund_costs';
 
 	/**
-	 * The posts store can omit unreadable refunds and cache a partial list. Check IDs without loading the objects.
+	 * A failed order query or an unreadable refund can leave a partial list in cache. Check IDs without loading the objects.
 	 *
 	 * @since 11.6.0
 	 * @param WC_Order $order   Order being edited.
 	 * @param array    $refunds Refunds returned by the order.
 	 */
 	public static function has_all_refunds( WC_Order $order, array $refunds ): bool {
-		if ( OrderUtil::custom_orders_table_usage_is_enabled() || ! $order->get_id() ) {
+		if ( ! $order->get_id() ) {
 			return true;
 		}
 		$ids = wc_get_orders(
