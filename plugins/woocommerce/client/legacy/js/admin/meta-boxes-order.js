@@ -425,14 +425,14 @@ jQuery( function ( $ ) {
 		},
 
 		handle_save_error: function( data ) {
-			if ( data.reload_items ) {
+			if ( data && data.reload_items ) {
 				// Avoid resubmitting temporary metadata IDs or stale discounts after a partial save.
 				$( '#woocommerce-order-items .inside :input' ).prop( 'disabled', true );
 				wc_meta_boxes_order_items.reload_items();
 			} else {
 				wc_meta_boxes_order_items.unblock();
 			}
-			window.alert( data.error );
+			window.alert( ( data && data.error ) || wc_enhanced_select_params.i18n_ajax_error );
 		},
 
 		reload_items: function() {
