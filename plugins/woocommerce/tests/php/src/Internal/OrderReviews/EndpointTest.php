@@ -1012,12 +1012,14 @@ class EndpointTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox The form row shows a review passed by an older copy of the page template read-only.
-	 * @testWith [4]
-	 *           [0]
+	 * @testWith [4, "Solid four."]
+	 *           [0, "Solid four."]
+	 *           [0, "0"]
 	 *
-	 * @param int $rating Stored rating, 0 when the review has none.
+	 * @param int    $rating Stored rating, 0 when the review has none.
+	 * @param string $text   Stored review text.
 	 */
-	public function test_form_row_shows_an_existing_review_read_only( int $rating ): void {
+	public function test_form_row_shows_an_existing_review_read_only( int $rating, string $text ): void {
 		$order = OrderHelper::create_order( 0 );
 		$items = array_values( $order->get_items() );
 
@@ -1029,12 +1031,12 @@ class EndpointTest extends WC_Unit_Test_Case {
 				'order'           => $order,
 				'row_index'       => 0,
 				'existing_rating' => $rating,
-				'existing_text'   => 'Solid four.',
+				'existing_text'   => $text,
 			)
 		);
 
 		$this->assertStringContainsString( 'woocommerce-review-order__reviewed-item', $html );
-		$this->assertStringContainsString( 'Solid four.', $html );
+		$this->assertStringContainsString( $text, wp_strip_all_tags( $html ) );
 		$this->assertStringNotContainsString( '<textarea', $html );
 	}
 

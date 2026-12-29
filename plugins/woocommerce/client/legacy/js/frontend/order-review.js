@@ -636,7 +636,7 @@
 	}
 
 	/**
-	 * Make everything in a row inert except its status, which could not announce the result then.
+	 * Make a row inert, except its status: screen readers do not announce an inert region.
 	 *
 	 * @param {HTMLElement} container
 	 * @param {boolean} inert
@@ -645,8 +645,13 @@
 		Array.prototype.forEach.call( container.children, function ( child ) {
 			if ( child.querySelector( '.' + STATUS_CLASS ) ) {
 				toggleInert( child, inert );
-			} else if ( ! child.matches( '.' + STATUS_CLASS ) ) {
+			} else if (
+				! child.matches( '.' + STATUS_CLASS ) &&
+				// A theme may have made this part inert itself.
+				( inert ? ! child.hasAttribute( 'inert' ) : child.wcMadeInert )
+			) {
 				child.toggleAttribute( 'inert', inert );
+				child.wcMadeInert = inert;
 			}
 		} );
 	}

@@ -773,6 +773,7 @@ describe( 'Review Order frontend behavior', () => {
 				</div>
 				<textarea class="woocommerce-review-order__item-review-textarea"></textarea>
 				<p class="woocommerce-review-order__item-status"></p>
+				<div class="theme-inert" inert></div>
 			</div>`;
 		document.body.innerHTML = `
 			<form class="woocommerce-review-order__form" data-ajax-url="https://example.test/">
@@ -792,6 +793,7 @@ describe( 'Review Order frontend behavior', () => {
 		stars.forEach( ( star ) => star.click() );
 		stars[ 0 ].focus();
 		submit.click();
+		expect( document.activeElement ).toBe( submit );
 		document
 			.querySelectorAll( 'input, textarea' )
 			.forEach( ( field ) =>
@@ -804,7 +806,12 @@ describe( 'Review Order frontend behavior', () => {
 				expect( status.closest( '[inert]' ) ).toBeNull()
 			);
 		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
-		expect( document.querySelectorAll( '[inert]' ) ).toHaveLength( 0 );
+		// Only what the theme made inert itself stays so.
+		expect(
+			[ ...document.querySelectorAll( '[inert]' ) ].map(
+				( el ) => el.className
+			)
+		).toEqual( [ 'theme-inert', 'theme-inert', 'theme-inert' ] );
 
 		expect( stars.map( ( star ) => star.disabled ) ).toEqual( [
 			true,

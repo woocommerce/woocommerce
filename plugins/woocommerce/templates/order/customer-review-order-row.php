@@ -21,7 +21,7 @@ if ( ! $item instanceof WC_Order_Item_Product || ! $product instanceof WC_Produc
 }
 
 // Older copies of customer-review-order.php use this row for reviewed products too.
-if ( ! empty( $existing_rating ) || ! empty( $existing_text ) ) {
+if ( ! empty( $existing_rating ) || ( isset( $existing_text ) && '' !== $existing_text ) ) {
 	wc_get_template(
 		'order/customer-review-order-reviewed-row.php',
 		array(
