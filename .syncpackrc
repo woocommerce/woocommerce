@@ -137,7 +137,6 @@
 				"pnpmOverrides"
 			],
 			"dependencies": [
-				"@babel/cli",
 				"@babel/core",
 				"@babel/plugin-syntax-jsx",
 				"@babel/preset-env",
