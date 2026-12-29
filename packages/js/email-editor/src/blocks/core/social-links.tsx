@@ -55,38 +55,6 @@ function unregisterBlockVariations() {
 }
 
 function registerCustomSocialLinksBlockVariation() {
-	// Register a custom variation for the social links block
-	// This variation is used to display the social links in the email editor by automatically adding some preset social links
-	const socialLinksVariations = [
-		[
-			{
-				name: 'core/social-link',
-				attributes: {
-					service: 'wordpress',
-					url: 'https://wordpress.org',
-				},
-			},
-		],
-		[
-			{
-				name: 'core/social-link',
-				attributes: {
-					service: 'facebook',
-					url: 'https://www.facebook.com/WordPress/',
-				},
-			},
-		],
-		[
-			{
-				name: 'core/social-link',
-				attributes: {
-					service: 'x',
-					url: 'https://x.com/WordPress',
-				},
-			},
-		],
-	];
-
 	registerBlockVariationForEmail( 'core/social-links', {
 		name: 'social-links-default',
 		title: 'Social Icons',
@@ -97,7 +65,23 @@ function registerCustomSocialLinksBlockVariation() {
 			className: 'is-style-logos-only', // use logo-only style as the default because it's the most common use case and it looks nice on all email clients.
 		},
 		isDefault: true, // set this as the default variation
-		innerBlocks: socialLinksVariations,
+		innerBlocks: [
+			[
+				'core/social-link',
+				{ service: 'wordpress', url: 'https://wordpress.org' },
+			],
+			[
+				'core/social-link',
+				{
+					service: 'facebook',
+					url: 'https://www.facebook.com/WordPress/',
+				},
+			],
+			[
+				'core/social-link',
+				{ service: 'x', url: 'https://x.com/WordPress' },
+			],
+		],
 	} );
 }
 
