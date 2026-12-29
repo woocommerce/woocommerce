@@ -1,6 +1,7 @@
 /**
  * External dependencies
  */
+import type { ActionCreatorsOf } from '@wordpress/data';
 import type { store as coreNoticesStore } from '@wordpress/notices';
 
 /**
@@ -8,10 +9,8 @@ import type { store as coreNoticesStore } from '@wordpress/notices';
  */
 import type { createNotice } from './actions';
 
-type CoreNoticeActions = ReturnType<
-	ReturnType< typeof coreNoticesStore.instantiate >[ 'getActions' ]
->;
-export type CoreNoticeOptions = NonNullable<
+type CoreNoticeActions = ActionCreatorsOf< typeof coreNoticesStore >;
+type CoreNoticeOptions = NonNullable<
 	Parameters< CoreNoticeActions[ 'createNotice' ] >[ 2 ]
 >;
 

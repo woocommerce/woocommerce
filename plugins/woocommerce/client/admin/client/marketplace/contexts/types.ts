@@ -1,17 +1,22 @@
 /**
  * External dependencies
  */
-import type {
-	CoreNoticeOptions,
-	NoticeAction as CoreNoticeAction,
-} from '@woocommerce/notices';
+import type { ActionCreatorsOf } from '@wordpress/data';
+import type { store as coreNoticesStore } from '@wordpress/notices';
 
 /**
  * Internal dependencies
  */
 import { Subscription } from '../components/my-subscriptions/types';
 
-export type NoticeAction = CoreNoticeAction & {
+type CoreNoticeActions = ActionCreatorsOf< typeof coreNoticesStore >;
+type CoreNoticeOptions = NonNullable<
+	Parameters< CoreNoticeActions[ 'createSuccessNotice' ] >[ 1 ]
+>;
+
+export type NoticeAction = NonNullable<
+	CoreNoticeOptions[ 'actions' ]
+>[ number ] & {
 	/** Render the action as an external link that opens in a new tab. */
 	openInNewTab?: boolean;
 };
