@@ -52,7 +52,7 @@ trait ProductTermWriteTrait {
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		$code = $subject->term_id > 0 ? 'woocommerce_ability_product_term_update_failed' : 'woocommerce_ability_product_term_create_failed';
+		$code = $subject->term_id > 0 ? 'woocommerce_product_term_update_failed' : 'woocommerce_product_term_create_failed';
 		$args = get_object_vars( $subject->data );
 		if ( 0 === $subject->term_id ) {
 			$name = (string) ( $args['name'] ?? '' );
@@ -101,7 +101,7 @@ trait ProductTermWriteTrait {
 	protected function prepare_response( $subject ) {
 		$stored = get_term( $subject->term_id, $subject->taxonomy );
 		if ( ! $stored instanceof \WP_Term ) {
-			return new \WP_Error( 'woocommerce_ability_product_term_not_read_back', __( 'The term was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_product_term_not_read_back', __( 'The term was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 		$output = self::format_term( $stored );
 		return is_wp_error( $output ) ? $output : array( 'term' => $output );

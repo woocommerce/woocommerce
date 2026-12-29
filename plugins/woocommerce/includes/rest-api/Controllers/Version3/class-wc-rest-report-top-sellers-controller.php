@@ -21,7 +21,7 @@ class WC_REST_Report_Top_Sellers_Controller extends WC_REST_Report_Top_Sellers_V
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v3';
 }

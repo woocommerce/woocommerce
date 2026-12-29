@@ -336,22 +336,23 @@ class PlanRepositoryTest extends EngineIntegrationTestCase {
 	 */
 	public function test_update_fields_refuses_a_name_too_long_for_its_column(): void {
 		$repo = new PlanRepository();
-		$long = str_repeat( 'n', 256 );
+		// Drafts skip the entity's length rule, so the storage check is what refuses here.
+		$fields = array(
+			'name'           => str_repeat( 'n', 256 ),
+			'extension_slug' => 'lite',
+		);
 
 		try {
-			$this->insert_plan( $repo, $long );
+			$repo->insert( Plan::draft( $fields ) );
 			$this->fail( 'Expected insert to refuse the name.' );
 		} catch ( \RuntimeException $e ) {
 			$this->assertStringContainsString( 'Failed to insert plan', $e->getMessage() );
 		}
 
-		$id   = $this->insert_plan( $repo, 'Short' );
-		$plan = $repo->find( $id );
-		$this->assertInstanceOf( Plan::class, $plan );
-		$plan->set_name( $long );
+		$id = $this->insert_plan( $repo, 'Short' );
 
 		try {
-			$repo->update_fields( $plan, array( 'name' ) );
+			$repo->update_fields( Plan::draft( array( 'id' => $id ) + $fields ), array( 'name' ) );
 			$this->fail( 'Expected update_fields to refuse the name.' );
 		} catch ( \RuntimeException $e ) {
 			$this->assertStringContainsString( 'Failed to update plan', $e->getMessage() );

@@ -7,6 +7,7 @@ import {
 	test as base,
 	enableTestPlugin,
 	guestFile,
+	overrideOptions,
 } from '@woocommerce/e2e-utils';
 
 /**
@@ -17,6 +18,8 @@ import {
 	FREE_SHIPPING_PRICE,
 	FLAT_RATE_SHIPPING_NAME,
 	FLAT_RATE_SHIPPING_PRICE,
+	LOCAL_PICKUP_DISABLED,
+	LOCAL_PICKUP_ENABLED,
 	TEST_ADDRESS,
 } from './constants';
 import { CheckoutPage } from './checkout.page';
@@ -380,4 +383,169 @@ test.describe( 'Shopper (logged-in) → Order Confirmation', () => {
 			await expect( downloads ).toBeVisible();
 		} );
 	} );
+} );
+
+test.describe( 'Shopper → Local pickup', () => {
+	test.use( { storageState: guestFile } );
+
+	test.beforeEach(
+		async ( { context, page, frontendUtils, createHiddenProduct } ) => {
+			await overrideOptions( context, LOCAL_PICKUP_ENABLED );
+			const { id: productId } = await createHiddenProduct( {
+				name: 'Local pickup product',
+				regular_price: '20',
+			} );
+			await page.goto( `/?add-to-cart=${ productId }` );
+			await frontendUtils.goToCheckout();
+		}
+	);
+
+	test( 'The shopper can choose a local pickup option', async ( {
+		page,
+		checkoutPageObject,
+	} ) => {
+		await checkoutPageObject.selectDeliveryOption( 'Pickup' );
+		await expect( page.getByLabel( 'Testing' ).last() ).toBeVisible();
+		await page.getByLabel( 'Testing' ).last().check();
+
+		await checkoutPageObject.fillInCheckoutWithTestData();
+		await checkoutPageObject.placeOrder();
+
+		await expect(
+			page.getByText( 'Thank you. Your order has been received.' )
+		).toBeVisible();
+
+		await expect(
+			// The regex pattern matches "Collection from Testing" followed by any characters (.*)
+			page.getByRole( 'cell', { name: /Collection from Testing.*/ } )
+		).toBeVisible();
+		await checkoutPageObject.verifyBillingDetails();
+	} );
+
+	test( 'Switching between local pickup and shipping does not affect the address and is used for the order', async ( {
+		page,
+		checkoutPageObject,
+	} ) => {
+		await checkoutPageObject.selectDeliveryOption( 'Pickup' );
+		await page
+			.getByLabel( 'Email address' )
+			.fill( 'thisShouldRemainHere@mail.com' );
+		await expect( page.getByLabel( 'Email address' ) ).toHaveValue(
+			'thisShouldRemainHere@mail.com'
+		);
+
+		await checkoutPageObject.selectDeliveryOption( 'Ship' );
+		await expect( page.getByLabel( 'Email address' ) ).toHaveValue(
+			'thisShouldRemainHere@mail.com'
+		);
+
+		await checkoutPageObject.fillInCheckoutWithTestData();
+
+		await checkoutPageObject.selectDeliveryOption( 'Pickup' );
+		await expect( page.getByLabel( 'Email address' ) ).toHaveValue(
+			'john.doe@test.com'
+		);
+
+		await checkoutPageObject.selectDeliveryOption( 'Ship' );
+		await expect( page.getByLabel( 'Email address' ) ).toHaveValue(
+			'john.doe@test.com'
+		);
+
+		await checkoutPageObject.selectDeliveryOption( 'Pickup' );
+		await expect( page.getByText( 'Pickup (Testing)' ) ).toBeVisible();
+
+		await checkoutPageObject.placeOrder();
+
+		await expect(
+			page.getByText( 'Thank you. Your order has been received.' )
+		).toBeVisible();
+
+		await expect(
+			// The regex pattern matches "Collection from Testing" followed by any characters (.*)
+			page.getByRole( 'cell', { name: /Collection from Testing.*/ } )
+		).toBeVisible();
+		await checkoutPageObject.verifyBillingDetails();
+	} );
+} );
+
+test.describe( 'Shopper → Place Virtual Order', () => {
+	test.use( { storageState: guestFile } );
+
+	for ( const { title, options, product } of [
+		{
+			title: 'Does not see shipping options for digital orders when shipping is enabled',
+			options: {
+				woocommerce_ship_to_countries: 'all',
+				...LOCAL_PICKUP_ENABLED,
+			},
+			product: { virtual: true },
+		},
+		{
+			title: 'can place a digital order when shipping is disabled',
+			options: {
+				woocommerce_ship_to_countries: 'disabled',
+				...LOCAL_PICKUP_DISABLED,
+			},
+			product: { virtual: false },
+		},
+		{
+			title: 'can place a digital order when shipping is disabled, but Local Pickup is still enabled',
+			options: {
+				woocommerce_ship_to_countries: 'disabled',
+				...LOCAL_PICKUP_ENABLED,
+			},
+			product: { virtual: true },
+		},
+	] ) {
+		test(
+			title,
+			async ( {
+				checkoutPageObject,
+				context,
+				frontendUtils,
+				page,
+				createHiddenProduct,
+			} ) => {
+				await overrideOptions( context, options );
+				const { id: productId } = await createHiddenProduct( {
+					name: 'Place order product',
+					regular_price: '20',
+					...product,
+				} );
+				await page.goto( `/?add-to-cart=${ productId }` );
+				await frontendUtils.goToCart();
+
+				await expect(
+					page.locator( '.wp-block-woocommerce-cart-totals-block' )
+				).toBeVisible();
+				await expect(
+					page.getByText( 'Delivery', { exact: true } )
+				).toBeHidden();
+
+				await frontendUtils.goToCheckout();
+
+				await expect(
+					page.getByRole( 'group', { name: 'Billing address' } )
+				).toBeVisible();
+				// Delivery total in the sidebar.
+				await expect(
+					page.getByText( 'Delivery', { exact: true } )
+				).toBeHidden();
+				// Ship/Pickup method selector.
+				await expect(
+					page.getByText( 'Ship', { exact: true } )
+				).toBeHidden();
+				await expect(
+					page.getByText( 'Pickup', { exact: true } )
+				).toBeHidden();
+
+				await checkoutPageObject.fillInCheckoutWithTestData();
+				await checkoutPageObject.placeOrder();
+
+				await expect(
+					page.getByText( 'Thank you. Your order has been received.' )
+				).toBeVisible();
+			}
+		);
+	}
 } );

@@ -91,7 +91,7 @@ class SetupTaskDismiss extends AbstractDomainAbility implements AbilityDefinitio
 
 		if ( ! $task->is_dismissable() ) {
 			return new \WP_Error(
-				'woocommerce_ability_setup_task_not_dismissable',
+				'woocommerce_setup_task_not_dismissable',
 				__( 'This setup task cannot be dismissed. It completes when its setting is done.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -100,7 +100,7 @@ class SetupTaskDismiss extends AbstractDomainAbility implements AbilityDefinitio
 		$task->dismiss();
 		if ( ! $task->is_dismissed() ) {
 			return new \WP_Error(
-				'woocommerce_ability_setup_task_dismiss_failed',
+				'woocommerce_setup_task_dismiss_failed',
 				__( 'The setup task could not be dismissed.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);

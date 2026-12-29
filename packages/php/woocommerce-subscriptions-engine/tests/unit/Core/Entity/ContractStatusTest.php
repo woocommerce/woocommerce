@@ -28,9 +28,9 @@ class ContractStatusTest extends TestCase {
 		$this->assertFalse( ContractStatus::is_registered( 'nonsense' ) );
 	}
 
-	public function test_defaults_lists_the_six_engine_slugs(): void {
+	public function test_defaults_lists_the_seven_engine_slugs(): void {
 		$this->assertSame(
-			array( 'draft', 'active', 'on-hold', 'pending-cancellation', 'cancelled', 'expired' ),
+			array( 'draft', 'active', 'suspended', 'past-due', 'pending-cancellation', 'cancelled', 'expired' ),
 			ContractStatus::get_defaults()
 		);
 	}

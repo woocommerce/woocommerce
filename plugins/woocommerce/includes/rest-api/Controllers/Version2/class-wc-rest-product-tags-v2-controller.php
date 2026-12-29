@@ -21,7 +21,7 @@ class WC_REST_Product_Tags_V2_Controller extends WC_REST_Product_Tags_V1_Control
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v2';
 }

@@ -9,6 +9,7 @@ namespace Automattic\WooCommerce\Internal\Abilities;
 
 use Automattic\WooCommerce\Internal\Abilities\Resources\CouponResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\CustomerResource;
+use Automattic\WooCommerce\Internal\Abilities\Resources\MarketingChannelResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\OrderItemResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\OrderRefundResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\OrderResource;
@@ -17,6 +18,7 @@ use Automattic\WooCommerce\Internal\Abilities\Resources\ProductResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\ProductReviewResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\ProductTermResource;
 use Automattic\WooCommerce\Internal\Abilities\Resources\ShippingMethodResource;
+use Automattic\WooCommerce\Internal\Abilities\Resources\ShippingZoneResource;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -72,6 +74,8 @@ class ExtensibleAbilitiesLoader {
 		ProductTermResource::register();
 		ProductAttributeResource::register();
 		ShippingMethodResource::register();
+		ShippingZoneResource::register();
+		MarketingChannelResource::register();
 	}
 
 	/**

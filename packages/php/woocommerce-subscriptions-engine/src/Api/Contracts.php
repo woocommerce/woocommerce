@@ -215,6 +215,20 @@ final class Contracts {
 	);
 
 	/**
+	 * Keys accepted by {@see self::list()} and {@see self::count()}.
+	 *
+	 * @var array<string, true>
+	 */
+	private const LIST_KEYS = array(
+		'limit'   => true,
+		'offset'  => true,
+		'status'  => true,
+		'orderby' => true,
+		'order'   => true,
+		'search'  => true,
+	);
+
+	/**
 	 * Keys accepted by {@see self::list_for_customer()}, as a key map.
 	 *
 	 * @var array<string, true>
@@ -580,10 +594,10 @@ final class Contracts {
 	 * @param bool              $unique         When true, add nothing if the key already exists.
 	 * @param ContractLock|null $lock           The caller's lock on this contract, or null for an internal one.
 	 * @return int|null The meta row id; null when `$unique` and the key exists.
-	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty, with both reported.
+	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
 	 * @throws InvalidArgumentException If no contract of that extension has the id, or the lock is for another contract or extension.
 	 * @throws ContractLockedException If another operation holds the lock, or `$lock` was lost.
-	 * @throws \RuntimeException If the key is longer than the meta_key column (255 characters).
+	 * @throws \RuntimeException If the key cannot be stored, or a read or write fails.
 	 */
 	public static function add_meta( int $contract_id, string $extension_slug, string $key, $value, bool $unique = false, ?ContractLock $lock = null ): ?int {
 		self::assert_scope( $extension_slug, $key );
@@ -604,10 +618,10 @@ final class Contracts {
 	 *                                          value ('' and false included) matches literally.
 	 * @param ContractLock|null $lock           The caller's lock on this contract, or null for an internal one.
 	 * @return bool True when a value was added or changed; false when nothing changed.
-	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty, with both reported.
+	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
 	 * @throws InvalidArgumentException If no contract of that extension has the id, or the lock is for another contract or extension.
 	 * @throws ContractLockedException If another operation holds the lock, or `$lock` was lost.
-	 * @throws \RuntimeException If the key is longer than the meta_key column (255 characters).
+	 * @throws \RuntimeException If the key cannot be stored, or a read or write fails.
 	 */
 	public static function update_meta( int $contract_id, string $extension_slug, string $key, $value, $prev_value = null, ?ContractLock $lock = null ): bool {
 		self::assert_scope( $extension_slug, $key );
@@ -627,9 +641,10 @@ final class Contracts {
 	 *                                          Any other value ('' and false included) matches literally.
 	 * @param ContractLock|null $lock           The caller's lock on this contract, or null for an internal one.
 	 * @return bool True when at least one value was deleted; false also when no contract of that extension has the id.
-	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty, with both reported.
+	 * @throws ValidationException If `$extension_slug` is not a valid extension slug or `$key` is empty or longer than 255 characters, with both reported.
 	 * @throws InvalidArgumentException If the lock is for another contract or extension.
 	 * @throws ContractLockedException If another operation holds the lock, or `$lock` was lost.
+	 * @throws \RuntimeException If the delete fails, or a read or write of the internal lock.
 	 */
 	public static function delete_meta( int $contract_id, string $extension_slug, string $key, $value = null, ?ContractLock $lock = null ): bool {
 		self::assert_scope( $extension_slug, $key );
@@ -677,23 +692,26 @@ final class Contracts {
 	 * List contracts for an admin list screen - newest first by default, or
 	 * filtered / sorted / paged / searched via a WooCommerce-style args array (cf.
 	 * `wc_get_orders()`). The status + search filter matches {@see self::count()}, so a page
-	 * and its total describe the same set.
+	 * and its total describe the same set. Unknown keys raise a `_doing_it_wrong()` notice and are ignored.
 	 *
 	 * @param array<string, mixed> $args {
 	 *     Optional. Query args.
 	 *
-	 *     @type int    $limit   Maximum contracts to return. Default 20.
-	 *     @type int    $offset  Contracts to skip (for paging). Default 0.
-	 *     @type string $status  Filter to one status ({@see \Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\ContractStatus}); ignored when empty or invalid.
-	 *     @type string $orderby One of id, next_payment, total, start; default id.
-	 *     @type string $order   ASC or DESC (case-insensitive); default DESC.
-	 *     @type string $search  Numeric term matches contract id or origin order id; text term matches the owning customer.
+	 *     @type int             $limit   Maximum contracts to return. Default 20.
+	 *     @type int             $offset  Contracts to skip (for paging). Default 0.
+	 *     @type string|string[] $status  An empty or unknown status string leaves the query unrestricted.
+	 *                                    A list of non-empty strings matches only its registered members, or nothing if none remain.
+	 *     @type string          $orderby One of id, next_payment, total, start; default id.
+	 *     @type string          $order   ASC or DESC (case-insensitive); default DESC.
+	 *     @type string          $search  Numeric term matches contract id or origin order id; text term matches the owning customer.
 	 * }
 	 * @return array<int, ContractView> Contracts in the requested order (children not loaded).
+	 * @throws ValidationException If the status filter has an invalid shape.
 	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function list( array $args = array() ): array {
-		return self::views( ( new ContractRepository() )->query( $args ) );
+		$filtered_args = self::get_list_args( $args, self::LIST_KEYS, __METHOD__ );
+		return self::views( ( new ContractRepository() )->query( $filtered_args ) );
 	}
 
 	/**
@@ -715,10 +733,48 @@ final class Contracts {
 	 *
 	 * @param array<string, mixed> $args Query args (only `status` and `search` are read).
 	 * @return int The matching contract count.
+	 * @throws ValidationException If the status filter has an invalid shape.
 	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function count( array $args = array() ): int {
-		return ( new ContractRepository() )->count( $args );
+		$filtered_args = self::get_list_args( $args, self::LIST_KEYS, __METHOD__ );
+		return ( new ContractRepository() )->count( $filtered_args );
+	}
+
+	/**
+	 * Keep single strings distinct from lists so an unknown string can still mean no filter.
+	 *
+	 * @param array<string, mixed> $args    Query arguments.
+	 * @param array<string, true>  $allowed Accepted keys for this read.
+	 * @param string               $method  Calling method for unknown-key notices.
+	 * @return array<string, mixed>
+	 * @throws ValidationException If the status or owner filter is invalid.
+	 */
+	private static function get_list_args( array $args, array $allowed, string $method ): array {
+		$filtered_args = ArgumentFilter::filter_known_keys( $method, $args, $allowed );
+		$validator     = new ArgumentValidator();
+		if ( array_key_exists( 'status', $filtered_args ) && ! is_string( $filtered_args['status'] ) ) {
+			$filtered_args['status'] = $validator->get_string_list( 'status', $filtered_args['status'] );
+		}
+		if ( array_key_exists( 'extension_slug', $filtered_args ) ) {
+			$filtered_args['extension_slug'] = $validator->get_extension_slug( 'extension_slug', $filtered_args['extension_slug'] );
+			if ( 'any' === $filtered_args['extension_slug'] ) {
+				$validator->add(
+					new InvalidInputException(
+						ValidationErrorCode::INVALID_VALUE,
+						'extension_slug',
+						'"extension_slug" must not be "any": leave it out to list every extension\'s contracts.'
+					)
+				);
+			}
+		}
+		try {
+			$validator->throw_errors();
+		} catch ( InvalidInputException $e ) {
+			throw ValidationException::from_core( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- from_core() escapes the message.
+		}
+
+		return $filtered_args;
 	}
 
 	/**
@@ -735,7 +791,6 @@ final class Contracts {
 		return ( new ContractRepository() )->count_items_by_contract( $contract_ids );
 	}
 
-	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
 	/**
 	 * List a single customer's contracts, newest first - the customer
 	 * portal's owner-scoped list read.
@@ -755,46 +810,22 @@ final class Contracts {
 	 * @param array<string, mixed> $args {
 	 *     Optional. Query args.
 	 *
-	 *     @type string|string[] $status         One status or a list of them ({@see \Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\ContractStatus});
-	 *                                           unregistered values are dropped, and the filter is ignored when none remain.
+	 *     @type string|string[] $status         An empty or unknown string leaves the customer's contracts unfiltered by status.
+	 *                                           A list of non-empty strings matches only its registered members, or nothing if none remain.
 	 *     @type string          $extension_slug Owning extension slug (exact, case-sensitive match; `any` is refused).
 	 *                                           Absent: every extension.
 	 * }
 	 * @return array<int, ContractView> The customer's contracts, newest first.
-	 * @throws ValidationException If `extension_slug` is empty, not a string, not a valid extension slug, or `any`.
+	 * @throws ValidationException If the status filter has an invalid shape or the owner filter is invalid.
 	 * @throws \RuntimeException If the read fails.
 	 */
 	public static function list_for_customer( int $customer_id, int $limit = 20, int $offset = 0, array $args = array() ): array {
-		$filtered_args = ArgumentFilter::filter_known_keys( __METHOD__, $args, self::LIST_FOR_CUSTOMER_KEYS );
-
-		$query = array(
-			'limit'  => $limit,
-			'offset' => $offset,
-			'status' => $filtered_args['status'] ?? array(),
-		);
-		if ( array_key_exists( 'extension_slug', $filtered_args ) ) {
-			$validator      = new ArgumentValidator();
-			$extension_slug = $validator->get_extension_slug( 'extension_slug', $filtered_args['extension_slug'] );
-			if ( 'any' === $extension_slug ) {
-				$validator->add(
-					new InvalidInputException(
-						ValidationErrorCode::INVALID_VALUE,
-						'extension_slug',
-						'"extension_slug" must not be "any": leave it out to list every extension\'s contracts.'
-					)
-				);
-			}
-			try {
-				$validator->throw_errors();
-			} catch ( InvalidInputException $e ) {
-				throw ValidationException::from_core( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- from_core() escapes the message.
-			}
-			$query['extension_slug'] = $extension_slug;
-		}
+		$query           = self::get_list_args( $args, self::LIST_FOR_CUSTOMER_KEYS, __METHOD__ );
+		$query['limit']  = $limit;
+		$query['offset'] = $offset;
 
 		return self::views( ( new ContractRepository() )->find_by_customer_id( $customer_id, $query ) );
 	}
-	// phpcs:enable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber
 
 	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- @throws also lists exceptions raised by the methods called.
 	/**
@@ -1096,13 +1127,13 @@ final class Contracts {
 	 *
 	 * @param string      $extension_slug The expected owner.
 	 * @param string|null $key            Meta key, or null for a write that takes none.
-	 * @throws ValidationException If the owner is not a valid extension slug or the key is empty.
+	 * @throws ValidationException If the owner is not a valid extension slug, or the key is empty or too long.
 	 */
 	private static function assert_scope( string $extension_slug, ?string $key = null ): void {
 		$validator = new ArgumentValidator();
 		$validator->get_extension_slug( 'extension_slug', $extension_slug );
 		if ( null !== $key ) {
-			$validator->get_non_empty_string( 'key', $key );
+			$validator->get_bounded_string( 'key', $key, ArgumentValidator::META_KEY_MAX_LENGTH );
 		}
 		try {
 			$validator->throw_errors();

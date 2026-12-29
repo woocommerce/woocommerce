@@ -21,7 +21,7 @@ class WC_REST_Product_Attribute_Terms_V2_Controller extends WC_REST_Product_Attr
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v2';
 }

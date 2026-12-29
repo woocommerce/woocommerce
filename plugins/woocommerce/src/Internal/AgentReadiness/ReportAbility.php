@@ -71,9 +71,21 @@ class ReportAbility implements AbilityDefinition {
 		$readiness = wc_get_container()->get( AgentReadiness::class );
 		$scan      = wc_get_container()->get( ScheduledScan::class );
 		$pending   = $scan->is_pending();
+		$report    = $readiness->get_served_report();
+		foreach ( is_array( $report['store_checks'] ?? null ) ? $report['store_checks'] : array() as $index => $check ) {
+			if ( ! isset( $check['seen_at'] ) ) {
+				continue;
+			}
+			$url = esc_url_raw( (string) $check['seen_at'], array( 'http', 'https' ) );
+			if ( '' === $url ) {
+				unset( $report['store_checks'][ $index ]['seen_at'] );
+			} else {
+				$report['store_checks'][ $index ]['seen_at'] = $url;
+			}
+		}
 		return self::without_nulls(
 			array(
-				'report'       => $readiness->get_served_report(),
+				'report'       => $report,
 				'scan_pending' => $pending,
 				'scan_stalled' => $pending && $scan->is_stalled(),
 			)
@@ -152,19 +164,28 @@ class ReportAbility implements AbilityDefinition {
 									),
 									'skipped'    => array(
 										'type'        => 'boolean',
-										'description' => __( 'On output checks: true when none of the products checked has the detail, such as a barcode, so there was nothing to check.', 'woocommerce' ),
+										'description' => __( 'On output checks: true when none of the products checked has the detail, such as a barcode, so there was nothing to check, or when the sitemap redirects in a loop, so its dates could not be read.', 'woocommerce' ),
 									),
 									'no_product' => array(
 										'type'        => 'boolean',
 										'description' => __( 'On output checks: true when the check reads a product page and the store had no product it could check, so it did not run.', 'woocommerce' ),
 									),
+									'no_policy'  => array(
+										'type'        => 'boolean',
+										'description' => __( 'On the policy links check: true when no privacy policy or refund and returns page is set and published, so it did not run.', 'woocommerce' ),
+									),
+									'timed_out'  => array(
+										'type'        => 'boolean',
+										'description' => __( 'On output checks: true when the check could not run because a store page it reads took longer than 5 seconds to respond, or was skipped after other pages did.', 'woocommerce' ),
+									),
 									'seen_at'    => array(
 										'type'        => 'string',
-										'description' => __( 'On a likely conflict: the address where it was seen. On a broken llms.txt link: that link. On a UCP endpoint check that didn\'t pass: the catalog search address that answered.', 'woocommerce' ),
+										'format'      => 'uri',
+										'description' => __( 'On a likely conflict: the address where it was seen. On a broken llms.txt link: that link. On a UCP endpoint check that didn\'t pass: the catalog search address that answered. Otherwise left out.', 'woocommerce' ),
 									),
 									'source'     => array(
 										'type'        => 'string',
-										'description' => __( 'On a failed UCP version check: the version the store serves. On a UCP endpoint check that didn\'t pass: the status and content type catalog search answered with, such as 403 text/html. On the llms.txt check: woocommerce, file or other when served; disabled or not_reached when not. Otherwise empty.', 'woocommerce' ),
+										'description' => __( 'On a failed UCP version check: the version the store serves. On a UCP endpoint check that didn\'t pass: the status and content type catalog search answered with, such as 403 text/html. On the llms.txt check: woocommerce, file or other when served; disabled or not_reached when not. On a failed sitemap check: redirect_loop when the sitemap redirects in a loop, with seen_at its address. Otherwise empty.', 'woocommerce' ),
 									),
 									'product'    => array(
 										'type'        => 'integer',

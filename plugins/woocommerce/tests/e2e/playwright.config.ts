@@ -229,17 +229,13 @@ const blocksSerialSpecs = [
 	// spec that visits those pages reads them.
 
 	// Saves the Single Product template and the Add to Cart + Options template
-	// part for variable products, creates visible products and a global
-	// attribute, turns on the wishlist, and turns off AJAX add to cart and turns
-	// on the redirect to the cart.
+	// part for variable products, and creates visible products and a global
+	// attribute.
 	'**/tests/blocks/add-to-cart-with-options/add-to-cart-with-options.block_theme.spec.ts',
 	// Saves the Checkout page template. A post with a Checkout block is not the
 	// checkout page, so it cannot replace this template. Also places an order
 	// for Polo.
 	'**/tests/blocks/checkout/checkout-block.merchant.block_theme.spec.ts',
-	// Sets the option to false, to check that the Product Catalog template
-	// then has the classic template block.
-	'**/tests/blocks/classic-template/classic-template-blockified-option.block_theme.spec.ts',
 	// Edits the content of the Cart and Checkout pages.
 	'**/tests/blocks/page-content-wrapper/page-content-wrapper-page-edit.block_theme.spec.ts',
 	// Saves the Product Catalog template, and changes the default catalog order
@@ -256,35 +252,22 @@ const blocksSerialSpecs = [
 	// this ID.
 	'**/tests/blocks/templates/legacy-templates.block_theme.spec.ts',
 
-	// Turn off AJAX add to cart, which every Product Button reads.
-	'**/tests/blocks/product-button/product-button-ajax-disabled.block_theme.spec.ts',
-
 	// Change global settings that cart, checkout and storefront specs read.
 
-	// Changes the tax settings `woocommerce_prices_include_tax` and
-	// `woocommerce_tax_display_cart`.
-	'**/tests/blocks/mini-cart/mini-cart-block.shopper.block_theme.spec.ts',
-	// Adds, edits and deletes shipping zones and methods, and changes the
-	// default customer location, local pickup and "Hide shipping costs until an
-	// address is entered".
+	// Turns off the shipping methods of the "Rest of the world" zone, which
+	// every cart and checkout spec uses, and checks the "Hide shipping costs
+	// until an address is entered" field on the settings screen.
+	// Also adds and deletes a UK zone, and changes local pickup and the default
+	// customer location.
 	'**/tests/blocks/cart/cart-checkout-block-shipping.block_theme.spec.ts',
-	// Turns tax calculation off and on and adds a standard tax rate, which
-	// changes the prices every cart and checkout spec shows.
-	'**/tests/blocks/cart/cart-checkout-block-taxes.shopper.block_theme.spec.ts',
 	// Switches the site language, which every spec reads.
 	'**/tests/blocks/cart/cart-checkout-block-translations.shopper.block_theme.spec.ts',
-	// Turns on Back in Stock Notifications sign-ups, which adds a form to every
-	// out-of-stock product page. `add-to-cart-with-options-isolated` checks a
-	// product with an out-of-stock variation.
-	'**/tests/blocks/add-to-cart-with-options/back-in-stock-form.block_theme.spec.ts',
-	// Changes local pickup, shipping methods, "Hide shipping costs until an
-	// address is entered" and the countries the store ships to, and saves the
-	// Checkout page template. Most tests also place orders, some for Beanie,
-	// which changes the Best Sellers ranking.
+	// Turns off the shipping methods of the "Rest of the world" zone, which
+	// every cart and checkout spec uses, and saves the Checkout page template.
+	// Also changes local pickup and "Hide shipping costs until an address is
+	// entered", and places an order for Beanie, which changes the Best Sellers
+	// ranking.
 	'**/tests/blocks/checkout/checkout-block.shopper.block_theme.spec.ts',
-	// Changes local pickup, account creation settings and the
-	// `experimental-blocks` feature flag, and places orders for Beanie.
-	'**/tests/blocks/checkout/order-confirmation.block_theme.spec.ts',
 	// Changes the shop page slug, so the `shop/` URL that other specs visit
 	// stops working.
 	'**/tests/blocks/templates/shop-page.block_theme.spec.ts',

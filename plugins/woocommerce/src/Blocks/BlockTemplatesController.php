@@ -242,15 +242,13 @@ class BlockTemplatesController {
 			return $template;
 		}
 
-		// If we don't have a template let Gutenberg do its thing.
-		if ( ! $this->block_template_is_available( $template_slug, $template_type ) ) {
+		$template_file_path = $this->get_block_template_file_path( $template_slug, $template_type );
+		if ( false === $template_file_path ) {
 			return $template;
 		}
 
-		$directory          = BlockTemplateUtils::get_templates_directory( $template_type );
-		$template_file_path = $directory . '/' . $template_slug . '.html';
-		$template_object    = BlockTemplateUtils::create_new_block_template_object( $template_file_path, $template_type, $template_slug );
-		$template_built     = BlockTemplateUtils::build_template_result_from_file( $template_object, $template_type );
+		$template_object = BlockTemplateUtils::create_new_block_template_object( $template_file_path, $template_type, $template_slug );
+		$template_built  = BlockTemplateUtils::build_template_result_from_file( $template_object, $template_type );
 
 		if ( null !== $template_built ) {
 			return $template_built;
@@ -477,21 +475,39 @@ class BlockTemplatesController {
 	}
 
 	/**
-	 * Checks whether a block template with that name exists in Woo Blocks
+	 * Checks whether a block template with that name exists in Woo Blocks.
 	 *
+	 * @deprecated 11.4.2 Use get_block_template() to check for a template.
 	 * @param string $template_name Template to check.
-	 * @param array  $template_type wp_template or wp_template_part.
-	 *
-	 * @return boolean
+	 * @param string $template_type wp_template or wp_template_part.
+	 * @return bool
 	 */
 	public function block_template_is_available( $template_name, $template_type = 'wp_template' ) {
+		wc_deprecated_function( __METHOD__, '11.4.2', 'get_block_template' );
+
 		if ( ! $template_name ) {
 			return false;
 		}
-		$directory = BlockTemplateUtils::get_templates_directory( $template_type ) . '/' . $template_name . '.html';
 
-		return is_readable(
-			$directory
-		) || $this->get_block_templates( array( $template_name ), $template_type );
+		return false !== $this->get_block_template_file_path( $template_name, $template_type ) || $this->get_block_templates( array( $template_name ), $template_type );
+	}
+
+	/**
+	 * Resolve a template file only when it is inside the templates directory.
+	 *
+	 * @param string $template_name Template slug.
+	 * @param string $template_type wp_template or wp_template_part.
+	 * @return string|false The resolved file path, or false if unavailable.
+	 */
+	private function get_block_template_file_path( $template_name, $template_type ) {
+		$template_directory = BlockTemplateUtils::get_templates_directory( $template_type );
+		$directory          = realpath( $template_directory );
+		$file               = realpath( $template_directory . '/' . $template_name . '.html' );
+
+		if ( false === $directory || false === $file || ! is_readable( $file ) || 0 !== strpos( wp_normalize_path( $file ), trailingslashit( wp_normalize_path( $directory ) ) ) ) {
+			return false;
+		}
+
+		return $file;
 	}
 }

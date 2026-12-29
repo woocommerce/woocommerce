@@ -21,7 +21,7 @@ class WC_REST_Shipping_Zones_Controller extends WC_REST_Shipping_Zones_V2_Contro
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v3';
 }

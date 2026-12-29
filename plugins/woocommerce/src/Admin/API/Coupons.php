@@ -20,7 +20,7 @@ class Coupons extends \WC_REST_Coupons_Controller {
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc-analytics';
 

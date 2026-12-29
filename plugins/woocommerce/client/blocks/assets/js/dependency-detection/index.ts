@@ -167,6 +167,12 @@ interface PendingCheck {
 			return wcProxy;
 		},
 		set( newValue: Record< string, unknown > ) {
+			// Scripts do `this.wc = this.wc || {}`, which hands back our own
+			// proxy. Re-wrapping it would add a layer per script and push the
+			// caller out of the limited stack trace.
+			if ( newValue === wcProxy ) {
+				return;
+			}
 			// When WC scripts set window.wc, wrap the new value.
 			// Handle null/undefined to prevent Proxy TypeError.
 			originalWc = newValue || {};

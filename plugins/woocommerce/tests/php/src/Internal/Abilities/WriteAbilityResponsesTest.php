@@ -32,8 +32,12 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 		'woocommerce/product-attribute-delete'    => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/product-delete'              => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/product-term-delete'         => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/shipping-zone-delete'        => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/shipping-zone-method-delete' => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/tax-class-create'            => 'WC_Tax fires no hook while it saves a class, so nothing can change it during the save.',
+		'woocommerce/tax-class-delete'            => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/tax-rate-delete'             => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/customer-create'             => 'Returns only the IDs of the new customer.',
 		'woocommerce/order-send-email'            => 'Sends an email and returns no object data.',
 		'woocommerce/system-status-tool-run'      => 'Runs a maintenance tool and returns its message.',
 		'woocommerce/run-agent-readiness-check'   => 'Returns a check result, not an object it saved.',
@@ -597,6 +601,28 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Arrange feature-update.
+	 *
+	 * @return array
+	 */
+	private function arrange_feature_update(): array {
+		update_option( 'woocommerce_feature_blueprint_enabled', 'no' );
+
+		return array(
+			'input'    => array(
+				'id'      => 'blueprint',
+				'enabled' => true,
+			),
+			'hook'     => 'update_option_woocommerce_feature_blueprint_enabled',
+			'write'    => static function (): void {
+				update_option( 'woocommerce_feature_blueprint_enabled', 'no' );
+			},
+			'path'     => array( 'feature', 'enabled' ),
+			'expected' => false,
+		);
+	}
+
+	/**
 	 * Arrange setup-task-dismiss. Marketing counts as complete once actioned, and complete wins over dismissed.
 	 *
 	 * @return array
@@ -621,6 +647,52 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Arrange scheduled-action-run. The empty column makes the job return early.
+	 *
+	 * @return array
+	 */
+	private function arrange_scheduled_action_run(): array {
+		return array(
+			'input'    => array(
+				'id'      => as_schedule_single_action( time() + HOUR_IN_SECONDS, 'wc_update_product_lookup_tables_column', array( '' ) ),
+				'confirm' => true,
+			),
+			'hook'     => 'action_scheduler_completed_action',
+			'write'    => array( $this, 'store_last_attempt_date' ),
+			'path'     => array( 'action', 'last_attempt_date' ),
+			'expected' => '2020-01-02T03:04:05+00:00',
+		);
+	}
+
+	/**
+	 * Arrange scheduled-action-cancel.
+	 *
+	 * @return array
+	 */
+	private function arrange_scheduled_action_cancel(): array {
+		return array(
+			'input'    => array(
+				'id'      => as_schedule_single_action( time() + HOUR_IN_SECONDS, 'woocommerce_admin_report_export' ),
+				'confirm' => true,
+			),
+			'hook'     => 'action_scheduler_canceled_action',
+			'write'    => array( $this, 'store_last_attempt_date' ),
+			'path'     => array( 'action', 'last_attempt_date' ),
+			'expected' => '2020-01-02T03:04:05+00:00',
+		);
+	}
+
+	/**
+	 * Change the last attempt date of a stored scheduled action.
+	 *
+	 * @param int $action_id Action ID.
+	 */
+	public function store_last_attempt_date( int $action_id ): void {
+		global $wpdb;
+		$wpdb->update( $wpdb->actionscheduler_actions, array( 'last_attempt_gmt' => '2020-01-02 03:04:05' ), array( 'action_id' => $action_id ) );
+	}
+
+	/**
 	 * Arrange shipping-zone-create.
 	 *
 	 * @return array
@@ -637,6 +709,27 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 				),
 			),
 			'hook'     => 'woocommerce_after_shipping_zone_object_save',
+			'write'    => static function ( \WC_Shipping_Zone $zone ): void {
+				$stored = new \WC_Shipping_Zone( $zone->get_id() );
+				$stored->set_zone_name( 'Stored' );
+				$stored->save();
+			},
+			'path'     => array( 'zone', 'name' ),
+			'expected' => 'Stored',
+		);
+	}
+
+	/**
+	 * Arrange shipping-zone-update.
+	 *
+	 * @return array
+	 */
+	private function arrange_shipping_zone_update(): array {
+		return array(
+			'input'    => array(
+				'id'   => $this->create_zone()->get_id(),
+				'name' => 'Input',
+			),
 			'write'    => static function ( \WC_Shipping_Zone $zone ): void {
 				$stored = new \WC_Shipping_Zone( $zone->get_id() );
 				$stored->set_zone_name( 'Stored' );

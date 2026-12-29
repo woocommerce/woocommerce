@@ -30,6 +30,7 @@ class ProductTaxonomyOpenGraphTags {
 		$title = $term->name;
 		$url   = wc_get_container()->get( CatalogOpenGraphUrl::class )->get_url();
 
-		return wc_get_container()->get( CatalogOpenGraphTags::class )->get_tags( $title, $url, $term->description, get_term_meta( $term->term_id, 'thumbnail_id', true ) );
+		$description = is_string( $term->description ) ? $term->description : '';
+		return wc_get_container()->get( CatalogOpenGraphTags::class )->get_tags( $title, $url, $description, get_term_meta( $term->term_id, 'thumbnail_id', true ) );
 	}
 }

@@ -403,13 +403,13 @@ class ContractTest extends TestCase {
 						'selling_plan_id' => 2,
 						'origin_order_id' => 3,
 						'start_gmt'       => '2026-01-01 00:00:00',
-						'status'          => 'nonsense',
+						'status'          => 'on-hold',
 					)
 				);
 			},
 			ValidationErrorCode::NOT_REGISTERED,
 			'status',
-			array( 'value' => 'nonsense' )
+			array( 'value' => 'on-hold' )
 		);
 	}
 
@@ -672,8 +672,8 @@ class ContractTest extends TestCase {
 		$this->assertSame( ContractStatus::ACTIVE, $cancelled->get_status() );
 
 		$pending_cancellation = $this->stored_contract( ContractStatus::PENDING_CANCELLATION );
-		$pending_cancellation->set_status( ContractStatus::ON_HOLD );
-		$this->assertSame( ContractStatus::ON_HOLD, $pending_cancellation->get_status() );
+		$pending_cancellation->set_status( ContractStatus::PAST_DUE );
+		$this->assertSame( ContractStatus::PAST_DUE, $pending_cancellation->get_status() );
 	}
 
 	/**
@@ -694,12 +694,12 @@ class ContractTest extends TestCase {
 		$contract = $this->make_contract();
 
 		try {
-			$contract->set_status( 'never-registered' );
+			$contract->set_status( 'on-hold' );
 			$this->fail( 'Expected an InvalidInputException for an unregistered status.' );
 		} catch ( InvalidInputException $e ) {
 			$this->assertSame( ValidationErrorCode::NOT_REGISTERED, $e->get_error_code() );
 			$this->assertSame( 'status', $e->get_field() );
-			$this->assertSame( array( 'value' => 'never-registered' ), $e->get_params() );
+			$this->assertSame( array( 'value' => 'on-hold' ), $e->get_params() );
 			$this->assertSame( ContractStatus::ACTIVE, $contract->get_status() );
 		}
 	}
@@ -731,16 +731,16 @@ class ContractTest extends TestCase {
 	 * @testdox from_storage() hydrates an unregistered stored status and to_storage() returns it verbatim.
 	 */
 	public function test_an_unregistered_stored_status_round_trips(): void {
-		$contract = $this->stored_contract( 'legacy-paused' );
+		$contract = $this->stored_contract( 'on-hold' );
 
-		$this->assertSame( 'legacy-paused', $contract->get_status() );
-		$this->assertSame( 'legacy-paused', $contract->to_storage()['status'] );
+		$this->assertSame( 'on-hold', $contract->get_status() );
+		$this->assertSame( 'on-hold', $contract->to_storage()['status'] );
 
 		$contract->set_next_payment_gmt( '2026-03-01 00:00:00' );
 		// Setting the same unregistered value is a no-op, not a registration failure.
-		$contract->set_status( 'legacy-paused' );
+		$contract->set_status( 'on-hold' );
 
-		$this->assertSame( 'legacy-paused', $contract->to_storage()['status'] );
+		$this->assertSame( 'on-hold', $contract->to_storage()['status'] );
 	}
 
 	/**

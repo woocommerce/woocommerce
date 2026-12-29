@@ -1,5 +1,4 @@
-Date Range Picker
-===
+# Date Range Picker
 
 Select a range of dates or single dates
 
@@ -64,6 +63,6 @@ The Date Range Picker reads parameters from the URL querystring and updates them
 URL Parameter | Default | Possible Values
 --- | --- | ---
 `period` | `today` | `today`, `yesterday`, `week`, `last_week`, `month`, `last_month`, `quarter`, `last_quarter`, `year`, `last_year`, `custom`
-`compare` | `previous_period` | `previous_period`, `previous_year`
+`compare` | `previous_period` | Depends on `period`, see `getComparePeriods()` in `@woocommerce/date`: `previous_period`, `previous_year`, `previous_week`, `previous_month`, `previous_year_match_day_of_week`. A value the period does not offer falls back to its first option.
 `start` | none | start date for custom periods `2018-04-15`. [ISO 8601 format](https://en.wikipedia.org/wiki/ISO_8601)
 `end` | none | end date for custom periods `2018-04-15`. [ISO 8601 format](https://en.wikipedia.org/wiki/ISO_8601)
