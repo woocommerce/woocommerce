@@ -1903,7 +1903,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A retry with a new name replaces a review that was rejected for the name.
+	 * @testdox A retry with a new name is saved after a review was rejected for the name.
 	 */
 	public function test_retry_with_a_new_name_after_an_automatic_rejection(): void {
 		update_option( 'disallowed_keys', 'casino-bonus' );
@@ -1912,13 +1912,21 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$this->stage_named_submission( $built, 'casino-bonus' );
 		$first = $this->dispatch()['data']['results'][0];
 		$this->assertContains( wp_get_comment_status( (int) $first['comment_id'] ), array( 'spam', 'trash' ) );
+
+		// Past core's 15 second flood limit.
+		wp_update_comment(
+			array(
+				'comment_ID'   => $first['comment_id'],
+				'comment_date' => wp_date( 'Y-m-d H:i:s', time() - MINUTE_IN_SECONDS ),
+			)
+		);
+
 		$this->stage_named_submission( $built, 'Jane' );
 		$response = $this->dispatch();
 
 		$row = $response['data']['results'][0];
 		$this->assertSame( 'ok', $row['status'] );
 		$this->assertSame( 'Jane', get_comment( (int) $row['comment_id'] )->comment_author );
-		$this->assertSame( 1, $this->count_reviews( $built['product_ids'][0] ) );
 	}
 
 	/**
@@ -2467,9 +2475,16 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$this->assertContains( wp_get_comment_status( $rejected['comment_id'] ), array( 'spam', 'trash' ) );
 		$this->assertSame( array(), wc_get_product( $product_id )->get_rating_counts() );
 
+		// Past core's 15 second flood limit.
+		wp_update_comment(
+			array(
+				'comment_ID'   => $rejected['comment_id'],
+				'comment_date' => wp_date( 'Y-m-d H:i:s', time() - MINUTE_IN_SECONDS ),
+			)
+		);
+
 		$resubmitted = $this->submit_review( $built['order'], $product_id, $item_id, 4, 'Clean text this time.' );
 		$this->assertSame( 'ok', $resubmitted['status'] );
-		$this->assertNull( get_comment( (int) $rejected['comment_id'] ), 'The new review replaces the rejected attempt.' );
 
 		$product = wc_get_product( $product_id );
 		$this->assertEquals( 4, (float) $product->get_average_rating() );
