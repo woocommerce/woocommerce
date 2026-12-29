@@ -42,6 +42,7 @@ final class Policies {
 		add_filter( 'internal_woocommerce_store_api_checkout_payment_method_required', array( self::class, 'handle_checkout_requirement' ), PHP_INT_MAX );
 		add_filter( 'internal_woocommerce_store_api_checkout_billing_email_required', array( self::class, 'handle_checkout_billing_email_required' ), PHP_INT_MAX, 2 );
 		add_filter( 'internal_woocommerce_store_api_checkout_validate_addresses', array( self::class, 'handle_checkout_requirement' ), PHP_INT_MAX );
+		add_filter( 'woocommerce_order_needs_payment', array( self::class, 'handle_order_needs_payment' ), PHP_INT_MAX, 3 );
 		add_action( 'woocommerce_before_order_object_save', array( self::class, 'handle_before_order_object_save' ) );
 	}
 
@@ -177,6 +178,27 @@ final class Policies {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Handle the woocommerce_order_needs_payment hook: a POS order with nothing to pay still waits for the app.
+	 *
+	 * Core takes an order with a zero total for paid as soon as it is placed. A free POS sale is placed pending
+	 * like every other one, and the app completes it once the cashier has finished the sale.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $needs_payment        Whether the order needs payment.
+	 * @param mixed $order                Order being asked about.
+	 * @param mixed $valid_order_statuses Statuses an order can be paid in.
+	 * @return mixed
+	 */
+	public static function handle_order_needs_payment( $needs_payment, $order = null, $valid_order_statuses = array() ) {
+		if ( ! Context::is_pos_request() || ! $order instanceof \WC_Order || ! is_array( $valid_order_statuses ) ) {
+			return $needs_payment;
+		}
+
+		return $needs_payment || ( (float) $order->get_total() <= 0 && $order->has_status( $valid_order_statuses ) );
 	}
 
 	/**

@@ -763,6 +763,125 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
+	 * @testdox Should leave a sale with nothing to pay pending, unpaid and with its stock untouched until it is completed: $_dataName.
+	 * @dataProvider provide_zero_total_carts
+	 *
+	 * @param float $price       Price of the product.
+	 * @param bool  $with_coupon Whether a coupon takes the whole price off.
+	 */
+	public function test_zero_total_checkout_stays_pending( float $price, bool $with_coupon ): void {
+		$product = ( new FixtureData() )->get_simple_product(
+			array(
+				'regular_price'  => $price,
+				'manage_stock'   => true,
+				'stock_quantity' => 5,
+			)
+		);
+		$token   = $this->pos_add_item( $product, 2 );
+		if ( $with_coupon ) {
+			( new FixtureData() )->get_coupon(
+				array(
+					'code'          => 'allfree',
+					'discount_type' => 'percent',
+					'amount'        => 100,
+				)
+			);
+			$this->pos_request( 'POST', '/cart/apply-coupon', $token, array( 'code' => 'allfree' ) );
+		}
+		// The emails of a paid order are sent on these.
+		$paid  = 0;
+		$count = static function () use ( &$paid ) {
+			++$paid;
+		};
+		add_action( 'woocommerce_payment_complete', $count );
+		add_action( 'woocommerce_order_status_processing', $count );
+		add_action( 'woocommerce_order_status_completed', $count );
+
+		$response = $this->pos_checkout( $token, array( 'billing_address' => array( 'email' => 'ada@example.com' ) ) );
+
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$this->assertSame( OrderStatus::PENDING, $response->get_data()['status'] );
+		$this->assertSame( '', $response->get_data()['payment_result']['payment_status'] );
+		$order = wc_get_order( $response->get_data()['order_id'] );
+		$this->assertSame( OrderStatus::PENDING, $order->get_status() );
+		$this->assertSame( '0.00', $order->get_total() );
+		$this->assertNull( $order->get_date_paid() );
+		$this->assertSame( '', $order->get_payment_method() );
+		$this->assertSame( 0, $paid, 'Checkout must not complete the payment, nor move the order to a paid status.' );
+		$this->assertSame( 5, wc_get_product( $product->get_id() )->get_stock_quantity() );
+		$this->assertSame( '', (string) $order->get_meta( '_order_stock_reduced' ) );
+
+		$order->payment_complete();
+
+		$this->assertTrue( wc_get_order( $order->get_id() )->is_paid() );
+		$this->assertGreaterThan( 0, $paid );
+		$this->assertSame( 3, wc_get_product( $product->get_id() )->get_stock_quantity(), 'Stock drops once, when the app completes the order.' );
+	}
+
+	/**
+	 * Carts with nothing to pay.
+	 *
+	 * @return array<string, array{float, bool}>
+	 */
+	public function provide_zero_total_carts(): array {
+		return array(
+			'free product'               => array( 0.0, false ),
+			'coupon for the whole price' => array( 10.0, true ),
+		);
+	}
+
+	/**
+	 * @testdox Should still take a web order with nothing to pay for paid at checkout.
+	 */
+	public function test_web_zero_total_checkout_is_still_paid(): void {
+		$product = ( new FixtureData() )->get_simple_product(
+			array(
+				'regular_price'  => 0,
+				'manage_stock'   => true,
+				'stock_quantity' => 5,
+			)
+		);
+		wp_set_current_user( 0 );
+		wc_load_cart();
+		WC()->cart->add_to_cart( $product->get_id() );
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params(
+			array(
+				'billing_address' => array(
+					'first_name' => 'Ada',
+					'last_name'  => 'Lovelace',
+					'address_1'  => '1 Main St',
+					'city'       => 'San Francisco',
+					'state'      => 'CA',
+					'postcode'   => '94110',
+					'country'    => 'US',
+					'email'      => 'ada@example.com',
+					'phone'      => '5555555555',
+				),
+			)
+		);
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$order = wc_get_order( $response->get_data()['order_id'] );
+		$this->assertTrue( $order->is_paid() );
+		$this->assertNotNull( $order->get_date_paid() );
+		$this->assertSame( 4, wc_get_product( $product->get_id() )->get_stock_quantity() );
+	}
+
+	/**
+	 * @testdox Should leave the payment need of an order alone outside a POS request.
+	 */
+	public function test_needs_payment_rule_does_nothing_on_web(): void {
+		$order = wc_create_order();
+
+		$this->assertFalse( Policies::handle_order_needs_payment( false, $order, array( OrderStatus::PENDING ) ) );
+		$this->assertFalse( $order->needs_payment() );
+	}
+
+	/**
 	 * @testdox Should leave the billing email requirement of a web request alone, whatever the order holds.
 	 */
 	public function test_email_rule_does_nothing_on_web(): void {
