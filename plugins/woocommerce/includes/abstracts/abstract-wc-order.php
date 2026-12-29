@@ -1583,7 +1583,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	public function get_item( $item_id, $load_from_db = true ) {
 		if ( $load_from_db ) {
 			$item = WC_Order_Factory::get_order_item( $item_id );
-			if ( ( $this->added_item_calculation || $this->original_cost_inputs ) && $item instanceof WC_Order_Item_Product && $item->get_order_id( 'edit' ) === $this->get_id() ) {
+			if ( ( $this->added_item_calculation || $this->original_cost_inputs ) && $item instanceof WC_Order_Item && $item->get_order_id( 'edit' ) === $this->get_id() && $item->has_cogs() ) {
 				if ( null !== $this->original_cost_inputs ) {
 					$this->original_cost_inputs['calculated'] ??= new ArrayObject();
 				}
@@ -3880,7 +3880,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		$id   = $line->get_id();
-		$item = $this->items['line_items'][ $id ] ?? null;
+		$item = $this->items[ $this->type_to_group( $line->get_type() ) ][ $id ] ?? null;
 		if ( ! $item ) {
 			return;
 		}

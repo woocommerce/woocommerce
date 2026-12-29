@@ -969,10 +969,9 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A carrier with its own cost recalculates when only the shipping method changes.
+	 * Register a carrier with its own cost.
 	 */
-	public function test_completed_order_shipping_method_cost(): void {
-		$this->enable_cogs_feature();
+	private function create_costed_shipping_item(): WC_Order_Item_Shipping {
 		$shipping = new class() extends WC_Order_Item_Shipping {
 			/**
 			 * Enable costs on this carrier.
@@ -994,8 +993,54 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 				return WC_Order_Item_Shipping::class === $classname ? get_class( $shipping ) : $classname;
 			}
 		);
-		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		return $shipping;
+	}
+
+	/**
+	 * @testdox A carrier can reprice its shipping line after totals through either order item accessor.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $cached Whether the extension prices the cached shipping line.
+	 */
+	public function test_editor_late_shipping_cost( bool $cached ): void {
+		$this->enable_cogs_feature();
+		$shipping = $this->create_costed_shipping_item();
+		$shipping->set_method_id( 'flat_rate' );
+		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_item( $shipping );
+		$order->calculate_totals();
+		$this->assertSame( 8.0, $order->get_cogs_total_value() );
+		$id = $shipping->get_id();
+		add_filter( 'woocommerce_calculated_order_item_cogs_value', static fn() => 10 );
+		add_action(
+			'woocommerce_order_after_calculate_totals',
+			static function ( $taxes, $current ) use ( $id, $cached ) {
+				$item = $cached ? $current->get_shipping_methods()[ $id ] : $current->get_item( $id );
+				$item->calculate_cogs_value();
+				if ( ! $cached ) {
+					$item->save();
+				}
+			},
+			10,
+			2
+		);
+
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( 10.0, $saved->get_shipping_methods()[ $id ]->get_cogs_value() );
+		$this->assertSame( 10.0, $saved->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A carrier with its own cost recalculates when only the shipping method changes.
+	 */
+	public function test_completed_order_shipping_method_cost(): void {
+		$this->enable_cogs_feature();
+		$shipping = $this->create_costed_shipping_item();
+		$order    = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$product  = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order->add_product( $product, 1 );
 		$shipping->set_method_title( 'Local &amp; Express' );
 		$shipping->set_method_id( 'flat_rate' );
