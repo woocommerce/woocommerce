@@ -2,6 +2,7 @@
 # Prints the commit a `Nightly builds` run built, as that run recorded it: the
 # given run's, or the latest one recorded on trunk. The `nightly` tag can't
 # answer this, because a later run moves it before it is known to succeed.
+# Fails when the commit isn't in the history of trunk.
 set -euo pipefail
 
 if [[ $# -ne 0 && $# -ne 2 ]]; then
@@ -48,4 +49,21 @@ if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
 	echo "::error::Nightly builds run $run_id (attempt $run_attempt) recorded no valid commit." >&2
 	exit 1
 fi
+
+# The full ref, because a tag called trunk would answer for the short name.
+if ! trunk_status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...refs/heads/trunk?per_page=1" --jq .status)"; then
+	echo "::error::Could not check whether $commit is in the history of trunk." >&2
+	exit 1
+fi
+case "$trunk_status" in
+	ahead | identical) ;;
+	diverged | behind)
+		echo "::error::$commit, recorded by Nightly builds run $run_id (attempt $run_attempt), is not in the history of trunk." >&2
+		exit 1
+		;;
+	*)
+		echo "::error::Could not check whether $commit is in the history of trunk: GitHub answered \"$trunk_status\"." >&2
+		exit 1
+		;;
+esac
 echo "$commit"

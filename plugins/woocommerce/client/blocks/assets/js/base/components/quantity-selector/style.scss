@@ -97,6 +97,13 @@
 	padding: 0.4em 0;
 }
 
+:where(
+	.wc-block-components-quantity-selector__input,
+	.wc-block-components-quantity-selector__button
+) {
+	font-family: inherit;
+}
+
 .theme-twentyseventeen {
 	.wc-block-components-quantity-selector
 		.wc-block-components-quantity-selector__button {

@@ -30,6 +30,8 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		parent::setUp();
 		$this->comment_registration = get_option( 'comment_registration' );
 		update_option( 'woocommerce_feature_customer_review_request_enabled', 'yes' );
+		// These tests need published reviews; core's default holds a first-time reviewer.
+		update_option( 'comment_previously_approved', '0' );
 
 		// The container wires this in production via init(); the test dispatches the
 		// handler directly, so register the moderation-transition hooks here to exercise
@@ -450,6 +452,34 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 
 		$comment = get_comment( $row['comment_id'] );
 		$this->assertSame( '0', $comment->comment_approved );
+	}
+
+	/**
+	 * @testdox A first review waits for approval when the store requires a previously approved comment.
+	 */
+	public function test_first_review_waits_when_a_previously_approved_comment_is_required(): void {
+		update_option( 'comment_previously_approved', '1' );
+		$built = $this->make_order( 1 );
+
+		$first = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5, 'Great product.' );
+
+		$this->assertSame( 'pending_moderation', $first['status'] );
+		$this->assertSame( 'unapproved', wp_get_comment_status( $first['comment_id'] ) );
+	}
+
+	/**
+	 * @testdox A customer with an approved review is published right away.
+	 */
+	public function test_customer_with_an_approved_review_is_published(): void {
+		update_option( 'comment_previously_approved', '1' );
+		$previous = $this->make_order( 1 );
+		$earlier  = $this->submit_review( $previous['order'], $previous['product_ids'][0], $previous['item_ids'][0], 5, 'First order.' );
+		wp_set_comment_status( $earlier['comment_id'], 'approve' );
+		$built = $this->make_order( 1 );
+
+		$review = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5, 'Second order.' );
+
+		$this->assertSame( 'ok', $review['status'] );
 	}
 
 	/**

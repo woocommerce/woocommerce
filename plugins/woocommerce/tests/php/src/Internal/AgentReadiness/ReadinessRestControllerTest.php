@@ -9,6 +9,7 @@ use Automattic\WooCommerce\Internal\AgentReadiness\ReadinessCheckPage;
 use Automattic\WooCommerce\Internal\AgentReadiness\ReadinessRestController;
 use Automattic\WooCommerce\Internal\AgentReadiness\ScheduledScan;
 use Automattic\WooCommerce\Internal\AgentReadiness\UcpSwitch;
+use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
 use WC_REST_Unit_Test_Case;
 use WP_REST_Request;
@@ -753,6 +754,32 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 			$this->assertSame( 200, $response->get_status() );
 			$this->assertFileExists( $path );
 			$this->assertSame( 'ok', UcpDiscovery::serve_status() );
+		} finally {
+			wp_delete_file( $path );
+			$dir = dirname( $path );
+			if ( is_dir( $dir ) ) {
+				rmdir( $dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+			}
+		}
+	}
+
+	/**
+	 * @testdox Turning UCP on outside the switch, as woocommerce/feature-update does, also writes the discovery file for Plain permalinks.
+	 */
+	public function test_turning_the_ucp_feature_on_writes_the_discovery_file(): void {
+		if ( is_multisite() ) {
+			$this->markTestSkipped( 'Multisite never writes the discovery file.' );
+		}
+		global $wp_rewrite;
+		$wp_rewrite->set_permalink_structure( '' );
+		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
+		$path = get_temp_dir() . uniqid( 'wc-ucp-' ) . '/ucp';
+		add_filter( 'woocommerce_ucp_discovery_file_path', fn() => $path );
+
+		try {
+			wc_get_container()->get( FeaturesController::class )->change_feature_enable( 'ucp', true );
+
+			$this->assertFileExists( $path );
 		} finally {
 			wp_delete_file( $path );
 			$dir = dirname( $path );

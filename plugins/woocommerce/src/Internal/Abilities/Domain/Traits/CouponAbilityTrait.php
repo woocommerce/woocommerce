@@ -83,8 +83,14 @@ trait CouponAbilityTrait {
 				'expiry'                      => array(
 					'type'                 => 'object',
 					'properties'           => array(
-						'expires_at'     => array( 'type' => 'string' ),
-						'last_valid_day' => array( 'type' => 'string' ),
+						'expires_at'     => array(
+							'type'   => 'string',
+							'format' => 'date-time',
+						),
+						'last_valid_day' => array(
+							'type'    => 'string',
+							'pattern' => '^[0-9]{4}-[0-9]{2}-[0-9]{2}$',
+						),
 						'timezone'       => array( 'type' => 'string' ),
 					),
 					'additionalProperties' => false,
