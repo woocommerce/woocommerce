@@ -3125,6 +3125,7 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 	 * @param string $expected Text expected in the cell.
 	 */
 	public function test_plugins_screen_says_when_auto_update_is_on_hold( bool $is_woo, array $offer, string $expected ): void {
+		$this->let_auto_updates_run();
 		$woo_plugin  = $this->mock_local_woo_plugin();
 		$plugin_file = $is_woo ? $woo_plugin : 'another-plugin/another-plugin.php';
 		$cell        = '<a href="plugins.php?action=enable-auto-update" class="toggle-auto-update"><span class="label">Enable auto-updates</span></a><div class="auto-update-time hidden">%s</div>';
@@ -3136,11 +3137,15 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox The network and single-site Themes screens get the on-hold text for a WooCommerce.com theme, and not for another theme.
+	 * @testWith [{"requires": "99.0"}, "Automatic update on hold until WordPress is updated."]
+	 *           [{"requires_wc": "99.0"}, "Automatic update on hold until WooCommerce is updated."]
+	 *
+	 * @param array  $offer    Requirement in the update offer.
+	 * @param string $expected Text expected for the WooCommerce.com theme.
 	 */
-	public function test_themes_screens_say_when_auto_update_is_on_hold(): void {
+	public function test_themes_screens_say_when_auto_update_is_on_hold( array $offer, string $expected ): void {
+		$this->let_auto_updates_run();
 		$stylesheet = $this->mock_local_woo_theme();
-		$offer      = array( 'requires' => '99.0' );
-		$expected   = 'Automatic update on hold until WordPress is updated.';
 		$cell       = '<div class="auto-update-time">%s</div>';
 		$core_cell  = sprintf( $cell, 'Automatic update scheduled in 5 hours.' );
 
@@ -3172,9 +3177,76 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox WordPress's message that automatic updates can't run on the site isn't replaced.
+	 * @testWith ["automatic_updates_is_vcs_checkout", true, 1]
+	 *           ["request_filesystem_credentials", false, 4]
+	 *
+	 * @param string $filter      Filter that decides whether the site can run automatic updates.
+	 * @param bool   $value       Value that stops them.
+	 * @param int    $context_arg Position of the checked directory in the filter's arguments.
+	 */
+	public function test_message_that_auto_updates_cannot_run_is_kept( string $filter, bool $value, int $context_arg ): void {
+		if ( ! is_wp_version_compatible( '7.2' ) ) {
+			$this->markTestSkipped( 'WordPress shows these messages since 7.2.' );
+		}
+
+		$this->let_auto_updates_run();
+		$contexts = array();
+		add_filter(
+			$filter,
+			static function ( ...$args ) use ( &$contexts, $value, $context_arg ) {
+				$contexts[] = $args[ $context_arg ];
+				return $value;
+			},
+			20,
+			$context_arg + 1
+		);
+
+		$stylesheet = $this->mock_local_woo_theme();
+		$offer      = array( 'requires_wc' => '99.0' );
+		$cell       = '<div class="auto-update-time">Automatic update will not run.</div>';
+		add_filter(
+			'pre_site_transient_update_themes',
+			static function () use ( $stylesheet, $offer ) {
+				return (object) array( 'response' => array( $stylesheet => $offer ) );
+			}
+		);
+
+		$this->assertSame( $cell, apply_filters( 'plugin_auto_update_setting_html', $cell, $this->mock_local_woo_plugin(), $offer ) );
+		$this->assertSame( $cell, apply_filters( 'theme_auto_update_setting_html', $cell, $stylesheet, wp_get_theme( $stylesheet ) ) );
+
+		$template = '<span class="auto-update-time hidden"><# } #><br />Automatic update will not run.</span>';
+		$this->assertSame( $template, apply_filters( 'theme_auto_update_setting_template', $template ) );
+
+		$this->assertSame( array( WP_PLUGIN_DIR, get_theme_root(), get_theme_root() ), $contexts );
+	}
+
+	/**
+	 * @testdox WordPress still prints the update time in the element the on-hold text replaces.
+	 * @testWith ["class-wp-plugins-list-table.php"]
+	 *           ["class-wp-ms-themes-list-table.php"]
+	 *
+	 * @param string $file List table file.
+	 */
+	public function test_wordpress_prints_update_time_in_expected_element( string $file ): void {
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local WordPress file.
+		$this->assertStringContainsString( '<div class="auto-update-time%s">%s</div>', file_get_contents( ABSPATH . 'wp-admin/includes/' . $file ) );
+	}
+
+	/**
+	 * Makes the site look able to run automatic updates, whatever the test environment's file owner and checkout are.
+	 */
+	private function let_auto_updates_run(): void {
+		add_filter( 'automatic_updates_is_vcs_checkout', '__return_false' );
+		add_filter( 'request_filesystem_credentials', '__return_true' );
+	}
+
+	/**
 	 * @testdox The theme details template prints a theme's on-hold text, and WordPress's own text for a theme without one.
 	 */
 	public function test_theme_template_prints_auto_update_on_hold_text(): void {
+		$this->let_auto_updates_run();
+
 		// The function that returns the template can't be loaded without rendering the screen, so this filters its source.
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local WordPress file.
 		$source = file_get_contents( ABSPATH . 'wp-admin/themes.php' );

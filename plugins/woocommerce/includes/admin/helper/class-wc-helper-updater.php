@@ -547,7 +547,7 @@ class WC_Helper_Updater {
 			return $html;
 		}
 
-		return self::replace_auto_update_time( $html, $text );
+		return self::does_wp_say_auto_updates_cannot_run( WP_PLUGIN_DIR ) ? $html : self::replace_auto_update_time( $html, $text );
 	}
 
 	/**
@@ -561,8 +561,11 @@ class WC_Helper_Updater {
 	 */
 	public static function show_theme_auto_update_on_hold( $html, $stylesheet = '' ) {
 		$text = self::get_auto_update_on_hold_text( self::get_woo_update_offer( array( 'theme' => $stylesheet ) ) );
+		if ( '' === $text || self::does_wp_say_auto_updates_cannot_run( get_theme_root() ) ) {
+			return $html;
+		}
 
-		return '' === $text ? $html : self::replace_auto_update_time( $html, $text );
+		return self::replace_auto_update_time( $html, $text );
 	}
 
 	/**
@@ -571,10 +574,10 @@ class WC_Helper_Updater {
 	 * @internal
 	 * @since 11.6.0
 	 * @param mixed $template JavaScript template the single-site Themes screen uses for every theme.
-	 * @return mixed The template, unchanged when its markup isn't the expected one.
+	 * @return mixed The template, unchanged when its markup isn't the expected one or automatic updates can't run.
 	 */
 	public static function print_auto_update_on_hold_text_in_theme_template( $template ) {
-		if ( ! is_string( $template ) ) {
+		if ( ! is_string( $template ) || self::does_wp_say_auto_updates_cannot_run( get_theme_root() ) ) {
 			return $template;
 		}
 
@@ -610,6 +613,27 @@ class WC_Helper_Updater {
 		}
 
 		return '';
+	}
+
+	/**
+	 * Checks whether WordPress shows that automatic updates can't run on this site, which matters more than the on-hold text.
+	 *
+	 * Makes the same checks as wp_get_auto_update_message(), which only has these messages since WordPress 7.2.
+	 *
+	 * @since 11.6.0
+	 * @param string $context Directory the update would be installed in.
+	 * @return bool
+	 */
+	private static function does_wp_say_auto_updates_cannot_run( string $context ): bool {
+		if ( ! is_wp_version_compatible( '7.2' ) ) {
+			return false;
+		}
+
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+		require_once ABSPATH . 'wp-admin/includes/class-wp-upgrader.php';
+
+		return ! ( new Automatic_Upgrader_Skin() )->request_filesystem_credentials( false, $context )
+			|| ( new WP_Automatic_Updater() )->is_vcs_checkout( $context );
 	}
 
 	/**
