@@ -1099,6 +1099,32 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A carrier changed after totals uses the cost of the final method.
+	 */
+	public function test_late_shipping_method_cost(): void {
+		$this->enable_cogs_feature();
+		$shipping = $this->create_costed_shipping_item();
+		$order    = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$shipping->set_method_id( 'flat_rate' );
+		$order->add_item( $shipping );
+		$order->calculate_totals();
+		$this->assertSame( 8.0, $order->get_cogs_total_value() );
+		$id = $shipping->get_id();
+		add_action(
+			'woocommerce_order_after_calculate_totals',
+			static function ( $taxes, $current ) use ( $id ) {
+				$current->get_shipping_methods()[ $id ]->set_method_id( 'local_pickup' );
+			},
+			10,
+			2
+		);
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( 'local_pickup', $saved->get_shipping_methods()[ $id ]->get_method_id() );
+		$this->assertSame( 4.0, $saved->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox A carrier with its own cost recalculates when only the shipping method changes.
 	 */
 	public function test_completed_order_shipping_method_cost(): void {
@@ -1194,6 +1220,15 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertSame( 7.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+
+		add_action(
+			'woocommerce_before_order_object_save',
+			static function ( $current ) use ( $id ) {
+				$current->get_fees()[ $id ]->set_total( '18' );
+			}
+		);
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( 9.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**

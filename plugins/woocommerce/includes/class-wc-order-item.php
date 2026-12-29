@@ -141,17 +141,32 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	 * Share a saved calculation with other copies of the line in the same edit.
 	 */
 	private function record_saved_editor_cost(): void {
-		if ( null !== $this->editor_item_costs && null !== $this->calculated_cost_inputs && $this->get_id() ) {
+		if ( null === $this->editor_item_costs || ! $this->get_id() ) {
+			return;
+		}
+		if ( null !== $this->calculated_cost_inputs ) {
 			$this->editor_item_costs[ $this->get_id() ] = array(
 				'inputs' => $this->calculated_cost_inputs,
 				'cost'   => (string) $this->get_cogs_value( 'edit' ),
 			);
-
-			$source = $this->copy_source ? $this->copy_source->get() : null;
-			if ( $source && $this->get_order_id( 'edit' ) === $source->get_id() ) {
-				$source->record_editor_item_cost( $this, $this->editor_item_costs );
-			}
 		}
+
+		$source = $this->copy_source ? $this->copy_source->get() : null;
+		if ( $source && $this->get_order_id( 'edit' ) === $source->get_id() ) {
+			$source->record_editor_item_cost( $this, $this->editor_item_costs, $this->calculated_cost_inputs );
+		}
+	}
+
+	/**
+	 * Refresh the saved cost inputs without marking them dirty or replacing pending edits.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param WC_Order_Item $copy Separate copy just saved by an editor callback.
+	 */
+	public function sync_saved_cost_inputs( WC_Order_Item $copy ): void {
+		$inputs     = OrderItemCostInputs::capture( $this, array() );
+		$this->data = array_replace( $this->data, array_intersect_key( $copy->get_changes(), $inputs, $this->data ) );
 	}
 
 	/**

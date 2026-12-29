@@ -380,7 +380,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 			// Include late line calculations without replacing an explicit order cost or pricing new products twice.
 			if ( isset( $before_save ) && empty( $this->original_cost_inputs['order_cost_set'] ) && empty( $this->original_cost_inputs['failed'] )
-				&& ( ! empty( $this->original_cost_inputs['line_repriced'] ) || $before_save['products'] !== $this->get_editor_product_inputs() ) ) {
+				&& ( ! empty( $this->original_cost_inputs['line_repriced'] ) || $before_save['items'] !== $this->get_editor_item_inputs() ) ) {
 				// The item snapshot and any inferred refund deductions belong to the original net cost.
 				if ( $before_save['cost'] !== (float) $this->get_prop( 'cogs_total_value', 'edit' ) ) {
 					$this->set_cogs_total_value( $before_save['cost'] );
@@ -3926,11 +3926,14 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				}
 			}
 			$active = $this->original_cost_inputs['calculated'] ?? $this->added_item_calculation['calculated'] ?? null;
-			if ( ! $item || $active !== $costs || ! isset( $costs[ $id ]['inputs'] ) || OrderItemCostInputs::capture( $item, array() ) !== $costs[ $id ]['inputs'] ) {
+			if ( ! $item || $active !== $costs ) {
+				return;
+			}
+			$item->sync_saved_cost_inputs( $line );
+			if ( null === $inputs || OrderItemCostInputs::capture( $item, array() ) !== $inputs ) {
 				return;
 			}
 			$item->set_cogs_value( $line->get_cogs_value( 'edit' ) );
-			$inputs = $costs[ $id ]['inputs'];
 		}
 		if ( null !== $this->original_cost_inputs ) {
 			$this->original_cost_inputs['priced']        ??= new SplObjectStorage();
@@ -3940,30 +3943,32 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Check the products save_items() will persist without calling item filters again.
+	 * Check the items save_items() will persist without calling item filters again.
 	 */
-	private function get_editor_product_inputs(): array {
-		$products = array();
-		foreach ( $this->items['line_items'] ?? array() as $key => $item ) {
-			if ( $item instanceof WC_Order_Item_Product ) {
-				$products[ $key ] = OrderItemCostInputs::capture( $item, array() );
+	private function get_editor_item_inputs(): array {
+		$inputs = array();
+		foreach ( $this->items as $group => $lines ) {
+			foreach ( $lines as $key => $item ) {
+				if ( $item instanceof WC_Order_Item_Product || ( $item instanceof WC_Order_Item && $item->has_cogs() ) ) {
+					$inputs[ $group ][ $key ] = OrderItemCostInputs::capture( $item, array() );
+				}
 			}
 		}
-		return $products;
+		return $inputs;
 	}
 
 	/**
-	 * Remember the starting cost and the products priced before the final callbacks.
+	 * Remember the starting cost and the items priced before the final callbacks.
 	 *
-	 * @return array{cost: float, products: array}
+	 * @return array{cost: float, items: array}
 	 */
 	private function prepare_editor_costs_for_save(): array {
 		$cost = (float) $this->get_prop( 'cogs_total_value', 'edit' );
 		$this->rebuild_costs_from_items();
 		unset( $this->original_cost_inputs['line_repriced'] );
 		return array(
-			'cost'     => $cost,
-			'products' => $this->get_editor_product_inputs(),
+			'cost'  => $cost,
+			'items' => $this->get_editor_item_inputs(),
 		);
 	}
 

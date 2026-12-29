@@ -1281,6 +1281,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testWith ["new", 30]
 	 *           ["existing", 30]
 	 *           ["priced", 33]
+	 *           ["copy", 33]
+	 *           ["copy_unpriced", 30]
+	 *           ["copy_again", 40]
+	 *           ["copy_conflict", 40]
 	 *           ["changed", 40]
 	 *
 	 * @param string $edit     Change made by the extension.
@@ -1301,8 +1305,15 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				}
 				$items = $current->get_items();
 				$item  = 'new' === $edit ? end( $items ) : $items[ $id ];
+				$copy  = 0 === strpos( $edit, 'copy' );
+				if ( 'copy_conflict' === $edit ) {
+					$item->set_quantity( 3 );
+				}
+				if ( $copy ) {
+					$item = $current->get_item( $id );
+				}
 				$item->set_quantity( 2 );
-				if ( 'priced' === $edit || 'changed' === $edit ) {
+				if ( 'priced' === $edit || 'changed' === $edit || ( $copy && 'copy_unpriced' !== $edit ) ) {
 					$adjust = static fn( $value ) => $value + 3;
 					add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
 					$item->calculate_cogs_value();
@@ -1310,6 +1321,14 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					if ( 'changed' === $edit ) {
 						$item->set_quantity( 3 );
 					}
+				}
+				if ( $copy ) {
+					$item->save();
+				}
+				if ( 'copy_again' === $edit ) {
+					$second = $current->get_item( $id );
+					$second->set_quantity( 3 );
+					$second->save();
 				}
 			}
 		);
@@ -1321,6 +1340,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$updated = new WC_Order( $order->get_id() );
 		$lines   = $updated->get_items();
 		$edited  = 'new' === $edit ? end( $lines ) : $lines[ $id ];
+		$this->assertEquals( 40.0 === $expected ? 3 : 2, $edited->get_quantity() );
 		$this->assertSame( $expected - 10, $edited->get_cogs_value() );
 		$this->assertSame( $expected, $updated->get_cogs_total_value() );
 	}
