@@ -928,6 +928,47 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Renaming a fee updates a packaging cost without repricing products or reacting to formatting.
+	 */
+	public function test_completed_order_fee_adjustment(): void {
+		$this->enable_cogs_feature();
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order->add_product( $product, 1 );
+		$fee = new WC_Order_Item_Fee();
+		$fee->set_name( 'Gift &amp; wrap' );
+		$order->add_item( $fee );
+		$calls = 0;
+		add_filter(
+			'woocommerce_calculated_order_cogs_value',
+			static function ( $cost, $current ) use ( &$calls ) {
+				++$calls;
+				$fees = $current->get_fees();
+				return 'Handling' === reset( $fees )->get_name() ? $cost : $cost + 5;
+			},
+			10,
+			2
+		);
+		$order->calculate_totals();
+		$this->assertSame( 13.0, $order->get_cogs_total_value() );
+		$product->set_cogs_value( 12 );
+		$product->save();
+		$id     = $fee->get_id();
+		$fields = array(
+			'order_status'    => OrderInternalStatus::COMPLETED,
+			'order_item_id'   => array( $id ),
+			'order_item_name' => array( $id => 'Gift & wrap' ),
+			'line_total'      => array( $id => 10 ),
+		);
+		wc_save_order_items( $order->get_id(), $fields );
+		$this->assertSame( 1, $calls );
+		$fields['order_item_name'][ $id ] = 'Handling';
+		wc_save_order_items( $order->get_id(), $fields );
+		$this->assertSame( 8.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( 2, $calls );
+	}
+
+	/**
 	 * @testdox A carrier with its own cost recalculates when only the shipping method changes.
 	 */
 	public function test_completed_order_shipping_method_cost(): void {

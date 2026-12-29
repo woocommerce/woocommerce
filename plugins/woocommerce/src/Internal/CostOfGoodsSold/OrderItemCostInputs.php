@@ -213,6 +213,8 @@ final class OrderItemCostInputs {
 					'method_id'   => $item->get_method_id( 'edit' ),
 					'instance_id' => $item->get_instance_id( 'edit' ),
 				);
+			} elseif ( $item instanceof WC_Order_Item_Fee && ! empty( $adjusts ) ) {
+				$line = array( 'name' => html_entity_decode( (string) $item->get_name( 'edit' ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
 			} else {
 				continue;
 			}
