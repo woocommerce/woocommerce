@@ -25,6 +25,8 @@ final class Policies {
 		add_filter( 'woocommerce_cart_needs_shipping_address', array( self::class, 'handle_cart_needs_shipping' ), PHP_INT_MAX );
 		add_filter( 'woocommerce_product_is_in_stock', array( self::class, 'handle_product_stock_check' ), PHP_INT_MAX );
 		add_filter( 'woocommerce_product_backorders_allowed', array( self::class, 'handle_product_stock_check' ), PHP_INT_MAX );
+		add_filter( 'woocommerce_customer_taxable_address', array( self::class, 'handle_customer_taxable_address' ), PHP_INT_MAX );
+		add_filter( 'woocommerce_order_get_tax_location', array( self::class, 'handle_order_get_tax_location' ), PHP_INT_MAX );
 	}
 
 	/**
@@ -55,5 +57,52 @@ final class Policies {
 	 */
 	public static function handle_product_stock_check( $allowed ) {
 		return Context::is_pos_request() ? true : $allowed;
+	}
+
+	/**
+	 * Handle the woocommerce_customer_taxable_address hook: a POS cart is taxed at the store's base address.
+	 *
+	 * The sale happens in the store, whatever "Calculate tax based on" says and wherever the guest
+	 * customer's default location is.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $address Country, state, postcode and city the customer is taxed at.
+	 * @return mixed
+	 */
+	public static function handle_customer_taxable_address( $address ) {
+		return Context::is_pos_request() ? array_values( self::get_base_location() ) : $address;
+	}
+
+	/**
+	 * Handle the woocommerce_order_get_tax_location hook: an order built from a POS cart is taxed where the cart was.
+	 *
+	 * The order recalculates its taxes from its own addresses, which for a POS order are empty or the customer's.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $location Tax location of the order.
+	 * @return mixed
+	 */
+	public static function handle_order_get_tax_location( $location ) {
+		if ( ! Context::is_pos_request() ) {
+			return $location;
+		}
+
+		return array_merge( is_array( $location ) ? $location : array(), self::get_base_location() );
+	}
+
+	/**
+	 * The store's base address, in the order WC_Customer::get_taxable_address() returns it.
+	 *
+	 * @return array{country: string, state: string, postcode: string, city: string}
+	 */
+	private static function get_base_location(): array {
+		return array(
+			'country'  => (string) WC()->countries->get_base_country(),
+			'state'    => (string) WC()->countries->get_base_state(),
+			'postcode' => (string) WC()->countries->get_base_postcode(),
+			'city'     => (string) WC()->countries->get_base_city(),
+		);
 	}
 }

@@ -209,4 +209,74 @@ class PoliciesTest extends PosStoreApiTestCase {
 		$this->assertFalse( $product->is_in_stock() );
 		$this->assertFalse( $product->backorders_allowed() );
 	}
+
+	/**
+	 * @testdox Should tax a POS cart and its order at the store base address when tax is based on the $tax_based_on address, while web taxes the same cart at the customer's.
+	 * @testWith ["shipping"]
+	 *           ["billing"]
+	 *
+	 * @param string $tax_based_on The "Calculate tax based on" setting.
+	 */
+	public function test_pos_cart_is_taxed_at_the_store_base( string $tax_based_on ): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'no' );
+		update_option( 'woocommerce_tax_based_on', $tax_based_on );
+		update_option( 'woocommerce_default_country', 'US:CA' );
+		update_option( 'woocommerce_store_postcode', '94110' );
+		update_option( 'woocommerce_store_city', 'San Francisco' );
+		foreach ( array( array( 'US', 'CA', '10.0000' ), array( 'GB', '', '20.0000' ) ) as $rate ) {
+			\WC_Tax::_insert_tax_rate(
+				array(
+					'tax_rate_country' => $rate[0],
+					'tax_rate_state'   => $rate[1],
+					'tax_rate'         => $rate[2],
+					'tax_rate_name'    => 'TAX ' . $rate[0],
+				)
+			);
+		}
+		// The guest customer of the cart is located outside the store's base.
+		add_filter(
+			'woocommerce_customer_default_location',
+			static function () {
+				return 'GB';
+			}
+		);
+		$product = ( new FixtureData() )->get_simple_product( array( 'regular_price' => 10 ) );
+		$this->log_in_as_operator();
+		$this->register_probe_route(
+			static function () {
+				$order = ( new OrderController() )->create_order_from_cart();
+
+				return array(
+					'billing_country' => $order->get_billing_country(),
+					'total_tax'       => $order->get_total_tax(),
+				);
+			}
+		);
+
+		$response = $this->add_to_pos_cart( $product );
+		$pos_cart = $response->get_data();
+		$order    = $this->pos_request( 'POST', '/test-probe', $response->get_headers()['Cart-Token'] )->get_data();
+		$web_cart = $this->get_web_cart( $response );
+
+		$this->assertSame( '200', $web_cart['totals']->total_tax, 'On web the cart must be taxed at the customer location.' );
+		$this->assertSame( '100', $pos_cart['totals']->total_tax );
+		$this->assertSame( '1100', $pos_cart['totals']->total_price );
+		$this->assertSame( 'GB', $order['billing_country'], 'The order must carry an address outside the base for this test to mean anything.' );
+		$this->assertSame( '1', $order['total_tax'] );
+	}
+
+	/**
+	 * @testdox Should leave the tax location filters alone outside a POS request.
+	 */
+	public function test_tax_policy_does_nothing_on_web(): void {
+		$address  = array( 'GB', '', 'SW1A 1AA', 'London' );
+		$location = array(
+			'country' => 'GB',
+			'city'    => 'London',
+		);
+
+		$this->assertSame( $address, Policies::handle_customer_taxable_address( $address ) );
+		$this->assertSame( $location, Policies::handle_order_get_tax_location( $location ) );
+	}
 }
