@@ -625,7 +625,7 @@ class WC_Helper_Updater {
 	 * @return bool
 	 */
 	private static function does_wp_say_auto_updates_cannot_run( string $context ): bool {
-		if ( ! is_wp_version_compatible( '7.2' ) ) {
+		if ( version_compare( get_bloginfo( 'version' ), '7.2', '<' ) ) {
 			return false;
 		}
 

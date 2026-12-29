@@ -3186,7 +3186,7 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 	 * @param int    $context_arg Position of the checked directory in the filter's arguments.
 	 */
 	public function test_message_that_auto_updates_cannot_run_is_kept( string $filter, bool $value, int $context_arg ): void {
-		if ( ! is_wp_version_compatible( '7.2' ) ) {
+		if ( version_compare( get_bloginfo( 'version' ), '7.2', '<' ) ) {
 			$this->markTestSkipped( 'WordPress shows these messages since 7.2.' );
 		}
 
