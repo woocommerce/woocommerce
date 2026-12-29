@@ -2047,6 +2047,34 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A quick retry of a rejected review is refused with core's reason, also for a signed-in customer.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $signed_in Whether the customer has an account and is signed in.
+	 */
+	public function test_quick_retry_is_refused_with_the_reason( bool $signed_in ): void {
+		update_option( 'disallowed_keys', 'casino-bonus' );
+		$built = $this->make_order( 1 );
+		if ( $signed_in ) {
+			$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+			$built['order']->set_customer_id( $customer_id );
+			$built['order']->save();
+			wp_set_current_user( $customer_id );
+		}
+		$product = $built['product_ids'][0];
+		$item    = $built['item_ids'][0];
+
+		$first = $this->submit_review( $built['order'], $product, $item, 5, 'Visit casino-bonus now.' );
+		$retry = $this->submit_review( $built['order'], $product, $item, 5, 'Clean text.' );
+
+		$this->assertSame( 'pending_moderation', $first['status'] );
+		$this->assertSame( 'insert_failed', $retry['error'] ?? null );
+		$this->assertStringContainsString( 'too quickly', $retry['message'] ?? '' );
+		$this->assertSame( 1, $this->count_reviews( $product ) );
+	}
+
+	/**
 	 * @testdox A clean retry leaves the rejected attempt and the review the store removed as they are.
 	 */
 	public function test_retry_leaves_earlier_reviews_as_they_are(): void {
