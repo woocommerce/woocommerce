@@ -644,6 +644,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 		$this->items_to_delete = array();
 
+		// An addition callback can save the parent after pricing a separate copy of a product.
+		if ( isset( $this->added_item_calculation['calculated'] ) ) {
+			$this->apply_saved_item_costs( $this->added_item_calculation['calculated'] );
+		}
+
 		// Add/save items.
 		foreach ( $this->items as $item_group => $items ) {
 			if ( is_array( $items ) ) {
@@ -2982,9 +2987,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @internal
 	 * @param array|null $original_cost_inputs Product details before the editor started saving items.
 	 * @param bool       $preserve_costs       Whether unchanged lines should keep their costs.
+	 * @param bool       $update_taxes         Whether to save the submitted tax rows before calculating totals.
 	 * @return bool Whether the cost calculation succeeded.
 	 */
-	public function calculate_totals_for_editor( ?array $original_cost_inputs = null, bool $preserve_costs = true ): bool {
+	public function calculate_totals_for_editor( ?array $original_cost_inputs = null, bool $preserve_costs = true, bool $update_taxes = false ): bool {
 		$original_cost_inputs = $original_cost_inputs ?? OrderItemCostInputs::capture_order( $this );
 		if ( null === $original_cost_inputs ) {
 			return false;
@@ -2994,6 +3000,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->original_cost_inputs['reprice'] = ! $preserve_costs;
 
 		try {
+			if ( $update_taxes ) {
+				// Track saves from tax hooks, but keep any totals calculations they request explicit.
+				$this->original_cost_inputs['totals_started'] = true;
+				$this->update_taxes();
+				unset( $this->original_cost_inputs['totals_started'] );
+			}
 			$this->calculate_totals( false );
 			return empty( $this->original_cost_inputs['failed'] );
 		} finally {
@@ -3838,15 +3850,26 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Rebuild the order cost, keeping unchanged line costs unless a submitted edit requires repricing.
+	 * Copy costs saved through get_item() into cached products without replacing other edits.
+	 *
+	 * @param ArrayObject $calculations Costs saved by editor callbacks.
+	 * @phpstan-param ArrayObject<int, array> $calculations
 	 */
-	private function rebuild_costs_from_items(): void {
-		// get_item() returns a separate object. Carry its saved calculation into the cached line without replacing other edits.
-		foreach ( $this->original_cost_inputs['copies'] ?? array() as $id => $calculation ) {
+	private function apply_saved_item_costs( ArrayObject $calculations ): void {
+		foreach ( $calculations as $id => $calculation ) {
 			$item = $this->items['line_items'][ $id ] ?? null;
 			if ( $item && ! isset( $item->get_changes()['cogs_value'] ) && OrderItemCostInputs::capture( $item, array() ) === $calculation['inputs'] ) {
 				$item->set_cogs_value( (float) $calculation['cost'] );
 			}
+		}
+	}
+
+	/**
+	 * Rebuild the order cost, keeping unchanged line costs unless a submitted edit requires repricing.
+	 */
+	private function rebuild_costs_from_items(): void {
+		if ( isset( $this->original_cost_inputs['copies'] ) ) {
+			$this->apply_saved_item_costs( $this->original_cost_inputs['copies'] );
 		}
 
 		// Totals hooks can change submitted configuration after the editor has saved each row.

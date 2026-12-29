@@ -994,14 +994,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox An editor totals callback can reprice a single product through get_item() without repricing other lines.
+	 * @testdox An editor callback can reprice a single product through get_item() without repricing other lines.
 	 *
 	 * @testWith [true]
 	 *           [false]
+	 *           [true, true]
 	 *
-	 * @param bool $save Whether the callback saves the cost.
+	 * @param bool $save  Whether the callback saves the cost.
+	 * @param bool $taxes Whether the calculation happens when saving taxes.
 	 */
-	public function test_editor_reprice_separate_line( bool $save ): void {
+	public function test_editor_reprice_separate_line( bool $save, bool $taxes = false ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
@@ -1012,9 +1014,15 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$product->save();
 
 		add_action(
-			'woocommerce_order_before_calculate_totals',
-			static function ( $and_taxes, $current ) use ( $item_id, $save ) {
-				$item = $current->get_item( $item_id );
+			$taxes ? 'woocommerce_after_order_object_save' : 'woocommerce_order_before_calculate_totals',
+			static function ( $first, $second ) use ( $item_id, $save, $taxes ) {
+				static $called = false;
+				if ( $called ) {
+					return;
+				}
+				$called  = true;
+				$current = $taxes ? $first : $second;
+				$item    = $current->get_item( $item_id );
 				$item->calculate_cogs_value();
 				if ( $save ) {
 					$item->save();
@@ -1030,7 +1038,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox Repricing a free line during an addition counts both products in the same units.
+	 * @testdox Repricing an existing line during an addition counts both products in the same units.
 	 *
 	 * @testWith [true, false]
 	 *           [false, false]
@@ -1038,17 +1046,20 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [false, true]
 	 *           [true, true, true]
 	 *           [false, true, true]
+	 *           [true, true, true, true]
+	 *           [false, true, true, true]
 	 *
-	 * @param bool $inverse  Whether storage reverses the getter.
-	 * @param bool $coupon   Whether to reprice while reapplying a coupon.
-	 * @param bool $separate Whether to save a separate copy before the coupon calculation.
+	 * @param bool $inverse    Whether storage reverses the getter.
+	 * @param bool $coupon     Whether to reprice while reapplying a coupon.
+	 * @param bool $separate   Whether to save a separate copy before the coupon calculation.
+	 * @param bool $save_order Whether the hook also saves the order with an older nonzero cost.
 	 */
-	public function test_reprice_existing_line_during_addition( bool $inverse, bool $coupon, bool $separate = false ): void {
+	public function test_reprice_existing_line_during_addition( bool $inverse, bool $coupon, bool $separate = false, bool $save_order = false ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
 		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => $inverse ? $value / 2 : $value );
-		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 0 ) );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => $save_order ? 8 : 0 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$item_id = $order->add_product( $product );
 		$order->calculate_totals();
@@ -1060,10 +1071,14 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$product->save();
 
 		$hook    = $coupon && ! $separate ? 'woocommerce_order_before_calculate_totals' : 'woocommerce_ajax_order_items_added';
-		$reprice = static function ( $unused, $current ) use ( $item_id, $separate ) {
+		$reprice = static function ( $unused, $current ) use ( $item_id, $separate, $save_order ) {
 			$item = $separate ? $current->get_item( $item_id ) : $current->get_items()[ $item_id ];
 			$item->calculate_cogs_value();
 			$item->save();
+			if ( $save_order ) {
+				$current->update_meta_data( 'bundle_label', 'Gift' );
+				$current->save();
+			}
 		};
 		add_action( $hook, $reprice, 10, 2 );
 		$addition = array(
