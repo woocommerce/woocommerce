@@ -1,0 +1,15 @@
+{
+	"extends": "../configs/tsconfig.json",
+	"compilerOptions": {
+		"noEmit": true,
+		"types": []
+	},
+	"files": [
+		"../type-overrides/@wordpress/block-editor/index.d.ts",
+		"../type-overrides/@wordpress/core-data/index.d.ts",
+		"../type-overrides/@wordpress/data/index.d.ts",
+		"../type-overrides/@wordpress/editor/index.d.ts",
+		"../type-overrides/@wordpress/notices/index.d.ts"
+	],
+	"include": [ "./**/*.ts" ]
+}
