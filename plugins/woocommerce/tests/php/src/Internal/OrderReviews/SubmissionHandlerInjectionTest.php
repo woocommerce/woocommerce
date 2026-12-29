@@ -877,14 +877,10 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 		};
 		add_filter( 'comment_flood_filter', $throw, 20 );
 
-		$message = '';
-		try {
-			$this->submit( $built['order'], array( $rows[0] ) );
-		} catch ( \RuntimeException $e ) {
-			$message = $e->getMessage();
-		}
+		$retry = $this->submit( $built['order'], array( $rows[0] ) );
 
-		$this->assertSame( 'Flood filter failed.', $message );
+		$this->assertSame( 2, $calls );
+		$this->assertSame( 'insert_failed', $retry['data']['results'][0]['error'] ?? null );
 		$this->assertArrayNotHasKey( PHP_INT_MAX, $GLOBALS['wp_filter']['comment_flood_filter']->callbacks );
 	}
 

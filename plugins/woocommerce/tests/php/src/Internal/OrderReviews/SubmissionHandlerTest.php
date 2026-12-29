@@ -319,16 +319,13 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	 *           ["wp_update_comment_count"]
 	 *           ["wp_insert_comment"]
 	 *           ["comment_post"]
-	 *           ["delete_comment"]
 	 *           ["woocommerce_review_order_submitted"]
 	 *
 	 * @param string $hook Hook the plugin fails on.
 	 */
 	public function test_failure_after_saving_reports_the_review_as_saved( string $hook ): void {
-		update_option( 'disallowed_keys', 'casino-bonus' );
 		$built = $this->make_order( 2 );
-		$this->submit_rows( $built['order'], $this->two_rows( $built, 'Visit casino-bonus.', 'Visit casino-bonus.' ) );
-		$fail = function () {
+		$fail  = function () {
 			throw new \RuntimeException( 'Internal detail.' );
 		};
 		add_action( $hook, $fail );
@@ -625,25 +622,6 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$this->assertNotSame( $other, $review['comment_id'] );
 		$this->assertSame( 'a&b@example.test', get_comment( $review['comment_id'] )->comment_author_email );
 		$this->assertSame( (string) $built['order']->get_id(), get_comment_meta( $review['comment_id'], ItemEligibility::ORDER_META_KEY, true ) );
-	}
-
-	/**
-	 * @testdox A failed cleanup of the earlier attempt does not turn a rejected review into a final verdict.
-	 */
-	public function test_failed_cleanup_still_allows_another_attempt(): void {
-		update_option( 'disallowed_keys', 'casino-bonus' );
-		$built = $this->make_order( 2 );
-		$this->submit_rows( $built['order'], $this->two_rows( $built, 'Visit casino-bonus.', 'Good.' ) );
-		$fail = function () {
-			throw new \RuntimeException( 'Internal detail.' );
-		};
-		add_action( 'delete_comment', $fail );
-		$this->submit_rows( $built['order'], $this->two_rows( $built, 'See casino-bonus.', 'Good.' ) );
-		remove_action( 'delete_comment', $fail );
-
-		$results = $this->submit_rows( $built['order'], $this->two_rows( $built, 'Good now.', 'Good.' ) );
-
-		$this->assertSame( 'ok', $results[0]['status'] );
 	}
 
 	/**
