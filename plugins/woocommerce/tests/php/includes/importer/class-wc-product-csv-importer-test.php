@@ -373,10 +373,14 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Blank lines before the header row are skipped.
+	 *
+	 * @dataProvider data_provider_blank_lines_before_headers
+	 *
+	 * @param string $prefix File contents before the header row.
 	 */
-	public function test_read_file_skips_blank_lines_before_headers(): void {
+	public function test_read_file_skips_blank_lines_before_headers( string $prefix ): void {
 		$file = get_temp_dir() . 'product-import-' . wp_generate_uuid4() . '.csv';
-		file_put_contents( $file, "\n\r\nSKU,Name\nblank-lines-sku,Blank lines product\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Temporary CSV fixture.
+		file_put_contents( $file, $prefix . "SKU,Name\nblank-lines-sku,Blank lines product\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Temporary CSV fixture.
 
 		try {
 			$sut = new WC_Product_CSV_Importer( $file );
@@ -386,6 +390,20 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 
 		$this->assertSame( array( 'SKU', 'Name' ), $sut->get_raw_keys(), 'The first non-blank line is the header row' );
 		$this->assertSame( array( array( 'blank-lines-sku', 'Blank lines product' ) ), $sut->get_raw_data(), 'Rows start after the header row' );
+	}
+
+	/**
+	 * Data provider for test_read_file_skips_blank_lines_before_headers.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public function data_provider_blank_lines_before_headers(): array {
+		return array(
+			'blank lines'           => array( "\n\r\n" ),
+			'BOM, then blank lines' => array( "\xEF\xBB\xBF\n\r\n" ),
+			'blank lines, then BOM' => array( "\n\r\n\xEF\xBB\xBF" ),
+			'BOM only'              => array( "\xEF\xBB\xBF" ),
+		);
 	}
 
 	/**
