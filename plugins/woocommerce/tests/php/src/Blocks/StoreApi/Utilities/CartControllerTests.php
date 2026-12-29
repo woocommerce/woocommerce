@@ -185,6 +185,42 @@ class CartControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Only checkout stock errors should link to a configured cart page.
+	 */
+	public function test_checkout_stock_error_cart_link() {
+		global $wp;
+
+		$product = ( new FixtureData() )->get_simple_product(
+			array(
+				'name'          => 'Beanie',
+				'regular_price' => 10,
+			)
+		);
+		$key     = wc()->cart->add_to_cart( $product->get_id(), 1 );
+		wc()->cart->get_cart_item( $key )['data']->set_stock_status( ProductStockStatus::OUT_OF_STOCK );
+
+		$controller = new CartController();
+		$code       = 'woocommerce_rest_product_out_of_stock';
+		$query_vars = $wp->query_vars;
+		$cart_id    = wc_get_page_id( 'cart' );
+
+		try {
+			update_option( 'woocommerce_cart_page_id', self::factory()->post->create( array( 'post_type' => 'page' ) ) );
+			$wp->query_vars['rest_route'] = '/wc/store/v1/cart';
+			$this->assertStringNotContainsString( '<a ', $controller->get_cart_errors()->get_error_message( $code ) );
+
+			$wp->query_vars['rest_route'] = '/wc/store/v1/checkout';
+			$this->assertStringContainsString( '<a href="' . esc_url( wc_get_cart_url() ) . '">Edit your cart</a>', $controller->get_cart_errors()->get_error_message( $code ) );
+
+			update_option( 'woocommerce_cart_page_id', 0 );
+			$this->assertStringNotContainsString( '<a ', $controller->get_cart_errors()->get_error_message( $code ) );
+		} finally {
+			$wp->query_vars = $query_vars;
+			update_option( 'woocommerce_cart_page_id', $cart_id );
+		}
+	}
+
+	/**
 	 * Test that get_shipping_packages returns packages with package_id and package_name.
 	 */
 	public function test_get_shipping_packages_includes_package_id_and_package_name() {
