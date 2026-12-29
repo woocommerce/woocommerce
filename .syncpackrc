@@ -89,19 +89,6 @@
 			"isIgnored": true
 		},
 		{
-			"label": "internal-build generates version-constrained vendored types for these dependencies",
-			"dependencies": [
-				"@wordpress/core-data",
-				"@wordpress/data",
-				"@wordpress/editor",
-				"@wordpress/notices"
-			],
-			"packages": [
-				"@woocommerce/internal-build"
-			],
-			"isIgnored": true
-		},
-		{
 			"dependencies": [
 				"@typescript-eslint/**"
 			],
@@ -445,12 +432,13 @@
 			"policy": "catalog"
 		},
 		{
-			"label": "@wordpress/* runtime-dependencies (pnpm 10 requires valid semver in peerDependencies, so peer deps are excluded here)",
+			"label": "WordPress runtime packages and companion types (peer dependencies require semver ranges)",
 			"dependencyTypes": [
 				"prod",
 				"dev"
 			],
 			"dependencies": [
+				"@types/wordpress__*",
 				"@wordpress/**"
 			],
 			"packages": [
