@@ -7,6 +7,8 @@ import { load } from 'js-yaml';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
+	chmodSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -18,34 +20,55 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 const REPO_PATH = path.join( import.meta.dirname, '../../../../../../..' );
-const { jobs } = load(
-	readFileSync(
-		path.join( REPO_PATH, '.github/workflows/qit-test-packages.yml' ),
-		'utf-8'
-	)
-);
+const loadWorkflow = ( name ) =>
+	load(
+		readFileSync(
+			path.join( REPO_PATH, '.github/workflows', name ),
+			'utf-8'
+		)
+	);
+const { jobs } = loadWorkflow( 'qit-test-packages.yml' );
 
 const REPOSITORY = 'woocommerce/woocommerce';
 const FORK = 'someone/woocommerce';
+const START = 'start-release-run';
 
-// Fails to parse a condition with text around its `${{ }}`, which GitHub would always take as true.
-const isMet = ( condition, github ) => {
-	const expression = condition.replace( /^\$\{\{(.*)\}\}$/s, '$1' );
-	const { tokens } = new Lexer( expression ).lex();
-	const context = JSON.parse( JSON.stringify( { github } ), data.reviver );
-	return truthy(
-		new Evaluator(
-			new Parser( tokens, [ 'github' ], [] ).parse(),
-			context
-		).evaluate()
-	);
+const ALWAYS = {
+	name: 'always',
+	minArgs: 0,
+	maxArgs: 0,
+	call: () => new data.BooleanData( true ),
 };
 
-const buildsAfter = ( eventName, event = {} ) =>
+// GitHub gives every expression these contexts, empty when the event has nothing for them.
+const evaluate = ( expression, contexts ) => {
+	const { tokens } = new Lexer( expression ).lex();
+	const allContexts = { github: {}, inputs: {}, needs: {}, steps: {} };
+	return new Evaluator(
+		new Parser( tokens, Object.keys( allContexts ), [ ALWAYS ] ).parse(),
+		JSON.parse(
+			JSON.stringify( { ...allContexts, ...contexts } ),
+			data.reviver
+		),
+		new Map( [ [ ALWAYS.name, ALWAYS ] ] )
+	).evaluate();
+};
+
+// Fails to parse a condition with text around its `${{ }}`, which GitHub would always take as true.
+const isMet = ( condition, contexts ) =>
+	truthy(
+		evaluate( condition.replace( /^\$\{\{(.*)\}\}$/s, '$1' ), contexts )
+	);
+
+// Replaces each `${{ }}` in a value, as GitHub does in `env`, `with` and concurrency groups.
+const interpolate = ( value, contexts ) =>
+	String( value ).replace( /\$\{\{(.*?)\}\}/gs, ( _, expression ) =>
+		evaluate( expression, contexts ).coerceString()
+	);
+
+const buildsAfter = ( eventName, event = {}, ref = 'refs/heads/trunk' ) =>
 	isMet( jobs.build.if, {
-		event_name: eventName,
-		repository: REPOSITORY,
-		event,
+		github: { event_name: eventName, repository: REPOSITORY, event, ref },
 	} );
 
 const buildsAfterNightly = ( {
@@ -63,14 +86,14 @@ const buildsAfterNightly = ( {
 		},
 	} );
 
-test( 'builds on every event that is not a finished nightly', () => {
-	for ( const eventName of [
-		'pull_request',
-		'push',
-		'release',
-		'workflow_dispatch',
+test( 'builds on every event on a branch that is not a finished nightly', () => {
+	for ( const [ eventName, ref ] of [
+		[ 'pull_request', 'refs/pull/1/merge' ],
+		[ 'push', 'refs/heads/release/11.5' ],
+		[ 'workflow_dispatch', 'refs/heads/trunk' ],
+		[ 'workflow_dispatch', 'refs/heads/release/11.5' ],
 	] ) {
-		assert.equal( buildsAfter( eventName ), true, eventName );
+		assert.equal( buildsAfter( eventName, {}, ref ), true, eventName );
 	}
 } );
 
@@ -166,34 +189,79 @@ const makeWorkPath = ( t ) => {
 	return workPath;
 };
 
-// Runs the step with the options GitHub gives `shell: bash`. The step's own `env` decides which variable gets which value.
-const runNewestStep = ( workPath, values, runnerEnv = {} ) => {
-	const outputPath = path.join( workPath, 'output' );
+// Runs a step with the options GitHub gives `shell: bash`, or `bash -e` for a workflow that sets no shell. The `env` of
+// the step and its job, evaluated against the contexts given, decides which variable gets which value.
+const runStep = ( {
+	step,
+	jobEnv = {},
+	contexts = {},
+	cwd,
+	runnerEnv = {},
+	shellOptions = [ '-eo', 'pipefail' ],
+} ) => {
+	const outputPath = path.join( cwd, 'output' );
 	writeFileSync( outputPath, '' );
-	const { run, env } = jobs.publish.steps.find(
-		( { id } ) => id === 'newest'
+	const { status, stdout } = spawnSync(
+		'bash',
+		[ ...shellOptions, '-c', step.run ],
+		{
+			cwd,
+			encoding: 'utf-8',
+			env: {
+				PATH: process.env.PATH,
+				GIT_CONFIG_NOSYSTEM: '1',
+				...runnerEnv,
+				...Object.fromEntries(
+					Object.entries( { ...jobEnv, ...step.env } ).map(
+						( [ name, value ] ) => [
+							name,
+							interpolate( value, contexts ),
+						]
+					)
+				),
+				GITHUB_OUTPUT: outputPath,
+				GITHUB_STEP_SUMMARY: path.join( cwd, 'summary' ),
+			},
+		}
 	);
-	const { status } = spawnSync( 'bash', [ '-eo', 'pipefail', '-c', run ], {
+	return { status, stdout, output: readFileSync( outputPath, 'utf-8' ) };
+};
+
+const runNewestStep = ( workPath, contexts, runnerEnv = {} ) => {
+	const { status, output } = runStep( {
+		step: jobs.publish.steps.find( ( { id } ) => id === 'newest' ),
+		jobEnv: jobs.publish.env,
+		contexts,
 		cwd: workPath,
-		env: {
-			...runnerEnv,
-			...Object.fromEntries(
-				Object.entries( env ).map( ( [ name, expression ] ) => [
-					name,
-					values[ expression ] ?? '',
-				] )
-			),
-			PATH: process.env.PATH,
-			GIT_CONFIG_NOSYSTEM: '1',
-			GITHUB_OUTPUT: outputPath,
-		},
+		runnerEnv,
 	} );
-	const output = readFileSync( outputPath, 'utf-8' );
 	return {
 		status,
 		publishes: /^publish=true$/m.test( output ),
 		newestTag: output.match( /^newest=(.*)$/m )?.[ 1 ],
 	};
+};
+
+// Logs each call's arguments, one per line, to <work path>/gh-args, and exits with GH_STATUS.
+const stubGh = ( workPath ) => {
+	mkdirSync( path.join( workPath, 'bin' ) );
+	writeFileSync(
+		path.join( workPath, 'bin/gh' ),
+		'#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" >> "$STUB_DIR/gh-args"\nexit "${GH_STATUS:-0}"\n'
+	);
+	chmodSync( path.join( workPath, 'bin/gh' ), 0o755 );
+	return {
+		PATH: `${ path.join( workPath, 'bin' ) }:${ process.env.PATH }`,
+		STUB_DIR: workPath,
+		GITHUB_REPOSITORY: REPOSITORY,
+	};
+};
+
+const ghArgsOf = ( workPath ) => {
+	const argsPath = path.join( workPath, 'gh-args' );
+	return existsSync( argsPath )
+		? readFileSync( argsPath, 'utf-8' ).trimEnd().split( '\n' )
+		: undefined;
 };
 
 // The built commit's own copy of the script always approves it.
@@ -209,8 +277,8 @@ const checkStillNewest = ( t, workflowScript ) => {
 	}
 
 	const { status, publishes } = runNewestStep( workPath, {
-		'${{ needs.build.outputs.commit }}': BUILT,
-		'${{ github.ref }}': 'refs/heads/trunk',
+		github: { ref: 'refs/heads/trunk' },
+		needs: { build: { outputs: { commit: BUILT } } },
 	} );
 	return { status, publishes };
 };
@@ -282,14 +350,20 @@ const makeRemote = ( workPath ) => {
 	return { older, head };
 };
 
-const checkRelease = ( t, ref, { commit = 'head', server = '' } = {} ) => {
+// A run with `release-tag` builds the tag's commit, which can be older than the head of the branch the run is on.
+const checkRelease = (
+	t,
+	ref,
+	{ commit = 'head', built = commit, releaseTag, server = '' } = {}
+) => {
 	const workPath = makeWorkPath( t );
 	const commits = makeRemote( workPath );
 	return runNewestStep(
 		workPath,
 		{
-			'${{ github.ref }}': `refs/${ ref }`,
-			'${{ github.sha }}': commits[ commit ],
+			github: { ref: `refs/${ ref }`, sha: commits[ commit ] },
+			inputs: releaseTag ? { 'release-tag': releaseTag } : {},
+			needs: { build: { outputs: { commit: commits[ built ] } } },
 		},
 		{
 			GITHUB_SERVER_URL: `file://${ path.join( workPath, server ) }`,
@@ -318,13 +392,15 @@ test( 'publishes nothing, without failing, once the release branch has moved on'
 	);
 } );
 
-test( 'publishes only the newest final tag of a line', ( t ) => {
-	assert.deepEqual( checkRelease( t, 'tags/11.4.10' ), {
+test( 'publishes only the newest final tag of a line, from its release branch', ( t ) => {
+	const fromBranch = ( releaseTag ) =>
+		checkRelease( t, 'heads/release/11.4', { releaseTag, built: 'older' } );
+	assert.deepEqual( fromBranch( '11.4.10' ), {
 		status: 0,
 		publishes: true,
 		newestTag: '11.4.10',
 	} );
-	assert.deepEqual( checkRelease( t, 'tags/11.4.9' ), {
+	assert.deepEqual( fromBranch( '11.4.9' ), {
 		status: 0,
 		publishes: false,
 		newestTag: '11.4.10',
@@ -332,22 +408,481 @@ test( 'publishes only the newest final tag of a line', ( t ) => {
 } );
 
 test( 'fails and publishes nothing for a tag that is not a final release', ( t ) => {
-	for ( const tag of [ '11.4.11-rc.1', 'wc-beta-tester-1.2.3' ] ) {
-		const { status, publishes } = checkRelease( t, `tags/${ tag }` );
-		assert.ok( status > 0, tag );
-		assert.equal( publishes, false, tag );
+	for ( const releaseTag of [ '11.4.11-rc.1', 'wc-beta-tester-1.2.3' ] ) {
+		const { status, publishes } = checkRelease( t, 'heads/release/11.4', {
+			releaseTag,
+		} );
+		assert.ok( status > 0, releaseTag );
+		assert.equal( publishes, false, releaseTag );
 	}
 } );
 
 test( "fails and publishes nothing when the release branch or its tags can't be read", ( t ) => {
 	for ( const [ ref, options ] of [
 		[ 'heads/release/11.6' ],
-		[ 'tags/11.6.0' ],
+		[ 'heads/release/11.6', { releaseTag: '11.6.0' } ],
 		[ 'heads/release/11.4', { server: 'unreachable' } ],
-		[ 'tags/11.4.10', { server: 'unreachable' } ],
+		[
+			'heads/release/11.4',
+			{ releaseTag: '11.4.10', server: 'unreachable' },
+		],
 	] ) {
 		const { status, publishes } = checkRelease( t, ref, options );
 		assert.ok( status > 0, ref );
 		assert.equal( publishes, false, ref );
 	}
+} );
+
+const TAG_RUNS = [
+	[ 'release', 'refs/tags/11.5.2' ],
+	[ 'workflow_dispatch', 'refs/tags/11.5.2' ],
+	[ 'workflow_dispatch', 'refs/tags/purple-1.1.0' ],
+];
+const BRANCH_RUNS = [
+	[ 'push', 'refs/heads/release/11.5' ],
+	[ 'workflow_dispatch', 'refs/heads/release/11.5' ],
+	[ 'workflow_dispatch', 'refs/heads/release/11.5', '11.5.2' ],
+	[ 'workflow_dispatch', 'refs/heads/trunk' ],
+];
+
+const runsJob = ( job, eventName, ref, releaseTag ) =>
+	isMet( jobs[ job ].if, {
+		github: { event_name: eventName, ref, repository: REPOSITORY },
+		inputs: releaseTag ? { 'release-tag': releaseTag } : {},
+	} );
+
+test( 'a run on a tag only starts the run on its release branch', () => {
+	for ( const [ eventName, ref ] of TAG_RUNS ) {
+		const run = `${ eventName } ${ ref }`;
+		assert.equal( runsJob( START, eventName, ref ), true, run );
+		assert.equal( runsJob( 'build', eventName, ref ), false, run );
+		assert.equal( runsJob( 'publish', eventName, ref ), false, run );
+	}
+} );
+
+test( 'a run on a branch builds and publishes without the start job', () => {
+	for ( const [ eventName, ref, releaseTag ] of BRANCH_RUNS ) {
+		const run = `${ eventName } ${ ref } ${ releaseTag ?? '' }`;
+		assert.equal(
+			runsJob( START, eventName, ref, releaseTag ),
+			false,
+			run
+		);
+		assert.equal(
+			runsJob( 'build', eventName, ref, releaseTag ),
+			true,
+			run
+		);
+		assert.equal(
+			runsJob( 'publish', eventName, ref, releaseTag ),
+			true,
+			run
+		);
+	}
+	assert.equal(
+		runsJob( START, 'pull_request', 'refs/pull/1/merge' ),
+		false
+	);
+} );
+
+test( 'no job that runs on a tag can use an environment, and the start job can only start workflows', () => {
+	for ( const [ job, { environment, if: condition } ] of Object.entries(
+		jobs
+	) ) {
+		if ( environment ) {
+			for ( const [ eventName, ref ] of TAG_RUNS ) {
+				assert.equal( runsJob( job, eventName, ref ), false, job );
+			}
+			assert.ok( condition, job );
+		}
+	}
+	assert.equal( jobs[ START ].environment, undefined );
+	assert.deepEqual( jobs[ START ].permissions, { actions: 'write' } );
+} );
+
+const startFromTag = ( t, tag, { inputs = {}, ghStatus = 0 } = {} ) => {
+	const workPath = makeWorkPath( t );
+	const { status } = runStep( {
+		step: jobs[ START ].steps.find( ( { id } ) => id === 'start' ),
+		jobEnv: jobs[ START ].env,
+		contexts: {
+			github: { ref: `refs/tags/${ tag }`, ref_name: tag, token: 'x' },
+			inputs,
+		},
+		cwd: workPath,
+		runnerEnv: { ...stubGh( workPath ), GH_STATUS: String( ghStatus ) },
+	} );
+	return { status, ghArgs: ghArgsOf( workPath ) };
+};
+
+test( 'starts the run for a final tag on its release branch, with the tag as release-tag', ( t ) => {
+	for ( const [ tag, branch, inputs ] of [
+		[ '11.5.2', 'release/11.5' ],
+		[ '11.10.0', 'release/11.10' ],
+		// A `release-tag` given to a run on a tag is ignored.
+		[ '11.5.2', 'release/11.5', { 'release-tag': '11.4.1' } ],
+	] ) {
+		assert.deepEqual( startFromTag( t, tag, { inputs } ), {
+			status: 0,
+			ghArgs: [
+				'workflow',
+				'run',
+				'qit-test-packages.yml',
+				'--repo',
+				REPOSITORY,
+				'--ref',
+				branch,
+				'-f',
+				`release-tag=${ tag }`,
+			],
+		} );
+	}
+} );
+
+test( 'starts nothing, without failing, for a tag that is not a final release', ( t ) => {
+	for ( const tag of [ 'purple-1.1.0', '11.5.0-rc.1' ] ) {
+		assert.deepEqual( startFromTag( t, tag ), {
+			status: 0,
+			ghArgs: undefined,
+		} );
+	}
+} );
+
+test( "fails when GitHub doesn't start the run", ( t ) => {
+	assert.ok( startFromTag( t, '11.5.2', { ghStatus: 1 } ).status > 0 );
+} );
+
+const TAGGED = 'c'.repeat( 40 );
+
+// Pins each checkout whole, as for the publish job: the script that approves a release tag's commit must come from the
+// workflow's commit, and the build checks out only the commit it prints.
+test( "builds a release tag's commit only once the workflow's own release-commit.sh prints it", ( t ) => {
+	const { steps } = jobs.build;
+	const isCheckout = ( { uses } ) => uses?.startsWith( 'actions/checkout@' );
+	assert.deepEqual(
+		steps
+			.filter( isCheckout )
+			.map( ( { if: condition, with: inputs } ) => ( {
+				condition,
+				...inputs,
+			} ) ),
+		[
+			{
+				condition: "${{ github.ref == 'refs/heads/trunk' }}",
+				path: 'nightly-commit',
+				'persist-credentials': false,
+				'sparse-checkout': SCRIPTS_FOLDER,
+			},
+			{
+				condition: "${{ inputs.release-tag != '' }}",
+				path: 'release-commit',
+				'persist-credentials': false,
+				'sparse-checkout': SCRIPTS_FOLDER,
+			},
+			{
+				condition: undefined,
+				ref: '${{ steps.nightly.outputs.commit || steps.release.outputs.commit }}',
+				'persist-credentials': false,
+			},
+			{
+				condition: undefined,
+				repository: 'woocommerce/qit-cli',
+				ref: '${{ env.QIT_CLI_REF }}',
+				path: 'qit-cli',
+				'persist-credentials': false,
+			},
+		]
+	);
+
+	const indexOf = ( predicate ) => steps.findIndex( predicate );
+	const release = steps.find( ( { id } ) => id === 'release' );
+	assert.ok(
+		indexOf( ( { with: inputs } ) => inputs?.path === 'release-commit' ) <
+			indexOf( ( { id } ) => id === 'release' )
+	);
+	assert.ok(
+		indexOf( ( { id } ) => id === 'release' ) <
+			indexOf( ( { name } ) => name === 'Checkout' )
+	);
+	assert.ok(
+		indexOf( ( { name } ) => name === 'Checkout' ) <
+			indexOf( ( { id } ) => id === 'commit' )
+	);
+	assert.equal(
+		jobs.build.outputs.commit,
+		'${{ steps.commit.outputs.sha }}'
+	);
+
+	for ( const releaseTag of [ undefined, '11.4.1' ] ) {
+		assert.equal(
+			isMet( release.if, {
+				inputs: releaseTag ? { 'release-tag': releaseTag } : {},
+			} ),
+			Boolean( releaseTag ),
+			releaseTag
+		);
+	}
+
+	const runRelease = ( script ) => {
+		const workPath = makeWorkPath( t );
+		const folder = path.join( workPath, 'release-commit', SCRIPTS_FOLDER );
+		mkdirSync( folder, { recursive: true } );
+		writeFileSync( path.join( folder, 'release-commit.sh' ), script );
+		const { status, output } = runStep( {
+			step: release,
+			contexts: {
+				github: { ref: 'refs/heads/release/11.4', sha: NEWER },
+				inputs: { 'release-tag': '11.4.1' },
+			},
+			cwd: workPath,
+		} );
+		const argsPath = path.join( workPath, 'args' );
+		return {
+			status,
+			commit: output.match( /^commit=(.*)$/m )?.[ 1 ],
+			args: existsSync( argsPath )
+				? readFileSync( argsPath, 'utf-8' ).trimEnd().split( '\n' )
+				: undefined,
+		};
+	};
+	assert.deepEqual(
+		runRelease( `printf '%s\\n' "$@" > args\necho ${ TAGGED }\n` ),
+		{
+			status: 0,
+			commit: TAGGED,
+			args: [ 'refs/heads/release/11.4', NEWER, '11.4.1' ],
+		}
+	);
+	assert.deepEqual( runRelease( 'exit 1' ), {
+		status: 1,
+		commit: undefined,
+		args: undefined,
+	} );
+
+	const checkout = steps.find( ( { name } ) => name === 'Checkout' );
+	assert.equal(
+		interpolate( checkout.with.ref, {
+			steps: { release: { outputs: { commit: TAGGED } } },
+		} ),
+		TAGGED
+	);
+} );
+
+test( "every publish step reads the ref and commit of the release tag a run builds, or the run's own", () => {
+	const contextsOf = ( ref, releaseTag ) => ( {
+		github: { ref, sha: NEWER },
+		inputs: releaseTag ? { 'release-tag': releaseTag } : {},
+		needs: { build: { outputs: { commit: BUILT } } },
+	} );
+	const mapped = ( contexts ) => ( {
+		ref: interpolate( jobs.publish.env.REF, contexts ),
+		sha: interpolate( jobs.publish.env.SHA, contexts ),
+	} );
+	assert.deepEqual(
+		mapped( contextsOf( 'refs/heads/release/11.5', '11.5.2' ) ),
+		{ ref: 'refs/tags/11.5.2', sha: BUILT }
+	);
+	for ( const ref of [ 'refs/heads/release/11.5', 'refs/heads/trunk' ] ) {
+		assert.deepEqual( mapped( contextsOf( ref ) ), { ref, sha: NEWER } );
+	}
+
+	for ( const id of [ 'newest', 'labels', 'publish' ] ) {
+		const { env, run } = jobs.publish.steps.find(
+			( step ) => step.id === id
+		);
+		assert.equal( env.REF, undefined, id );
+		assert.equal( env.SHA, undefined, id );
+		assert.match( run, /\$REF\b/, id );
+	}
+} );
+
+test( "a branch push doesn't share the publish queue of a release tag run", () => {
+	const groupOf = ( ref, releaseTag ) =>
+		interpolate( jobs.publish.concurrency.group, {
+			github: { ref },
+			inputs: releaseTag ? { 'release-tag': releaseTag } : {},
+		} );
+	assert.equal( groupOf( 'refs/heads/trunk' ), 'qit-publish-nightly' );
+	assert.equal( groupOf( 'refs/heads/release/11.5' ), 'qit-publish-release' );
+	assert.equal(
+		groupOf( 'refs/heads/release/11.5', '11.5.2' ),
+		'qit-publish-release-tag'
+	);
+	assert.equal( jobs.publish.concurrency[ 'cancel-in-progress' ], false );
+	assert.equal( jobs.publish.concurrency.queue, 'max' );
+} );
+
+const notifyContexts = ( eventName, ref, results, releaseTag ) => ( {
+	github: {
+		event_name: eventName,
+		ref,
+		ref_name: ref.replace( /^refs\/(heads|tags)\//, '' ),
+		ref_type: ref.startsWith( 'refs/tags/' ) ? 'tag' : 'branch',
+		repository: REPOSITORY,
+	},
+	inputs: releaseTag ? { 'release-tag': releaseTag } : {},
+	needs: Object.fromEntries(
+		jobs.notify.needs.map( ( job ) => [
+			job,
+			{ result: results[ job ] ?? 'skipped' },
+		] )
+	),
+} );
+
+const alerts = ( ...args ) =>
+	isMet( jobs.notify.if, notifyContexts( ...args ) );
+
+test( "alerts when the start from a tag fails, and not when it starts a run or there's nothing to start", () => {
+	for ( const [ eventName, ref ] of TAG_RUNS ) {
+		assert.equal(
+			alerts( eventName, ref, { [ START ]: 'failure' } ),
+			true,
+			ref
+		);
+		assert.equal(
+			alerts( eventName, ref, { [ START ]: 'cancelled' } ),
+			true,
+			ref
+		);
+		assert.equal(
+			alerts( eventName, ref, { [ START ]: 'success' } ),
+			false,
+			ref
+		);
+	}
+} );
+
+test( 'alerts when a build or publish from a branch fails, with or without a release tag', () => {
+	for ( const [ eventName, ref, releaseTag ] of BRANCH_RUNS ) {
+		const run = `${ eventName } ${ ref } ${ releaseTag ?? '' }`;
+		for ( const results of [
+			{ build: 'failure' },
+			{ build: 'success', publish: 'failure' },
+		] ) {
+			assert.equal(
+				alerts( eventName, ref, results, releaseTag ),
+				true,
+				run
+			);
+		}
+		assert.equal(
+			alerts(
+				eventName,
+				ref,
+				{ build: 'success', publish: 'success' },
+				releaseTag
+			),
+			false,
+			run
+		);
+	}
+} );
+
+test( 'names the release tag of a run in its alert', () => {
+	const messageOf = ( ...args ) =>
+		interpolate(
+			jobs.notify.steps.find( ( { id } ) => id === 'slack' ).env.MESSAGE,
+			notifyContexts( ...args )
+		).split( '\n' )[ 0 ];
+	assert.match(
+		messageOf(
+			'workflow_dispatch',
+			'refs/heads/release/11.5',
+			{ build: 'failure' },
+			'11.5.2'
+		),
+		/`release\/11\.5` for release `11\.5\.2`/
+	);
+	assert.match(
+		messageOf( 'workflow_dispatch', 'refs/heads/release/11.5', {
+			build: 'failure',
+		} ),
+		/`release\/11\.5`\*/
+	);
+	assert.match(
+		messageOf(
+			'workflow_dispatch',
+			'refs/tags/11.5.2',
+			{ [ START ]: 'failure' },
+			'11.4.1'
+		),
+		/`11\.5\.2`\*/
+	);
+} );
+
+const stableTag = loadWorkflow( 'release-update-stable-tag.yml' ).jobs;
+
+test( 'Release: Update stable tag starts the run on the release branch of the newest tag, for that tag', ( t ) => {
+	const workPath = makeWorkPath( t );
+	const runnerEnv = stubGh( workPath );
+	writeFileSync(
+		path.join( workPath, 'bin/git' ),
+		`#!/usr/bin/env bash\necho ${ TAGGED }\n`
+	);
+	chmodSync( path.join( workPath, 'bin/git' ), 0o755 );
+	mkdirSync( path.join( workPath, SCRIPTS_FOLDER ), { recursive: true } );
+	writeFileSync(
+		path.join( workPath, SCRIPTS_FOLDER, 'labels.mjs' ),
+		"console.log( '11.5\\nlatest' );\n"
+	);
+
+	const { status, output } = runStep( {
+		step: stableTag[ 'start-qit-test-packages' ].steps.find(
+			( { id } ) => id === 'start'
+		),
+		contexts: {
+			github: { token: 'x' },
+			needs: { 'validate-release': { outputs: { version: '11.5.2' } } },
+			steps: { newest: { outputs: { tag: '11.5.2' } } },
+		},
+		cwd: workPath,
+		runnerEnv,
+		shellOptions: [ '-e' ],
+	} );
+	assert.equal( status, 0 );
+	assert.match( output, /^started-or-not-needed=true$/m );
+	assert.deepEqual( ghArgsOf( workPath ), [
+		'workflow',
+		'run',
+		'qit-test-packages.yml',
+		'--repo',
+		REPOSITORY,
+		'--ref',
+		'release/11.5',
+		'-f',
+		'release-tag=11.5.2',
+	] );
+} );
+
+test( 'Release: Update stable tag gives the command for the release branch when the run needs starting by hand', ( t ) => {
+	const command = `gh workflow run qit-test-packages.yml --repo ${ REPOSITORY } --ref release/11.5 -f release-tag=11.5.2`;
+	const { stdout } = runStep( {
+		step: stableTag[ 'start-qit-test-packages' ].steps.find(
+			( { if: condition } ) => condition === '${{ ! success() }}'
+		),
+		contexts: {
+			needs: { 'validate-release': { outputs: { version: '11.5.2' } } },
+			steps: { newest: { outputs: { tag: '11.5.2' } } },
+		},
+		cwd: makeWorkPath( t ),
+		runnerEnv: { GITHUB_REPOSITORY: REPOSITORY },
+		shellOptions: [ '-e' ],
+	} );
+	assert.ok( stdout.includes( command ), stdout );
+
+	const message = interpolate(
+		stableTag[ 'notify-qit' ].steps.find(
+			( { name } ) => name === 'Notify Slack'
+		).env.MESSAGE,
+		{
+			github: { repository: REPOSITORY },
+			needs: {
+				'validate-release': { outputs: { version: '11.5.2' } },
+				'start-qit-test-packages': {
+					outputs: { line: '11.5', 'newest-tag': '11.5.2' },
+				},
+			},
+		}
+	);
+	assert.ok( message.includes( command ), message );
 } );

@@ -9,10 +9,15 @@ on:
         branches:
             - 'release/[0-9]+.[0-9]+'
     # `released` skips beta and RC releases: their branch's pushes already publish `x.y-rc-<sha>`, and `x.y` until
-    # the line's first final tag. Release: Update stable tag starts a run when the stable line moves to a published tag.
+    # the line's first final tag. A run on a tag only starts the run on its release branch that publishes it.
     release:
         types: [released]
     workflow_dispatch:
+        inputs:
+            release-tag:
+                description: 'Final release tag x.y.z to build and publish, for a run on release/x.y'
+                type: string
+                required: false
     pull_request:
         paths:
             - 'plugins/woocommerce/tests/e2e/envs/qit/**'
@@ -44,12 +49,34 @@ env:
     PACKAGES_ARTIFACT: 'qit-test-packages'
 
 jobs:
+    # A tag's run takes its workflow from the tagged commit, so it can't be trusted near the publishing secrets. The run
+    # on the release branch builds the tag's commit only once its own workflow finds it in the branch's history.
+    start-release-run:
+        name: 'Start the run on the release branch of a final release tag'
+        if: ${{ startsWith( github.ref, 'refs/tags/' ) }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            actions: write
+        steps:
+            - name: 'Start the run on the release branch'
+              id: start
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  TAG: ${{ github.ref_name }}
+              run: |
+                  if [[ ! $TAG =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                      echo "::notice::$TAG is not a final release tag (x.y.z), so this run publishes nothing."
+                      exit 0
+                  fi
+                  gh workflow run qit-test-packages.yml --repo "$GITHUB_REPOSITORY" --ref "release/${TAG%.*}" -f release-tag="$TAG"
+
     build:
         name: 'Build and check the packages'
         # Only a successful scheduled or manual `Nightly builds` run of this repository's trunk starts a nightly publish.
         # The event is what rules out a fork's pull request, which can add its own trigger to that workflow: a review of
         # one runs with this repository as its head.
-        if: ${{ github.event_name != 'workflow_run' || ( github.event.workflow_run.conclusion == 'success' && contains( fromJSON( '["schedule","workflow_dispatch"]' ), github.event.workflow_run.event ) && github.event.workflow_run.head_branch == 'trunk' && github.event.workflow_run.head_repository.full_name == github.repository ) }}
+        if: ${{ ! startsWith( github.ref, 'refs/tags/' ) && ( github.event_name != 'workflow_run' || ( github.event.workflow_run.conclusion == 'success' && contains( fromJSON( '["schedule","workflow_dispatch"]' ), github.event.workflow_run.event ) && github.event.workflow_run.head_branch == 'trunk' && github.event.workflow_run.head_repository.full_name == github.repository ) ) }}
         runs-on: ubuntu-latest
         timeout-minutes: 30
         permissions:
@@ -79,10 +106,30 @@ jobs:
                   commit=$(bash nightly-commit/plugins/woocommerce/tests/e2e/envs/qit/ci/nightly-commit.sh ${RUN_ID:+"$RUN_ID" "$RUN_ATTEMPT"})
                   echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
+            - name: 'Checkout the release commit script'
+              if: ${{ inputs.release-tag != '' }}
+              uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+              with:
+                  path: release-commit
+                  persist-credentials: false
+                  sparse-checkout: plugins/woocommerce/tests/e2e/envs/qit/ci
+
+            - name: 'Read the commit of the release tag to build'
+              id: release
+              if: ${{ inputs.release-tag != '' }}
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  REF: ${{ github.ref }}
+                  SHA: ${{ github.sha }}
+                  TAG: ${{ inputs.release-tag }}
+              run: |
+                  commit=$(bash release-commit/plugins/woocommerce/tests/e2e/envs/qit/ci/release-commit.sh "$REF" "$SHA" "$TAG")
+                  echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
             - name: 'Checkout'
               uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
               with:
-                  ref: ${{ steps.nightly.outputs.commit }}
+                  ref: ${{ steps.nightly.outputs.commit || steps.release.outputs.commit }}
                   persist-credentials: false
 
             # The publish job checks out this commit, so a ref that moves mid-run can't pair other scripts with these zips.
@@ -149,14 +196,15 @@ jobs:
     publish:
         name: 'Publish the packages to QIT'
         needs: build
-        if: ${{ github.event_name != 'pull_request' && github.repository == 'woocommerce/woocommerce' && ( github.ref == 'refs/heads/trunk' || startsWith( github.ref, 'refs/heads/release/' ) || startsWith( github.ref, 'refs/tags/' ) ) }}
+        if: ${{ github.event_name != 'pull_request' && github.repository == 'woocommerce/woocommerce' && ( github.ref == 'refs/heads/trunk' || startsWith( github.ref, 'refs/heads/release/' ) ) }}
         runs-on: ubuntu-latest
         timeout-minutes: 20
         environment: qit-publish
-        # Release branches and tags share labels, so they share a group, and the freshness check below runs inside it.
+        # Release branch runs share labels, so they share a group, and the freshness check below runs inside it. Runs for a
+        # release tag get their own, so a push to the branch can't take a tag's place in the queue.
         # The default queue keeps only the last job to arrive, which can be an older build that then publishes nothing.
         concurrency:
-            group: qit-publish-${{ github.ref == 'refs/heads/trunk' && 'nightly' || 'release' }}
+            group: qit-publish-${{ github.ref == 'refs/heads/trunk' && 'nightly' || inputs.release-tag != '' && 'release-tag' || 'release' }}
             cancel-in-progress: false
             queue: max
         permissions:
@@ -165,9 +213,12 @@ jobs:
         outputs:
             checked-at: ${{ steps.newest.outputs.checked-at }}
             published: ${{ steps.publish.outputs.published }}
+        # A run for a release tag publishes as the tag's own run did, from the commit the build checked.
         env:
             NO_COLOR: 1
             QIT_DISABLE_ONBOARDING: 'yes'
+            REF: ${{ inputs.release-tag != '' && format( 'refs/tags/{0}', inputs.release-tag ) || github.ref }}
+            SHA: ${{ inputs.release-tag != '' && needs.build.outputs.commit || github.sha }}
         steps:
             - name: 'Check the qit-publish secrets'
               env:
@@ -223,8 +274,6 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
                   BUILT: ${{ needs.build.outputs.commit }}
-                  REF: ${{ github.ref }}
-                  SHA: ${{ github.sha }}
               run: |
                   if [[ $REF == refs/heads/trunk ]]; then
                       echo "checked-at=$(date +%s)" >> "$GITHUB_OUTPUT"
@@ -276,8 +325,6 @@ jobs:
               id: labels
               if: ${{ steps.newest.outputs.publish == 'true' }}
               env:
-                  REF: ${{ github.ref }}
-                  SHA: ${{ github.sha }}
                   NEWEST: ${{ steps.newest.outputs.newest }}
               run: |
                   stable=""
@@ -320,7 +367,6 @@ jobs:
               id: publish
               if: ${{ steps.newest.outputs.publish == 'true' }}
               env:
-                  REF: ${{ github.ref }}
                   LABELS: ${{ steps.labels.outputs.labels }}
                   STABLE: ${{ steps.labels.outputs.stable }}
               run: |
@@ -342,10 +388,10 @@ jobs:
 
     notify:
         name: 'Alert Slack that the packages were not published'
-        needs: [build, publish]
+        needs: [start-release-run, build, publish]
         # A nightly that didn't succeed skips both jobs, so their results alone would miss it. `github.ref` is always
         # trunk on `workflow_run`, so the nightly's own branch comes from the event.
-        # Keep the refs the same as the publish job's, or a failure from a missing one alerts nobody.
+        # Keep the refs the same as the publish job's, plus the start job's tags, or a failure from a missing one alerts nobody.
         if: ${{ always() && github.repository == 'woocommerce/woocommerce' && github.event_name != 'pull_request' && ( github.ref == 'refs/heads/trunk' || startsWith( github.ref, 'refs/heads/release/' ) || startsWith( github.ref, 'refs/tags/' ) ) && ( contains( needs.*.result, 'failure' ) || contains( needs.*.result, 'cancelled' ) || ( github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'trunk' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.conclusion != 'success' ) ) }}
         runs-on: ubuntu-latest
         timeout-minutes: 5
@@ -365,8 +411,8 @@ jobs:
                   SLACK_TOKEN: ${{ secrets.E2E_SLACK_TOKEN }}
                   SLACK_CHANNELS: ${{ secrets.QIT_SLACK_CHANNEL }}
                   MESSAGE: |
-                      :warning: *QIT test packages did not finish publishing from `${{ github.ref_name }}`*, so QIT may keep testing with the previous ones.
-                      Build: ${{ needs.build.result }}. Publish: ${{ needs.publish.result }}.${{ github.event_name == 'workflow_run' && format( '\nNightly builds: <{0}|{1}>.', github.event.workflow_run.html_url, github.event.workflow_run.conclusion ) || '' }}
+                      :warning: *QIT test packages did not finish publishing from `${{ github.ref_name }}`${{ github.ref_type == 'branch' && inputs.release-tag != '' && format( ' for release `{0}`', inputs.release-tag ) || '' }}*, so QIT may keep testing with the previous ones.
+                      Start: ${{ needs.start-release-run.result }}. Build: ${{ needs.build.result }}. Publish: ${{ needs.publish.result }}.${{ github.event_name == 'workflow_run' && format( '\nNightly builds: <{0}|{1}>.', github.event.workflow_run.html_url, github.event.workflow_run.conclusion ) || '' }}
                       <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View the run>
               run: node tools/monorepo-utils/bin/run slack "$MESSAGE"
 

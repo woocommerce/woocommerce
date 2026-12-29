@@ -310,8 +310,9 @@ jobs:
           fi
 
   # QIT's `latest` test packages follow the WordPress.org stable line. A patch on the same line already moved `x.y`
-  # from its own tag, and a release published after this workflow moves `latest` from its own run. So only a new
-  # stable line whose tag already exists needs a run, started from that line's newest final tag.
+  # from its own tag, and a release published after this workflow moves `latest` from the run its tag starts. So only
+  # a new stable line whose tag already exists needs a run, started on that line's release branch for its newest final
+  # tag.
   # The stable tag is already updated when this job runs, and this workflow can't run again for the same version, so
   # no failure here fails the release run.
   start-qit-test-packages:
@@ -324,6 +325,7 @@ jobs:
       actions: write
       contents: read
     outputs:
+      line: ${{ steps.newest.outputs.line }}
       newest-tag: ${{ steps.newest.outputs.tag }}
       # `continue-on-error` and the warnings that exit 0 leave this job's result a success, so notify-qit reads this instead.
       started-or-not-needed: ${{ steps.newest.outputs.started-or-not-needed || steps.start.outputs.started-or-not-needed }}
@@ -335,6 +337,7 @@ jobs:
           PREVIOUS_STABLE: ${{ needs.validate-release.outputs.current-stable }}
         run: |
           line=$(cut -d. -f1-2 <<< "$VERSION")
+          echo "line=$line" >> "$GITHUB_OUTPUT"
           if [ "$(cut -d. -f1-2 <<< "$PREVIOUS_STABLE")" = "$line" ]; then
             echo "::notice::The stable line stays $line, so QIT's \`latest\` test packages need no new run."
             echo "started-or-not-needed=true" >> "$GITHUB_OUTPUT"
@@ -368,7 +371,7 @@ jobs:
           node-version-file: '.nvmrc'
           cache: ''
 
-      - name: Start the QIT test packages run from the tag
+      - name: Start the QIT test packages run for the tag on its release branch
         id: start
         if: ${{ steps.newest.outputs.tag != '' }}
         env:
@@ -386,13 +389,14 @@ jobs:
             echo "::warning::$TAG publishes no QIT test packages, so QIT's \`latest\` stays where it is: $labels"
             exit 0
           fi
-          if ! dispatched=$(gh workflow run qit-test-packages.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" 2>&1); then
-            echo "::warning::Could not start QIT test packages from $TAG, so QIT's \`latest\` stays where it is. Start it with \`gh workflow run qit-test-packages.yml --repo $GITHUB_REPOSITORY --ref $TAG\`: $dispatched"
+          # On the release branch, so the run builds the tag only if it is in the branch's history.
+          if ! dispatched=$(gh workflow run qit-test-packages.yml --repo "$GITHUB_REPOSITORY" --ref "release/${TAG%.*}" -f release-tag="$TAG" 2>&1); then
+            echo "::warning::Could not start QIT test packages for $TAG, so QIT's \`latest\` stays where it is. Start it with \`gh workflow run qit-test-packages.yml --repo $GITHUB_REPOSITORY --ref release/${TAG%.*} -f release-tag=$TAG\`: $dispatched"
             exit 0
           fi
           echo "started-or-not-needed=true" >> "$GITHUB_OUTPUT"
           echo "$dispatched"
-          echo "✅ Started [QIT test packages](https://github.com/$GITHUB_REPOSITORY/actions/workflows/qit-test-packages.yml) from $TAG, the newest release of the stable line $VERSION is on." >> "$GITHUB_STEP_SUMMARY"
+          echo "✅ Started [QIT test packages](https://github.com/$GITHUB_REPOSITORY/actions/workflows/qit-test-packages.yml) on release/${TAG%.*} for $TAG, the newest release of the stable line $VERSION is on." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Warn that QIT's latest test packages may need a manual run
         if: ${{ ! success() }}
@@ -400,7 +404,8 @@ jobs:
           VERSION: ${{ needs.validate-release.outputs.version }}
           TAG: ${{ steps.newest.outputs.tag }}
         run: |
-          message="The stable tag is updated to $VERSION, but this job failed before it could start QIT test packages, so QIT's \`latest\` may still be on the previous stable line. Check it, and if needed run \`gh workflow run qit-test-packages.yml --repo $GITHUB_REPOSITORY --ref ${TAG:-<newest-tag>}\`, with the newest release tag of the $(cut -d. -f1-2 <<< "$VERSION") line."
+          line=$(cut -d. -f1-2 <<< "$VERSION")
+          message="The stable tag is updated to $VERSION, but this job failed before it could start QIT test packages, so QIT's \`latest\` may still be on the previous stable line. Check it, and if needed run \`gh workflow run qit-test-packages.yml --repo $GITHUB_REPOSITORY --ref release/$line -f release-tag=${TAG:-<newest-tag>}\`, with the newest release tag of the $line line."
           echo "::warning::$message"
           echo "⚠️ $message" >> "$GITHUB_STEP_SUMMARY"
 
@@ -430,7 +435,7 @@ jobs:
           SLACK_CHANNELS: ${{ secrets.QIT_SLACK_CHANNEL }}
           MESSAGE: |
             :warning: *The stable tag moved to ${{ needs.validate-release.outputs.version }}, but QIT test packages did not start*, so QIT's `latest` may still be on the previous stable line.
-            <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|Find the reason in the release run>. Once it is fixed, if `latest` is still behind, run `gh workflow run qit-test-packages.yml --repo ${{ github.repository }} --ref ${{ needs.start-qit-test-packages.outputs.newest-tag || '&lt;newest-tag&gt;' }}`, with the newest release tag of that version's line.
+            <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|Find the reason in the release run>. Once it is fixed, if `latest` is still behind, run `gh workflow run qit-test-packages.yml --repo ${{ github.repository }} --ref release/${{ needs.start-qit-test-packages.outputs.line || '&lt;x.y&gt;' }} -f release-tag=${{ needs.start-qit-test-packages.outputs.newest-tag || '&lt;newest-tag&gt;' }}`, with the newest release tag of that version's line.
         run: node tools/monorepo-utils/bin/run slack "$MESSAGE"
 
   notify-release:

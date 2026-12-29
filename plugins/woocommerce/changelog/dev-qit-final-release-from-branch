@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Publish final-release QIT test packages from a run on the release branch instead of the tag; no production change.
+
