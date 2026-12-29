@@ -122,6 +122,23 @@ class CartSessionLoader {
 	}
 
 	/**
+	 * Delete the loaded cart session and everything it holds in memory, once its sale has become an order.
+	 *
+	 * The next request with the same token finds an empty cart, with no customer, fees or order from this sale.
+	 *
+	 * @since 11.5.0
+	 */
+	public function discard(): void {
+		$session = WC()->session;
+
+		if ( $session instanceof SessionHandler ) {
+			$session->destroy_session();
+		}
+
+		$this->discard_loaded_cart();
+	}
+
+	/**
 	 * The session handler every POS cart request uses.
 	 *
 	 * @internal
@@ -158,6 +175,11 @@ class CartSessionLoader {
 		// The discarded cart keeps its hooks, so stop it writing its contents into the POS session.
 		if ( WC()->cart instanceof \WC_Cart ) {
 			\WC_Cart_Session::set_updates_enabled_for_cart( WC()->cart, false );
+		}
+
+		// The discarded customer would otherwise write itself into whatever session is loaded when the request ends.
+		if ( WC()->customer instanceof \WC_Customer ) {
+			remove_action( 'shutdown', array( WC()->customer, 'save' ), 10 );
 		}
 
 		WC()->session  = null; // @phpstan-ignore assign.propertyType (Defaults to null; reset so load_cart() rebuilds it.)

@@ -16,6 +16,16 @@ defined( 'ABSPATH' ) || exit;
 final class Policies {
 
 	/**
+	 * The `created_via` value of a POS order, which PointOfSaleOrderUtil::is_pos_order() looks for.
+	 */
+	public const POS_CREATED_VIA = 'pos-rest-api';
+
+	/**
+	 * The `created_via` value the shared checkout code gives the orders it creates.
+	 */
+	private const WEB_CREATED_VIA = 'store-api';
+
+	/**
 	 * Register the hooks.
 	 *
 	 * @since 11.5.0
@@ -29,6 +39,10 @@ final class Policies {
 		add_filter( 'woocommerce_order_get_tax_location', array( self::class, 'handle_order_get_tax_location' ), PHP_INT_MAX );
 		add_filter( 'woocommerce_checkout_registration_required', array( self::class, 'handle_checkout_registration' ), PHP_INT_MAX );
 		add_filter( 'woocommerce_checkout_registration_enabled', array( self::class, 'handle_checkout_registration' ), PHP_INT_MAX );
+		add_filter( 'internal_woocommerce_store_api_checkout_payment_method_required', array( self::class, 'handle_checkout_requirement' ), PHP_INT_MAX );
+		add_filter( 'internal_woocommerce_store_api_checkout_billing_email_required', array( self::class, 'handle_checkout_requirement' ), PHP_INT_MAX );
+		add_filter( 'internal_woocommerce_store_api_checkout_validate_addresses', array( self::class, 'handle_checkout_requirement' ), PHP_INT_MAX );
+		add_action( 'woocommerce_before_order_object_save', array( self::class, 'handle_before_order_object_save' ) );
 	}
 
 	/**
@@ -121,5 +135,38 @@ final class Policies {
 	 */
 	public static function handle_checkout_registration( $registration ) {
 		return Context::is_pos_request() ? false : $registration;
+	}
+
+	/**
+	 * Handle the three internal checkout hooks: payment method required, billing email required, validate addresses.
+	 *
+	 * A POS order is paid for after checkout, at the counter, by a customer who may give no email and no address.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $required Whether checkout requires the payment method or the billing email, or validates the addresses.
+	 * @return mixed
+	 */
+	public static function handle_checkout_requirement( $required ) {
+		return Context::is_pos_request() ? false : $required;
+	}
+
+	/**
+	 * Handle the woocommerce_before_order_object_save hook: mark the order a POS checkout creates as a POS order.
+	 *
+	 * The shared checkout code creates the order as a Store API order and saves it right away. The marker and the
+	 * operator are set here, before that first save, so the order is never stored as a web order.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $order The order about to be saved.
+	 */
+	public static function handle_before_order_object_save( $order ): void {
+		if ( ! Context::is_pos_request() || ! $order instanceof \WC_Order || 0 !== $order->get_id() || self::WEB_CREATED_VIA !== $order->get_created_via() ) {
+			return;
+		}
+
+		$order->set_created_via( self::POS_CREATED_VIA );
+		$order->update_meta_data( OperatorSwap::ORDER_META_KEY, (string) OperatorSwap::get_operator_id() );
 	}
 }

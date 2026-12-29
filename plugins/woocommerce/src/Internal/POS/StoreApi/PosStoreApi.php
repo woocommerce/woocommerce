@@ -8,6 +8,7 @@ use Automattic\WooCommerce\Internal\POS\StoreApi\Routes\Cart;
 use Automattic\WooCommerce\Internal\POS\StoreApi\Routes\CartAddFee;
 use Automattic\WooCommerce\Internal\POS\StoreApi\Routes\CartAddItems;
 use Automattic\WooCommerce\Internal\POS\StoreApi\Routes\CartApplyCoupon;
+use Automattic\WooCommerce\Internal\POS\StoreApi\Routes\Checkout;
 use Automattic\WooCommerce\Internal\RegisterHooksInterface;
 use Automattic\WooCommerce\StoreApi\SchemaController;
 use Automattic\WooCommerce\StoreApi\StoreApi;
@@ -32,6 +33,7 @@ class PosStoreApi implements RegisterHooksInterface {
 		CartAddFee::class,
 		CartAddItems::class,
 		CartApplyCoupon::class,
+		Checkout::class,
 	);
 
 	/**

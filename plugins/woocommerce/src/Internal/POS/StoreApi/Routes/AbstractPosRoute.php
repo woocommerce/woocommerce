@@ -129,6 +129,16 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	}
 
 	/**
+	 * Delete the cart session of the request being handled. The response then carries no cart token.
+	 *
+	 * @since 11.5.0
+	 */
+	protected function discard_cart_session(): void {
+		$this->session_loader->discard();
+		$this->cart_session = null;
+	}
+
+	/**
 	 * Put the request's own cart token back, if this request swapped it for the session handler.
 	 */
 	private function restore_request_cart_token(): void {

@@ -157,6 +157,48 @@ abstract class PosStoreApiTestCase extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Send an add-items request.
+	 *
+	 * @param array<int, array<string, mixed>> $items Items to add.
+	 * @param string                           $token Cart token, or an empty string for a new cart.
+	 * @return \WP_REST_Response
+	 */
+	protected function pos_add_items( array $items, string $token = '' ): \WP_REST_Response {
+		return $this->pos_request( 'POST', '/cart/add-items', $token, array( 'items' => $items ) );
+	}
+
+	/**
+	 * Start a POS cart holding one product.
+	 *
+	 * @param \WC_Product $product  Product to add.
+	 * @param int         $quantity Quantity to add.
+	 * @return string The cart token.
+	 */
+	protected function pos_add_item( \WC_Product $product, int $quantity = 1 ): string {
+		$response = $this->pos_add_items(
+			array(
+				array(
+					'id'       => $product->get_id(),
+					'quantity' => $quantity,
+				),
+			)
+		);
+
+		return (string) ( $response->get_headers()['Cart-Token'] ?? '' );
+	}
+
+	/**
+	 * Send a checkout request.
+	 *
+	 * @param string               $token Cart token.
+	 * @param array<string, mixed> $body  Body parameters.
+	 * @return \WP_REST_Response
+	 */
+	protected function pos_checkout( string $token, array $body = array() ): \WP_REST_Response {
+		return $this->pos_request( 'POST', '/checkout', $token, $body );
+	}
+
+	/**
 	 * The session id inside the POS cart token of a response.
 	 *
 	 * @param \WP_REST_Response $response Response of a POS route.
