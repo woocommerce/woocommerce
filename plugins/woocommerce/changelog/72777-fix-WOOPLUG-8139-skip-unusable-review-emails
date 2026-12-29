@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Do not send review request emails to customers who cannot log in to review, or whose account or personal data was deleted.
