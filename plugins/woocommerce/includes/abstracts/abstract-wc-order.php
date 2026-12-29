@@ -1604,7 +1604,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	public function get_item( $item_id, $load_from_db = true ) {
 		if ( $load_from_db ) {
 			$item = WC_Order_Factory::get_order_item( $item_id );
-			if ( ( $this->added_item_calculation || $this->original_cost_inputs ) && $item instanceof WC_Order_Item && $item->get_order_id( 'edit' ) === $this->get_id() && $item->has_cogs() ) {
+			if ( ( $this->added_item_calculation || $this->original_cost_inputs ) && $item instanceof WC_Order_Item && $item->get_order_id( 'edit' ) === $this->get_id()
+				&& ( $item->has_cogs() || $item instanceof WC_Order_Item_Shipping || $item instanceof WC_Order_Item_Fee ) ) {
 				if ( null !== $this->original_cost_inputs ) {
 					$this->original_cost_inputs['calculated'] ??= new ArrayObject();
 				}
@@ -3918,6 +3919,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		// The same item can acquire an ID before the order replaces its temporary key.
 		$id   = $line->get_id();
 		$item = $line;
+		$meta = $this->original_cost_inputs['submitted'][ $id ]['meta'] ?? array();
 		if ( null !== $costs ) {
 			$group = $this->items[ $this->type_to_group( $line->get_type() ) ] ?? array();
 			$item  = $group[ $id ] ?? null;
@@ -3933,15 +3935,18 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			if ( ! $item || $active !== $costs ) {
 				return;
 			}
-			$item->sync_saved_cost_inputs( $line );
+			$item->sync_saved_cost_inputs( $line, $meta );
 			if ( null === $inputs || OrderItemCostInputs::capture( $item, array() ) !== $inputs ) {
 				return;
 			}
 			$item->set_cogs_value( $line->get_cogs_value( 'edit' ) );
 		}
 		if ( null !== $this->original_cost_inputs ) {
+			if ( null === $inputs || $meta ) {
+				$inputs = ( $inputs ?? array() ) + OrderItemCostInputs::capture( $line, $meta );
+			}
 			$this->original_cost_inputs['priced']        ??= new SplObjectStorage();
-			$this->original_cost_inputs['priced'][ $item ] = $inputs ?? OrderItemCostInputs::capture( $item, array() );
+			$this->original_cost_inputs['priced'][ $item ] = $inputs;
 			$this->original_cost_inputs['line_repriced']   = true;
 		}
 	}
@@ -3988,9 +3993,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		if ( ! empty( $this->original_cost_inputs['submitted'] ) ) {
 			foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $item ) {
 				$id     = $item->get_id();
-				$before = $this->original_cost_inputs['submitted'][ $id ] ?? null;
-				$fields = $before['meta'] ?? array();
-				if ( $fields && ( OrderItemCostInputs::capture( $item, $fields )['meta'] ?? array() ) !== $fields ) {
+				$fields = $this->original_cost_inputs['submitted'][ $id ]['meta'] ?? array();
+				if ( ! $fields ) {
+					continue;
+				}
+				$current = OrderItemCostInputs::capture( $item, $fields );
+				$priced  = $this->original_cost_inputs['priced'][ $item ] ?? null;
+				if ( ( $current['meta'] ?? array() ) !== $fields && $current !== $priced ) {
 					$this->original_cost_inputs['reprice']        = true;
 					$this->original_cost_inputs['changed'][ $id ] = true;
 				}
@@ -4059,8 +4068,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					$original = $this->preserved_cost_inputs['calculated'][ $item->get_id() ] ?? $original;
 				}
 				// A late order adjustment can reuse prices already calculated for these inputs, including unsaved products.
-				$inputs  = $this->preserved_cost_inputs['priced'][ $item ] ?? $original['inputs'] ?? null;
-				$current = null !== $this->original_cost_inputs ? OrderItemCostInputs::capture( $item, array() ) : null;
+				$priced  = $this->preserved_cost_inputs['priced'][ $item ] ?? null;
+				$inputs  = $priced ?? $original['inputs'] ?? null;
+				$fields  = null !== $priced ? ( $this->original_cost_inputs['submitted'][ $item->get_id() ]['meta'] ?? array() ) : array();
+				$current = null !== $this->original_cost_inputs ? OrderItemCostInputs::capture( $item, $fields ) : null;
 				if ( null === $current || $current !== $inputs ) {
 					if ( null !== $current ) {
 						$this->original_cost_inputs['priced']        ??= new SplObjectStorage();

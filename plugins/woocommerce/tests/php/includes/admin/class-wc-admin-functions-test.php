@@ -929,10 +929,12 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	 *
 	 * @testWith [true]
 	 *           [false]
+	 *           [true, true]
 	 *
 	 * @param bool $late Whether the method changes after totals.
+	 * @param bool $copy Whether a separate copy is saved.
 	 */
-	public function test_completed_order_shipping_method_adjustment( bool $late ): void {
+	public function test_completed_order_shipping_method_adjustment( bool $late, bool $copy = false ): void {
 		$this->enable_cogs_feature();
 		$order    = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$product  = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -966,8 +968,12 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		if ( $late ) {
 			add_action(
 				'woocommerce_order_after_calculate_totals',
-				static function ( $taxes, $current ) use ( $id ) {
-					$current->get_shipping_methods()[ $id ]->set_method_id( 'local_pickup' );
+				static function ( $taxes, $current ) use ( $id, $copy ) {
+					$item = $copy ? $current->get_item( $id ) : $current->get_shipping_methods()[ $id ];
+					$item->set_method_id( 'local_pickup' );
+					if ( $copy ) {
+						$item->save();
+					}
 				},
 				10,
 				2
@@ -1443,9 +1449,14 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Update respects a final quantity priced by an extension after totals.
+	 * @testdox Update respects the quantity and configuration priced by an extension after totals.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $engraved Whether the extension also changes the engraving.
 	 */
-	public function test_update_late_quantity_calculation(): void {
+	public function test_update_late_quantity_calculation( bool $engraved ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
@@ -1455,9 +1466,12 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$meta_id = wc_add_order_item_meta( $id, 'Engraving', 'None' );
 		add_action(
 			'woocommerce_order_after_calculate_totals',
-			static function ( $taxes, $current ) use ( $id ) {
+			static function ( $taxes, $current ) use ( $id, $engraved ) {
 				$line = $current->get_items()[ $id ];
 				$line->set_quantity( 2 );
+				if ( $engraved ) {
+					$line->update_meta_data( 'Engraving', 'Sam' );
+				}
 				$adjust = static fn( $cost ) => $cost + 3;
 				add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
 				$line->calculate_cogs_value();
@@ -1487,10 +1501,15 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	 *
 	 * @testWith ["woocommerce_order_before_calculate_totals"]
 	 *           ["woocommerce_order_after_calculate_totals"]
+	 *           ["woocommerce_order_before_calculate_totals", true]
+	 *           ["woocommerce_order_after_calculate_totals", true]
+	 *           ["woocommerce_order_after_calculate_totals", false, 2]
 	 *
-	 * @param string $hook When the configuration is changed.
+	 * @param string $hook     When the configuration is changed.
+	 * @param bool   $copy     Whether a separate copy is saved.
+	 * @param int    $quantity Submitted quantity.
 	 */
-	public function test_completed_order_late_configuration_edit( string $hook ): void {
+	public function test_completed_order_late_configuration_edit( string $hook, bool $copy = false, int $quantity = 1 ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
@@ -1499,8 +1518,12 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$meta_id = wc_add_order_item_meta( $item_id, 'Engraving', 'None' );
 		add_action(
 			$hook,
-			static function ( $taxes, $current ) use ( $item_id ) {
-				$current->get_items()[ $item_id ]->update_meta_data( 'Engraving', 'Sam' );
+			static function ( $taxes, $current ) use ( $item_id, $copy ) {
+				$line = $copy ? $current->get_item( $item_id ) : $current->get_items()[ $item_id ];
+				$line->update_meta_data( 'Engraving', 'Sam' );
+				if ( $copy ) {
+					$line->save();
+				}
 			},
 			10,
 			2
@@ -1517,15 +1540,16 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		wc_save_order_items(
 			$order->get_id(),
 			array(
-				'order_status'  => OrderInternalStatus::COMPLETED,
-				'order_item_id' => array( $item_id ),
-				'meta_key'      => array( $item_id => array( $meta_id => 'Engraving' ) ),
-				'meta_value'    => array( $item_id => array( $meta_id => 'None' ) ),
+				'order_status'   => OrderInternalStatus::COMPLETED,
+				'order_item_id'  => array( $item_id ),
+				'order_item_qty' => array( $item_id => (string) $quantity ),
+				'meta_key'       => array( $item_id => array( $meta_id => 'Engraving' ) ),
+				'meta_value'     => array( $item_id => array( $meta_id => 'None' ) ),
 			)
 		);
 		// phpcs:enable WordPress.DB.SlowDBQuery
 		$this->assertSame( 'Sam', wc_get_order_item_meta( $item_id, 'Engraving', true ) );
-		$this->assertSame( 10.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( 8.0 * $quantity + 2, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**

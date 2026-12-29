@@ -162,11 +162,27 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	 *
 	 * @internal
 	 * @since 11.6.0
-	 * @param WC_Order_Item $copy Separate copy just saved by an editor callback.
+	 * @param WC_Order_Item $copy   Separate copy just saved by an editor callback.
+	 * @param array         $fields Submitted metadata indexed by ID.
 	 */
-	public function sync_saved_cost_inputs( WC_Order_Item $copy ): void {
-		$inputs     = OrderItemCostInputs::capture( $this, array() );
+	public function sync_saved_cost_inputs( WC_Order_Item $copy, array $fields = array() ): void {
+		$inputs     = OrderItemCostInputs::capture( $this, array(), true );
 		$this->data = array_replace( $this->data, array_intersect_key( $copy->get_changes(), $inputs, $this->data ) );
+
+		if ( ! $fields || ! $this->meta_data || null === $copy->meta_data ) {
+			return;
+		}
+		$saved = array_column( $copy->meta_data, null, 'id' );
+		foreach ( $this->meta_data as $key => $meta ) {
+			if ( ! isset( $fields[ $meta->id ] ) || $meta->get_changes() ) {
+				continue;
+			}
+			if ( isset( $saved[ $meta->id ] ) ) {
+				$this->meta_data[ $key ] = clone $saved[ $meta->id ];
+			} else {
+				unset( $this->meta_data[ $key ] );
+			}
+		}
 	}
 
 	/**

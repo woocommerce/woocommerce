@@ -618,7 +618,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 
 	// A callback can prevent loading a saved row after the first read succeeded.
 	if ( null !== $original_cost_inputs && $order instanceof WC_Order ) {
-		$lines = $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX ) );
+		$lines = $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) );
 		if ( isset( $original_cost_inputs['calculated'] ) ) {
 			foreach ( $lines as $line ) {
 				if ( $line instanceof WC_Order_Item ) {
