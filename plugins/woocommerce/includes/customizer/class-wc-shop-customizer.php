@@ -950,7 +950,7 @@ class WC_Shop_Customizer {
 	 * @return bool
 	 */
 	private function has_block_checkout() {
-		$post = get_post( get_option( 'woocommerce_checkout_page_id' ) );
+		$post = get_post( wc_get_page_id( 'checkout' ) );
 		return $post && strpos( $post->post_content, '<!-- wp:woocommerce/checkout' ) !== false;
 	}
 }
