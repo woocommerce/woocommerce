@@ -961,7 +961,7 @@ class WC_Email extends WC_Settings_API {
 		 * Return 0 or less to turn wrapping off. A fractional width is rounded up, and a value that is not a finite
 		 * number falls back to the default width.
 		 *
-		 * @since 11.5.0
+		 * @since 11.6.0
 		 *
 		 * @param int      $width Line width in bytes: 70 for plain-text emails, 75 for the text part of multipart emails.
 		 * @param WC_Email $email Email being sent.
