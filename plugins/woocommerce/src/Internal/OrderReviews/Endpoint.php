@@ -1063,9 +1063,7 @@ class Endpoint {
 					'error'              => __( 'Something went wrong, please try again.', 'woocommerce' ),
 					'rating_required'    => __( 'Please rate this product before submitting your review.', 'woocommerce' ),
 					'name_required'      => __( 'Please enter your name.', 'woocommerce' ),
-					'submit_hint'        => wc_review_ratings_enabled()
-						? __( 'Add a rating or review to submit.', 'woocommerce' )
-						: __( 'Add a review to submit.', 'woocommerce' ),
+					'submit_hint'        => __( 'Add a review to submit.', 'woocommerce' ),
 				),
 			)
 		);
