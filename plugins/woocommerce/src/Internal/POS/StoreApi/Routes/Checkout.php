@@ -5,14 +5,16 @@ namespace Automattic\WooCommerce\Internal\POS\StoreApi\Routes;
 
 use Automattic\WooCommerce\Internal\POS\StoreApi\CartToken;
 use Automattic\WooCommerce\Internal\POS\StoreApi\IdempotencyKey;
-use Automattic\WooCommerce\Internal\POS\StoreApi\PosOrderController;
+use Automattic\WooCommerce\Internal\POS\StoreApi\PosCheckoutRequirements;
 use Automattic\WooCommerce\StoreApi\Exceptions\InvalidCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Payments\PaymentResult;
 use Automattic\WooCommerce\StoreApi\SchemaController;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\AbstractSchema;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
+use Automattic\WooCommerce\StoreApi\Utilities\CheckoutRequirements;
 use Automattic\WooCommerce\StoreApi\Utilities\CheckoutTrait;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\ProcessCheckoutTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\ProtectCheckoutTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\UnexpectedErrorResponse;
@@ -82,7 +84,14 @@ class Checkout extends AbstractPosRoute {
 	private ?\WC_Order $replayed_order = null;
 
 	/**
-	 * Constructor. The order is checked by the POS order controller, which requires less than the web one.
+	 * What a POS checkout requires of an order, which is less than the web checkout does.
+	 *
+	 * @var PosCheckoutRequirements
+	 */
+	private PosCheckoutRequirements $checkout_requirements;
+
+	/**
+	 * Constructor. The order controller and the shared checkout code ask the same requirements object.
 	 *
 	 * @param SchemaController $schema_controller Schema Controller instance.
 	 * @param AbstractSchema   $schema Schema class for this route.
@@ -90,7 +99,8 @@ class Checkout extends AbstractPosRoute {
 	public function __construct( SchemaController $schema_controller, AbstractSchema $schema ) {
 		parent::__construct( $schema_controller, $schema );
 
-		$this->order_controller = new PosOrderController();
+		$this->checkout_requirements = new PosCheckoutRequirements();
+		$this->order_controller      = new OrderController( $this->checkout_requirements );
 	}
 
 	/**
@@ -365,10 +375,10 @@ class Checkout extends AbstractPosRoute {
 	}
 
 	/**
-	 * A POS order is paid for after checkout, at the counter. Used by the shared checkout code in place of the trait's own method.
+	 * The POS requirements. Used by the shared checkout code in place of the trait's own method.
 	 */
-	protected function is_payment_method_required(): bool {
-		return false;
+	private function get_checkout_requirements(): CheckoutRequirements {
+		return $this->checkout_requirements;
 	}
 
 	/**

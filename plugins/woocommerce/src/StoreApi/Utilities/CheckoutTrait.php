@@ -291,7 +291,7 @@ trait CheckoutTrait {
 		} else {
 			$order_needs_payment = $order->needs_payment();
 			if ( $order_needs_payment && 'POST' === $request->get_method() ) {
-				if ( $this->is_payment_method_required() ) {
+				if ( $this->get_checkout_requirements()->is_payment_method_required() ) {
 					throw new RouteException(
 						'woocommerce_rest_checkout_missing_payment_method',
 						esc_html__( 'No payment method provided.', 'woocommerce' ),
@@ -363,17 +363,14 @@ trait CheckoutTrait {
 	}
 
 	/**
-	 * Tells whether an order that needs payment can only be placed with a payment method.
+	 * What this route requires of an order before it is placed.
 	 *
-	 * A route that takes payment separately defines its own method returning false. The order is then placed as
-	 * pending, with no payment method.
+	 * A route with other requirements defines its own method, and gives the same object to its order controller.
 	 *
 	 * @since 11.5.0
-	 *
-	 * @return bool
 	 */
-	protected function is_payment_method_required(): bool {
-		return true;
+	private function get_checkout_requirements(): CheckoutRequirements {
+		return new DefaultCheckoutRequirements();
 	}
 
 	/**
