@@ -929,6 +929,38 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Removing a refund avoids a cost metadata query for every unchanged free line.
+	 */
+	public function test_refund_deletion_zero_cost_queries(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$free    = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 0 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		for ( $i = 0; $i < 5; ++$i ) {
+			$order->add_product( $free );
+		}
+		$order->calculate_totals();
+		$refund  = $this->refund_units( $order, $item_id );
+		$queries = array();
+		$count   = static function ( $query ) use ( &$queries ) {
+			if ( false !== strpos( $query, 'woocommerce_order_itemmeta' ) && false !== strpos( $query, '_cogs_value' ) ) {
+				$queries[] = $query;
+			}
+			return $query;
+		};
+
+		$_POST['security']  = wp_create_nonce( 'order-item' );
+		$_POST['refund_id'] = $refund->get_id();
+		add_filter( 'query', $count );
+		$this->do_ajax( 'woocommerce_delete_refund' );
+		remove_filter( 'query', $count );
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertEmpty( $queries, implode( "\n", $queries ) );
+	}
+
+	/**
 	 * @testdox A getter paired with an inverse save filter keeps costs in the same units across additions.
 	 *
 	 * @testWith [true]

@@ -272,6 +272,13 @@ abstract class Abstract_WC_Order_Item_Type_Data_Store extends WC_Data_Store_WP i
 			return;
 		}
 		if ( 0.0 === $cogs_value ) {
+			// Avoid a lookup per free line when the item read already cached the absence of a cost.
+			if ( ! $changed && 0.0 === $original && WC_Order_Item_Data_Store::class === $this->order_item_data_store->get_current_class_name() && ! has_filter( 'delete_order_item_metadata' ) ) {
+				$meta = wp_cache_get( $item->get_id(), 'order_item_meta' );
+				if ( is_array( $meta ) && ! isset( $meta['_cogs_value'] ) ) {
+					return;
+				}
+			}
 			$this->order_item_data_store->delete_metadata( $item->get_id(), '_cogs_value', '' );
 		} else {
 			$this->order_item_data_store->update_metadata( $item->get_id(), '_cogs_value', $cogs_value );
