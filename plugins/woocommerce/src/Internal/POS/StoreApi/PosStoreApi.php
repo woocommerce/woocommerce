@@ -45,6 +45,7 @@ class PosStoreApi implements RegisterHooksInterface {
 		Context::register();
 		CartFees::register();
 		Policies::register();
+		AbandonedCheckouts::register();
 		add_action( 'rest_api_init', array( $this, 'handle_rest_api_init' ) );
 	}
 
