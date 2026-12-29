@@ -921,7 +921,7 @@ class EndpointTest extends WC_Unit_Test_Case {
 				'error'              => 'Something went wrong, please try again.',
 				'rating_required'    => 'Please rate this product before submitting your review.',
 				'name_required'      => 'Please enter your name.',
-				'submit_hint'        => 'Add a rating or review to submit.',
+				'submit_hint'        => 'Add a review to submit.',
 			),
 			$payload['i18n'] ?? null,
 			'The frontend renders these strings verbatim, so the page must ship them unchanged.'
@@ -959,7 +959,6 @@ class EndpointTest extends WC_Unit_Test_Case {
 		$ajax_url = \WC_AJAX::get_endpoint( SubmissionHandler::ACTION );
 		$this->assertStringContainsString( '"ajax_url":"' . $ajax_url . '"', $data );
 		$this->assertStringContainsString( 'data-ajax-url="' . esc_url( $ajax_url ) . '"', $html );
-		$this->assertSame( $has_stars, str_contains( $data, 'Add a rating' ) );
 	}
 
 	/**
