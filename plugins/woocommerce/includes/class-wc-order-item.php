@@ -228,9 +228,12 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 				$source->record_editor_item_cost( $this, $this->editor_item_costs );
 			}
 		}
-		$this->calculated_cost_inputs = null;
-		$this->data                   = array_replace( $this->data, $this->changes );
-		$this->changes                = array();
+		// A standalone bundle child can be saved before add_item() attaches it to the order.
+		if ( $this->order || $this->editor_item_costs ) {
+			$this->calculated_cost_inputs = null;
+		}
+		$this->data    = array_replace( $this->data, $this->changes );
+		$this->changes = array();
 	}
 
 	/*
@@ -342,8 +345,11 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 		// Don't inject the refund object: get_order() declares a WC_Order return type; WC_Order_Refund would violate that contract.
 		if ( $order instanceof \WC_Order ) {
 			$this->order = \WeakReference::create( $order );
-			if ( ! $this->get_id() && null !== $this->calculated_cost_inputs ) {
+			if ( null !== $this->calculated_cost_inputs ) {
 				$order->record_editor_item_cost( $this, null, $this->calculated_cost_inputs );
+				if ( $this->get_id() && ! isset( $this->changes['cogs_value'] ) ) {
+					$this->calculated_cost_inputs = null;
+				}
 			}
 		}
 	}

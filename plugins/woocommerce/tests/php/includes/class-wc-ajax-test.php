@@ -1164,35 +1164,57 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox A bundle can price pending children in the final save without losing their adjustments.
+	 * @testdox A bundle can price children before or after attachment without losing their adjustments.
+	 *
+	 * @testWith ["pending"]
+	 *           ["product"]
+	 *           ["copy"]
+	 *           ["saved"]
+	 *
+	 * @param string $mode How the extension attaches and prices the bundle children.
 	 */
-	public function test_editor_late_bundle_cost(): void {
+	public function test_editor_late_bundle_cost( string $mode ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$order->add_product( $product );
 		$order->calculate_totals();
+		if ( 'copy' === $mode ) {
+			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '1' ) );
+			$this->assertTrue( $order->apply_coupon( 'discount' ) );
+		}
 		$product->set_cogs_value( 10 );
 		$product->save();
 		add_action(
 			'woocommerce_before_order_object_save',
-			static function ( $current ) use ( $product ) {
+			static function ( $current ) use ( $product, $mode ) {
 				if ( 18.0 !== $current->get_cogs_total_value() ) {
 					return;
 				}
 				foreach ( array( 4, 6 ) as $price ) {
-					$child = new WC_Order_Item_Product();
-					$child->set_product( $product );
-					if ( 4 === $price ) {
-						$current->add_item( $child );
+					if ( 'product' === $mode || 'copy' === $mode ) {
+						$id    = $current->add_product( $product );
+						$child = 'copy' === $mode ? $current->get_item( $id ) : $current->get_items()[ $id ];
+					} else {
+						$child = new WC_Order_Item_Product();
+						$child->set_product( $product );
+						if ( 'pending' === $mode && 4 === $price ) {
+							$current->add_item( $child );
+						}
 					}
 					$adjust = static fn() => $price;
 					add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
 					$child->calculate_cogs_value();
 					remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
-					if ( 6 === $price ) {
+					if ( 'saved' === $mode ) {
+						$child->set_order_id( $current->get_id() );
+						$child->save();
 						$current->add_item( $child );
+					} elseif ( 'pending' === $mode && 6 === $price ) {
+						$current->add_item( $child );
+					} elseif ( 'copy' === $mode || ( 'product' === $mode && 6 === $price ) ) {
+						$child->save();
 					}
 				}
 			}

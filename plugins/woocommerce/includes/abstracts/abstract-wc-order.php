@@ -3901,14 +3901,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			return;
 		}
 
-		$id = $line->get_id();
-		// Pending bundle children share ID zero. Only children attached to this order enter the sum.
-		if ( ! $id && null !== $this->original_cost_inputs ) {
-			$this->original_cost_inputs['priced'][ spl_object_id( $line ) ] = $inputs ?? OrderItemCostInputs::capture( $line, array() );
-			$this->original_cost_inputs['line_repriced']                    = true;
-			return;
-		}
+		$id   = $line->get_id();
 		$item = $this->items[ $this->type_to_group( $line->get_type() ) ][ $id ] ?? null;
+		// Bundles can price a child before attaching it, with or without a database ID.
+		if ( ! $item && null === $costs && ( ! $id || null !== $inputs ) ) {
+			$item = $line;
+		}
 		if ( ! $item ) {
 			return;
 		}
@@ -3918,8 +3916,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				return;
 			}
 			$item->set_cogs_value( $line->get_cogs_value( 'edit' ) );
+			$inputs = $costs[ $id ]['inputs'];
 		}
 		if ( null !== $this->original_cost_inputs ) {
+			if ( ! isset( $this->original_cost_inputs['items'][ $id ] ) ) {
+				$this->original_cost_inputs['priced'][ spl_object_id( $item ) ] = $inputs ?? OrderItemCostInputs::capture( $item, array() );
+			}
 			$this->original_cost_inputs['line_repriced'] = true;
 		}
 	}
