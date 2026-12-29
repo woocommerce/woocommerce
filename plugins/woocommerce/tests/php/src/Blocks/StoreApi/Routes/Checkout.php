@@ -454,6 +454,60 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox An order is placed as pending with no payment method when the internal hook lifts the requirement.
+	 */
+	public function test_checkout_without_payment_method_is_placed_when_not_required(): void {
+		$fired = $this->record_checkout_step_hooks();
+		add_filter( 'internal_woocommerce_store_api_checkout_payment_method_required', '__return_false' );
+
+		$response = $this->place_order_with_fallback_addresses( array( 'payment_method' => '' ) );
+
+		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+		$this->assertSame( self::CHECKOUT_STEP_HOOKS, $fired->getArrayCopy(), 'The checkout hooks should fire as for any other order' );
+		$this->assertSame( '', $response->get_data()['payment_result']['payment_status'], 'No payment was attempted, so there is no payment status' );
+
+		$order = wc_get_order( $response->get_data()['order_id'] );
+		$this->assertSame( OrderStatus::PENDING, $order->get_status() );
+		$this->assertTrue( $order->needs_payment(), 'The order should still be waiting for payment' );
+		$this->assertSame( '', $order->get_payment_method(), 'The order should not keep the default payment method' );
+		$this->assertSame( '', $order->get_payment_method_title() );
+	}
+
+	/**
+	 * @testdox A payment method is still required when a callback on the internal hook returns anything but false.
+	 * @testWith [null]
+	 *           [0]
+	 *           [""]
+	 *
+	 * @param mixed $value Value the callback returns.
+	 */
+	public function test_checkout_payment_method_requirement_is_only_lifted_by_false( $value ): void {
+		$fired = $this->record_checkout_step_hooks();
+		add_filter( 'internal_woocommerce_store_api_checkout_payment_method_required', fn() => $value );
+
+		$response = $this->place_order_with_fallback_addresses( array( 'payment_method' => '' ) );
+
+		$this->assert_refused_before_order_processed( $response, 'woocommerce_rest_checkout_missing_payment_method', $fired );
+	}
+
+	/**
+	 * @testdox A payment method that is given is used, or refused when it is not available, whatever the internal hook returns.
+	 */
+	public function test_checkout_given_payment_method_is_used_when_not_required(): void {
+		add_filter( 'internal_woocommerce_store_api_checkout_payment_method_required', '__return_false' );
+
+		add_filter( 'woocommerce_available_payment_gateways', '__return_empty_array' );
+		$refused = $this->place_order_with_fallback_addresses();
+		$this->assertSame( 400, $refused->get_status(), print_r( $refused->get_data(), true ) );
+		$this->assertSame( 'woocommerce_rest_checkout_payment_method_disabled', $refused->get_data()['code'] );
+		remove_filter( 'woocommerce_available_payment_gateways', '__return_empty_array' );
+
+		$placed = $this->place_order_with_fallback_addresses();
+		$this->assertSame( 200, $placed->get_status(), print_r( $placed->get_data(), true ) );
+		$this->assertSame( WC_Gateway_BACS::ID, wc_get_order( $placed->get_data()['order_id'] )->get_payment_method() );
+	}
+
+	/**
 	 * @testdox A billing address without an email is refused before order_processed fires.
 	 */
 	public function test_checkout_without_billing_email_is_refused_before_order_processed(): void {
