@@ -73,12 +73,12 @@
 		"webpack-remove-empty-scripts": "1.0.x"
 	},
 	"devDependencies": {
-		"@types/wordpress__block-editor": "15.0.6",
+		"@types/wordpress__block-editor": "catalog:wp-min",
 		"@woocommerce/eslint-config": "workspace:*",
-		"@wordpress/core-data": "7.33.9",
-		"@wordpress/data": "10.33.1",
-		"@wordpress/editor": "14.33.11",
-		"@wordpress/notices": "5.33.1",
+		"@wordpress/core-data": "catalog:wp-min",
+		"@wordpress/data": "catalog:wp-min",
+		"@wordpress/editor": "catalog:wp-min",
+		"@wordpress/notices": "catalog:wp-min",
 		"eslint": "catalog:tooling",
 		"stylelint": "catalog:tooling",
 		"typescript": "catalog:tooling"
