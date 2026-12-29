@@ -994,6 +994,42 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox An editor totals callback can reprice a single product through get_item() without repricing other lines.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $save Whether the callback saves the cost.
+	 */
+	public function test_editor_reprice_separate_line( bool $save ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product );
+		$other   = $order->add_product( $product );
+		$order->calculate_totals();
+		$product->set_cogs_value( 10 );
+		$product->save();
+
+		add_action(
+			'woocommerce_order_before_calculate_totals',
+			static function ( $and_taxes, $current ) use ( $item_id, $save ) {
+				$item = $current->get_item( $item_id );
+				$item->calculate_cogs_value();
+				if ( $save ) {
+					$item->save();
+				}
+			},
+			10,
+			2
+		);
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( $save ? 10.0 : 8.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( 8.0, ( new WC_Order_Item_Product( $other ) )->get_cogs_value() );
+		$this->assertSame( $save ? 18.0 : 16.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox Repricing a free line during an addition counts both products in the same units.
 	 *
 	 * @testWith [true, false]
