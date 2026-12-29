@@ -133,6 +133,8 @@ For one or a few dependencies:
 4. Run `pnpm -C "$(git rev-parse --show-toplevel)" install --frozen-lockfile`. It fails on missing entries but not on extra or stale ones, so it does not show whether every change was needed.
 5. Stage the lockfile with `git add -- :/pnpm-lock.yaml`: the restore and edit leave it unstaged.
 
+**Unused dependencies.** CI runs Knip on pull requests that change a `package.json` or JavaScript/TypeScript source and fails on a dependency that is declared but never used. Run it locally with `pnpm lint:unused-dependencies`. If it reports a dependency that is used in a way Knip can't see, such as a loader named as a string or an SCSS import, add it to `hidden` in `knip.config.ts` and say why in your PR. When you remove an entry from `unused` or `untriaged` by fixing it, remove it from `knip.config.ts` too.
+
 To see what the branch already changed in the lockfile, run `git diff --numstat "$(git merge-base origin/trunk HEAD)" HEAD -- :/pnpm-lock.yaml` (use the PR's base branch if it is not trunk). If an earlier commit kept pnpm's rewrites that its change did not need, redo that change with these steps, or say in the PR that you committed pnpm's lockfile as written.
 
 If a trunk merge conflicts in `pnpm-lock.yaml`, take trunk's version and conclude the merge. Then run `pnpm install` and continue from step 2 for every dependency the branch changed, committing the result separately.
