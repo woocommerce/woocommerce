@@ -29,6 +29,7 @@ final class ChequeSettings {
 	public function __construct() {
 		add_action( 'wp_entity_fields_api_init', array( $this, 'handle_wp_entity_fields_api_init' ) );
 		add_filter( 'get_entity_view_config_woo_settings_payments_cheque', array( $this, 'handle_get_entity_view_config_woo_settings_payments_cheque' ) );
+		add_filter( SettingsScreen::PRELOAD_PATHS_FILTER, array( $this, 'handle_preload_paths' ) );
 	}
 
 	/**
@@ -87,5 +88,31 @@ final class ChequeSettings {
 			),
 			1
 		);
+	}
+
+	/**
+	 * Preload the cheque gateway record when opening the cheque settings route.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param mixed $preload_paths REST paths queued for preloading.
+	 * @return mixed
+	 */
+	public function handle_preload_paths( $preload_paths ) {
+		if ( ! is_array( $preload_paths ) ) {
+			return $preload_paths;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only checks the route path to preload a read-only GET request.
+		$route_path = isset( $_GET['p'] ) && is_string( $_GET['p'] ) ? sanitize_text_field( wp_unslash( $_GET['p'] ) ) : '';
+		$route_path = rtrim( explode( '?', $route_path, 2 )[0], '/' );
+
+		if ( '/settings/payments/cheque' === $route_path ) {
+			$preload_paths[] = '/wc/v3/payment_gateways/cheque';
+		}
+
+		return $preload_paths;
 	}
 }
