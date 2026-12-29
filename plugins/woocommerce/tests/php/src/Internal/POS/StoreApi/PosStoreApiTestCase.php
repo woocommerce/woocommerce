@@ -6,6 +6,9 @@ namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi;
 use Automattic\WooCommerce\Internal\POS\StoreApi\CartToken;
 use Automattic\WooCommerce\Internal\POS\StoreApi\Context;
 use Automattic\WooCommerce\Internal\POS\StoreApi\PosStoreApi;
+use Automattic\WooCommerce\StoreApi\SchemaController;
+use Automattic\WooCommerce\StoreApi\StoreApi;
+use Automattic\WooCommerce\Tests\Internal\POS\StoreApi\Routes\ProbeRoute;
 use WC_Unit_Test_Case;
 
 /**
@@ -57,6 +60,7 @@ abstract class PosStoreApiTestCase extends WC_Unit_Test_Case {
 		$wp_rest_server = null;
 
 		unset( $_SERVER['HTTP_CART_TOKEN'] );
+		ProbeRoute::$handler = null;
 
 		WC()->session  = $this->wc_globals_backup['session'];
 		WC()->customer = $this->wc_globals_backup['customer'];
@@ -101,6 +105,20 @@ abstract class PosStoreApiTestCase extends WC_Unit_Test_Case {
 		}
 
 		$_SERVER['HTTP_CART_TOKEN'] = $token;
+	}
+
+	/**
+	 * Register the probe route and give it the work to do in place of a real route's.
+	 *
+	 * @param callable $handler Receives the route and the request; its return value becomes the response data.
+	 */
+	protected function register_probe_route( callable $handler ): void {
+		ProbeRoute::$handler = $handler;
+
+		$schema_controller = StoreApi::container()->get( SchemaController::class );
+		$route             = new ProbeRoute( $schema_controller, $schema_controller->get( ProbeRoute::SCHEMA_TYPE, ProbeRoute::SCHEMA_VERSION ) );
+
+		register_rest_route( 'wc/internal/pos/v1', $route->get_path(), $route->get_args() );
 	}
 
 	/**

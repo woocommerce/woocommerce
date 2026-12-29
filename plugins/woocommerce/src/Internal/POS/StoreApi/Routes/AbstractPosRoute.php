@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Internal\POS\StoreApi\Routes;
 
 use Automattic\WooCommerce\Internal\POS\StoreApi\CartSessionLoader;
 use Automattic\WooCommerce\Internal\POS\StoreApi\CartToken;
+use Automattic\WooCommerce\Internal\POS\StoreApi\OperatorSwap;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Routes\V1\AbstractCartRoute;
 use Automattic\WooCommerce\StoreApi\SchemaController;
@@ -16,7 +17,8 @@ defined( 'ABSPATH' ) || exit;
  * Base of the POS Store API routes.
  *
  * Reuses the Store API cart route's cart handling, error handling and schemas. Owns what POS does
- * differently: the namespace, the permission check, no nonce, and the POS cart token and session.
+ * differently: the namespace, the permission check, no nonce, the POS cart token and session, and
+ * the swap to a guest around the handler.
  *
  * @since 11.5.0
  * @internal
@@ -88,7 +90,11 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	}
 
 	/**
-	 * Get the route response.
+	 * Get the route response, doing all the work as a guest.
+	 *
+	 * The swap starts before the session and cart load, which would otherwise be keyed on the operator.
+	 * A route that only dispatches other POS routes, like batch, overrides this without swapping: each
+	 * of its steps swaps on its own, after its own permission check has seen the operator.
 	 *
 	 * @since 11.5.0
 	 *
@@ -99,14 +105,27 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	 * @return \WP_REST_Response
 	 */
 	public function get_response( \WP_REST_Request $request ) {
-		$this->cart_session         = null;
-		$this->session_load_started = false;
+		return OperatorSwap::run_as_guest(
+			function () use ( $request ) {
+				$this->cart_session         = null;
+				$this->session_load_started = false;
 
-		try {
-			return parent::get_response( $request );
-		} finally {
-			$this->restore_request_cart_token();
-		}
+				try {
+					return parent::get_response( $request );
+				} finally {
+					$this->restore_request_cart_token();
+				}
+			}
+		);
+	}
+
+	/**
+	 * The user id of the operator who sent the request being handled.
+	 *
+	 * @since 11.5.0
+	 */
+	protected function get_operator_id(): int {
+		return OperatorSwap::get_operator_id();
 	}
 
 	/**
