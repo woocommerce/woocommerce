@@ -205,7 +205,7 @@ The scan walks published simple and variable products not set to Hidden in batch
 
 `AbilitiesLoader` registers these abilities in the WordPress Abilities API with the `Ability` class, which converts their input to the schema types. Each definition class in this directory owns its arguments. They show in REST and to MCP clients, for users with `manage_woocommerce`:
 
-- `woocommerce/get-agent-readiness` and `GET wc/v3/agent-readiness` both return `{ report, scan_pending, scan_stalled }` from `AgentReadiness::get_served_report()`: settings changed since the scan show their current state, and store output checks come from the stored report. The abilities leave out every field that would be null, as Core abilities do: `report` before the first scan, `ok` on a check that couldn't run, `sales_share` and `sales` without sales to compare, and `report_generated_at`.
+- `woocommerce/get-agent-readiness` returns the report of `GET wc/v3/agent-readiness`, `{ report, scan_pending, scan_stalled }` from `AgentReadiness::get_served_report()`: settings changed since the scan show their current state, and store output checks come from the stored report. The abilities leave out every field that would be null, as Core abilities do: `report` before the first scan, `ok` on a check that couldn't run, `sales_share` and `sales` without sales to compare, and `report_generated_at`. They also leave out a store check's `seen_at` when it holds no http(s) address, where REST returns `""`.
 - `woocommerce/run-agent-readiness-check` with `product_id` checks that product now (`check_product()`) and returns its failing checks with label and fix, and its status per channel. Without one it queues the background scan, like `POST wc/v3/agent-readiness/scan`, and returns `scan_pending`, `scan_stalled` and `report_generated_at`, so the agent knows when to read the report again, or that it won't change until scheduled actions run.
 
 ## AI tools and Sales readiness
@@ -241,7 +241,7 @@ The React views send Tracks events through `@woocommerce/tracks` (`client/admin/
 | `wcadmin_sales_readiness_daily_checks_toggled` | The Automatically run checks daily switch saves | `surface`, `enabled` |
 | `wcadmin_sales_readiness_fold_toggle` | Show N passed checks or Hide passed checks | `surface`, `section` (a section id, or `declared`), `open` |
 | `wcadmin_sales_readiness_error` | The view can't load, or a check can't start | `surface`, `action` (`load`, `run` or `daily_checks`) |
-| `wcadmin_agentic_commerce_ucp_toggled` | The AI shopping switch saves (sent from PHP, `UcpSwitch`) | `enabled` (`yes` or `no`) |
+| `wcadmin_agentic_commerce_ucp_toggled` | The AI shopping switch turns UCP on or off (sent from PHP, `UcpSwitch`). Other changes to the feature, such as `woocommerce/feature-update`, only send `wcadmin_woocommerce_feature_enabled_changed` | `enabled` (`yes` or `no`) |
 | `wcadmin_sales_readiness_scan_finished` | A background scan stores its report (sent from PHP, `ScheduledScan`, with no user). Not sent for a scan that gave up or was replaced, or for `refresh_report()` | `trigger` (`requested`, including the first scan, or `daily`), `first_report` (`yes` when the store had no report before), `wait_seconds` (from when the scan action was due to when it started, so time behind other scheduled actions plus time waiting for the queue runner; empty when Action Scheduler didn't start it), `run_seconds` (from start to stored report), `products`, `truncated` |
 
 ## Usage tracking
