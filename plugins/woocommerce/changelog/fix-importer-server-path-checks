@@ -1,0 +1,4 @@
+Significance: patch
+Type: security
+
+Improve validation of server file paths in the product CSV importer.

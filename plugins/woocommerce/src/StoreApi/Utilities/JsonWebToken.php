@@ -104,7 +104,7 @@ final class JsonWebToken {
 		/**
 		 * Check if token is expired.
 		 */
-		if ( ! property_exists( $parts->payload, 'exp' ) || time() > (int) $parts->payload->exp ) {
+		if ( ! is_object( $parts->payload ) || ! property_exists( $parts->payload, 'exp' ) || time() > (int) $parts->payload->exp ) {
 			return false;
 		}
 

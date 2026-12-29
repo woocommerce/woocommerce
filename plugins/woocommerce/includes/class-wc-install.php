@@ -386,6 +386,9 @@ class WC_Install {
 			// Run again for stores whose database was already at 11.3.0 or later, as they skip the 11.2.2 key.
 			'wc_update_1122_remove_objects_from_default_attributes',
 		),
+		'11.4.2'   => array(
+			'wc_update_1142_delete_api_keys_for_deleted_users',
+		),
 	);
 
 	/**

@@ -28,6 +28,9 @@ function escapeCSVValue( value: string | number ) {
 		return stringValue;
 	}
 
+	// Guard new cells when a spreadsheet splits the file on semicolons or line breaks.
+	stringValue = stringValue.replace( /[;\r\n](?=[ "]*[=+\-@\t\r])/g, "$&'" );
+
 	if (
 		[
 			'=',

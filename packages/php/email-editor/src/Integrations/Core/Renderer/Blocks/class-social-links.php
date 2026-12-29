@@ -184,7 +184,7 @@ class Social_Links extends Abstract_Block_Renderer {
 			esc_attr( $icon_size ),
 			esc_url( $service_icon_url ),
 			// translators: %s is the social service name.
-			sprintf( __( '%s icon', 'woocommerce' ), $service_name )
+			esc_attr( sprintf( __( '%s icon', 'woocommerce' ), $service_name ) )
 		);
 		$icon_content = Table_Wrapper_Helper::render_table_wrapper( $icon_content, array(), array( 'style' => 'vertical-align:middle;' ) );
 		$icon_content = Table_Wrapper_Helper::render_table_cell( $icon_content, array( 'style' => sprintf( 'vertical-align:middle;font-size:%s;', $text_font_size ) ) );

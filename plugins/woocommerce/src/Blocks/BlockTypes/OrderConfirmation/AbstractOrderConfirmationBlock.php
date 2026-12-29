@@ -4,6 +4,7 @@ namespace Automattic\WooCommerce\Blocks\BlockTypes\OrderConfirmation;
 
 use Automattic\WooCommerce\Blocks\BlockTypes\AbstractBlock;
 use Automattic\WooCommerce\Blocks\Utils\StyleAttributesUtils;
+use Automattic\WooCommerce\Internal\Utilities\OrderAnonymizationUtil;
 
 /**
  * AbstractOrderConfirmationBlock class.
@@ -96,6 +97,11 @@ abstract class AbstractOrderConfirmationBlock extends AbstractBlock {
 			return false; // Always disallow access to invalid orders and those without a valid key.
 		}
 
+		// This comes before the checks below because some of them show the order without asking for an email.
+		if ( OrderAnonymizationUtil::is_anonymized( $order ) ) {
+			return current_user_can( 'read_private_shop_orders' ) ? 'full' : false;
+		}
+
 		// For customers with accounts, verify the order belongs to the current user or disallow access.
 		if ( $this->is_customer_order( $order ) ) {
 			/**
@@ -178,6 +184,11 @@ abstract class AbstractOrderConfirmationBlock extends AbstractBlock {
 		$nonce_value = sanitize_key( wp_unslash( $_POST['_wpnonce'] ?? '' ) );
 
 		if ( ! wp_verify_nonce( $nonce_value, 'wc_verify_email' ) && ! wp_verify_nonce( $nonce_value, 'wc_create_account' ) ) {
+			return false;
+		}
+
+		// All anonymized orders share one placeholder billing email, so a match proves nothing.
+		if ( OrderAnonymizationUtil::is_anonymized( $order ) ) {
 			return false;
 		}
 

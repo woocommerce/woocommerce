@@ -1,0 +1,4 @@
+Significance: patch
+Type: security
+
+Improve reliability of REST API key nonce handling.

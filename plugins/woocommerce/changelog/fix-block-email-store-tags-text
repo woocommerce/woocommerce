@@ -1,0 +1,4 @@
+Significance: patch
+Type: security
+
+Show the store name, store address and site title as plain text in block emails, and save the email sender name as plain text.

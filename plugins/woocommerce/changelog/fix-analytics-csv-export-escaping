@@ -1,0 +1,4 @@
+Significance: patch
+Type: security
+
+Improve formula escaping in Analytics CSV exports.

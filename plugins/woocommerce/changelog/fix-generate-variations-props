@@ -1,0 +1,4 @@
+Significance: patch
+Type: security
+
+Ignore invalid props when generating variations

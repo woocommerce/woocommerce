@@ -1748,7 +1748,8 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 				continue;
 			}
 			$variation = wc_get_product_object( ProductType::VARIATION );
-			$variation->set_props( $default_values );
+			// Only update props relative to product variations.
+			$variation->set_props( array_intersect_key( (array) $default_values, array_flip( $variation->get_data_keys() ) ) );
 			foreach ( $metadata as $meta ) {
 				$variation->add_meta_data( $meta['key'], $meta['value'] );
 			}

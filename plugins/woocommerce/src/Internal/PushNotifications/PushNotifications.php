@@ -105,6 +105,11 @@ class PushNotifications {
 		// been switched off, which is often why they were switched off.
 		wc_get_container()->get( StepLogRestController::class )->register();
 
+		// Also registered ahead of the enablement check. Tokens stay in the
+		// database while the feature is off, and the post type's capability
+		// rules only apply to them while it is registered.
+		$this->register_post_types();
+
 		if ( ! $this->should_be_enabled() ) {
 			// Keep marking orders that reach a notifiable status while push
 			// notifications are off, so turning them back on does not announce
@@ -115,8 +120,6 @@ class PushNotifications {
 		}
 
 		$this->record_enabled_at();
-
-		$this->register_post_types();
 
 		wc_get_container()->get( PendingNotificationStore::class )->register();
 
@@ -151,7 +154,29 @@ class PushNotifications {
 				'show_in_menu'       => false,
 				'query_var'          => false,
 				'rewrite'            => false,
-				'capability_type'    => 'post',
+				// The data store writes tokens with wp_insert_post() and wp_delete_post(),
+				// which check no capabilities, so no user needs any on this post type.
+				'map_meta_cap'       => false,
+				'capabilities'       => array_fill_keys(
+					array(
+						'edit_post',
+						'read_post',
+						'delete_post',
+						'edit_posts',
+						'edit_others_posts',
+						'delete_posts',
+						'publish_posts',
+						'read_private_posts',
+						'read',
+						'delete_private_posts',
+						'delete_published_posts',
+						'delete_others_posts',
+						'edit_private_posts',
+						'edit_published_posts',
+						'create_posts',
+					),
+					'do_not_allow'
+				),
 				'has_archive'        => false,
 				'hierarchical'       => false,
 				'supports'           => array( 'author' ),

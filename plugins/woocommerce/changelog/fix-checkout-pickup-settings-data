@@ -1,0 +1,4 @@
+Significance: patch
+Type: security
+
+Improve how the Checkout block passes local pickup settings to the page.

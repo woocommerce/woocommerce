@@ -11,6 +11,7 @@ use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\PaymentGatewayFeature;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Utilities\Users;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -830,7 +831,14 @@ class WC_Form_Handler {
 			// Pay for existing order.
 			$order_key = is_string( $_GET['key'] ) ? wp_unslash( $_GET['key'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 			$order_id  = absint( $wp->query_vars['order-pay'] ?? 0 );
-			$order     = wc_get_order( $order_id );
+
+			// Checkout can resume this order in a parallel request. Lock it before reading it so both requests see each other's changes.
+			if ( ! OrderController::lock_order( $order_id ) ) {
+				wc_add_notice( OrderController::get_order_lock_error_message(), 'error' );
+				return;
+			}
+
+			$order = wc_get_order( $order_id );
 
 			// needs_payment() is true for a checkout-draft, but a draft has not passed checkout validation yet.
 			if ( $order instanceof WC_Order && $order_id === $order->get_id() && hash_equals( $order->get_order_key(), $order_key ) && $order->needs_payment() && ! $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
@@ -874,6 +882,10 @@ class WC_Form_Handler {
 
 						$order->set_payment_method( $payment_method );
 						$order->save();
+
+						if ( null !== $order->get_last_save_error() ) {
+							throw new Exception( __( 'Your order could not be saved. Please try again.', 'woocommerce' ) );
+						}
 
 						$payment_method->validate_fields();
 
