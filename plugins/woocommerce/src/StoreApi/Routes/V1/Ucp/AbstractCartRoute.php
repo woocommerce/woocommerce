@@ -11,6 +11,7 @@ use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CartMapper;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutMapper;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\IdempotencyClaim;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\ProtocolVersion;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
@@ -69,13 +70,20 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	private $disabled_coupons = array();
 
 	/**
+	 * Version the request being answered is served under, settled in get_response().
+	 *
+	 * @var ProtocolVersion|null
+	 */
+	protected $version;
+
+	/**
 	 * Build the `ucp` envelope for a response from this route.
 	 *
 	 * @param string $status Response status, `success` or `error`.
 	 * @return array
 	 */
 	protected function ucp_metadata( string $status ): array {
-		return Utils::response_metadata( $this->capability(), $status );
+		return Utils::response_metadata( $this->capability(), $status, $this->version );
 	}
 
 	/**
@@ -103,12 +111,19 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 * @return \WP_REST_Response
 	 */
 	public function get_response( \WP_REST_Request $request ) {
-		$refusal = Utils::refuse_unsupported_version( $request, $this->capability() ) ?? Utils::refuse_non_json_payload( $request, $this->capability() );
+		$version = ProtocolVersion::from_request( $request, $this->capability() );
+		if ( $version instanceof \WP_REST_Response ) {
+			return $this->add_response_headers( $version );
+		}
+
+		$this->version = $version;
+
+		$refusal = Utils::refuse_non_json_payload( $request, $this->capability(), $version );
 		if ( null !== $refusal ) {
 			return $this->add_response_headers( $refusal );
 		}
 
-		$claim = IdempotencyClaim::for_request( $request, $this->capability() );
+		$claim = IdempotencyClaim::for_request( $request, $this->capability(), $version );
 
 		if ( $claim instanceof \WP_REST_Response ) {
 			// The gate answers without reaching the parent, so it stamps the cache directive itself.
@@ -564,7 +579,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function ucp_error( string $code, string $message, string $severity, int $status, string $path = '$' ): \WP_REST_Response {
-		return Utils::error_response( $this->capability(), $code, $message, $severity, $status, $path );
+		return Utils::error_response( $this->capability(), $code, $message, $severity, $status, $path, $this->version );
 	}
 
 	/**
@@ -601,7 +616,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function ucp_not_found(): \WP_REST_Response {
-		return Utils::error_response( Utils::CAPABILITY_CART, 'not_found', __( 'Cart not found.', 'woocommerce' ), 'unrecoverable', 200, '$.id' );
+		return Utils::error_response( Utils::CAPABILITY_CART, 'not_found', __( 'Cart not found.', 'woocommerce' ), 'unrecoverable', 200, '$.id', $this->version );
 	}
 
 	/**

@@ -22,13 +22,6 @@ class Utils {
 	const FEATURE_ID = 'ucp';
 
 	/**
-	 * Version the current request is served under.
-	 *
-	 * @var string
-	 */
-	private static $negotiated_version = self::VERSION;
-
-	/**
 	 * Order line meta holding the catalog id the line was bought under, which later catalog edits must not change.
 	 */
 	const ITEM_ID_META_KEY = '_ucp_item_id';
@@ -331,13 +324,15 @@ class Utils {
 	 * UCP requires `capabilities` to name only what is relevant to the operation being
 	 * answered: its own capability, and the extensions declared on it.
 	 *
-	 * @param string $capability One of the CAPABILITY_* constants.
-	 * @param string $status Response status, `success` or `error`.
+	 * @param string               $capability One of the CAPABILITY_* constants.
+	 * @param string               $status Response status, `success` or `error`.
+	 * @param ProtocolVersion|null $version Version the request is served under; VERSION when null.
 	 * @return array
 	 */
-	public static function response_metadata( string $capability, string $status ): array {
-		$declarations = self::capability_declarations( self::$negotiated_version );
-		$capabilities = array( $capability => array( $declarations[ $capability ] ?? array( 'version' => self::$negotiated_version ) ) );
+	public static function response_metadata( string $capability, string $status, ?ProtocolVersion $version = null ): array {
+		$version      = $version ?? new ProtocolVersion();
+		$declarations = self::capability_declarations( $version );
+		$capabilities = array( $capability => array( $declarations[ $capability ] ?? array( 'version' => $version->id() ) ) );
 
 		foreach ( $declarations as $name => $declaration ) {
 			if ( in_array( $capability, $declaration['extends'] ?? array(), true ) ) {
@@ -346,7 +341,7 @@ class Utils {
 		}
 
 		return array(
-			'version'      => self::$negotiated_version,
+			'version'      => $version->id(),
 			'status'       => $status,
 			'capabilities' => $capabilities,
 		);
@@ -355,13 +350,14 @@ class Utils {
 	/**
 	 * Spec and schema references for every capability the store serves, keyed by capability name.
 	 *
-	 * @param string $version UCP version the references are for.
+	 * @param ProtocolVersion|null $protocol Version the references are for; VERSION when null.
 	 * @return array
 	 */
-	public static function capability_declarations( string $version = self::VERSION ): array {
-		// From 2026-08-25 these pages are published under `shopping/`, and the extensions under `shopping/extensions/`.
-		$moved = strcmp( $version, '2026-08-25' ) >= 0;
-		$spec  = 'https://ucp.dev/' . $version . '/specification/' . ( $moved ? 'shopping/' : '' );
+	public static function capability_declarations( ?ProtocolVersion $protocol = null ): array {
+		$protocol = $protocol ?? new ProtocolVersion();
+		$version  = $protocol->id();
+		$moved    = $protocol->has( ProtocolVersion::CHANGE_SHOPPING_SPEC_PATHS );
+		$spec     = 'https://ucp.dev/' . $version . '/specification/' . ( $moved ? 'shopping/' : '' );
 
 		$declarations = array(
 			self::CAPABILITY_CATALOG_SEARCH => array(
@@ -410,18 +406,19 @@ class Utils {
 	 * request keeps a non-2xx status, a valid request that ends in a refusal is a business
 	 * outcome reported at 200 through `ucp.status` and `messages`.
 	 *
-	 * @param string $capability One of the CAPABILITY_* constants.
-	 * @param string $code Error code.
-	 * @param string $message Error message.
-	 * @param string $severity Error severity.
-	 * @param int    $status HTTP status.
-	 * @param string $path JSONPath of the offending field.
+	 * @param string               $capability One of the CAPABILITY_* constants.
+	 * @param string               $code Error code.
+	 * @param string               $message Error message.
+	 * @param string               $severity Error severity.
+	 * @param int                  $status HTTP status.
+	 * @param string               $path JSONPath of the offending field.
+	 * @param ProtocolVersion|null $version Version the request is served under; VERSION when null.
 	 * @return \WP_REST_Response
 	 */
-	public static function error_response( string $capability, string $code, string $message, string $severity, int $status, string $path = '$' ): \WP_REST_Response {
+	public static function error_response( string $capability, string $code, string $message, string $severity, int $status, string $path = '$', ?ProtocolVersion $version = null ): \WP_REST_Response {
 		return new \WP_REST_Response(
 			array(
-				'ucp'      => self::response_metadata( $capability, 'error' ),
+				'ucp'      => self::response_metadata( $capability, 'error', $version ),
 				'messages' => array(
 					array(
 						'type'         => 'error',
@@ -443,14 +440,15 @@ class Utils {
 	 * A UCP request is a JSON document, so a form or query payload is never read in its
 	 * place. A bare request, such as a `cancel`, carries nothing and is not refused.
 	 *
-	 * @param \WP_REST_Request $request Request object.
-	 * @param string           $capability One of the CAPABILITY_* constants.
+	 * @param \WP_REST_Request     $request Request object.
+	 * @param string               $capability One of the CAPABILITY_* constants.
+	 * @param ProtocolVersion|null $version Version the request is served under; VERSION when null.
 	 *
 	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return \WP_REST_Response|null The 415 refusal, or null when the request may be read.
 	 */
-	public static function refuse_non_json_payload( \WP_REST_Request $request, string $capability ): ?\WP_REST_Response {
+	public static function refuse_non_json_payload( \WP_REST_Request $request, string $capability, ?ProtocolVersion $version = null ): ?\WP_REST_Response {
 		if ( $request->is_json_content_type() ) {
 			return null;
 		}
@@ -459,98 +457,7 @@ class Utils {
 			return null;
 		}
 
-		return self::error_response( $capability, 'VALIDATION_ERROR', __( 'UCP requests must be sent as application/json.', 'woocommerce' ), 'recoverable', 415 );
-	}
-
-	/**
-	 * Capabilities each version after VERSION is served for, by version.
-	 *
-	 * A capability joins a version's list as its routes learn that version; until then the version is refused.
-	 *
-	 * @return array<string, array<int, string>>
-	 */
-	private static function later_versions(): array {
-		return array(
-			'2026-08-25' => array( self::CAPABILITY_CATALOG_SEARCH, self::CAPABILITY_CATALOG_LOOKUP ),
-		);
-	}
-
-	/**
-	 * Versions a capability's routes serve, VERSION first.
-	 *
-	 * @since 11.5.0
-	 *
-	 * @param string $capability One of the CAPABILITY_* constants.
-	 * @return array<int, string>
-	 */
-	public static function served_versions( string $capability ): array {
-		$versions = array( self::VERSION );
-
-		// Temporary: removed once they are served by default.
-		if ( FeaturesUtil::feature_is_enabled( 'ucp_multi_version' ) ) {
-			foreach ( self::later_versions() as $version => $capabilities ) {
-				if ( in_array( $capability, $capabilities, true ) ) {
-					$versions[] = $version;
-				}
-			}
-		}
-
-		return $versions;
-	}
-
-	/**
-	 * Version the current request is served under, as settled by refuse_unsupported_version().
-	 *
-	 * @since 11.5.0
-	 *
-	 * @return string
-	 */
-	public static function negotiated_version(): string {
-		return self::$negotiated_version;
-	}
-
-	/**
-	 * Settle the version a request is served under, refusing one the capability's routes do not serve.
-	 *
-	 * The version is the one the `UCP-Agent` header names, and VERSION when it names none.
-	 * https://ucp.dev/2026-04-08/specification/overview/#request-time-validation
-	 *
-	 * @param \WP_REST_Request $request Request object.
-	 * @param string           $capability One of the CAPABILITY_* constants.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 *
-	 * @return \WP_REST_Response|null The 422 refusal, or null when the version is served.
-	 */
-	public static function refuse_unsupported_version( \WP_REST_Request $request, string $capability ): ?\WP_REST_Response {
-		// Reset first: the slot is per-process, and the refusal below must not carry an earlier request's version.
-		self::$negotiated_version = self::VERSION;
-
-		$version = self::quoted_header_parameter( (string) $request->get_header( 'UCP-Agent' ), 'version' );
-		$served  = self::served_versions( $capability );
-
-		if ( '' === $version || in_array( $version, $served, true ) ) {
-			self::$negotiated_version = '' === $version ? self::VERSION : $version;
-			return null;
-		}
-
-		return self::error_response(
-			$capability,
-			'version_unsupported',
-			sprintf(
-				/* translators: 1: protocol version the agent asked for, 2: protocol versions the store implements, comma separated. */
-				_n(
-					'UCP version %1$s is not supported. This store implements version %2$s.',
-					'UCP version %1$s is not supported. This store implements versions %2$s.',
-					count( $served ),
-					'woocommerce'
-				),
-				$version,
-				implode( ', ', $served )
-			),
-			'unrecoverable',
-			422
-		);
+		return self::error_response( $capability, 'VALIDATION_ERROR', __( 'UCP requests must be sent as application/json.', 'woocommerce' ), 'recoverable', 415, '$', $version );
 	}
 
 	/**
