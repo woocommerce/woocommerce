@@ -1164,6 +1164,48 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A product added during Update contributes the saved calculation in order units.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $copy Whether to price a separate copy of a child still under a temporary key.
+	 */
+	public function test_editor_added_line_units( bool $copy ): void {
+		$this->enable_cogs_feature();
+		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $cost ) => 2 * $cost );
+		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $cost ) => $cost / 2 );
+		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 0 ) ) );
+		$order->calculate_totals();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		add_action(
+			'woocommerce_order_before_calculate_totals',
+			static function ( $taxes, $current ) use ( $product, $copy ) {
+				if ( $copy ) {
+					$child = new WC_Order_Item_Product();
+					$child->set_product( $product );
+					$current->add_item( $child );
+					$child->save();
+					$item = $current->get_item( $child->get_id() );
+				} else {
+					$id   = $current->add_product( $product );
+					$item = $current->get_items()[ $id ];
+				}
+				$item->calculate_cogs_value();
+				$item->save();
+			},
+			10,
+			2
+		);
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$updated = new WC_Order( $order->get_id() );
+		$lines   = $updated->get_items();
+		$this->assertSame( 20.0, $updated->get_cogs_total_value() );
+		$this->assertSame( 20.0, end( $lines )->get_cogs_value() );
+	}
+
+	/**
 	 * @testdox A bundle can price children before or after attachment without losing their adjustments.
 	 *
 	 * @testWith ["pending"]
@@ -2648,6 +2690,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["bundle", 13]
 	 *           ["bundle_saved", 13]
 	 *           ["bundle_attached", 13]
+	 *           ["bundle_id", 13]
 	 *           ["order_save", 13]
 	 *           ["order_save_zero", 0]
 	 *           ["unsaved", 10]
@@ -2675,10 +2718,14 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				if ( 0 === strpos( $scenario, 'bundle' ) ) {
 					$item = new WC_Order_Item_Product();
 					$item->set_product( $product );
-					$item->set_order_id( $current_order->get_id() );
-					if ( 'bundle_attached' === $scenario ) {
+					if ( 'bundle' !== $scenario ) {
+						$item->set_order_id( $current_order->get_id() );
+					}
+					if ( in_array( $scenario, array( 'bundle_attached', 'bundle_id' ), true ) ) {
 						$item->save();
-						$current_order->add_item( $item );
+						if ( 'bundle_attached' === $scenario ) {
+							$current_order->add_item( $item );
+						}
 					}
 				}
 				if ( 'before' === $scenario ) {
@@ -2691,7 +2738,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				if ( 'changed' === $scenario ) {
 					$item->set_quantity( 2 );
 				}
-				if ( 'bundle_saved' === $scenario ) {
+				if ( in_array( $scenario, array( 'bundle_saved', 'bundle_id' ), true ) ) {
 					$item->save();
 					$current_order->add_item( $item );
 				} elseif ( 'bundle' === $scenario ) {

@@ -644,8 +644,8 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 			return false;
 		}
 
-		// A bundle can price a new product before attaching it to the order.
-		$track  = null !== $this->editor_item_costs || ( ! $this->get_id() && $this instanceof WC_Order_Item_Product );
+		// A bundle can price a child before attaching it, even if it already has an ID.
+		$track  = null !== $this->editor_item_costs || ! $this->order;
 		$inputs = $track ? OrderItemCostInputs::capture( $this, array() ) : null;
 		$value  = $this->calculate_cogs_value_core();
 

@@ -3057,8 +3057,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @param WC_Order_Item $item Item being added or loaded.
 	 */
 	private function track_added_item_cost( $item ): void {
-		if ( isset( $this->added_item_calculation['calculated'] ) && $item instanceof WC_Order_Item && $item->has_cogs() ) {
-			$item->track_editor_item_costs( $this->added_item_calculation['calculated'] );
+		$costs = $this->original_cost_inputs['calculated'] ?? $this->added_item_calculation['calculated'] ?? null;
+		if ( $costs && $item instanceof WC_Order_Item && $item->has_cogs() ) {
+			$item->track_editor_item_costs( $costs );
 		}
 	}
 
@@ -3905,7 +3906,16 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$id   = $line->get_id();
 		$item = $line;
 		if ( null !== $costs ) {
-			$item   = $this->items[ $this->type_to_group( $line->get_type() ) ][ $id ] ?? null;
+			$group = $this->items[ $this->type_to_group( $line->get_type() ) ] ?? array();
+			$item  = $group[ $id ] ?? null;
+			if ( ! $item ) {
+				foreach ( $group as $candidate ) {
+					if ( $candidate->get_id() === $id ) {
+						$item = $candidate;
+						break;
+					}
+				}
+			}
 			$active = $this->original_cost_inputs['calculated'] ?? $this->added_item_calculation['calculated'] ?? null;
 			if ( ! $item || $active !== $costs || ! isset( $costs[ $id ]['inputs'] ) || OrderItemCostInputs::capture( $item, array() ) !== $costs[ $id ]['inputs'] ) {
 				return;

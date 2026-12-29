@@ -1035,6 +1035,33 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox An extension can price a carrier before adding it to the order during Update.
+	 */
+	public function test_editor_preattached_shipping_cost(): void {
+		$this->enable_cogs_feature();
+		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) ) );
+		$order->calculate_totals();
+		$shipping = $this->create_costed_shipping_item();
+		$shipping->set_method_id( 'flat_rate' );
+		add_action(
+			'woocommerce_order_before_calculate_totals',
+			static function ( $taxes, $current ) use ( $shipping ) {
+				$adjust = static fn() => 5;
+				add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+				$shipping->calculate_cogs_value();
+				remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+				$current->add_item( $shipping );
+			},
+			10,
+			2
+		);
+
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( 13.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox A carrier can reprice its shipping line after totals through either order item accessor.
 	 *
 	 * @testWith [true]
