@@ -168,6 +168,11 @@ class EmailActionController {
 			$this->redirect_with_notice( self::ACTION_VERIFY, esc_html__( 'This verification link has expired. Sign up again to request a new one.', 'woocommerce' ), 'error' );
 		}
 
+		$product = $notification->get_product();
+		if ( ! $product ) {
+			$this->redirect_with_notice( self::ACTION_VERIFY, esc_html__( 'This product is no longer available.', 'woocommerce' ), 'error' );
+		}
+
 		$notification->set_status( NotificationStatus::ACTIVE );
 		$notification->set_date_confirmed( time() );
 		$notification->save();
@@ -185,8 +190,6 @@ class EmailActionController {
 		do_action( 'woocommerce_customer_stock_notifications_verified', $notification );
 
 		$this->email_manager->send_verified_email( $notification );
-
-		$product = wc_get_product( $notification->get_product_id() );
 
 		/* translators: %s is product name */
 		$notice_text = sprintf( esc_html__( 'Successfully verified stock notifications for "%s".', 'woocommerce' ), $product->get_name() );
@@ -222,10 +225,13 @@ class EmailActionController {
 		$notification->set_date_cancelled( time() );
 		$notification->save();
 
-		$product = wc_get_product( $notification->get_product_id() );
+		$product = $notification->get_product();
 
-		/* translators: %2$s product name, %1$s user email */
-		$notice_text = sprintf( esc_html__( 'Successfully unsubscribed %1$s. You will not receive a notification when "%2$s" becomes available.', 'woocommerce' ), $notification->get_user_email(), $product->get_name() );
+		$notice_text = $product
+			/* translators: %2$s product name, %1$s user email */
+			? sprintf( esc_html__( 'Successfully unsubscribed %1$s. You will not receive a notification when "%2$s" becomes available.', 'woocommerce' ), $notification->get_user_email(), $product->get_name() )
+			/* translators: %s user email */
+			: sprintf( esc_html__( 'Successfully unsubscribed %s.', 'woocommerce' ), $notification->get_user_email() );
 		$this->redirect_with_notice( self::ACTION_UNSUBSCRIBE, $notice_text );
 	}
 
