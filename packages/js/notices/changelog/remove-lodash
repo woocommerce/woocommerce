@@ -1,4 +1,4 @@
-Significance: patch
+Significance: minor
 Type: update
 
 Remove lodash; scripts that use `window.lodash` must declare `lodash` as a dependency because `wc-notices` no longer loads it.
