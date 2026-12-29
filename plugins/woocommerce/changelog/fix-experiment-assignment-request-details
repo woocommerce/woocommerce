@@ -1,4 +1,0 @@
-Significance: patch
-Type: security
-
-Send only expected details in experiment assignment requests.

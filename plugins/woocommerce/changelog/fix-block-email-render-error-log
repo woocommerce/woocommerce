@@ -1,4 +1,0 @@
-Significance: patch
-Type: security
-
-Log only email identifiers when a block email fails to render.

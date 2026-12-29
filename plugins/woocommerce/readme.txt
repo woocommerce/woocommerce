@@ -174,6 +174,39 @@ WooCommerce comes with some sample data you can use to see how products look; im
 
 == Changelog ==
 
-= 11.4.2 2026-XX-XX =
+= 11.4.2 2026-12-29 =
+
+**WooCommerce**
+
+* Security - Extend permission checks for certain operations on the customers endpoint [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Ignore invalid props when generating variations [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Improve billing email checks for orders. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Improve checkout safeguards for overlapping payment attempts. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Improve file path checks for product imports. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Improve formula escaping in Analytics CSV exports. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Improve how Analytics builds REST API requests from page URLs. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Improve how customer names and addresses are handled. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Improve how the Checkout block passes local pickup settings to the page. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Improve order total display safety on customer payment pages. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Improve permission checks for REST API key assignment. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Improve reliability of REST API key nonce handling. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Improve Store API rate limiting. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Improve the order check before payment starts at checkout and on the order payment page. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Improve the WooCommerce.com connection flow. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Improve validation of server file paths in the product CSV importer. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Keep coupon usage counts correct when a coupon is removed from an unpaid order at checkout. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Keep the Store API available to shoppers when a cart token contains invalid data. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Log only email identifiers when a block email fails to render. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Mark pages with the All Products, Cart or Checkout block as non-cacheable for shoppers with a session or items in the cart. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Mark store pages as non-cacheable for shoppers with a session. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Send only expected details in experiment assignment requests. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Show the store name, store address and site title as plain text in block emails, and save the email sender name as plain text. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Tighten capabilities for mobile app push notification tokens. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Security - Update read capabilities for saved email posts. [#72762](https://github.com/woocommerce/woocommerce/pull/72762)
+* Fix - Fix fatals when generating Open Graph data if some filters returned missing descriptions, excerpts, etc. [#72542](https://github.com/woocommerce/woocommerce/pull/72542)
+* Fix - Prevent template parts from reading files outside the WooCommerce templates directory. [#72536](https://github.com/woocommerce/woocommerce/pull/72536)
+* Fix - Restore bulk product editing on stores with large category or brand lists. [#72624](https://github.com/woocommerce/woocommerce/pull/72624)
+* Fix - Show the outdated MCP Adapter notice for adapter 0.5.0 or later only once an MCP client uses it, and name the plugin that bundles the adapter. [#72453](https://github.com/woocommerce/woocommerce/pull/72453)
+
 
 [See changelog for all versions](https://raw.githubusercontent.com/woocommerce/woocommerce/trunk/changelog.txt).
