@@ -1004,24 +1004,38 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox Removing a refund avoids a cost metadata query for every unchanged free line.
+	 * @testdox Removing a refund loads item metadata in batches for the sale and the refund.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $cold_refund Whether to clear the refund item caches too.
 	 */
-	public function test_refund_deletion_zero_cost_queries(): void {
+	public function test_refund_deletion_zero_cost_queries( bool $cold_refund ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$free    = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 0 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$item_id = $order->add_product( $product, 5 );
+		$order->add_product( $product, 5 );
 		for ( $i = 0; $i < 5; ++$i ) {
 			$order->add_product( $free );
 		}
 		$order->calculate_totals();
-		$refund = $this->refund_units( $order, $item_id );
-		wp_cache_delete( 'order-items-' . $order->get_id(), 'orders' );
-		foreach ( $order->get_items() as $item ) {
-			wp_cache_delete( $item->get_id(), 'order_item_meta' );
-			wp_cache_delete( WC_Data::generate_meta_cache_key( $item->get_id(), 'order-items' ), 'order-items' );
+		$refund = wc_create_refund(
+			array(
+				'order_id'   => $order->get_id(),
+				'amount'     => 10,
+				'line_items' => array_fill_keys( array_keys( $order->get_items() ), array( 'qty' => 1 ) ),
+			)
+		);
+		$this->assertInstanceOf( WC_Order_Refund::class, $refund );
+		foreach ( $cold_refund ? array( $order, $refund ) : array( $order ) as $parent ) {
+			wp_cache_delete( 'order-items-' . $parent->get_id(), 'orders' );
+			foreach ( $parent->get_items() as $item ) {
+				wp_cache_delete( $item->get_id(), 'order_item_meta' );
+				wp_cache_delete( WC_Data::generate_meta_cache_key( $item->get_id(), 'order-items' ), 'order-items' );
+			}
 		}
 		$queries = array();
 		$count   = static function ( $query ) use ( &$queries ) {
@@ -1037,8 +1051,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->do_ajax( 'woocommerce_delete_refund' );
 		remove_filter( 'query', $count );
 		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
-		// Two batch reads for item metadata and, on posts storage, one refund tax aggregate.
-		$this->assertLessThanOrEqual( 3, count( $queries ), implode( "\n", $queries ) );
+		// Posts storage primes the sale and refund in separate batches and reads the refund tax aggregate.
+		$limit = Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ? 2 : ( $cold_refund ? 5 : 3 );
+		$this->assertLessThanOrEqual( $limit, count( $queries ), implode( "\n", $queries ) );
 	}
 
 	/**
