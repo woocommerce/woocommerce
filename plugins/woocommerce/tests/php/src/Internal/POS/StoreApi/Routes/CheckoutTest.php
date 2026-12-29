@@ -1214,4 +1214,295 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$this->assertSame( 'store-api', wc_get_order( $order->get_id() )->get_created_via() );
 		$this->assertSame( '', wc_get_order( $order->get_id() )->get_meta( OperatorSwap::ORDER_META_KEY ) );
 	}
+
+	/**
+	 * A customer account with a saved billing address.
+	 *
+	 * @param string $email Email of the account.
+	 * @return int The user id.
+	 */
+	private function create_customer_with_billing( string $email = 'grace@example.com' ): int {
+		$customer_id = self::factory()->user->create(
+			array(
+				'role'       => 'customer',
+				'user_email' => $email,
+			)
+		);
+		update_user_meta( $customer_id, 'billing_first_name', 'Grace' );
+		update_user_meta( $customer_id, 'billing_last_name', 'Hopper' );
+		update_user_meta( $customer_id, 'billing_address_1', '1 Navy Yard' );
+		update_user_meta( $customer_id, 'billing_city', 'Arlington' );
+		update_user_meta( $customer_id, 'billing_state', 'VA' );
+		update_user_meta( $customer_id, 'billing_postcode', '22201' );
+		update_user_meta( $customer_id, 'billing_country', 'US' );
+		update_user_meta( $customer_id, 'billing_email', 'billing-' . $email );
+
+		return $customer_id;
+	}
+
+	/**
+	 * @testdox Should attach the customer the request names to the order, keep the operator in its meta, and run the handler as a guest.
+	 */
+	public function test_checkout_attaches_the_customer(): void {
+		$customer_id   = $this->create_customer_with_billing();
+		$handler_users = array();
+		add_action(
+			'woocommerce_store_api_checkout_order_processed',
+			static function () use ( &$handler_users ) {
+				$handler_users[] = get_current_user_id();
+			}
+		);
+
+		$response = $this->check_out_new_cart( array( 'customer_id' => $customer_id ) );
+
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$data  = $response->get_data();
+		$order = wc_get_order( $data['order_id'] );
+		$this->assertSame( $customer_id, $order->get_customer_id() );
+		$this->assertSame( $customer_id, $data['customer_id'] );
+		$this->assertSame( (string) $this->operator_id, $order->get_meta( OperatorSwap::ORDER_META_KEY ) );
+		$this->assertSame( 'pos-rest-api', $order->get_created_via() );
+		$this->assertSame( OrderStatus::PENDING, $order->get_status() );
+		$this->assertSame( array( 0 ), $handler_users, 'The handler must not run as the customer, nor as the operator.' );
+		$this->assertSame( $this->operator_id, get_current_user_id(), 'The operator must be the current user again.' );
+	}
+
+	/**
+	 * @testdox Should place a guest order when the customer id is $_dataName.
+	 * @testWith [{}]
+	 *           [{"customer_id": 0}]
+	 *
+	 * @param array<string, mixed> $body Body of the checkout request.
+	 */
+	public function test_checkout_without_a_customer_is_a_guest_order( array $body ): void {
+		$response = $this->check_out_new_cart( $body );
+
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$this->assertSame( 0, wc_get_order( $response->get_data()['order_id'] )->get_customer_id() );
+	}
+
+	/**
+	 * @testdox Should refuse a customer id that is not a user, and create no order.
+	 */
+	public function test_checkout_refuses_an_unknown_customer(): void {
+		$response = $this->check_out_new_cart( array( 'customer_id' => 999999 ) );
+		$negative = $this->check_out_new_cart( array( 'customer_id' => -1 ) );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'woocommerce_pos_checkout_invalid_customer', $response->get_data()['code'] );
+		$this->assertArrayHasKey( 'Cart-Token', $response->get_headers(), 'The cart must survive the refusal.' );
+		$this->assertSame( 400, $negative->get_status() );
+		$this->assertSame( 'rest_invalid_param', $negative->get_data()['code'] );
+		$this->assertSame( array(), $this->get_order_ids() );
+		$this->assertSame( $this->operator_id, get_current_user_id() );
+	}
+
+	/**
+	 * @testdox Should give the order the customer's saved billing address and billing email when the request has none.
+	 */
+	public function test_billing_falls_back_to_the_customer(): void {
+		$customer_id = $this->create_customer_with_billing();
+
+		$response = $this->check_out_new_cart( array( 'customer_id' => $customer_id ) );
+
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$order = wc_get_order( $response->get_data()['order_id'] );
+		$this->assertSame( 'Grace', $order->get_billing_first_name() );
+		$this->assertSame( 'Hopper', $order->get_billing_last_name() );
+		$this->assertSame( '1 Navy Yard', $order->get_billing_address_1() );
+		$this->assertSame( 'Arlington', $order->get_billing_city() );
+		$this->assertSame( 'VA', $order->get_billing_state() );
+		$this->assertSame( '22201', $order->get_billing_postcode() );
+		$this->assertSame( 'US', $order->get_billing_country() );
+		$this->assertSame( 'billing-grace@example.com', $order->get_billing_email() );
+		$this->assertSame( 'billing-grace@example.com', $response->get_data()['billing_address']->email );
+	}
+
+	/**
+	 * @testdox Should give the order the name and email of the account when the customer has no saved billing details.
+	 */
+	public function test_billing_falls_back_to_the_account(): void {
+		$customer_id = self::factory()->user->create(
+			array(
+				'role'       => 'customer',
+				'user_email' => 'new@example.com',
+				'first_name' => 'Nia',
+				'last_name'  => 'New',
+			)
+		);
+
+		$response = $this->check_out_new_cart( array( 'customer_id' => $customer_id ) );
+
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$order = wc_get_order( $response->get_data()['order_id'] );
+		$this->assertSame( 'new@example.com', $order->get_billing_email() );
+		$this->assertSame( 'Nia', $order->get_billing_first_name() );
+		$this->assertSame( 'New', $order->get_billing_last_name() );
+	}
+
+	/**
+	 * @testdox Should keep the billing details of the request over the customer's saved ones, and leave the customer's account as it was.
+	 */
+	public function test_request_billing_wins_and_the_account_is_not_changed(): void {
+		$customer_id = $this->create_customer_with_billing();
+		$meta_before = get_user_meta( $customer_id );
+
+		$response   = $this->check_out_new_cart(
+			array(
+				'customer_id'     => $customer_id,
+				'billing_address' => array(
+					'first_name' => 'Ada',
+					'city'       => 'London',
+					'email'      => 'ada@example.com',
+				),
+			)
+		);
+		$email_only = $this->check_out_new_cart(
+			array(
+				'customer_id'     => $customer_id,
+				'billing_address' => array( 'email' => 'receipt@example.com' ),
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$order = wc_get_order( $response->get_data()['order_id'] );
+		$this->assertSame( $customer_id, $order->get_customer_id() );
+		$this->assertSame( 'Ada', $order->get_billing_first_name() );
+		$this->assertSame( 'London', $order->get_billing_city() );
+		$this->assertSame( 'ada@example.com', $order->get_billing_email() );
+		$this->assertSame( '', $order->get_billing_address_1(), 'A billing address in the request is taken as a whole.' );
+		$this->assertSame( '', $order->get_billing_last_name() );
+		$email_order = wc_get_order( $email_only->get_data()['order_id'] );
+		$this->assertSame( 'receipt@example.com', $email_order->get_billing_email() );
+		$this->assertSame( '1 Navy Yard', $email_order->get_billing_address_1(), 'An email alone leaves the address to the saved one.' );
+		wp_cache_delete( $customer_id, 'user_meta' );
+		$meta_after = get_user_meta( $customer_id );
+		// The order data store marks the customer of every order it saves as active.
+		unset( $meta_after['wc_last_active'] );
+		$this->assertSame( $meta_before, $meta_after, 'Checkout must not write to the customer account.' );
+		$this->assertSame( 'grace@example.com', get_userdata( $customer_id )->user_email );
+	}
+
+	/**
+	 * @testdox Should give the order reused by a retry the customer of the retry: another one, then none.
+	 */
+	public function test_retry_on_the_same_cart_takes_the_customer_of_the_retry(): void {
+		$first_customer  = $this->create_customer_with_billing();
+		$second_customer = $this->create_customer_with_billing( 'second@example.com' );
+		$token           = $this->pos_add_item( $this->product );
+		$callback        = $this->fail_checkout_after_order_is_placed();
+
+		$failed          = $this->pos_checkout( $token, array( 'customer_id' => $first_customer ) );
+		$order_id        = $this->get_order_ids()[0];
+		$after_first     = wc_get_order( $order_id )->get_customer_id();
+		$failed_again    = $this->pos_checkout( $token, array( 'customer_id' => $second_customer ) );
+		$after_second    = wc_get_order( $order_id );
+		$second_customer = array( $after_second->get_customer_id(), $after_second->get_billing_email(), $second_customer );
+		remove_action( 'woocommerce_store_api_checkout_order_processed', $callback );
+		$placed = $this->pos_checkout( $token );
+
+		$this->assertSame( 400, $failed->get_status() );
+		$this->assertSame( $first_customer, $after_first );
+		$this->assertSame( 400, $failed_again->get_status() );
+		$this->assertSame( $second_customer[2], $second_customer[0] );
+		$this->assertSame( 'billing-second@example.com', $second_customer[1] );
+		$this->assertSame( 200, $placed->get_status(), (string) wp_json_encode( $placed->get_data() ) );
+		$this->assertSame( $order_id, $placed->get_data()['order_id'], 'The retries must reuse the order.' );
+		$order = wc_get_order( $order_id );
+		$this->assertSame( 0, $order->get_customer_id() );
+		$this->assertSame( '', $order->get_billing_email(), 'Nothing of the earlier customers may stay on a guest order.' );
+		$this->assertSame( '', $order->get_billing_first_name() );
+		$this->assertSame( '', $order->get_billing_address_1() );
+		$this->assertSame( array( $order_id ), $this->get_order_ids() );
+	}
+
+	/**
+	 * @testdox Should check a coupon limited to one use per customer against the attached customer, and not against a guest.
+	 */
+	public function test_coupon_usage_limit_per_user_counts_the_attached_customer(): void {
+		$customer_id = $this->create_customer_with_billing();
+		$coupon      = ( new FixtureData() )->get_coupon(
+			array(
+				'code'                 => 'once-each',
+				'amount'               => 1,
+				'usage_limit_per_user' => 1,
+			)
+		);
+		$coupon->increase_usage_count( (string) $customer_id );
+		$tokens = array();
+		foreach ( array( 'customer', 'guest' ) as $who ) {
+			$tokens[ $who ] = $this->pos_add_item( $this->product );
+			$this->pos_request( 'POST', '/cart/apply-coupon', $tokens[ $who ], array( 'code' => 'once-each' ) );
+		}
+
+		$refused = $this->pos_checkout( $tokens['customer'], array( 'customer_id' => $customer_id ) );
+		$placed  = $this->pos_checkout( $tokens['guest'] );
+
+		$this->assertSame( 409, $refused->get_status(), (string) wp_json_encode( $refused->get_data() ) );
+		$this->assertSame( 'woocommerce_rest_cart_coupon_errors', $refused->get_data()['code'] );
+		$this->assertSame( 200, $placed->get_status(), (string) wp_json_encode( $placed->get_data() ) );
+	}
+
+	/**
+	 * @testdox Should answer a repeat with the same key and customer with the order, and refuse the key for another customer.
+	 */
+	public function test_idempotency_key_covers_the_customer(): void {
+		$customer_id = $this->create_customer_with_billing();
+		$token       = $this->pos_add_item( $this->product );
+
+		$first         = $this->pos_checkout( $token, array( 'customer_id' => $customer_id ), self::KEY );
+		$repeat        = $this->pos_checkout( '', array( 'customer_id' => $customer_id ), self::KEY );
+		$as_guest      = $this->pos_checkout( '', array(), self::KEY );
+		$other_on_cart = $this->pos_checkout( $this->pos_add_item( $this->product ), array( 'customer_id' => $this->create_customer_with_billing( 'other@example.com' ) ), self::KEY );
+
+		$this->assertSame( 200, $first->get_status(), (string) wp_json_encode( $first->get_data() ) );
+		$this->assertSame( 200, $repeat->get_status(), (string) wp_json_encode( $repeat->get_data() ) );
+		$this->assertSame( 'true', $repeat->get_headers()['Idempotent-Replayed'] );
+		$this->assertSame( $first->get_data()['order_id'], $repeat->get_data()['order_id'] );
+		$this->assertSame( $customer_id, $repeat->get_data()['customer_id'] );
+		$this->assertSame( 409, $as_guest->get_status() );
+		$this->assertSame( 'woocommerce_pos_idempotency_key_reused', $as_guest->get_data()['code'] );
+		$this->assertSame( 409, $other_on_cart->get_status() );
+		$this->assertSame( 'woocommerce_pos_idempotency_key_reused', $other_on_cart->get_data()['code'] );
+		$this->assertArrayHasKey( 'Cart-Token', $other_on_cart->get_headers(), 'The refused cart is left alone.' );
+		$this->assertCount( 1, $this->get_order_ids() );
+	}
+
+	/**
+	 * @testdox Should ignore a customer id on the web checkout route.
+	 */
+	public function test_web_checkout_ignores_the_customer_id(): void {
+		$customer_id = $this->create_customer_with_billing();
+		wp_set_current_user( 0 );
+		wc_load_cart();
+		WC()->cart->add_to_cart( $this->product->get_id() );
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params(
+			array(
+				'customer_id'     => $customer_id,
+				'billing_address' => array(
+					'first_name' => 'Ada',
+					'last_name'  => 'Lovelace',
+					'address_1'  => '1 Main St',
+					'city'       => 'San Francisco',
+					'state'      => 'CA',
+					'postcode'   => '94110',
+					'country'    => 'US',
+					'email'      => 'ada@example.com',
+					'phone'      => '5555555555',
+				),
+				'payment_method'  => 'bacs',
+			)
+		);
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$order = wc_get_order( $response->get_data()['order_id'] );
+		$this->assertSame( 0, $order->get_customer_id() );
+		$this->assertSame( 'store-api', $order->get_created_via() );
+		$this->assertSame( 'Ada', $order->get_billing_first_name() );
+		$this->assertSame( 'Grace', get_user_meta( $customer_id, 'billing_first_name', true ) );
+	}
 }

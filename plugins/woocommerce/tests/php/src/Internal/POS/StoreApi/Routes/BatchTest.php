@@ -175,6 +175,37 @@ class BatchTest extends PosStoreApiTestCase {
 	}
 
 	/**
+	 * @testdox Should attach the customer named in the checkout step of a batch, and cover the customer with the batch's idempotency key.
+	 */
+	public function test_batch_checkout_step_attaches_a_customer(): void {
+		$customer_id = self::factory()->user->create(
+			array(
+				'role'       => 'customer',
+				'user_email' => 'grace@example.com',
+			)
+		);
+
+		$response = $this->pos_batch( $this->sale_steps( array( '/checkout' => array( 'customer_id' => $customer_id ) ) ), '', self::KEY );
+		$repeat   = $this->pos_batch( $this->sale_steps( array( '/checkout' => array( 'customer_id' => $customer_id ) ) ), '', self::KEY );
+		$as_guest = $this->pos_batch( $this->sale_steps(), '', self::KEY );
+		$unknown  = $this->pos_batch( $this->sale_steps( array( '/checkout' => array( 'customer_id' => 999999 ) ) ) );
+
+		$this->assertSame( array( 201, 200, 200, 200 ), $this->get_step_statuses( $response ), (string) wp_json_encode( $response->get_data() ) );
+		$order = wc_get_order( $response->get_data()['responses'][3]['body']['order_id'] );
+		$this->assertSame( $customer_id, $order->get_customer_id() );
+		$this->assertSame( 'grace@example.com', $order->get_billing_email() );
+		$this->assertSame( (string) $this->operator_id, $order->get_meta( OperatorSwap::ORDER_META_KEY ) );
+		$this->assertSame( array( 200 ), $this->get_step_statuses( $repeat ), (string) wp_json_encode( $repeat->get_data() ) );
+		$this->assertSame( $order->get_id(), $repeat->get_data()['responses'][0]['body']['order_id'] );
+		$this->assertSame( 409, $as_guest->get_status() );
+		$this->assertSame( 'woocommerce_pos_idempotency_key_reused', $as_guest->get_data()['code'] );
+		$this->assertSame( array( 201, 200, 200, 400 ), $this->get_step_statuses( $unknown ) );
+		$this->assertSame( 'woocommerce_pos_checkout_invalid_customer', $unknown->get_data()['responses'][3]['body']['code'] );
+		$this->assertSame( 1, $this->count_orders() );
+		$this->assertSame( $this->operator_id, get_current_user_id() );
+	}
+
+	/**
 	 * @testdox Should refuse the batch of a user who cannot manage WooCommerce, and run none of it.
 	 */
 	public function test_batch_requires_manage_woocommerce(): void {

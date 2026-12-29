@@ -41,6 +41,11 @@ final class IdempotencyKey {
 	public const CART_FINGERPRINT_META_KEY = '_pos_idempotency_cart';
 
 	/**
+	 * Order meta key of the id of the customer the order was placed for.
+	 */
+	public const CUSTOMER_META_KEY = '_pos_idempotency_customer';
+
+	/**
 	 * Order meta key of the fingerprint of the batch request the order was placed by, when it was a batch.
 	 */
 	public const BATCH_FINGERPRINT_META_KEY = '_pos_idempotency_batch';
@@ -321,6 +326,7 @@ final class IdempotencyKey {
 
 			$order->delete_meta_data( self::ORDER_META_KEY );
 			$order->delete_meta_data( self::CART_FINGERPRINT_META_KEY );
+			$order->delete_meta_data( self::CUSTOMER_META_KEY );
 			$order->delete_meta_data( self::BATCH_FINGERPRINT_META_KEY );
 			$order->save_meta_data();
 			++$count;
@@ -337,10 +343,12 @@ final class IdempotencyKey {
 	 * @param \WC_Order $order            The order the checkout placed.
 	 * @param string    $key              The key of the request.
 	 * @param string    $cart_fingerprint Fingerprint of the cart the order was placed from.
+	 * @param int       $customer_id      Id of the customer the order was placed for, or 0 for a guest.
 	 */
-	public static function tag_order( \WC_Order $order, string $key, string $cart_fingerprint ): void {
+	public static function tag_order( \WC_Order $order, string $key, string $cart_fingerprint, int $customer_id = 0 ): void {
 		$order->update_meta_data( self::ORDER_META_KEY, $key );
 		$order->update_meta_data( self::CART_FINGERPRINT_META_KEY, $cart_fingerprint );
+		$order->update_meta_data( self::CUSTOMER_META_KEY, (string) $customer_id );
 
 		if ( null !== self::$batch_fingerprint ) {
 			$order->update_meta_data( self::BATCH_FINGERPRINT_META_KEY, self::$batch_fingerprint );

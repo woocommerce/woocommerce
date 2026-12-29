@@ -24,6 +24,9 @@ defined( 'ABSPATH' ) || exit;
  * left pending and the app pays for it afterwards, with the order id. The cart session ends with a
  * successful checkout.
  *
+ * The order belongs to a guest unless the request names a `customer_id`. The handler still runs as a guest:
+ * the customer is only written on the order, and the customer's account is never changed.
+ *
  * A request can carry an `Idempotency-Key` header. The order it places stores the key, and a later
  * request with the same key gets that order back, marked with an `Idempotent-Replayed` header.
  *
@@ -87,8 +90,8 @@ class Checkout extends AbstractPosRoute {
 	/**
 	 * Get method arguments for this REST route.
 	 *
-	 * The body of the web checkout route, with the billing address optional and without the parameters for
-	 * taking payment and creating an account.
+	 * The body of the web checkout route, with the billing address optional, without the parameters for
+	 * taking payment and creating an account, and with the customer the order is for.
 	 *
 	 * @return array<int|string, mixed> An array of endpoints.
 	 */
@@ -105,6 +108,15 @@ class Checkout extends AbstractPosRoute {
 			'description'       => __( 'The order total the client showed, as a string in the smallest unit of the store currency. When given, the order is refused if the total calculated on the server is higher.', 'woocommerce' ),
 			'type'              => 'string',
 			'pattern'           => '^[0-9]+$',
+			'validate_callback' => 'rest_validate_request_arg',
+		);
+
+		$args['customer_id'] = array(
+			'description'       => __( 'User ID of the customer the order is for. Leave out, or send 0, for a guest order.', 'woocommerce' ),
+			'type'              => 'integer',
+			'minimum'           => 0,
+			'default'           => 0,
+			'sanitize_callback' => 'absint',
 			'validate_callback' => 'rest_validate_request_arg',
 		);
 
@@ -187,6 +199,7 @@ class Checkout extends AbstractPosRoute {
 
 		try {
 			$this->throw_if_payment_requested( $request );
+			$this->throw_if_customer_unknown( $request );
 			$this->lock_order_or_throw( absint( $this->get_draft_order_id() ) );
 			$this->throw_if_persisted_session_changed();
 
@@ -209,7 +222,7 @@ class Checkout extends AbstractPosRoute {
 		}
 
 		if ( null !== $this->idempotency_key && $this->order instanceof \WC_Order ) {
-			IdempotencyKey::tag_order( $this->order, $this->idempotency_key, IdempotencyKey::get_cart_fingerprint( $this->cart_controller ) );
+			IdempotencyKey::tag_order( $this->order, $this->idempotency_key, IdempotencyKey::get_cart_fingerprint( $this->cart_controller ), $this->order->get_customer_id() );
 		}
 
 		$this->cart_controller->empty_cart();
@@ -230,9 +243,9 @@ class Checkout extends AbstractPosRoute {
 	 *
 	 * The cart of the finished sale is gone, so its token loads an empty cart, as no token does: a plain
 	 * repeat. A cart that holds the same sale was built again for it, and ends here like the first one
-	 * did. Any other cart is a different sale under a used key, and is refused.
+	 * did. Any other cart, or another customer, is a different sale under a used key, and is refused.
 	 *
-	 * @throws RouteException When the cart is not the one the order was placed from.
+	 * @throws RouteException When the cart or the customer is not the one the order was placed with.
 	 *
 	 * @param \WP_REST_Request $request Request object.
 	 *
@@ -245,15 +258,21 @@ class Checkout extends AbstractPosRoute {
 			throw new RouteException( 'woocommerce_rest_checkout_missing_order', esc_html__( 'Unable to create order', 'woocommerce' ), 500 );
 		}
 
-		if ( ! $this->cart_controller->get_cart_instance()->is_empty() ) {
+		$cart_is_empty = $this->cart_controller->get_cart_instance()->is_empty();
+		$same_sale     = absint( $request['customer_id'] ) === absint( $order->get_meta( IdempotencyKey::CUSTOMER_META_KEY ) );
+
+		if ( $same_sale && ! $cart_is_empty ) {
 			$this->cart_controller->calculate_totals();
+			$same_sale = hash_equals( (string) $order->get_meta( IdempotencyKey::CART_FINGERPRINT_META_KEY ), IdempotencyKey::get_cart_fingerprint( $this->cart_controller ) );
+		}
 
-			if ( ! hash_equals( (string) $order->get_meta( IdempotencyKey::CART_FINGERPRINT_META_KEY ), IdempotencyKey::get_cart_fingerprint( $this->cart_controller ) ) ) {
-				$error = IdempotencyKey::get_key_reused_error();
+		if ( ! $same_sale ) {
+			$error = IdempotencyKey::get_key_reused_error();
 
-				throw new RouteException( esc_html( (string) $error->get_error_code() ), esc_html( $error->get_error_message() ), 409 );
-			}
+			throw new RouteException( esc_html( (string) $error->get_error_code() ), esc_html( $error->get_error_message() ), 409 );
+		}
 
+		if ( ! $cart_is_empty ) {
 			$this->cart_controller->empty_cart();
 		}
 
@@ -301,6 +320,101 @@ class Checkout extends AbstractPosRoute {
 					esc_html__( 'Point of Sale checkout does not take payment. Place the order without a payment method, then pay for it.', 'woocommerce' ),
 					400
 				);
+			}
+		}
+	}
+
+	/**
+	 * Refuse a customer that is not a user of this site.
+	 *
+	 * @throws RouteException When the request names a customer that does not exist.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 */
+	private function throw_if_customer_unknown( \WP_REST_Request $request ): void {
+		$customer_id = absint( $request['customer_id'] );
+
+		if ( 0 === $customer_id ) {
+			return;
+		}
+
+		if ( false === get_userdata( $customer_id ) || ( is_multisite() && ! is_user_member_of_blog( $customer_id ) ) ) {
+			throw new RouteException(
+				'woocommerce_pos_checkout_invalid_customer',
+				esc_html__( 'The customer does not exist.', 'woocommerce' ),
+				400
+			);
+		}
+	}
+
+	/**
+	 * Put the customer the request names on the order. Used by the shared checkout code in place of the trait's own step.
+	 *
+	 * The web step creates an account when the store asks for one and copies the order's addresses to the
+	 * customer's account. A POS sale does neither: the cashier's entries are for this order only.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 */
+	private function process_customer( \WP_REST_Request $request ): void {
+		$order       = $this->get_order_or_throw();
+		$customer_id = absint( $request['customer_id'] );
+
+		// The shared code gave the order the current user, a guest. A reused order may carry the customer of an earlier attempt.
+		$order->set_customer_id( $customer_id );
+
+		if ( $customer_id > 0 ) {
+			$this->fill_billing_from_customer( $order, new \WC_Customer( $customer_id ), $request );
+		}
+	}
+
+	/**
+	 * Give the order the customer's saved billing details where the request gave none.
+	 *
+	 * The address is taken as a whole: a request with any billing field besides the email keeps its own
+	 * address. The email is decided on its own, and falls back to the email of the account.
+	 *
+	 * @param \WC_Order        $order    Order being placed.
+	 * @param \WC_Customer     $customer The customer, read from the account. Never saved.
+	 * @param \WP_REST_Request $request  Request object.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 */
+	private function fill_billing_from_customer( \WC_Order $order, \WC_Customer $customer, \WP_REST_Request $request ): void {
+		$posted = array_filter(
+			(array) ( $request['billing_address'] ?? array() ),
+			static fn( $value ) => is_scalar( $value ) && '' !== trim( (string) $value )
+		);
+		$email  = $posted['email'] ?? '';
+		unset( $posted['email'] );
+
+		if ( array() === $posted ) {
+			$saved = array_merge(
+				$customer->get_billing(),
+				array(
+					'first_name' => $customer->get_billing_first_name() ? $customer->get_billing_first_name() : $customer->get_first_name(),
+					'last_name'  => $customer->get_billing_last_name() ? $customer->get_billing_last_name() : $customer->get_last_name(),
+				)
+			);
+			unset( $saved['email'] );
+
+			foreach ( $saved as $key => $value ) {
+				$setter = "set_billing_{$key}";
+
+				if ( is_callable( array( $order, $setter ) ) ) {
+					$order->$setter( $value );
+				}
+			}
+		}
+
+		if ( '' === $email ) {
+			$saved_email = $customer->get_billing_email() ? $customer->get_billing_email() : $customer->get_email();
+
+			if ( is_email( $saved_email ) ) {
+				$order->set_billing_email( $saved_email );
 			}
 		}
 	}
