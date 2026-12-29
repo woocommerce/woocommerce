@@ -649,14 +649,12 @@ class WC_Helper_Updater {
 			return $html;
 		}
 
-		return preg_replace_callback(
-			'~(<div class="auto-update-time[^>]*>).*?(</div>)~s',
-			static function ( $matches ) use ( $text ) {
-				return $matches[1] . esc_html( $text ) . $matches[2];
-			},
-			$html,
-			1
-		) ?? $html;
+		$processor = new WP_HTML_Tag_Processor( $html );
+		if ( $processor->next_tag( array( 'class_name' => 'auto-update-time' ) ) && $processor->next_token() && '#text' === $processor->get_token_type() ) {
+			$processor->set_modifiable_text( $text );
+		}
+
+		return $processor->get_updated_html();
 	}
 
 	/**
