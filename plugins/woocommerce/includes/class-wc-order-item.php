@@ -139,13 +139,17 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	 *
 	 * @internal
 	 * @since 11.6.0
+	 * @template TResult
 	 * @param WC_Order $order Order being edited.
+	 * @param callable $save  Operation that saves this item.
+	 * @phpstan-param callable(): TResult $save
+	 * @return TResult Result of the operation.
 	 */
-	public function save_with_editor_order( WC_Order $order ): void {
+	public function with_editor_order( WC_Order $order, callable $save ) {
 		$previous           = $this->editor_order;
 		$this->editor_order = $order;
 		try {
-			$this->save();
+			return $save();
 		} finally {
 			$this->editor_order = $previous;
 		}

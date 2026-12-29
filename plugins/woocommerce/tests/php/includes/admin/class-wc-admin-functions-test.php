@@ -780,6 +780,44 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A cost filter does not add parent reads when stock changes or items are removed.
+	 */
+	public function test_filtered_stock_adjustment_parent_reads(): void {
+		$this->enable_cogs_feature();
+		$reads = array();
+		// Product sales independently loads the parent on quantity changes. Compare identical edits.
+		foreach ( array( false, true ) as $filtered ) {
+			$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+			$product->set_manage_stock( true );
+			$product->set_stock_quantity( 100 );
+			$product->save();
+			$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+			$ids   = array();
+			for ( $i = 0; $i < 5; ++$i ) {
+				$ids[] = $order->add_product( $product );
+			}
+			$order->calculate_totals();
+			if ( $filtered ) {
+				add_filter( 'woocommerce_load_order_item_cogs_value', 'floatval' );
+			}
+			foreach ( array( array_fill_keys( $ids, '2' ), array_fill_keys( array( $ids[1], $ids[3] ), '0' ) ) as $qty ) {
+				$before = did_filter( 'woocommerce_order_class' );
+				wc_save_order_items(
+					$order->get_id(),
+					array(
+						'order_status'   => OrderInternalStatus::COMPLETED,
+						'order_item_id'  => array_keys( $qty ),
+						'order_item_qty' => $qty,
+					)
+				);
+				$reads[ (int) $filtered ][] = did_filter( 'woocommerce_order_class' ) - $before;
+			}
+			$this->assertSame( 94, wc_get_product( $product->get_id() )->get_stock_quantity() );
+		}
+		$this->assertSame( $reads[0], $reads[1] );
+	}
+
+	/**
 	 * @testdox A deleted product keeps its cost and a callback failure is reported when another line reprices.
 	 *
 	 * @testWith [true]

@@ -7873,18 +7873,6 @@ parameters:
 			path: includes/admin/wc-admin-functions.php
 
 		-
-			message: '#^Cannot access offset ''from'' on non\-empty\-array\|true\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 2
-			path: includes/admin/wc-admin-functions.php
-
-		-
-			message: '#^Cannot access offset ''to'' on non\-empty\-array\|true\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 2
-			path: includes/admin/wc-admin-functions.php
-
-		-
 			message: '#^Cannot call method add_order_note\(\) on WC_Order\|WC_Order_Refund\|false\.$#'
 			identifier: method.nonObject
 			count: 1

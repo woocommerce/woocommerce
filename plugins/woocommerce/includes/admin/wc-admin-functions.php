@@ -379,6 +379,13 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 	$preserve_cogs = null !== $original_cost_inputs;
 	$filtered_cost = has_filter( 'woocommerce_load_order_item_cogs_value' ) || has_filter( 'woocommerce_order_item_get_cogs_value' );
 
+	$adjust_stock = static function ( $item, $quantity = -1 ) use ( $order, $filtered_cost ) {
+		if ( $filtered_cost && $order instanceof WC_Order && $item instanceof WC_Order_Item ) {
+			return $item->with_editor_order( $order, static fn() => wc_maybe_adjust_line_item_product_stock( $item, $quantity ) );
+		}
+		return wc_maybe_adjust_line_item_product_stock( $item, $quantity );
+	};
+
 	// Line items and fees.
 	if ( isset( $items['order_item_id'] ) ) {
 		$data_keys = array(
@@ -408,8 +415,8 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 
 			if ( '0' === $item_data['order_item_qty'] ) {
 				$preserve_cogs = false;
-				$changed_stock = wc_maybe_adjust_line_item_product_stock( $item, 0 );
-				if ( $changed_stock && ! is_wp_error( $changed_stock ) ) {
+				$changed_stock = $adjust_stock( $item, 0 );
+				if ( is_array( $changed_stock ) && isset( $changed_stock['from'], $changed_stock['to'] ) ) {
 					$qty_change_order_notes[] = $item->get_name() . ' &ndash; ' . $changed_stock['from'] . '&rarr;' . $changed_stock['to'];
 				}
 				$item->delete();
@@ -476,7 +483,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 			/* phpcs: enable */
 
 			if ( $filtered_cost && $order instanceof WC_Order && $item instanceof WC_Order_Item ) {
-				$item->save_with_editor_order( $order );
+				$item->with_editor_order( $order, array( $item, 'save' ) );
 			} else {
 				$item->save();
 			}
@@ -488,8 +495,8 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 			}
 
 			if ( in_array( $order->get_status(), array( OrderStatus::PROCESSING, OrderStatus::COMPLETED, OrderStatus::ON_HOLD ), true ) ) {
-				$changed_stock = wc_maybe_adjust_line_item_product_stock( $item );
-				if ( $changed_stock && ! is_wp_error( $changed_stock ) ) {
+				$changed_stock = $adjust_stock( $item );
+				if ( is_array( $changed_stock ) && isset( $changed_stock['from'], $changed_stock['to'] ) ) {
 					$qty_change_order_notes[] = $item->get_name() . ' (' . $changed_stock['from'] . '&rarr;' . $changed_stock['to'] . ')';
 				}
 			}
@@ -591,7 +598,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 			}
 
 			if ( $filtered_cost && $order instanceof WC_Order && $item instanceof WC_Order_Item ) {
-				$item->save_with_editor_order( $order );
+				$item->with_editor_order( $order, array( $item, 'save' ) );
 			} else {
 				$item->save();
 			}
