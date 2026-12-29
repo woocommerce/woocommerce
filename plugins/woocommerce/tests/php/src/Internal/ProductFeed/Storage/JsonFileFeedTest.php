@@ -653,4 +653,126 @@ class JsonFileFeedTest extends \WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'Unable to write to feed file', $message, 'A failed flush must be reported to the caller.' );
 		$this->assertNull( $feed->get_file_path(), 'A feed with a failed flush must not be served as completed.' );
 	}
+
+	/**
+	 * @testdox A new feed file is deleted, while still locked, when its first write fails.
+	 */
+	public function test_failed_first_write_deletes_the_new_feed_file(): void {
+		// Opens and locks like a normal file, but has no room for any data.
+		$wrapper = new class() {
+			/**
+			 * The file operations seen, in order.
+			 *
+			 * @var string[]
+			 */
+			public static $operations = array();
+
+			/**
+			 * The stream context, set by PHP.
+			 *
+			 * @var resource|null
+			 */
+			public $context;
+
+			/**
+			 * Opens the stream.
+			 *
+			 * @return bool
+			 */
+			public function stream_open(): bool {
+				self::$operations[] = 'open';
+				return true;
+			}
+
+			/**
+			 * Accepts the lock.
+			 *
+			 * @return bool
+			 */
+			public function stream_lock(): bool {
+				return true;
+			}
+
+			/**
+			 * Accepts the truncation.
+			 *
+			 * @return bool
+			 */
+			public function stream_truncate(): bool {
+				return true;
+			}
+
+			/**
+			 * Accepts the rewind.
+			 *
+			 * @return bool
+			 */
+			public function stream_seek(): bool {
+				return true;
+			}
+
+			/**
+			 * Returns the position, which is always the start.
+			 *
+			 * @return int
+			 */
+			public function stream_tell(): int {
+				return 0;
+			}
+
+			/**
+			 * Writes nothing, as on a full disk.
+			 *
+			 * @return int
+			 */
+			public function stream_write(): int {
+				self::$operations[] = 'write';
+				return 0;
+			}
+
+			/**
+			 * Closes the stream, which also releases its lock.
+			 *
+			 * @return void
+			 */
+			public function stream_close(): void {
+				self::$operations[] = 'close';
+			}
+
+			/**
+			 * Deletes the file.
+			 *
+			 * @param string $path The path to delete.
+			 * @return bool
+			 */
+			public function unlink( string $path ): bool {
+				self::$operations[] = 'delete ' . pathinfo( $path, PATHINFO_EXTENSION );
+				return true;
+			}
+		};
+		stream_wrapper_register( 'wcfulldisk', get_class( $wrapper ) );
+
+		$feed       = new JsonFileFeed( 'test-feed' );
+		$upload_dir = new \ReflectionProperty( $feed, 'prepared_upload_dir' );
+		$upload_dir->setAccessible( true );
+		$upload_dir->setValue(
+			$feed,
+			array(
+				'path' => 'wcfulldisk://',
+				'url'  => 'https://example.org/',
+			)
+		);
+
+		$message = '';
+		try {
+			$feed->open();
+		} catch ( \Exception $e ) {
+			$message = $e->getMessage();
+		} finally {
+			stream_wrapper_unregister( 'wcfulldisk' );
+		}
+
+		$this->assertStringContainsString( 'Unable to write to feed file', $message, 'A failed first write must be reported to the caller.' );
+		$this->assertSame( array( 'open', 'write', 'delete json', 'close' ), $wrapper::$operations, 'The file must be deleted before closing it releases the lock.' );
+	}
 }

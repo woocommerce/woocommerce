@@ -190,7 +190,14 @@ class JsonFileFeed implements ResumableFeedInterface {
 			);
 		}
 
-		$this->write( $handle, '[' );
+		if ( 1 !== fwrite( $handle, '[' ) ) {
+			// The caller never receives the file name, so it could not clean this file up later. Delete it
+			// before closing the handle, while the lock still stops another process from writing to it.
+			wp_delete_file( $this->file_path );
+			fclose( $handle );
+			$this->file_handle = null;
+			throw $this->get_write_exception();
+		}
 
 		return $this->file_name;
 	}
