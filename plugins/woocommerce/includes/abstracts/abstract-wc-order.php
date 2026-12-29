@@ -3879,8 +3879,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					continue;
 				}
 
-				$original = $this->preserved_cost_inputs['items'][ $item->get_id() ] ?? null;
-				$inputs   = $original['inputs'] ?? $this->preserved_cost_inputs['added'][ $item->get_id() ] ?? null;
+				$original = $this->preserved_cost_inputs['items'][ $item->get_id() ] ?? $this->preserved_cost_inputs['added'][ $item->get_id() ] ?? null;
+				$inputs   = $original['inputs'] ?? null;
 				if ( null === $inputs || OrderItemCostInputs::capture( $item, array() ) !== $inputs ) {
 					$calculated = $this->calculate_order_item_cost( $item );
 					if ( ! $calculated && null !== $this->original_cost_inputs && null === $this->preserved_cost_inputs ) {
@@ -3898,8 +3898,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		// A new line's callback can explicitly reprice earlier lines on the same order.
 		foreach ( $deferred as $item ) {
-			$cost   = OrderItemCostInputs::recorded_item_cost( $item, ! empty( $this->original_cost_inputs['use_getter'] ) );
-			$value += $cost;
+			$added = $this->preserved_cost_inputs['added'][ $item->get_id() ] ?? null;
+			// A new line that loaded back in its calculated units still needs the getter, even on a zero-cost sale.
+			$use_getter = $added && has_filter( 'woocommerce_order_item_get_cogs_value' ) && has_filter( 'woocommerce_save_order_item_cogs_value' )
+				? $added['cost'] === (string) $item->get_cogs_value( 'edit' )
+				: ! empty( $this->original_cost_inputs['use_getter'] );
+			$cost       = OrderItemCostInputs::recorded_item_cost( $item, $use_getter );
+			$value     += $cost;
 			if ( isset( $this->preserved_cost_inputs['cost_total'] ) && $item instanceof WC_Order_Item_Product && ! isset( $this->preserved_cost_inputs['items'][ $item->get_id() ] ) ) {
 				// Products added by an extension can share ID zero until the order is saved.
 				$id = $item->get_id();

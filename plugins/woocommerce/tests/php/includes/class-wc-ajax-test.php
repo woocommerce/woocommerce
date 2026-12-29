@@ -962,6 +962,48 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox The first paid lines use the same cost units whether an extension or the editor prices them.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $inverse Whether storage reverses the getter.
+	 */
+	public function test_mixed_cost_calculations_after_free_product( bool $inverse ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
+		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => $inverse ? $value / 2 : $value );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 0 ) ) );
+		$order->calculate_totals();
+		$this->assertSame( 0.0, $order->get_cogs_total_value() );
+
+		add_action(
+			'woocommerce_ajax_add_order_item_meta',
+			static function ( $id, $item ) {
+				static $first = true;
+				if ( $first ) {
+					$first = false;
+					$item->calculate_cogs_value();
+					$item->save();
+				}
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition, $addition ) );
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox An unchanged sale keeps its recorded contribution across separate and batched additions.
 	 *
 	 * @testWith [false]

@@ -169,7 +169,10 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	 */
 	public function apply_changes() {
 		if ( null !== $this->added_item_costs && null !== $this->calculated_cost_inputs && $this->get_id() ) {
-			$this->added_item_costs[ $this->get_id() ] = $this->calculated_cost_inputs;
+			$this->added_item_costs[ $this->get_id() ] = array(
+				'inputs' => $this->calculated_cost_inputs,
+				'cost'   => (string) $this->get_cogs_value( 'edit' ),
+			);
 		}
 		$this->calculated_cost_inputs = null;
 		$this->data                   = array_replace( $this->data, $this->changes );
