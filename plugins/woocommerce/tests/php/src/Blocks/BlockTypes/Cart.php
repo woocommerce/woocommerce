@@ -26,4 +26,13 @@ class Cart extends \WP_UnitTestCase {
 		$this->assertEquals( $test_array_1, CartCheckoutUtilsMock::deep_sort_test( $test_array_1 ), '' );
 		$this->assertEquals( $test_array_2, CartCheckoutUtilsMock::deep_sort_test( $test_array_2 ), '' );
 	}
+
+	/**
+	 * @testdox A legacy Cart without order summary inner blocks renders the registered shipping block.
+	 */
+	public function test_legacy_cart_renders_shipping_block(): void {
+		$markup = do_blocks( '<!-- wp:woocommerce/cart --><div class="wp-block-woocommerce-cart"></div><!-- /wp:woocommerce/cart -->' );
+
+		$this->assertStringContainsString( 'data-block-name="woocommerce/cart-order-summary-shipping-block"', $markup );
+	}
 }
