@@ -291,7 +291,7 @@ trait CheckoutTrait {
 		} else {
 			$order_needs_payment = $order->needs_payment();
 			if ( $order_needs_payment && 'POST' === $request->get_method() ) {
-				if ( $this->is_payment_method_required( $order, $request ) ) {
+				if ( $this->is_payment_method_required() ) {
 					throw new RouteException(
 						'woocommerce_rest_checkout_missing_payment_method',
 						esc_html__( 'No payment method provided.', 'woocommerce' ),
@@ -365,28 +365,15 @@ trait CheckoutTrait {
 	/**
 	 * Tells whether an order that needs payment can only be placed with a payment method.
 	 *
-	 * @param \WC_Order        $order   Order being placed.
-	 * @param \WP_REST_Request $request Full details about the request.
-	 * @return bool
+	 * A route that takes payment separately defines its own method returning false. The order is then placed as
+	 * pending, with no payment method.
 	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @since 11.5.0
+	 *
+	 * @return bool
 	 */
-	private function is_payment_method_required( \WC_Order $order, \WP_REST_Request $request ): bool {
-		/**
-		 * Filters whether checkout refuses an order that needs payment when the request has no payment method.
-		 *
-		 * Only false lifts the requirement. The order is then placed as pending, with no payment method, and has to
-		 * be paid for separately.
-		 *
-		 * @internal For use by WooCommerce core only. It can change or be removed without notice.
-		 *
-		 * @since 11.5.0
-		 *
-		 * @param bool             $required Whether a payment method is required. Default true.
-		 * @param \WC_Order        $order    Order being placed.
-		 * @param \WP_REST_Request $request  Full details about the request.
-		 */
-		return false !== apply_filters( 'internal_woocommerce_store_api_checkout_payment_method_required', true, $order, $request );
+	protected function is_payment_method_required(): bool {
+		return true;
 	}
 
 	/**

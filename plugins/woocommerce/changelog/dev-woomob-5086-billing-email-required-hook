@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Add an internal Store API checkout hook for the billing email requirement; checkout is unchanged by default.

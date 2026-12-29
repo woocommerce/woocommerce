@@ -39,9 +39,6 @@ final class Policies {
 		add_filter( 'woocommerce_order_get_tax_location', array( self::class, 'handle_order_get_tax_location' ), PHP_INT_MAX );
 		add_filter( 'woocommerce_checkout_registration_required', array( self::class, 'handle_checkout_registration' ), PHP_INT_MAX );
 		add_filter( 'woocommerce_checkout_registration_enabled', array( self::class, 'handle_checkout_registration' ), PHP_INT_MAX );
-		add_filter( 'internal_woocommerce_store_api_checkout_payment_method_required', array( self::class, 'handle_checkout_requirement' ), PHP_INT_MAX );
-		add_filter( 'internal_woocommerce_store_api_checkout_billing_email_required', array( self::class, 'handle_checkout_billing_email_required' ), PHP_INT_MAX, 2 );
-		add_filter( 'internal_woocommerce_store_api_checkout_validate_addresses', array( self::class, 'handle_checkout_requirement' ), PHP_INT_MAX );
 		add_filter( 'woocommerce_order_needs_payment', array( self::class, 'handle_order_needs_payment' ), PHP_INT_MAX, 3 );
 		add_action( 'woocommerce_before_order_object_save', array( self::class, 'handle_before_order_object_save' ) );
 	}
@@ -136,48 +133,6 @@ final class Policies {
 	 */
 	public static function handle_checkout_registration( $registration ) {
 		return Context::is_pos_request() ? false : $registration;
-	}
-
-	/**
-	 * Handle the internal checkout hooks for the payment method requirement and the address validation.
-	 *
-	 * A POS order is paid for after checkout, at the counter, by a customer who may give no address.
-	 *
-	 * @internal
-	 *
-	 * @param mixed $required Whether checkout requires the payment method, or validates the addresses.
-	 * @return mixed
-	 */
-	public static function handle_checkout_requirement( $required ) {
-		return Context::is_pos_request() ? false : $required;
-	}
-
-	/**
-	 * Handle the internal checkout hook for the billing email requirement.
-	 *
-	 * A customer at the counter may give no email, so a POS order needs one only when it sells something
-	 * that is delivered by email: a downloadable product, whose download links go to the billing email.
-	 *
-	 * @internal
-	 *
-	 * @param mixed $required Whether checkout requires a billing email.
-	 * @param mixed $order    Order being placed.
-	 * @return mixed
-	 */
-	public static function handle_checkout_billing_email_required( $required, $order = null ) {
-		if ( ! Context::is_pos_request() || ! $order instanceof \WC_Order ) {
-			return $required;
-		}
-
-		foreach ( $order->get_items() as $item ) {
-			$product = $item instanceof \WC_Order_Item_Product ? $item->get_product() : null;
-
-			if ( $product instanceof \WC_Product && $product->is_downloadable() ) {
-				return $required;
-			}
-		}
-
-		return false;
 	}
 
 	/**

@@ -1192,17 +1192,72 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should leave the billing email requirement of a web request alone, whatever the order holds.
+	 * @testdox Should place an order with no payment method, email or address whatever callbacks on the removed internal checkout hooks return.
 	 */
-	public function test_email_rule_does_nothing_on_web(): void {
-		$order = wc_create_order();
-		$order->add_product( $this->product );
+	public function test_removed_internal_checkout_hooks_do_not_bring_the_requirements_back(): void {
+		add_filter( 'internal_woocommerce_store_api_checkout_payment_method_required', '__return_true' );
+		add_filter( 'internal_woocommerce_store_api_checkout_billing_email_required', '__return_true' );
+		add_filter( 'internal_woocommerce_store_api_checkout_validate_addresses', '__return_true' );
 
-		$this->assertTrue( Policies::handle_checkout_billing_email_required( true, $order ) );
+		$response = $this->check_out_new_cart();
+
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$order = wc_get_order( $response->get_data()['order_id'] );
+		$this->assertSame( OrderStatus::PENDING, $order->get_status() );
+		$this->assertSame( '', $order->get_payment_method() );
+		$this->assertSame( '', $order->get_billing_email() );
+		$this->assertSame( '', $order->get_billing_address_1() );
 	}
 
 	/**
-	 * @testdox Should leave the checkout requirements and the orders of web requests alone.
+	 * @testdox Should refuse a web checkout without a payment method, without an email and without an address, as before.
+	 * @testWith ["payment_method", "woocommerce_rest_checkout_missing_payment_method"]
+	 *           ["email", "woocommerce_rest_missing_email_address"]
+	 *           ["address", "woocommerce_rest_invalid_address_country"]
+	 *
+	 * @param string $missing    What the request leaves out.
+	 * @param string $error_code Error code of the refusal.
+	 */
+	public function test_web_checkout_keeps_its_requirements( string $missing, string $error_code ): void {
+		wp_set_current_user( 0 );
+		( new FixtureData() )->payments_enable_bacs();
+		add_filter( 'woocommerce_cart_needs_shipping', '__return_false' );
+		wc_load_cart();
+		WC()->cart->add_to_cart( $this->product->get_id() );
+
+		$billing_address = array(
+			'first_name' => 'Ada',
+			'last_name'  => 'Lovelace',
+			'address_1'  => '1 Main St',
+			'city'       => 'San Francisco',
+			'state'      => 'CA',
+			'postcode'   => '94105',
+			'country'    => 'US',
+			'email'      => 'ada@example.com',
+		);
+		if ( 'email' === $missing ) {
+			$billing_address['email'] = '';
+		}
+		if ( 'address' === $missing ) {
+			$billing_address = array_merge( array_fill_keys( array_keys( $billing_address ), '' ), array( 'email' => 'ada@example.com' ) );
+		}
+
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params(
+			array(
+				'billing_address' => $billing_address,
+				'payment_method'  => 'payment_method' === $missing ? '' : 'bacs',
+			)
+		);
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 400, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$this->assertSame( $error_code, $response->get_data()['code'] );
+	}
+
+	/**
+	 * @testdox Should leave the orders of web requests alone.
 	 */
 	public function test_checkout_policies_do_nothing_on_web(): void {
 		$order = new \WC_Order();
@@ -1210,7 +1265,6 @@ class CheckoutTest extends PosStoreApiTestCase {
 
 		$order->save();
 
-		$this->assertTrue( Policies::handle_checkout_requirement( true ) );
 		$this->assertSame( 'store-api', wc_get_order( $order->get_id() )->get_created_via() );
 		$this->assertSame( '', wc_get_order( $order->get_id() )->get_meta( OperatorSwap::ORDER_META_KEY ) );
 	}

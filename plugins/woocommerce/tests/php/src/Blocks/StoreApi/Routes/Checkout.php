@@ -454,98 +454,11 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * @testdox An order is placed as pending with no payment method when the internal hook lifts the requirement.
-	 */
-	public function test_checkout_without_payment_method_is_placed_when_not_required(): void {
-		$fired = $this->record_checkout_step_hooks();
-		add_filter( 'internal_woocommerce_store_api_checkout_payment_method_required', '__return_false' );
-
-		$response = $this->place_order_with_fallback_addresses( array( 'payment_method' => '' ) );
-
-		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
-		$this->assertSame( self::CHECKOUT_STEP_HOOKS, $fired->getArrayCopy(), 'The checkout hooks should fire as for any other order' );
-		$this->assertSame( '', $response->get_data()['payment_result']['payment_status'], 'No payment was attempted, so there is no payment status' );
-
-		$order = wc_get_order( $response->get_data()['order_id'] );
-		$this->assertSame( OrderStatus::PENDING, $order->get_status() );
-		$this->assertTrue( $order->needs_payment(), 'The order should still be waiting for payment' );
-		$this->assertSame( '', $order->get_payment_method(), 'The order should not keep the default payment method' );
-		$this->assertSame( '', $order->get_payment_method_title() );
-	}
-
-	/**
-	 * @testdox A payment method is still required when a callback on the internal hook returns anything but false.
-	 * @testWith [null]
-	 *           [0]
-	 *           [""]
-	 *
-	 * @param mixed $value Value the callback returns.
-	 */
-	public function test_checkout_payment_method_requirement_is_only_lifted_by_false( $value ): void {
-		$fired = $this->record_checkout_step_hooks();
-		add_filter( 'internal_woocommerce_store_api_checkout_payment_method_required', fn() => $value );
-
-		$response = $this->place_order_with_fallback_addresses( array( 'payment_method' => '' ) );
-
-		$this->assert_refused_before_order_processed( $response, 'woocommerce_rest_checkout_missing_payment_method', $fired );
-	}
-
-	/**
-	 * @testdox A payment method that is given is used, or refused when it is not available, whatever the internal hook returns.
-	 */
-	public function test_checkout_given_payment_method_is_used_when_not_required(): void {
-		add_filter( 'internal_woocommerce_store_api_checkout_payment_method_required', '__return_false' );
-
-		add_filter( 'woocommerce_available_payment_gateways', '__return_empty_array' );
-		$refused = $this->place_order_with_fallback_addresses();
-		$this->assertSame( 400, $refused->get_status(), print_r( $refused->get_data(), true ) );
-		$this->assertSame( 'woocommerce_rest_checkout_payment_method_disabled', $refused->get_data()['code'] );
-		remove_filter( 'woocommerce_available_payment_gateways', '__return_empty_array' );
-
-		$placed = $this->place_order_with_fallback_addresses();
-		$this->assertSame( 200, $placed->get_status(), print_r( $placed->get_data(), true ) );
-		$this->assertSame( WC_Gateway_BACS::ID, wc_get_order( $placed->get_data()['order_id'] )->get_payment_method() );
-	}
-
-	/**
 	 * @testdox A billing address without an email is refused before order_processed fires.
 	 */
 	public function test_checkout_without_billing_email_is_refused_before_order_processed(): void {
 		$fired           = $this->record_checkout_step_hooks();
 		$billing_address = array_merge( $this->get_fallback_billing_address(), array( 'email' => '' ) );
-
-		$response = $this->place_order_with_fallback_addresses( array( 'billing_address' => (object) $billing_address ) );
-
-		$this->assert_refused_before_order_processed( $response, 'woocommerce_rest_missing_email_address', $fired );
-	}
-
-	/**
-	 * @testdox An order without a billing email is placed when the internal hook lifts the requirement.
-	 */
-	public function test_checkout_without_billing_email_is_placed_when_not_required(): void {
-		$fired           = $this->record_checkout_step_hooks();
-		$billing_address = array_merge( $this->get_fallback_billing_address(), array( 'email' => '' ) );
-		add_filter( 'internal_woocommerce_store_api_checkout_billing_email_required', '__return_false' );
-
-		$response = $this->place_order_with_fallback_addresses( array( 'billing_address' => (object) $billing_address ) );
-
-		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
-		$this->assertSame( self::CHECKOUT_STEP_HOOKS, $fired->getArrayCopy(), 'The checkout hooks should fire as for any other order' );
-		$this->assertSame( '', wc_get_order( $response->get_data()['order_id'] )->get_billing_email() );
-	}
-
-	/**
-	 * @testdox A billing email is still required when a callback on the internal hook returns anything but false.
-	 * @testWith [null]
-	 *           [0]
-	 *           [""]
-	 *
-	 * @param mixed $value Value the callback returns.
-	 */
-	public function test_checkout_billing_email_requirement_is_only_lifted_by_false( $value ): void {
-		$fired           = $this->record_checkout_step_hooks();
-		$billing_address = array_merge( $this->get_fallback_billing_address(), array( 'email' => '' ) );
-		add_filter( 'internal_woocommerce_store_api_checkout_billing_email_required', fn() => $value );
 
 		$response = $this->place_order_with_fallback_addresses( array( 'billing_address' => (object) $billing_address ) );
 
@@ -1308,39 +1221,40 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * @testdox An order without an address is placed when the internal hook turns address validation off.
+	 * @testdox An order without an address is refused before order_processed fires.
 	 */
-	public function test_checkout_without_address_is_placed_when_addresses_are_not_validated(): void {
+	public function test_checkout_without_address_is_refused_before_order_processed(): void {
 		$fired = $this->record_checkout_step_hooks();
-		add_filter( 'internal_woocommerce_store_api_checkout_validate_addresses', '__return_false' );
-
-		$response = $this->place_order_with_only_a_billing_email();
-
-		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
-		$this->assertSame( self::CHECKOUT_STEP_HOOKS, $fired->getArrayCopy(), 'The checkout hooks should fire as for any other order' );
-		$order = wc_get_order( $response->get_data()['order_id'] );
-		$this->assertSame( '', $order->get_billing_country() );
-		$this->assertSame( '', $order->get_billing_address_1() );
-	}
-
-	/**
-	 * @testdox An order without an address is refused by default, and when a callback on the internal hook returns anything but false.
-	 * @testWith [true]
-	 *           [null]
-	 *           [0]
-	 *           [""]
-	 *
-	 * @param mixed $value Value the callback returns; true is the default.
-	 */
-	public function test_checkout_without_address_is_refused_unless_validation_is_off( $value ): void {
-		$fired = $this->record_checkout_step_hooks();
-		if ( true !== $value ) {
-			add_filter( 'internal_woocommerce_store_api_checkout_validate_addresses', fn() => $value );
-		}
 
 		$response = $this->place_order_with_only_a_billing_email();
 
 		$this->assert_refused_before_order_processed( $response, 'woocommerce_rest_invalid_address_country', $fired );
+	}
+
+	/**
+	 * @testdox A callback returning false on the removed internal hook $hook does not lift the requirement.
+	 * @testWith ["internal_woocommerce_store_api_checkout_payment_method_required", "woocommerce_rest_checkout_missing_payment_method"]
+	 *           ["internal_woocommerce_store_api_checkout_billing_email_required", "woocommerce_rest_missing_email_address"]
+	 *           ["internal_woocommerce_store_api_checkout_validate_addresses", "woocommerce_rest_invalid_address_country"]
+	 *
+	 * @param string $hook       Name of a hook that no longer exists.
+	 * @param string $error_code Error code of the refusal the hook used to lift.
+	 */
+	public function test_removed_internal_checkout_hooks_have_no_effect( string $hook, string $error_code ): void {
+		$fired = $this->record_checkout_step_hooks();
+		add_filter( $hook, '__return_false' );
+
+		if ( 'woocommerce_rest_checkout_missing_payment_method' === $error_code ) {
+			$response = $this->place_order_with_fallback_addresses( array( 'payment_method' => '' ) );
+		} elseif ( 'woocommerce_rest_missing_email_address' === $error_code ) {
+			$billing_address = array_merge( $this->get_fallback_billing_address(), array( 'email' => '' ) );
+			$response        = $this->place_order_with_fallback_addresses( array( 'billing_address' => (object) $billing_address ) );
+		} else {
+			$response = $this->place_order_with_only_a_billing_email();
+		}
+
+		$this->assert_refused_before_order_processed( $response, $error_code, $fired );
+		$this->assertFalse( (bool) did_filter( $hook ), 'The hook should not fire' );
 	}
 
 	/**

@@ -5,9 +5,12 @@ namespace Automattic\WooCommerce\Internal\POS\StoreApi\Routes;
 
 use Automattic\WooCommerce\Internal\POS\StoreApi\CartToken;
 use Automattic\WooCommerce\Internal\POS\StoreApi\IdempotencyKey;
+use Automattic\WooCommerce\Internal\POS\StoreApi\PosOrderController;
 use Automattic\WooCommerce\StoreApi\Exceptions\InvalidCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Payments\PaymentResult;
+use Automattic\WooCommerce\StoreApi\SchemaController;
+use Automattic\WooCommerce\StoreApi\Schemas\V1\AbstractSchema;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
 use Automattic\WooCommerce\StoreApi\Utilities\CheckoutTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\ProcessCheckoutTrait;
@@ -77,6 +80,18 @@ class Checkout extends AbstractPosRoute {
 	 * @var \WC_Order|null
 	 */
 	private ?\WC_Order $replayed_order = null;
+
+	/**
+	 * Constructor. The order is checked by the POS order controller, which requires less than the web one.
+	 *
+	 * @param SchemaController $schema_controller Schema Controller instance.
+	 * @param AbstractSchema   $schema Schema class for this route.
+	 */
+	public function __construct( SchemaController $schema_controller, AbstractSchema $schema ) {
+		parent::__construct( $schema_controller, $schema );
+
+		$this->order_controller = new PosOrderController();
+	}
 
 	/**
 	 * Get the path of this REST route.
@@ -347,6 +362,13 @@ class Checkout extends AbstractPosRoute {
 				400
 			);
 		}
+	}
+
+	/**
+	 * A POS order is paid for after checkout, at the counter. Used by the shared checkout code in place of the trait's own method.
+	 */
+	protected function is_payment_method_required(): bool {
+		return false;
 	}
 
 	/**
