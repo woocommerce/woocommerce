@@ -33,12 +33,6 @@ jobs:
               working-directory: plugins/woocommerce
               run: XDEBUG_MODE=off composer install --quiet
 
-            - name: 'Test Composer binary migration'
-              # The nightly tag can predate the test even when the workflow runs from trunk.
-              if: ${{ !inputs.refName || hashFiles('plugins/woocommerce/tests/bin/composer-phpunit.sh') != '' }}
-              working-directory: plugins/woocommerce
-              run: COMPOSER="$PWD/composer.json" composer test:composer-bin
-
             - name: 'Run PHPStan rule tests'
               working-directory: plugins/woocommerce
               run: composer test:phpstan-rules

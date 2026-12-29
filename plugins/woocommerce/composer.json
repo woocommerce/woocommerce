@@ -125,18 +125,16 @@
 		]
 	},
 	"scripts": {
-		"pre-operations-exec": [
-			"@putenv WC_COMPOSER_INSTALL=1"
+		"pre-install-cmd": [
+			"sh ./bin/pre-install.sh"
 		],
-		"pre-autoload-dump": [
-			"if [ \"$WC_COMPOSER_INSTALL\" = 1 ]; then sh ./bin/pre-install.sh; fi"
+		"pre-update-cmd": [
+			"sh ./bin/pre-install.sh"
 		],
 		"post-install-cmd": [
-			"@putenv WC_COMPOSER_INSTALL",
 			"sh ./bin/post-install.sh"
 		],
 		"post-update-cmd": [
-			"@putenv WC_COMPOSER_INSTALL",
 			"sh ./bin/post-update.sh"
 		],
 		"test": [
@@ -178,9 +176,6 @@
 		],
 		"phpstan:baseline": [
 			"vendor/bin/phpstan analyse --configuration=phpstan.neon --memory-limit=4G --generate-baseline=phpstan-baseline.neon"
-		],
-		"test:composer-bin": [
-			"bash ./tests/bin/composer-phpunit.sh"
 		],
 		"test:phpstan-rules": [
 			"phpunit -c tests/Tools/phpstan/phpunit.xml"
