@@ -27,6 +27,7 @@ describe( 'event pipeline', () => {
 	} );
 
 	afterEach( () => {
+		jest.useRealTimers();
 		dispatcher.removeEventListener( EMAIL_STRING, listener );
 		removeAllFilters( HOOK );
 	} );
@@ -71,7 +72,6 @@ describe( 'event pipeline', () => {
 		expect( received ).toEqual( [] );
 
 		jest.advanceTimersByTime( 1 );
-		jest.useRealTimers();
 
 		expect( received ).toEqual( [
 			{ name: 'email_editor_events_typed', value: 'ab' },
