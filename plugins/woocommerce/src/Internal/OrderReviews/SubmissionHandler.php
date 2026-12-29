@@ -43,14 +43,9 @@ class SubmissionHandler {
 
 	/**
 	 * Comment meta flag set on reviews the comment pipeline auto-rejected (spam or
-	 * trash, e.g. a disallowed-keys hit), so a later resubmission replaces them.
+	 * trash, e.g. a disallowed-keys hit), so a quick retry counts as a flood.
 	 */
 	private const AUTO_REJECTED_META_KEY = '_wc_auto_rejected';
-
-	/**
-	 * Set by WooCommerce 11.3.2 to 11.5 on reviews a moderator put on hold.
-	 */
-	private const MODERATOR_HELD_META_KEY = '_wc_moderator_held';
 
 	/**
 	 * Wire the AJAX endpoints.
@@ -68,7 +63,7 @@ class SubmissionHandler {
 	/**
 	 * Drop the automatic-rejection tag when a tagged review's status later changes.
 	 *
-	 * A review a moderator acted on is kept when the customer writes a new one. Our own
+	 * A review a moderator acted on does not count as the customer's last attempt. Our own
 	 * auto-rejection sets the tag after the status transition, so it is not affected.
 	 *
 	 * @param int|string  $new_status New comment status.
@@ -421,8 +416,8 @@ class SubmissionHandler {
 			};
 			add_action( 'wp_insert_comment', $note_stored, PHP_INT_MIN, 2 );
 			$saved = self::contain_failure(
-				function () use ( $submission, $order_meta, $as_guest ) {
-					return self::insert_review( $submission, $order_meta, $as_guest );
+				function () use ( $submission, $order_meta, $as_guest, $order, $line_product_id, $line_variation_id ) {
+					return self::insert_review( $submission, $order_meta, $as_guest, self::find_auto_rejected_review( $order, $line_product_id, $line_variation_id ) );
 				},
 				$order,
 				$line_product_id
@@ -446,8 +441,8 @@ class SubmissionHandler {
 
 			$comment_status = wp_get_comment_status( $saved_id );
 			self::contain_failure(
-				function () use ( $order, $line_product_id, $line_variation_id, $saved_id, $comment_status ) {
-					self::finish_saved_review( $order, $line_product_id, $line_variation_id, $saved_id, (string) $comment_status );
+				function () use ( $line_product_id, $saved_id, $comment_status ) {
+					self::finish_saved_review( $line_product_id, $saved_id, (string) $comment_status );
 				},
 				$order,
 				$line_product_id
@@ -487,20 +482,14 @@ class SubmissionHandler {
 	}
 
 	/**
-	 * Clean up after a review is stored: earlier rejected attempts, the automatic rejection tag and the product rating.
+	 * Finish a stored review: the automatic rejection tag and the product rating.
 	 *
-	 * @param WC_Order $order        Order being reviewed.
-	 * @param int      $product_id   Parent product id.
-	 * @param int      $variation_id Variation id (0 for simple products).
-	 * @param int      $comment_id   The stored review.
-	 * @param string   $status       Its comment status.
+	 * @param int    $product_id Parent product id.
+	 * @param int    $comment_id The stored review.
+	 * @param string $status     Its comment status.
 	 */
-	private static function finish_saved_review( WC_Order $order, int $product_id, int $variation_id, int $comment_id, string $status ): void {
-		// Looked up only now, so one a moderator approved in the meantime is kept, but before the
-		// tag below, which would make it match the new review.
-		$auto_rejected = self::find_auto_rejected_review( $order, $product_id, $variation_id );
-
-		// Tag a row the checks rejected (spam/trash), so a later resubmission can replace it.
+	private static function finish_saved_review( int $product_id, int $comment_id, string $status ): void {
+		// Tag a row the checks rejected (spam/trash), so a quick retry counts as a flood.
 		if ( in_array( $status, array( 'spam', 'trash' ), true ) ) {
 			update_comment_meta( $comment_id, self::AUTO_REJECTED_META_KEY, 1 );
 		}
@@ -508,11 +497,6 @@ class SubmissionHandler {
 		// Updated here too, in case a plugin fails when the comments are counted.
 		if ( 'approved' === $status ) {
 			WC_Comments::maybe_update_product_average_rating( $product_id );
-		}
-
-		// Replace an earlier attempt the checks rejected, so retries cannot pile up.
-		if ( $auto_rejected instanceof \WP_Comment ) {
-			wp_delete_comment( (int) $auto_rejected->comment_ID, true );
 		}
 	}
 
@@ -609,12 +593,13 @@ class SubmissionHandler {
 	/**
 	 * Save a review through `wp_handle_comment_submission()`, as the product review form does.
 	 *
-	 * @param array $submission Unslashed fields, named as the product review form posts them.
-	 * @param array $order_meta Comment meta that ties the review to the order.
-	 * @param bool  $as_guest   Whether the visitor reviews the order as a guest.
+	 * @param array            $submission   Unslashed fields, named as the product review form posts them.
+	 * @param array            $order_meta   Comment meta that ties the review to the order.
+	 * @param bool             $as_guest     Whether the visitor reviews the order as a guest.
+	 * @param \WP_Comment|null $last_attempt The last rejected attempt at this same review, if any.
 	 * @return \WP_Comment|\WP_Error Null instead, despite core's docblock, when a plugin deleted the review.
 	 */
-	private static function insert_review( array $submission, array $order_meta, bool $as_guest ) {
+	private static function insert_review( array $submission, array $order_meta, bool $as_guest, ?\WP_Comment $last_attempt ) {
 		// Runs before other callbacks, and only once, so a comment a plugin saves meanwhile is left alone.
 		$attach_order = function ( $comment_data ) use ( &$attach_order, $submission, $order_meta ) {
 			if ( (int) $comment_data['comment_post_ID'] === $submission['comment_post_ID'] && wp_unslash( $comment_data['comment_content'] ) === $submission['comment'] ) {
@@ -630,15 +615,32 @@ class SubmissionHandler {
 			return is_string( $email ) && wp_specialchars_decode( wp_unslash( $email ) ) === $submission['email'] ? wp_slash( $submission['email'] ) : $email;
 		};
 
-		// Within one order, variations of a product may share text, and a retry may repeat the text of
-		// the rejected attempt it replaces.
-		$allow_same_order = function ( $duplicate_id ) use ( $order_meta ) {
+		// Variations of a product in the same order may share text.
+		$allow_other_variation = function ( $duplicate_id ) use ( $order_meta ) {
 			if ( ! $duplicate_id || (int) get_comment_meta( (int) $duplicate_id, ItemEligibility::ORDER_META_KEY, true ) !== (int) $order_meta[ ItemEligibility::ORDER_META_KEY ] ) {
 				return $duplicate_id;
 			}
 			$is_other_variation = (int) get_comment_meta( (int) $duplicate_id, ItemEligibility::VARIATION_META_KEY, true ) !== (int) $order_meta[ ItemEligibility::VARIATION_META_KEY ];
-			$is_rejected        = (bool) get_comment_meta( (int) $duplicate_id, self::AUTO_REJECTED_META_KEY, true );
-			return $is_other_variation || $is_rejected ? 0 : $duplicate_id;
+			return $is_other_variation ? 0 : $duplicate_id;
+		};
+
+		// Core compares with the customer's latest comment, which can be an order note or a review of
+		// another item. When that looks like a flood, ask again with the last attempt at this review.
+		$last_attempt_time = $last_attempt ? (int) mysql2date( 'U', $last_attempt->comment_date_gmt, false ) : 0;
+		$limit_to_same_row = function ( $is_flood, $time_last_comment, $time_new_comment ) use ( $last_attempt_time ) {
+			if ( ! $is_flood || (int) $time_last_comment === $last_attempt_time ) {
+				return $is_flood;
+			}
+			if ( ! $last_attempt_time ) {
+				return false;
+			}
+
+			/**
+			 * This filter is documented in wp-includes/comment.php.
+			 *
+			 * @since 2.1.0
+			 */
+			return apply_filters( 'comment_flood_filter', false, $last_attempt_time, $time_new_comment );
 		};
 
 		// The order already proves the purchase.
@@ -655,9 +657,8 @@ class SubmissionHandler {
 			// Set for each review, because deleting a post turns it off.
 			wp_defer_comment_counting( true );
 			add_filter( 'preprocess_comment', $attach_order, PHP_INT_MIN );
-			add_filter( 'duplicate_comment_id', $allow_same_order );
-			// Rows are capped at one review per purchased item, so several at once are not a flood.
-			add_filter( 'wp_is_comment_flood', '__return_false', PHP_INT_MAX );
+			add_filter( 'duplicate_comment_id', $allow_other_variation );
+			add_filter( 'comment_flood_filter', $limit_to_same_row, PHP_INT_MAX, 3 );
 			if ( $as_guest ) {
 				add_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
 			}
@@ -675,8 +676,8 @@ class SubmissionHandler {
 		} finally {
 			$_POST = $original_post;
 			remove_filter( 'preprocess_comment', $attach_order, PHP_INT_MIN );
-			remove_filter( 'duplicate_comment_id', $allow_same_order );
-			remove_filter( 'wp_is_comment_flood', '__return_false', PHP_INT_MAX );
+			remove_filter( 'duplicate_comment_id', $allow_other_variation );
+			remove_filter( 'comment_flood_filter', $limit_to_same_row, PHP_INT_MAX );
 			remove_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
 			if ( $removed_owner_check ) {
 				add_action( 'pre_comment_on_post', $owner_check );
@@ -692,9 +693,9 @@ class SubmissionHandler {
 	}
 
 	/**
-	 * The customer's own auto-rejected (spam/trash, tagged) review for this
-	 * order/product/variation, if any, so a resubmission can replace it instead
-	 * of stacking up. Reviews a moderator removed, or had put on hold before, are not returned.
+	 * The customer's latest auto-rejected (spam/trash, tagged) review for this
+	 * order/product/variation, if any, so the flood check can be limited to
+	 * attempts at the same review. Reviews a moderator acted on are not returned.
 	 *
 	 * @param WC_Order $order        Order being reviewed.
 	 * @param int      $product_id   Parent product id.
@@ -719,10 +720,6 @@ class SubmissionHandler {
 					array(
 						'key'     => self::AUTO_REJECTED_META_KEY,
 						'compare' => 'EXISTS',
-					),
-					array(
-						'key'     => self::MODERATOR_HELD_META_KEY,
-						'compare' => 'NOT EXISTS',
 					),
 					array(
 						'relation' => 'OR',

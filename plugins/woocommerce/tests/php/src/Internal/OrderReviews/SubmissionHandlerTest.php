@@ -319,16 +319,13 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	 *           ["wp_update_comment_count"]
 	 *           ["wp_insert_comment"]
 	 *           ["comment_post"]
-	 *           ["delete_comment"]
 	 *           ["woocommerce_review_order_submitted"]
 	 *
 	 * @param string $hook Hook the plugin fails on.
 	 */
 	public function test_failure_after_saving_reports_the_review_as_saved( string $hook ): void {
-		update_option( 'disallowed_keys', 'casino-bonus' );
 		$built = $this->make_order( 2 );
-		$this->submit_rows( $built['order'], $this->two_rows( $built, 'Visit casino-bonus.', 'Visit casino-bonus.' ) );
-		$fail = function () {
+		$fail  = function () {
 			throw new \RuntimeException( 'Internal detail.' );
 		};
 		add_action( $hook, $fail );
@@ -708,25 +705,6 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A failed cleanup of the earlier attempt does not turn a rejected review into a final verdict.
-	 */
-	public function test_failed_cleanup_still_allows_another_attempt(): void {
-		update_option( 'disallowed_keys', 'casino-bonus' );
-		$built = $this->make_order( 2 );
-		$this->submit_rows( $built['order'], $this->two_rows( $built, 'Visit casino-bonus.', 'Good.' ) );
-		$fail = function () {
-			throw new \RuntimeException( 'Internal detail.' );
-		};
-		add_action( 'delete_comment', $fail );
-		$this->submit_rows( $built['order'], $this->two_rows( $built, 'See casino-bonus.', 'Good.' ) );
-		remove_action( 'delete_comment', $fail );
-
-		$results = $this->submit_rows( $built['order'], $this->two_rows( $built, 'Good now.', 'Good.' ) );
-
-		$this->assertSame( 'ok', $results[0]['status'] );
-	}
-
-	/**
 	 * One submitted row for each of the order's first two products.
 	 *
 	 * @param array  $built  Order fixture from make_order().
@@ -811,9 +789,9 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A retry can repeat the text of an attempt that was rejected automatically.
+	 * @testdox Repeating the text of a review that was marked as spam is refused, as on the product page.
 	 */
-	public function test_retry_can_repeat_the_text_of_a_rejected_attempt(): void {
+	public function test_repeating_the_text_of_a_spam_review_is_refused(): void {
 		$built = $this->make_order( 1 );
 		$rows  = array(
 			array(
@@ -832,7 +810,8 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 
 		$retry = $this->submit_rows( $built['order'], $rows );
 
-		$this->assertSame( 'ok', $retry[0]['status'] );
+		$this->assertSame( 'insert_failed', $retry[0]['error'] ?? null );
+		$this->assertStringContainsString( 'Duplicate comment detected', $retry[0]['message'] ?? '' );
 		$this->assertSame( 1, $this->count_reviews( $built['product_ids'][0] ) );
 	}
 
@@ -1983,7 +1962,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A retry with a new name replaces a review that was rejected for the name.
+	 * @testdox A retry with a new name is saved after a review was rejected for the name.
 	 */
 	public function test_retry_with_a_new_name_after_an_automatic_rejection(): void {
 		update_option( 'disallowed_keys', 'casino-bonus' );
@@ -1992,13 +1971,21 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$this->stage_named_submission( $built, 'casino-bonus' );
 		$first = $this->dispatch()['data']['results'][0];
 		$this->assertContains( wp_get_comment_status( (int) $first['comment_id'] ), array( 'spam', 'trash' ) );
+
+		// Past core's 15 second flood limit.
+		wp_update_comment(
+			array(
+				'comment_ID'   => $first['comment_id'],
+				'comment_date' => wp_date( 'Y-m-d H:i:s', time() - MINUTE_IN_SECONDS ),
+			)
+		);
+
 		$this->stage_named_submission( $built, 'Jane' );
 		$response = $this->dispatch();
 
 		$row = $response['data']['results'][0];
 		$this->assertSame( 'ok', $row['status'] );
 		$this->assertSame( 'Jane', get_comment( (int) $row['comment_id'] )->comment_author );
-		$this->assertSame( 1, $this->count_reviews( $built['product_ids'][0] ) );
 	}
 
 	/**
@@ -2111,23 +2098,18 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	 * @testWith ["trash", "0", "ok"]
 	 *           ["spam", "1", "pending_moderation"]
 	 *           ["confirmed", "0", "ok"]
-	 *           ["held", "0", "ok"]
 	 *
 	 * @param string $removal    How the first review was removed.
 	 * @param string $moderation Whether the store approves every review by hand.
 	 * @param string $expected   Expected status of the new review.
 	 */
 	public function test_new_review_after_the_store_removed_one( string $removal, string $moderation, string $expected ): void {
-		$built         = $this->make_order( 1 );
-		$product       = $built['product_ids'][0];
-		$item          = $built['item_ids'][0];
-		$auto_rejected = in_array( $removal, array( 'confirmed', 'held' ), true );
-		update_option( 'disallowed_keys', $auto_rejected ? 'casino-bonus' : '' );
+		$built   = $this->make_order( 1 );
+		$product = $built['product_ids'][0];
+		$item    = $built['item_ids'][0];
+		update_option( 'disallowed_keys', 'confirmed' === $removal ? 'casino-bonus' : '' );
 		$first = (int) $this->submit_review( $built['order'], $product, $item, 5, 'Visit casino-bonus now.' )['comment_id'];
-		if ( 'held' === $removal ) {
-			// A moderator held it on an earlier version, before the checks rejected an edit.
-			add_comment_meta( $first, '_wc_moderator_held', 1 );
-		} elseif ( 'trash' === $removal ) {
+		if ( 'trash' === $removal ) {
 			wp_trash_comment( $first );
 		} else {
 			wp_spam_comment( $first );
@@ -2145,9 +2127,9 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Only the automatically rejected attempt is replaced when the store also removed a review.
+	 * @testdox A clean retry leaves the rejected attempt and the review the store removed as they are.
 	 */
-	public function test_retry_replaces_the_rejected_attempt_but_not_the_removed_review(): void {
+	public function test_retry_leaves_earlier_reviews_as_they_are(): void {
 		update_option( 'disallowed_keys', 'casino-bonus' );
 		$built   = $this->make_order( 1 );
 		$product = $built['product_ids'][0];
@@ -2156,11 +2138,18 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$removed = (int) $this->submit_review( $built['order'], $product, $item, 5, 'First take.' )['comment_id'];
 		wp_trash_comment( $removed );
 		$rejected = (int) $this->submit_review( $built['order'], $product, $item, 5, 'Visit casino-bonus now.' )['comment_id'];
-		$saved    = $this->submit_review( $built['order'], $product, $item, 5, 'Clean text.' );
+		// Past core's 15 second flood limit.
+		wp_update_comment(
+			array(
+				'comment_ID'   => $rejected,
+				'comment_date' => wp_date( 'Y-m-d H:i:s', time() - MINUTE_IN_SECONDS ),
+			)
+		);
+		$saved = $this->submit_review( $built['order'], $product, $item, 5, 'Clean text.' );
 
 		$this->assertSame( 'ok', $saved['status'] );
 		$this->assertSame( 'trash', wp_get_comment_status( $removed ) );
-		$this->assertNull( get_comment( $rejected ) );
+		$this->assertContains( wp_get_comment_status( $rejected ), array( 'spam', 'trash' ) );
 	}
 
 	/**
@@ -2547,9 +2536,16 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$this->assertContains( wp_get_comment_status( $rejected['comment_id'] ), array( 'spam', 'trash' ) );
 		$this->assertSame( array(), wc_get_product( $product_id )->get_rating_counts() );
 
+		// Past core's 15 second flood limit.
+		wp_update_comment(
+			array(
+				'comment_ID'   => $rejected['comment_id'],
+				'comment_date' => wp_date( 'Y-m-d H:i:s', time() - MINUTE_IN_SECONDS ),
+			)
+		);
+
 		$resubmitted = $this->submit_review( $built['order'], $product_id, $item_id, 4, 'Clean text this time.' );
 		$this->assertSame( 'ok', $resubmitted['status'] );
-		$this->assertNull( get_comment( (int) $rejected['comment_id'] ), 'The new review replaces the rejected attempt.' );
 
 		$product = wc_get_product( $product_id );
 		$this->assertEquals( 4, (float) $product->get_average_rating() );

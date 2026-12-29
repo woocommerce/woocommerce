@@ -779,6 +779,7 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 				),
 			)
 		);
+		$this->age_reviews( $built['product_id'] );
 
 		$response = $this->submit(
 			$built['order'],
@@ -793,42 +794,140 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertSame( 'ok', $response['data']['results'][0]['status'] );
-		// The auto-rejected row is replaced, not stacked.
-		$this->assertSame( 1, $this->count_comments( $built['product_id'] ) );
+		$this->assertSame( 1, $this->count_comments( $built['product_id'] ), 'Only the clean review is visible.' );
 	}
 
 	/**
-	 * @testdox Repeated disallowed resubmissions keep only the latest rejected review.
+	 * @testdox Quick retries of a rejected review are refused, also when other items are sent with it.
 	 */
-	public function test_repeated_disallowed_resubmissions_do_not_stack_rows(): void {
+	public function test_quick_retries_of_a_rejected_review_are_refused(): void {
 		update_option( 'disallowed_keys', 'casino-bonus' );
-		$built = $this->make_order();
+		$built = $this->make_order( array(), 2 );
+		$rows  = $this->rejected_rows( $built );
 
-		for ( $i = 0; $i < 3; $i++ ) {
-			$response = $this->submit(
-				$built['order'],
-				array(
-					array(
-						'product_id'    => $built['product_id'],
-						'order_item_id' => $built['item_id'],
-						'rating'        => 5,
-						'text'          => "Visit casino-bonus attempt {$i}.",
-					),
-				)
+		$first = $this->submit( $built['order'], $rows );
+		$this->assertSame( array( 'pending_moderation', 'pending_moderation' ), array_column( $first['data']['results'], 'status' ) );
+
+		$retry = $this->submit( $built['order'], $rows );
+		$this->assertSame( array( 'insert_failed', 'insert_failed' ), array_column( $retry['data']['results'], 'error' ) );
+		$this->assertSame( 2, $this->count_stored_reviews( $built['product_ids'] ), 'A refused retry must not be stored.' );
+	}
+
+	/**
+	 * @testdox A retry sent after the flood limit is stored and the earlier attempt is kept, as on the product page.
+	 */
+	public function test_later_retry_keeps_the_earlier_rejected_review(): void {
+		update_option( 'disallowed_keys', 'casino-bonus' );
+		$built = $this->make_order( array(), 2 );
+		$rows  = $this->rejected_rows( $built );
+
+		$this->submit( $built['order'], $rows );
+		$this->age_reviews( $built['product_ids'][0] );
+
+		$retry = $this->submit( $built['order'], $rows );
+
+		$this->assertSame( 'pending_moderation', $retry['data']['results'][0]['status'] );
+		$this->assertSame( 'insert_failed', $retry['data']['results'][1]['error'] ?? null, 'The other item is still inside the limit.' );
+		$this->assertSame( 2, $this->count_stored_reviews( array( $built['product_ids'][0] ) ) );
+
+		$quick_retry = $this->submit( $built['order'], array( $rows[0] ) );
+		$this->assertSame( 'insert_failed', $quick_retry['data']['results'][0]['error'] ?? null, 'The limit must count from the latest attempt.' );
+	}
+
+	/**
+	 * @testdox A longer flood limit set by a plugin applies to retries of the same review only.
+	 */
+	public function test_custom_flood_limit_applies_to_the_same_review(): void {
+		update_option( 'disallowed_keys', 'casino-bonus' );
+		add_filter(
+			'comment_flood_filter',
+			function ( $is_flood, $time_last, $time_new ) {
+				return $is_flood || $time_new - $time_last < 10 * MINUTE_IN_SECONDS;
+			},
+			10,
+			3
+		);
+		$built = $this->make_order( array(), 2 );
+		$rows  = $this->rejected_rows( $built );
+
+		$first = $this->submit( $built['order'], $rows );
+		$this->assertSame( array( 'pending_moderation', 'pending_moderation' ), array_column( $first['data']['results'], 'status' ) );
+
+		$this->age_reviews( $built['product_ids'][0] );
+		$retry = $this->submit( $built['order'], $rows );
+		$this->assertSame( array( 'insert_failed', 'insert_failed' ), array_column( $retry['data']['results'], 'error' ) );
+	}
+
+	/**
+	 * @testdox A flood filter that throws leaves no callback of ours behind.
+	 */
+	public function test_throwing_flood_filter_leaves_no_callback_behind(): void {
+		update_option( 'disallowed_keys', 'casino-bonus' );
+		$built = $this->make_order( array(), 2 );
+		$rows  = $this->rejected_rows( $built );
+		$this->submit( $built['order'], $rows );
+		$this->age_reviews( $built['product_ids'][0] );
+
+		$calls = 0;
+		$throw = function ( $is_flood ) use ( &$calls ) {
+			if ( 2 === ++$calls ) {
+				throw new \RuntimeException( 'Flood filter failed.' );
+			}
+			return $is_flood;
+		};
+		add_filter( 'comment_flood_filter', $throw, 20 );
+
+		$retry = $this->submit( $built['order'], array( $rows[0] ) );
+
+		$this->assertSame( 2, $calls );
+		$this->assertSame( 'insert_failed', $retry['data']['results'][0]['error'] ?? null );
+		$this->assertArrayNotHasKey( PHP_INT_MAX, $GLOBALS['wp_filter']['comment_flood_filter']->callbacks );
+	}
+
+	/**
+	 * One row per order item, each with text the disallowed keys reject.
+	 *
+	 * @param array $built Order fixture.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function rejected_rows( array $built ): array {
+		$rows = array();
+		foreach ( $built['item_ids'] as $index => $item_id ) {
+			$rows[] = array(
+				'product_id'    => $built['product_ids'][ $index ],
+				'order_item_id' => $item_id,
+				'rating'        => 5,
+				'text'          => 'Visit casino-bonus now.',
 			);
-			$this->assertSame( 'pending_moderation', $response['data']['results'][0]['status'] );
 		}
+		return $rows;
+	}
 
-		// Rows stay in trash, which the default comment count excludes, so count
-		// across every status to prove the table didn't grow.
-		$total = (int) get_comments(
+	/**
+	 * Move a product's reviews back one minute, past core's 15 second flood limit.
+	 *
+	 * @param int $product_id Product ID.
+	 */
+	private function age_reviews( int $product_id ): void {
+		global $wpdb;
+		$wpdb->update( $wpdb->comments, array( 'comment_date_gmt' => gmdate( 'Y-m-d H:i:s', time() - MINUTE_IN_SECONDS ) ), array( 'comment_post_ID' => $product_id ) );
+		wp_cache_flush();
+	}
+
+	/**
+	 * Count the reviews of some products in every status, spam and trash included.
+	 *
+	 * @param int[] $product_ids Product IDs.
+	 * @return int
+	 */
+	private function count_stored_reviews( array $product_ids ): int {
+		return (int) get_comments(
 			array(
-				'post_id' => $built['product_id'],
-				'status'  => array( 'approve', 'hold', 'spam', 'trash' ),
-				'count'   => true,
+				'post__in' => $product_ids,
+				'status'   => array( 'approve', 'hold', 'spam', 'trash' ),
+				'count'    => true,
 			)
 		);
-		$this->assertSame( 1, $total, 'Each disallowed retry must replace the last one, not grow the table.' );
 	}
 
 	/**
