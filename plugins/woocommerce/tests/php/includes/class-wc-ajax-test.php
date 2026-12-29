@@ -968,18 +968,26 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [false, true]
 	 *           [true, false]
 	 *           [false, false]
+	 *           [true, true, true]
+	 *           [false, true, true]
+	 *           [true, false, true]
+	 *           [false, false, true]
 	 *
 	 * @param bool $inverse Whether storage reverses the getter.
 	 * @param bool $early   Whether the extension saves the line before the order is reloaded.
+	 * @param bool $refund  Whether one of two units was refunded.
 	 */
-	public function test_reprice_zero_cost_line( bool $inverse, bool $early ): void {
+	public function test_reprice_zero_cost_line( bool $inverse, bool $early, bool $refund = false ): void {
 		$this->enable_cogs_feature();
 		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
 		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => $inverse ? $value / 2 : $value );
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 0 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$item_id = $order->add_product( $product );
+		$item_id = $order->add_product( $product, $refund ? 2 : 1 );
 		$order->calculate_totals();
+		if ( $refund ) {
+			$this->refund_units( $order, $item_id );
+		}
 		$this->assertSame( 0.0, $order->get_cogs_total_value() );
 		$product->set_cogs_value( 10 );
 		$product->save();

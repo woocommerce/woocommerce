@@ -409,8 +409,9 @@ final class OrderItemCostInputs {
 	 * @param WC_Order_Item $item       Refund item.
 	 * @param array         $lines      Sale lines by ID.
 	 * @param bool          $use_getter Whether to calculate in filtered units.
+	 * @param array         $sale_costs Costs already counted in this order calculation, keyed by sale line ID.
 	 */
-	public static function refund_cost( WC_Order_Item $item, array $lines, bool $use_getter = false ): float {
+	public static function refund_cost( WC_Order_Item $item, array $lines, bool $use_getter = false, array $sale_costs = array() ): float {
 		$line = $lines[ absint( $item->get_meta( '_refunded_item_id', true, 'edit' ) ) ] ?? null;
 		if ( ! $line instanceof WC_Order_Item_Product || ! $item instanceof WC_Order_Item_Product
 			|| $line->get_quantity( 'edit' ) <= 0
@@ -418,7 +419,8 @@ final class OrderItemCostInputs {
 			return abs( self::recorded_item_cost( $item, $use_getter ) );
 		}
 
-		return abs( self::recorded_item_cost( $line, $use_getter ) / $line->get_quantity( 'edit' ) * $item->get_quantity( 'edit' ) );
+		$cost = $sale_costs[ $line->get_id() ] ?? self::recorded_item_cost( $line, $use_getter );
+		return abs( $cost / $line->get_quantity( 'edit' ) * $item->get_quantity( 'edit' ) );
 	}
 
 	/**
