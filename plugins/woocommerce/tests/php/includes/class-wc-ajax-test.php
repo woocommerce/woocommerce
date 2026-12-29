@@ -1009,6 +1009,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           [true]
 	 *           [false, true]
 	 *           [false, true, false]
+	 *           [true, true, false]
 	 *
 	 * @param bool $custom Whether the remaining refund has a custom deduction.
 	 * @param bool $query  Whether the refund query fails instead of a line read.
@@ -1024,18 +1025,22 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$item_id = $order->add_product( $product, 5 );
 		$order->calculate_totals();
-		$first = $this->refund_units( $order, $item_id );
-		$half  = static fn( $cost, $item ) => $item->get_quantity() < 0 ? $cost / 2 : $cost;
+		$first   = $this->refund_units( $order, $item_id );
+		$partial = $custom && $query ? array( $this->refund_units( $order, $item_id )->get_id() ) : array();
+		$half    = static fn( $cost, $item ) => $item->get_quantity() < 0 && ! in_array( $item->get_order_id(), $partial, true ) ? $cost / 2 : $cost;
 		if ( $custom ) {
 			add_filter( 'woocommerce_calculated_order_item_cogs_value', $half, 10, 2 );
 		}
 		$lines = $this->refund_units( $order, $item_id )->get_items();
 		remove_filter( 'woocommerce_calculated_order_item_cogs_value', $half );
+		if ( $partial ) {
+			$this->assertSame( 24.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
 		$id   = reset( $lines )->get_id();
 		$read = false;
 		add_action(
 			'woocommerce_refund_deleted',
-			static function ( $refund_id, $order_id ) use ( $id, &$read, $query, $cached ) {
+			static function ( $refund_id, $order_id ) use ( $id, &$read, $query, $cached, $partial ) {
 				$current = wc_get_order( $order_id );
 				if ( $query ) {
 					if ( $cached ) {
@@ -1043,10 +1048,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					}
 					add_filter(
 						'woocommerce_hpos_pre_query',
-						static function ( $result, $orders ) use ( &$read ) {
+						static function ( $result, $orders ) use ( &$read, $partial ) {
 							if ( ! $read && in_array( 'shop_order_refund', (array) $orders->get( 'type' ), true ) ) {
 								$read = true;
-								return array( array(), 0, 0 );
+								return array( $partial, count( $partial ), 1 );
 							}
 							return $result;
 						},
@@ -1077,7 +1082,33 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$_POST['refund_id'] = $first->get_id();
 		$this->do_ajax( 'woocommerce_delete_refund' );
 		$this->assertTrue( $read );
-		$this->assertSame( $custom ? 36.0 : 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( $partial ? 28.0 : ( $custom ? 36.0 : 32.0 ), ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Reloading an order with a stale refund ID allows a completed order edit.
+	 */
+	public function test_reload_with_stale_refund_ids(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$refund = $this->refund_units( $order, $item_id );
+		$id     = $refund->get_id();
+		$refund->delete( true );
+		wp_cache_set( WC_Cache_Helper::get_cache_prefix( 'orders' ) . 'refund_ids' . $order->get_id(), array( $id ), 'orders' );
+		$fields = array(
+			'order_item_id'  => array( $item_id ),
+			'order_item_qty' => array( $item_id => '3' ),
+		);
+		try {
+			wc_save_order_items( $order->get_id(), $fields, true );
+		} catch ( WC_Data_Exception $e ) {
+			$this->assertSame( 'woocommerce_unreadable_order_items', $e->getErrorCode() );
+		}
+		wc_save_order_items( $order->get_id(), $fields, true );
+		$this->assertSame( 24.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
@@ -1086,12 +1117,17 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testWith [false, 43]
 	 *           [true, 40]
 	 *           [false, 24, true]
+	 *           [false, 43, false, true]
 	 *
 	 * @param bool  $batch    Whether a second deletion follows the adjustment.
 	 * @param float $expected Final order cost.
 	 * @param bool  $change   Whether the quantity changes between calculation and save.
+	 * @param bool  $early    Whether WordPress triggers the callback before the refund ID cache clears.
 	 */
-	public function test_refund_deleted_callback_cost( bool $batch, float $expected, bool $change = false ): void {
+	public function test_refund_deleted_callback_cost( bool $batch, float $expected, bool $change = false, bool $early = false ): void {
+		if ( $early && Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$this->markTestSkipped( 'Only the posts data store delegates refund deletion to WordPress.' );
+		}
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -1101,12 +1137,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$refund = $this->refund_units( $order, $item_id );
 		$ids    = $batch ? array( $refund->get_id(), $this->refund_units( $order, $item_id )->get_id() ) : $refund->get_id();
 		add_action(
-			'woocommerce_refund_deleted',
-			static function ( $refund_id, $order_id ) use ( $refund, $item_id, $change ) {
+			$early ? 'after_delete_post' : 'woocommerce_refund_deleted',
+			static function ( $refund_id ) use ( $refund, $item_id, $change ) {
 				if ( $refund_id !== $refund->get_id() ) {
 					return;
 				}
-				$current = wc_get_order( $order_id );
+				$current = wc_get_order( $refund->get_parent_id() );
 				$adjust  = static fn( $cost ) => $cost + 3;
 				add_filter( 'woocommerce_calculated_order_cogs_value', $adjust );
 				$current->calculate_cogs_total_value();
@@ -1115,9 +1151,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					$current->get_items()[ $item_id ]->set_quantity( 3 );
 				}
 				$current->save();
-			},
-			10,
-			2
+			}
 		);
 		$_POST['security']  = wp_create_nonce( 'order-item' );
 		$_POST['refund_id'] = $ids;

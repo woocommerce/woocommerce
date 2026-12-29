@@ -2314,9 +2314,12 @@ class WC_Order extends WC_Abstract_Order {
 			}
 		}
 
-		// A later successful read must not validate a cost calculated without all the cached refunds.
+		// A deleted refund can still be in the cache while WordPress runs deletion callbacks.
 		if ( is_array( $refund_ids ) && count( $this->refunds ) < count( $refund_ids ) ) {
-			$this->item_read_failed = true;
+			wp_cache_delete( $cache_key, $this->cache_group );
+			if ( ! OrderItemCostInputs::has_all_refunds( $this, $this->refunds ) ) {
+				$this->item_read_failed = true;
+			}
 		}
 
 		return $this->refunds;
@@ -2803,6 +2806,10 @@ class WC_Order extends WC_Abstract_Order {
 					);
 				}
 			}
+		}
+		// A fresh order in a callback has no editor snapshot. Check before dropping a recorded deduction.
+		if ( ! $before && array_diff_key( $recorded, $custom ) && ! OrderItemCostInputs::has_all_refunds( $this, $refunds ) ) {
+			$this->item_read_failed = true;
 		}
 		if ( ! $this->has_item_read_error() && ( null === $this->preserved_cost_inputs || $recorded || $custom ) ) {
 			$this->calculated_refund_costs = $custom;
