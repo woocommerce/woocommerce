@@ -321,7 +321,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	 */
 	public function test_failure_after_saving_reports_the_review_as_saved( string $hook ): void {
 		$built = $this->make_order( 2 );
-		$fail = function () {
+		$fail  = function () {
 			throw new \RuntimeException( 'Internal detail.' );
 		};
 		add_action( $hook, $fail );
