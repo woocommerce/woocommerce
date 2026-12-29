@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Tests\Internal\OrderReviews;
 
 use Automattic\WooCommerce\Internal\OrderReviews\Scheduler;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper;
+use Automattic\WooCommerce\RestApi\UnitTests\HPOSToggleTrait;
 use WC_Email_Customer_Review_Request;
 use WC_Helper_Product;
 use WC_Order;
@@ -17,6 +18,8 @@ use WC_Unit_Test_Case;
  * @covers \Automattic\WooCommerce\Internal\OrderReviews\Scheduler
  */
 class SchedulerTest extends WC_Unit_Test_Case {
+	use HPOSToggleTrait;
+
 	/**
 	 * Product ID shared by generic reviewable-order fixtures.
 	 *
@@ -338,6 +341,63 @@ class SchedulerTest extends WC_Unit_Test_Case {
 		$order->update_status( 'cancelled' );
 
 		$this->assertFalse( (bool) as_next_scheduled_action( Scheduler::ACTION_HOOK, array( $order_id ) ) );
+	}
+
+	/**
+	 * @testdox Deleting a customer cancels only their pending review-request emails.
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos Whether orders are stored in the custom order tables.
+	 */
+	public function test_customer_deletion_unschedules_their_emails( bool $hpos ): void {
+		$this->toggle_cot_authoritative( $hpos );
+		$customer_id = self::factory()->user->create();
+		$orders      = array();
+		foreach ( array( $customer_id, $customer_id, 1 ) as $owner ) {
+			$order = $this->create_pending_order();
+			$order->set_customer_id( $owner );
+			$order->update_status( 'completed' );
+			$orders[] = $order->get_id();
+		}
+
+		wp_delete_user( $customer_id );
+
+		$this->assertFalse( as_has_scheduled_action( Scheduler::ACTION_HOOK, array( $orders[0] ) ) );
+		$this->assertFalse( as_has_scheduled_action( Scheduler::ACTION_HOOK, array( $orders[1] ) ) );
+		$this->assertTrue( as_has_scheduled_action( Scheduler::ACTION_HOOK, array( $orders[2] ) ) );
+	}
+
+	/**
+	 * @testdox Deleting a customer from the network admin cancels their pending review-request email.
+	 */
+	public function test_network_customer_deletion_unschedules_their_email(): void {
+		$order = $this->create_pending_order();
+		$order->update_status( 'completed' );
+		$this->assertTrue( as_has_scheduled_action( Scheduler::ACTION_HOOK, array( $order->get_id() ) ) );
+
+		/**
+		 * WordPress core action, fired before a user is deleted from the network.
+		 *
+		 * @since 3.0.0
+		 */
+		do_action( 'wpmu_delete_user', $order->get_customer_id(), get_userdata( $order->get_customer_id() ) );
+
+		$this->assertFalse( as_has_scheduled_action( Scheduler::ACTION_HOOK, array( $order->get_id() ) ) );
+	}
+
+	/**
+	 * @testdox Deleting a user leaves guest orders' emails scheduled.
+	 */
+	public function test_customer_deletion_keeps_guest_emails(): void {
+		$order = $this->create_pending_order();
+		$order->set_customer_id( 0 );
+		$order->update_status( 'completed' );
+
+		wp_delete_user( self::factory()->user->create() );
+		wc_get_container()->get( Scheduler::class )->handle_customer_deletion( 'not-a-user' );
+
+		$this->assertTrue( as_has_scheduled_action( Scheduler::ACTION_HOOK, array( $order->get_id() ) ) );
 	}
 
 	/**

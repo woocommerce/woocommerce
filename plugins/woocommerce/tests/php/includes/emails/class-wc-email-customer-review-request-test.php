@@ -311,6 +311,131 @@ class WC_Email_Customer_Review_Request_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox trigger() follows the sign-in and registration settings at send time for a guest order.
+	 * @dataProvider provider_guest_sign_in_settings
+	 *
+	 * @param array $options     Options to set after the order is completed.
+	 * @param bool  $has_account Whether an account uses the order's billing email.
+	 * @param int   $expected    Expected number of emails.
+	 */
+	public function test_trigger_skips_guests_who_cannot_sign_in( array $options, bool $has_account, int $expected ): void {
+		$order = \Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper::create_order( 0 );
+		$order->set_billing_email( 'guest@example.com' );
+		$order->set_status( 'completed' );
+		$order->save();
+
+		if ( $has_account ) {
+			self::factory()->user->create( array( 'user_email' => 'guest@example.com' ) );
+		}
+		update_option( 'woocommerce_myaccount_page_id', self::factory()->post->create( array( 'post_type' => 'page' ) ) );
+		foreach ( $options as $name => $value ) {
+			update_option( $name, $value );
+		}
+
+		$this->assertSame( $expected, $this->count_emails_sent_for( $order ) );
+
+		// The result is the same when an admin runs the scheduled action by hand.
+		wp_set_current_user( 1 );
+		$this->assertSame( $expected, $this->count_emails_sent_for( $order ) );
+	}
+
+	/**
+	 * Settings that decide whether a guest can sign in to review.
+	 *
+	 * @return array<string, array{0: array<string, mixed>, 1: bool, 2: int}>
+	 */
+	public function provider_guest_sign_in_settings(): array {
+		$account_page   = 'woocommerce_myaccount_page_id';
+		$registration   = 'woocommerce_enable_myaccount_registration';
+		$login_required = array(
+			'comment_registration' => 1,
+			$registration          => 'no',
+			'users_can_register'   => 0,
+		);
+
+		return array(
+			'sign-in not required'                => array( array( $registration => 'no' ), false, 1 ),
+			'verified owners only'                => array( array( 'woocommerce_review_rating_verification_required' => 'yes' ), false, 1 ),
+			'cannot register'                     => array( $login_required, false, 0 ),
+			'cannot register, but has account'    => array( $login_required, true, 1 ),
+			'can register on My Account'          => array( array_merge( $login_required, array( $registration => 'yes' ) ), false, 1 ),
+			'My Account registration is off'      => array( array_merge( $login_required, array( 'users_can_register' => 1 ) ), false, 0 ),
+			'no My Account page, can register'    => array(
+				array_merge(
+					$login_required,
+					array(
+						'users_can_register' => 1,
+						$account_page        => 0,
+					)
+				),
+				false,
+				1,
+			),
+			'no My Account page, cannot register' => array( array_merge( $login_required, array( $account_page => 0 ) ), false, 0 ),
+		);
+	}
+
+	/**
+	 * @testdox trigger() sends to a customer with an account, even when nobody can register and the billing email differs.
+	 */
+	public function test_trigger_sends_to_registered_customers_when_registration_is_off(): void {
+		update_option( 'comment_registration', 1 );
+		update_option( 'woocommerce_enable_myaccount_registration', 'no' );
+		$order = \Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper::create_order( self::factory()->user->create() );
+		$order->set_billing_email( 'other-address@example.com' );
+		$order->set_status( 'completed' );
+		$order->save();
+
+		$this->assertSame( 1, $this->count_emails_sent_for( $order ) );
+	}
+
+	/**
+	 * @testdox trigger() skips an order whose personal data was erased.
+	 */
+	public function test_trigger_skips_erased_orders(): void {
+		$order = \Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper::create_order( 0 );
+		$order->set_status( 'completed' );
+		$order->save();
+		$this->assertSame( 1, $this->count_emails_sent_for( $order ) );
+
+		WC_Privacy_Erasers::remove_order_personal_data( $order );
+
+		$this->assertSame( 0, $this->count_emails_sent_for( $order ) );
+	}
+
+	/**
+	 * @testdox trigger() skips an order that still points to a deleted account.
+	 */
+	public function test_trigger_skips_orders_of_missing_accounts(): void {
+		$customer_id = self::factory()->user->create();
+		$order       = \Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper::create_order( $customer_id );
+		$order->set_status( 'completed' );
+		$order->save();
+		$this->assertSame( 1, $this->count_emails_sent_for( $order ) );
+
+		remove_action( 'deleted_user', 'wc_reset_order_customer_id_on_deleted_user' );
+		wp_delete_user( $customer_id );
+
+		$this->assertSame( 0, $this->count_emails_sent_for( $order ) );
+	}
+
+	/**
+	 * Trigger the email for an order and count what was sent.
+	 *
+	 * @param WC_Order $order The order.
+	 */
+	private function count_emails_sent_for( WC_Order $order ): int {
+		$this->sut->update_option( 'enabled', 'yes' );
+		$this->sut->enabled = 'yes';
+
+		$mailer = tests_retrieve_phpmailer_instance();
+		$before = count( $mailer->mock_sent );
+		$this->sut->trigger( $order->get_id() );
+
+		return count( $mailer->mock_sent ) - $before;
+	}
+
+	/**
 	 * @testdox The woocommerce_review_order_eligible_statuses filter widens the eligible set for trigger().
 	 */
 	public function test_trigger_eligible_statuses_filter_can_widen(): void {
