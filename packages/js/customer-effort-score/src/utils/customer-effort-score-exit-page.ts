@@ -51,14 +51,12 @@ const isTrackingAllowed = async () => {
 };
 
 /**
- * Adds the page to the exit page list in Localstorage.
+ * Saves the passed in page id to the exit page list in Localstorage.
  *
  * @param {string} pageId of page exited early.
  */
-export const addExitPage = async ( pageId: string ) => {
-	const allowTracking = await isTrackingAllowed();
-
-	if ( ! ( window.localStorage && allowTracking ) ) {
+const saveExitPage = ( pageId: string ) => {
+	if ( ! window.localStorage ) {
 		return;
 	}
 
@@ -73,6 +71,21 @@ export const addExitPage = async ( pageId: string ) => {
 		CUSTOMER_EFFORT_SCORE_EXIT_PAGE_KEY,
 		JSON.stringify( items )
 	);
+};
+
+/**
+ * Adds the page to the exit page list in Localstorage.
+ *
+ * @param {string} pageId of page exited early.
+ */
+export const addExitPage = async ( pageId: string ) => {
+	const allowTracking = await isTrackingAllowed();
+
+	if ( ! allowTracking ) {
+		return;
+	}
+
+	saveExitPage( pageId );
 };
 
 /**
@@ -96,11 +109,34 @@ export const removeExitPage = ( pageId: string ) => {
 	);
 };
 
-const eventListeners: Record< string, ( event: BeforeUnloadEvent ) => void > =
-	{};
+type ExitPageListeners = {
+	pageHide: () => void;
+	pageShow: ( event: PageTransitionEvent ) => void;
+};
+
+const eventListeners: Record< string, ExitPageListeners > = {};
 
 /**
- * Adds unload event listener to add pageId to exit page list incase there were unsaved changes.
+ * Removes the pagehide and pageshow exit page listeners.
+ *
+ * @param {string} pageId the page id to remove the listeners from.
+ */
+export const removeCustomerEffortScoreExitPageListener = ( pageId: string ) => {
+	if ( eventListeners[ pageId ] ) {
+		window.removeEventListener(
+			'pagehide',
+			eventListeners[ pageId ].pageHide
+		);
+		window.removeEventListener(
+			'pageshow',
+			eventListeners[ pageId ].pageShow
+		);
+		delete eventListeners[ pageId ];
+	}
+};
+
+/**
+ * Adds pagehide and pageshow event listeners to record unsaved exits without blocking bfcache.
  *
  * @param {string}   pageId            the page id of the page being exited early.
  * @param {Function} hasUnsavedChanges callback to check if the page had unsaved changes.
@@ -109,28 +145,39 @@ export const addCustomerEffortScoreExitPageListener = (
 	pageId: string,
 	hasUnsavedChanges: () => boolean
 ) => {
-	// Pre-fetch the tracking option so that it is available before the unload event.
-	void isTrackingAllowed();
-
-	eventListeners[ pageId ] = () => {
-		if ( hasUnsavedChanges() ) {
-			void addExitPage( pageId );
-		}
-	};
-	window.addEventListener( 'unload', eventListeners[ pageId ] );
-};
-
-/**
- * Removes the unload exit page listener.
- *
- * @param {string} pageId the page id to remove the listener from.
- */
-export const removeCustomerEffortScoreExitPageListener = ( pageId: string ) => {
 	if ( eventListeners[ pageId ] ) {
-		window.removeEventListener( 'unload', eventListeners[ pageId ], {
-			capture: true,
-		} );
+		removeCustomerEffortScoreExitPageListener( pageId );
 	}
+
+	// Pre-fetch the tracking option so that it is available synchronously on pagehide.
+	let cachedAllowTracking: boolean | undefined;
+	void isTrackingAllowed().then(
+		( allowTracking ) => {
+			cachedAllowTracking = allowTracking;
+		},
+		() => {}
+	);
+
+	const listeners: ExitPageListeners = {
+		pageHide: () => {
+			if ( hasUnsavedChanges() ) {
+				if ( cachedAllowTracking === true ) {
+					saveExitPage( pageId );
+				} else if ( cachedAllowTracking === undefined ) {
+					void addExitPage( pageId );
+				}
+			}
+		},
+		pageShow: ( event: PageTransitionEvent ) => {
+			if ( event.persisted ) {
+				removeExitPage( pageId );
+			}
+		},
+	};
+
+	eventListeners[ pageId ] = listeners;
+	window.addEventListener( 'pagehide', listeners.pageHide );
+	window.addEventListener( 'pageshow', listeners.pageShow );
 };
 
 /**

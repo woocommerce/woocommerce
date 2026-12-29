@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Remove the redundant `unload` listener in event-collector so the email editor does not block bfcache.
