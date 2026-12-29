@@ -483,7 +483,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$built['order']->save();
 		wp_set_current_user( $admin_id );
 
-		$this->assertSame( 'ok', $this->submit_text( $built, 'Good.' )['status'] );
+		$this->assertSame( 'ok', $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5, 'Good.' )['status'] );
 		$this->assertFalse( has_filter( 'content_save_pre', 'wp_filter_post_kses' ) );
 	}
 
@@ -539,7 +539,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 			}
 		);
 
-		$this->assertSame( 'ok', $this->submit_text( $built, 'Good.' )['status'] );
+		$this->assertSame( 'ok', $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5, 'Good.' )['status'] );
 		$this->assertSame( 'Good.', $seen['comment'] );
 		$this->assertArrayNotHasKey( 'author', $seen );
 		$this->assertArrayNotHasKey( 'email', $seen );
@@ -588,7 +588,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		update_option( 'woocommerce_review_rating_verification_required', 'yes' );
 		$built = $this->make_order( 1 );
 
-		$this->assertSame( 'ok', $this->submit_text( $built, 'Good.' )['status'] );
+		$this->assertSame( 'ok', $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5, 'Good.' )['status'] );
 		$this->assertNotFalse( has_action( 'pre_comment_on_post', array( \WC_Comments::class, 'validate_product_review_verified_owners' ) ) );
 	}
 
@@ -618,7 +618,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		};
 		add_filter( $hook, $save );
 
-		$review = $this->submit_text( $built, 'Good.' );
+		$review = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5, 'Good.' );
 
 		$this->assertSame( 'plugin@example.test', get_comment( $other )->comment_author_email );
 		$this->assertSame( '', get_comment_meta( $other, ItemEligibility::ORDER_META_KEY, true ) );
@@ -1055,7 +1055,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		update_option( 'comment_previously_approved', '1' );
 		$built = $this->make_order( 1 );
 
-		$first = $this->submit_text( $built, 'Great product.' );
+		$first = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5, 'Great product.' );
 
 		$this->assertSame( 'pending_moderation', $first['status'] );
 		$this->assertSame( 'unapproved', wp_get_comment_status( $first['comment_id'] ) );
@@ -1066,38 +1066,14 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	 */
 	public function test_customer_with_an_approved_review_is_published(): void {
 		update_option( 'comment_previously_approved', '1' );
-		$earlier = $this->submit_text( $this->make_order( 1 ), 'First order.' );
+		$previous = $this->make_order( 1 );
+		$earlier  = $this->submit_review( $previous['order'], $previous['product_ids'][0], $previous['item_ids'][0], 5, 'First order.' );
 		wp_set_comment_status( $earlier['comment_id'], 'approve' );
 		$built = $this->make_order( 1 );
 
-		$review = $this->submit_text( $built, 'Second order.' );
+		$review = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5, 'Second order.' );
 
 		$this->assertSame( 'ok', $review['status'] );
-	}
-
-	/**
-	 * Submit a five-star review for the order's first item and return its result.
-	 *
-	 * @param array  $built Order from make_order().
-	 * @param string $text  Review text.
-	 * @return array
-	 */
-	private function submit_text( array $built, string $text ): array {
-		$_POST = array(
-			'order_id' => $built['order']->get_id(),
-			'key'      => $built['order']->get_order_key(),
-			'_wcnonce' => wp_create_nonce( SubmissionHandler::ACTION ),
-			'reviews'  => array(
-				array(
-					'product_id'    => $built['product_ids'][0],
-					'order_item_id' => $built['item_ids'][0],
-					'rating'        => 5,
-					'text'          => $text,
-				),
-			),
-		);
-
-		return $this->dispatch()['data']['results'][0];
 	}
 
 	/**

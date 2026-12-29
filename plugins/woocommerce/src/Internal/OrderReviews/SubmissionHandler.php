@@ -195,7 +195,7 @@ class SubmissionHandler {
 
 		// phpcs:disable WordPress.Security.NonceVerification.Missing -- nonce is checked in handle().
 		if ( ! isset( $_POST['reviewer_name'] ) || ! is_string( $_POST['reviewer_name'] ) ) {
-			// Theme templates copied before 11.5.0 have no name field.
+			// Theme templates copied before 11.6.0 have no name field.
 			return trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() );
 		}
 		$name = sanitize_text_field( wp_unslash( $_POST['reviewer_name'] ) );

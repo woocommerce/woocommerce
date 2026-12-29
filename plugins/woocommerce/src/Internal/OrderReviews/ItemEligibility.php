@@ -267,7 +267,7 @@ class ItemEligibility {
 	/**
 	 * Whether the product takes reviews from the public: published, not password-protected, and open for reviews.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param int $product_id Parent product id.
 	 * @return bool
