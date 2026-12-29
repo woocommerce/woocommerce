@@ -185,9 +185,9 @@ class CartControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Only checkout stock errors should link to a configured cart page.
+	 * @testdox Only checkout stock errors should link to a configured cart page.
 	 */
-	public function test_checkout_stock_error_cart_link() {
+	public function test_checkout_stock_error_cart_link(): void {
 		global $wp;
 
 		$product = ( new FixtureData() )->get_simple_product(
@@ -199,7 +199,7 @@ class CartControllerTests extends \WC_Unit_Test_Case {
 		$key     = wc()->cart->add_to_cart( $product->get_id(), 1 );
 		wc()->cart->get_cart_item( $key )['data']->set_stock_status( ProductStockStatus::OUT_OF_STOCK );
 
-		$controller = new CartController();
+		$sut        = new CartController();
 		$code       = 'woocommerce_rest_product_out_of_stock';
 		$query_vars = $wp->query_vars;
 		$cart_id    = get_option( 'woocommerce_cart_page_id' );
@@ -207,10 +207,10 @@ class CartControllerTests extends \WC_Unit_Test_Case {
 		try {
 			update_option( 'woocommerce_cart_page_id', self::factory()->post->create( array( 'post_type' => 'page' ) ) );
 			$wp->query_vars['rest_route'] = '/wc/store/v1/cart';
-			$this->assertStringNotContainsString( '<a ', $controller->get_cart_errors()->get_error_message( $code ) );
+			$this->assertStringNotContainsString( '<a ', $sut->get_cart_errors()->get_error_message( $code ), 'Cart errors should not link back to the cart.' );
 
 			$wp->query_vars['rest_route'] = '/wc/store/v1/checkout';
-			$this->assertStringContainsString( '<a href="' . esc_url( wc_get_cart_url() ) . '">Edit your cart</a>', $controller->get_cart_errors()->get_error_message( $code ) );
+			$this->assertStringContainsString( '<a href="' . esc_url( wc_get_cart_url() ) . '">Edit your cart</a>', $sut->get_cart_errors()->get_error_message( $code ), 'Checkout should link to the assigned cart page.' );
 
 			$second = ( new FixtureData() )->get_simple_product(
 				array(
@@ -220,19 +220,20 @@ class CartControllerTests extends \WC_Unit_Test_Case {
 			);
 			$key    = wc()->cart->add_to_cart( $second->get_id(), 1 );
 			$item   = wc()->cart->get_cart_item( $key )['data'];
-			$item->set_name( '<em>Cap</em>' );
+			$item->set_name( '<em>Cap</em> Size &lt;10&gt;' );
 			$item->set_stock_status( ProductStockStatus::OUT_OF_STOCK );
-			$message = $controller->get_cart_errors()->get_error_message( $code );
-			$this->assertSame( 1, substr_count( $message, '<a ' ) );
-			$this->assertStringContainsString( 'Cap', $message );
-			$this->assertStringNotContainsString( '<em>', html_entity_decode( $message ) );
+			$message = $sut->get_cart_errors()->get_error_message( $code );
+			$this->assertSame( 1, substr_count( $message, '<a ' ), 'Grouped errors should contain one link.' );
+			$this->assertStringContainsString( 'Size &lt;10&gt;', $message, 'Encoded angle brackets are part of the product name.' );
+			$this->assertStringContainsString( 'Cap', $message, 'Both product names should survive formatting.' );
+			$this->assertStringNotContainsString( '<em>', html_entity_decode( $message ), 'Product markup should not render.' );
 
 			unset( $wp->query_vars['rest_route'] );
-			$this->assertStringNotContainsString( '<a ', $controller->get_cart_errors()->get_error_message( $code ) );
+			$this->assertStringNotContainsString( '<a ', $sut->get_cart_errors()->get_error_message( $code ), 'Preloaded checkout errors already have a cart button.' );
 
 			$wp->query_vars['rest_route'] = '/wc/store/v1/checkout';
 			update_option( 'woocommerce_cart_page_id', 0 );
-			$this->assertStringNotContainsString( '<a ', $controller->get_cart_errors()->get_error_message( $code ) );
+			$this->assertStringNotContainsString( '<a ', $sut->get_cart_errors()->get_error_message( $code ), 'A missing cart page should not link to the homepage.' );
 		} finally {
 			$wp->query_vars = $query_vars;
 			update_option( 'woocommerce_cart_page_id', $cart_id );
