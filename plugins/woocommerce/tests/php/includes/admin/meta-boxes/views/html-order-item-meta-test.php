@@ -49,7 +49,8 @@ class Html_Order_Item_Meta_Test extends WC_Unit_Test_Case {
 
 		foreach ( $xpath->query( '//textarea[starts-with(@name, "meta_value[")]' ) as $textarea ) {
 			preg_match( '/\[(\d+)\]\[(\d+)\]/', $textarea->getAttribute( 'name' ), $ids );
-			$fields['meta_value'][ (int) $ids[1] ][ (int) $ids[2] ] = $textarea->textContent; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- DOMNode property.
+			// Browsers discard the first newline in a textarea. DOMDocument retains it.
+			$fields['meta_value'][ (int) $ids[1] ][ (int) $ids[2] ] = preg_replace( '/^\r?\n/', '', $textarea->textContent ); // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- DOMNode property.
 		}
 
 		return $fields;
@@ -206,6 +207,19 @@ class Html_Order_Item_Meta_Test extends WC_Unit_Test_Case {
 			$this->update_item_in_admin( $item ),
 			'Both keys should be renamed, and the value the extension left alone should keep its percent escape.'
 		);
+	}
+
+	/**
+	 * @testdox A leading newline in a custom field survives an order update.
+	 */
+	public function test_admin_update_preserves_leading_newlines(): void {
+		$meta = array(
+			'First'  => "\nSam",
+			'Second' => "\r\nSam",
+		);
+		$item = $this->create_item_with_meta( $meta );
+
+		$this->assertSame( $meta, $this->update_item_in_admin( $item ) );
 	}
 
 	/**

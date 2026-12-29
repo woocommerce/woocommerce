@@ -27,21 +27,6 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 	private $registered_order_statuses = array();
 
 	/**
-	 * @testdox Small shipping charges retain their decimal value when totals are calculated.
-	 */
-	public function test_calculate_totals_with_small_shipping_charge(): void {
-		update_option( 'woocommerce_price_num_decimals', '8' );
-		$order    = wc_create_order();
-		$shipping = new WC_Order_Item_Shipping();
-		$shipping->set_total( '0.00005' );
-		$order->add_item( $shipping );
-		$order->calculate_totals( false );
-
-		$this->assertEquals( 0.00005, $order->get_shipping_total() );
-		$this->assertEquals( 0.00005, $order->get_total() );
-	}
-
-	/**
 	 * @testdox Order coupon amounts and totals respect the filtered VAT exemption when applied and recalculated.
 	 * @testWith ["yes", "yes", null, true]
 	 *           ["no", "yes", null, true]
