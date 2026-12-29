@@ -3018,18 +3018,20 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function start_tracking_added_item_costs( array $original_costs ): void {
 		$this->added_item_calculation = $original_costs;
-		foreach ( $this->items['line_items'] ?? array() as $item ) {
-			$this->track_added_item_cost( $item );
+		foreach ( $this->items as $group ) {
+			foreach ( $group as $item ) {
+				$this->track_added_item_cost( $item );
+			}
 		}
 	}
 
 	/**
-	 * An addition hook can price either the new product or another product already on this order.
+	 * An addition hook can price any cost-bearing item on this order.
 	 *
-	 * @param WC_Order_Item $item Product being added or loaded.
+	 * @param WC_Order_Item $item Item being added or loaded.
 	 */
 	private function track_added_item_cost( $item ): void {
-		if ( isset( $this->added_item_calculation['calculated'] ) && $item instanceof WC_Order_Item_Product ) {
+		if ( isset( $this->added_item_calculation['calculated'] ) && $item instanceof WC_Order_Item && $item->has_cogs() ) {
 			$item->track_editor_item_costs( $this->added_item_calculation['calculated'] );
 		}
 	}

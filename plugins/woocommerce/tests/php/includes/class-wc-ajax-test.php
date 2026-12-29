@@ -887,6 +887,81 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox An editor calculation counts converted carrier costs in order units even if no product uses the conversion.
+	 *
+	 * @testWith ["delete", 16]
+	 *           ["add", 26]
+	 *           ["coupon", 26]
+	 *           ["reprice", 26]
+	 *           ["coupon_reprice", 26]
+	 *
+	 * @param string $edit     Editor action.
+	 * @param float  $expected Expected saved order cost.
+	 */
+	public function test_editor_converted_shipping_cost( string $edit, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$shipping = new class() extends WC_Order_Item_Shipping {
+			/**
+			 * The carrier has its own cost.
+			 */
+			public function has_cogs(): bool {
+				return true;
+			}
+
+			/**
+			 * Return the current carrier cost.
+			 */
+			protected function calculate_cogs_value_core(): ?float {
+				return 8;
+			}
+		};
+		add_filter( 'woocommerce_get_order_item_classname', static fn( $classname ) => WC_Order_Item_Shipping::class === $classname ? get_class( $shipping ) : $classname );
+		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $cost, $line ) => $line instanceof WC_Order_Item_Shipping ? 2 * $cost : $cost, 10, 2 );
+		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $cost, $line ) => $line instanceof WC_Order_Item_Shipping ? $cost / 2 : $cost, 10, 2 );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 0 ) );
+		$item_id = $order->add_product( $product, 2 );
+		$order->add_item( $shipping );
+		$order->calculate_totals();
+		$this->assertSame( 16.0, $order->get_cogs_total_value() );
+		if ( 'delete' === $edit ) {
+			$refund             = $this->refund_units( $order, $item_id );
+			$_POST['security']  = wp_create_nonce( 'order-item' );
+			$_POST['refund_id'] = $refund->get_id();
+			$this->do_ajax( 'woocommerce_delete_refund' );
+		} else {
+			$coupon = 0 === strpos( $edit, 'coupon' );
+			if ( $coupon ) {
+				WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '1' ) );
+				$this->assertTrue( $order->apply_coupon( 'discount' ) );
+			}
+			if ( false !== strpos( $edit, 'reprice' ) ) {
+				$shipping->set_cogs_value( 0 );
+				$shipping->save();
+				$order->set_cogs_total_value( 0 );
+				$order->save();
+				add_action(
+					$coupon ? 'woocommerce_order_before_calculate_totals' : 'woocommerce_ajax_order_items_added',
+					static function ( $unused, $current ) use ( $shipping ) {
+						$line = $current->get_shipping_methods()[ $shipping->get_id() ];
+						$line->calculate_cogs_value();
+						$line->save();
+					},
+					10,
+					2
+				);
+			}
+			$addition = array(
+				'id'  => WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) )->get_id(),
+				'qty' => 1,
+			);
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		}
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox Deleting a refund restores the sale cost in order units with a paired getter and save filter.
 	 *
 	 * @testWith [true]

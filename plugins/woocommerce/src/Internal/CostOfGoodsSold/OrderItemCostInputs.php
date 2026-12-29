@@ -81,8 +81,8 @@ final class OrderItemCostInputs {
 		}
 
 		// When storage units are ambiguous, additions alone can keep the original order contribution.
-		foreach ( $order->get_items() as $line ) {
-			if ( ! $line instanceof WC_Order_Item_Product || ! $line->has_cogs() ) {
+		foreach ( $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) ) as $line ) {
+			if ( ! $line->has_cogs() ) {
 				continue;
 			}
 			$stored = wc_get_order_item_meta( $line->get_id(), '_cogs_value', true );
