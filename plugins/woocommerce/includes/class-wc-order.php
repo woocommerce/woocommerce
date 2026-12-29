@@ -2780,7 +2780,7 @@ class WC_Order extends WC_Abstract_Order {
 					$keep = $keep || ( ! isset( $inferred[ $id ] ) && isset( $history['standard'][ $id ] ) && abs( $cost - $standard ) > 0.000001 );
 				} else {
 					// A sale-only reprice invalidates the inferred deduction for that sale alone.
-					if ( ( $history['standard'][ $id ] ?? null ) !== $standard ) {
+					if ( isset( $history['repriced'][ $id ] ) || ( $history['standard'][ $id ] ?? null ) !== $standard ) {
 						unset( $inferred[ $id ] );
 					}
 					$cost = $previous ?? $inferred[ $id ] ?? $standard;

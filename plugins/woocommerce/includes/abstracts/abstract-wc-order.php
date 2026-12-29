@@ -4049,6 +4049,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		try {
 			if ( $item->calculate_cogs_value() ) {
+				// A later line adjustment must not revive a legacy deduction this calculation replaced.
+				if ( isset( $this->original_cost_inputs['refunds']['standard'][ $item->get_id() ] ) ) {
+					$this->original_cost_inputs['refunds']['repriced'][ $item->get_id() ] = true;
+				}
 				return true;
 			}
 

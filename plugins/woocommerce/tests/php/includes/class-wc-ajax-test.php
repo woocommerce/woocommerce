@@ -1184,6 +1184,52 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A late calculation on another line keeps the refund deduction chosen during the quantity edit.
+	 *
+	 * @testWith [true, 52]
+	 *           [false, 56]
+	 *
+	 * @param bool  $available Whether the refund can be repriced.
+	 * @param float $expected  Expected cost with a recalculated or retained deduction.
+	 */
+	public function test_editor_late_cost_with_refund( bool $available, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$sale  = $order->add_product( WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) ), 5 );
+		$other = $order->add_product( WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) ) );
+		$order->calculate_totals();
+		$custom = static fn( $value, $item ) => $item->get_quantity() < 0 ? -4 : $value;
+		add_filter( 'woocommerce_calculated_order_item_cogs_value', $custom, 10, 2 );
+		$this->refund_units( $order, $sale );
+		remove_filter( 'woocommerce_calculated_order_item_cogs_value', $custom );
+		$order = new WC_Order( $order->get_id() );
+		$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+		$order->save();
+		$this->assertSame( 46.0, $order->get_cogs_total_value() );
+		if ( ! $available ) {
+			add_filter( 'woocommerce_calculated_order_item_cogs_value', static fn( $value, $item ) => $item->get_quantity() < 0 ? null : $value, 10, 2 );
+		}
+		add_action(
+			'woocommerce_order_after_calculate_totals',
+			static function ( $taxes, $current ) use ( $other ) {
+				$current->get_items()[ $other ]->calculate_cogs_value();
+			},
+			10,
+			2
+		);
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'   => OrderInternalStatus::COMPLETED,
+				'order_item_id'  => array( $other ),
+				'order_item_qty' => array( $other => '2' ),
+			)
+		);
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox A quantity edit includes a late line adjustment unless the callback sets an explicit order cost.
 	 *
 	 * @testWith [false, 19]
