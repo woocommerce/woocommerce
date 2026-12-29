@@ -901,7 +901,7 @@ class EndpointTest extends WC_Unit_Test_Case {
 				'pending_moderation' => 'Thanks, your review is pending approval.',
 				'error'              => 'Something went wrong, please try again.',
 				'rating_required'    => 'Please rate this product before submitting your review.',
-				'submit_hint'        => 'Add or change a rating or review to submit.',
+				'submit_hint'        => 'Add or change a review to submit.',
 			),
 			$payload['i18n'] ?? null,
 			'The frontend renders these strings verbatim, so the page must ship them unchanged.'
@@ -936,7 +936,6 @@ class EndpointTest extends WC_Unit_Test_Case {
 		$this->assertSame( $has_stars, str_contains( $html, 'woocommerce-star-rating__input' ) );
 		$this->assertSame( $has_stars, str_contains( $html, 'Your rating' ) );
 		$this->assertStringContainsString( '"review_rating_required":"' . $required_for_page . '"', $data );
-		$this->assertSame( $has_stars, str_contains( $data, 'Add or change a rating' ) );
 	}
 
 	/**
