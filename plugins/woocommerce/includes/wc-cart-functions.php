@@ -413,12 +413,14 @@ function wc_cart_totals_shipping_method_label( $method ) {
 
 	if ( $has_cost && ! $hide_cost ) {
 		if ( WC()->cart->display_prices_including_tax() ) {
-			$label .= ': ' . wc_price( $method->cost + $method->get_shipping_tax() );
+			/* translators: 1: shipping method name, 2: shipping price */
+			$label = sprintf( __( '%1$s: %2$s', 'woocommerce' ), $label, wc_price( $method->cost + $method->get_shipping_tax() ) );
 			if ( $method->get_shipping_tax() > 0 && ! wc_prices_include_tax() ) {
 				$label .= ' <small class="tax_label">' . WC()->countries->inc_tax_or_vat() . '</small>';
 			}
 		} else {
-			$label .= ': ' . wc_price( $method->cost );
+			/* translators: 1: shipping method name, 2: shipping price */
+			$label = sprintf( __( '%1$s: %2$s', 'woocommerce' ), $label, wc_price( $method->cost ) );
 			if ( $method->get_shipping_tax() > 0 && wc_prices_include_tax() ) {
 				$label .= ' <small class="tax_label">' . WC()->countries->ex_tax_or_vat() . '</small>';
 			}
