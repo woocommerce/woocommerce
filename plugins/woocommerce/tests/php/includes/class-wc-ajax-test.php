@@ -56,6 +56,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_nested_pass", 60]
 	 *           ["add_nested_string", 60]
 	 *           ["add_nested_item", 60]
+	 *           ["add_price_in_filter", 60]
 	 *           ["add_explicit_refund", 63]
 	 *           ["add_serialized", 50]
 	 *           ["add_with_coupon", 50]
@@ -81,6 +82,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["delete_explicit", 60]
 	 *           ["delete_on_update", 40]
 	 *           ["delete_amount_only", 40]
+	 *           ["delete_amount_callback", 60]
 	 *           ["delete_amount_on_update", 40]
 	 *           ["delete_one_refund", 40]
 	 *
@@ -147,6 +149,17 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 						}
 						$result = $current->calculate_cogs_total_value();
 						return 'add_nested_string' === $action ? wc_format_decimal( $value ) : ( 'add_nested_pass' === $action ? $value : $result );
+					},
+					10,
+					2
+				);
+			}
+			if ( 'add_price_in_filter' === $action ) {
+				add_filter(
+					'woocommerce_calculated_order_cogs_value',
+					static function ( $value, $current ) use ( $item_id ) {
+						$current->get_items()[ $item_id ]->calculate_cogs_value();
+						return $value;
 					},
 					10,
 					2
@@ -319,10 +332,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				$this->assertEquals( 54, ( new WC_Order( $order->get_id() ) )->get_total() );
 			}
 		} else {
-			if ( 'delete_amount_only' === $action || 'delete_amount_on_update' === $action ) {
+			if ( 0 === strpos( $action, 'delete_amount_' ) ) {
+				if ( 'delete_amount_only' === $action ) {
+					$order->add_item( new WC_Order_Item_Shipping() );
+					$order->save();
+				}
+				$calls = 0;
 				add_filter(
 					'woocommerce_calculated_order_cogs_value',
-					static function ( $value, $current ) {
+					static function ( $value, $current ) use ( &$calls ) {
+						++$calls;
 						return $current instanceof WC_Order ? $value - 0.8 * $current->get_total_refunded() : $value;
 					},
 					10,
@@ -388,8 +407,21 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					2
 				);
 			}
-			if ( 'delete_amount_only' === $action || 'delete_amount_on_update' === $action ) {
+			if ( 0 === strpos( $action, 'delete_amount_' ) ) {
 				$this->assertEquals( 10, $order->get_total_refunded() );
+				$calls = 0;
+			}
+			if ( 'delete_amount_callback' === $action ) {
+				add_action(
+					'woocommerce_refund_deleted',
+					static function ( $refund_id, $order_id ) {
+						$current = wc_get_order( $order_id );
+						$current->calculate_cogs_total_value();
+						$current->save();
+					},
+					10,
+					2
+				);
 			}
 			if ( 'delete_on_update' === $action || 'delete_amount_on_update' === $action ) {
 				add_action(
@@ -403,6 +435,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				$_POST['security']  = wp_create_nonce( 'order-item' );
 				$_POST['refund_id'] = $refund->get_id();
 				$response           = $this->do_ajax( 'woocommerce_delete_refund' );
+				if ( 'delete_amount_only' === $action ) {
+					$this->assertSame( 1, $calls );
+				}
 				if ( isset( $error_hooks[ $action ] ) ) {
 					$this->assertFalse( $response['success'] ?? null );
 				}
@@ -411,8 +446,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 		$order = new WC_Order( $order->get_id() );
 		$this->assertSame( $expected, $order->get_cogs_total_value() );
-		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_totals_status', 'add_coupon_status', 'add_nested', 'add_nested_pass', 'add_nested_string', 'add_nested_item', 'add_explicit', 'add_explicit_refund' ), true );
-		$this->assertSame( 'delete_explicit' === $action ? 60.0 : ( $repriced ? 50.0 : 40.0 ), ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_totals_status', 'add_coupon_status', 'add_nested', 'add_nested_pass', 'add_nested_string', 'add_nested_item', 'add_price_in_filter', 'add_explicit', 'add_explicit_refund' ), true );
+		$this->assertSame( in_array( $action, array( 'delete_explicit', 'delete_amount_callback' ), true ) ? 60.0 : ( $repriced ? 50.0 : 40.0 ), ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
 		if ( 'add' === $action ) {
 			$_POST['items'] = http_build_query( array( 'order_item_id' => array_keys( $order->get_items() ) ) );
 			$this->do_ajax( 'woocommerce_save_order_items' );

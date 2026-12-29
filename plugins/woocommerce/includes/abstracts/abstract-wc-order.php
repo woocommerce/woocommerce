@@ -3090,7 +3090,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return bool Whether the recalculated cost was saved.
 	 */
 	public function recalculate_costs_after_item_edit( array $original_cost_inputs, bool $reapply_coupons = false ): bool {
-		$this->get_items();
+		$this->get_items( array_keys( $this->item_types_to_group ) );
 		if ( $this->has_item_read_error() ) {
 			return false;
 		}
@@ -3840,6 +3840,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$this->preserved_cost_inputs   = $previous;
 		}
 
+		if ( $automatic ) {
+			// The sum includes line calculations up to this point, but not those made by the order filter.
+			unset( $this->original_cost_inputs['line_repriced'] );
+		}
 		$unfiltered = $cogs_value;
 		$preserving = $preserve && empty( $this->original_cost_inputs['reprice'] );
 		/**
@@ -3967,7 +3971,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$cost  = (float) $this->get_prop( 'cogs_total_value', 'edit' );
 		$items = $this->get_editor_item_inputs();
 		$this->rebuild_costs_from_items();
-		unset( $this->original_cost_inputs['line_repriced'] );
 		return array(
 			'cost'  => $cost,
 			'items' => $items,
@@ -4015,12 +4018,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				}
 			}
 		}
-		// Deleting a refund clears the refund IDs before the parent save clears its cached amounts.
 		if ( $this instanceof WC_Order && ! empty( $this->original_cost_inputs['refunds'] ) ) {
-			$prefix = WC_Cache_Helper::get_cache_prefix( 'orders' );
-			foreach ( array( 'total_refunded', 'total_tax_refunded', 'total_shipping_tax_refunded', 'total_shipping_refunded' ) as $key ) {
-				wp_cache_delete( $prefix . $key . $this->get_id(), $this->cache_group );
-			}
+			OrderItemCostInputs::clear_refund_totals( $this->get_id() );
 		}
 		// A full calculation already priced the changed inputs. Reuse those prices and any later overrides.
 		if ( $already_repriced ) {

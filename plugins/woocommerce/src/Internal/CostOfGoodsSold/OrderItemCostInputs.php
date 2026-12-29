@@ -29,6 +29,19 @@ final class OrderItemCostInputs {
 	public const REFUND_COSTS_META_KEY = '_cogs_refund_costs';
 
 	/**
+	 * Refund deletion clears the IDs before the parent save clears the amounts used by cost filters.
+	 *
+	 * @since 11.6.0
+	 * @param int $order_id Parent order ID.
+	 */
+	public static function clear_refund_totals( int $order_id ): void {
+		$prefix = WC_Cache_Helper::get_cache_prefix( 'orders' );
+		foreach ( array( 'total_refunded', 'total_tax_refunded', 'total_shipping_tax_refunded', 'total_shipping_refunded' ) as $key ) {
+			wp_cache_delete( $prefix . $key . $order_id, 'orders' );
+		}
+	}
+
+	/**
 	 * A failed order query or an unreadable refund can leave a partial list in cache. Check IDs without loading the objects.
 	 *
 	 * @since 11.6.0

@@ -3305,6 +3305,7 @@ class WC_AJAX {
 				}
 				// Refund callbacks receive IDs and can save a new calculation on another copy of this order.
 				if ( null !== $before || isset( $affected_orders[ $order_id ] ) ) {
+					OrderItemCostInputs::clear_refund_totals( $order_id );
 					$remember = static function ( $cost, $current ) use ( $order_id, &$explicit_costs ) {
 						if ( $current instanceof WC_Order && $order_id === $current->get_id() && is_numeric( $cost ) ) {
 							$calculation = OrderItemCostInputs::capture_calculation( $current );
