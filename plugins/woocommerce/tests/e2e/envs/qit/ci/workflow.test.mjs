@@ -899,34 +899,49 @@ test( 'Release: Update stable tag gives the command for the release branch when 
 
 	// The Slack message below names the line from this output.
 	assert.equal( startJob.outputs.line, '${{ steps.newest.outputs.line }}' );
+	// A new stable line, the only case that starts a run, with its newest tag ahead of the stable version.
+	const newestPath = makeWorkPath( t );
+	mkdirSync( path.join( newestPath, 'bin' ) );
+	writeFileSync(
+		path.join( newestPath, 'bin/git' ),
+		`#!/usr/bin/env bash\nprintf '%s\\trefs/tags/%s\\n' ${ TAGGED } 11.5.0 ${ TAGGED } 11.5.2\n`
+	);
+	chmodSync( path.join( newestPath, 'bin/git' ), 0o755 );
 	const newest = runStep( {
 		step: startJob.steps.find( ( { id } ) => id === 'newest' ),
 		contexts: {
 			needs: {
 				'validate-release': {
-					outputs: { version: '11.5.2', 'current-stable': '11.5.1' },
+					outputs: { version: '11.5.0', 'current-stable': '11.4.3' },
 				},
 			},
 		},
-		cwd: makeWorkPath( t ),
+		cwd: newestPath,
+		runnerEnv: {
+			PATH: `${ path.join( newestPath, 'bin' ) }:${ process.env.PATH }`,
+			GITHUB_SERVER_URL: 'https://github.com',
+			GITHUB_REPOSITORY: REPOSITORY,
+		},
 		shellOptions: [ '-e' ],
 	} );
 	assert.equal( newest.status, 0 );
 	assert.match( newest.output, /^line=11\.5$/m );
+	assert.match( newest.output, /^tag=11\.5\.2$/m );
 
-	const { stdout } = runStep( {
+	const hint = runStep( {
 		step: startJob.steps.find(
 			( { if: condition } ) => condition === '${{ ! success() }}'
 		),
 		contexts: {
-			needs: { 'validate-release': { outputs: { version: '11.5.2' } } },
+			needs: { 'validate-release': { outputs: { version: '11.5.0' } } },
 			steps: { newest: { outputs: { tag: '11.5.2' } } },
 		},
 		cwd: makeWorkPath( t ),
 		runnerEnv: { GITHUB_REPOSITORY: REPOSITORY },
 		shellOptions: [ '-e' ],
 	} );
-	assert.ok( stdout.includes( command ), stdout );
+	assert.equal( hint.status, 0 );
+	assert.ok( hint.stdout.includes( command ), hint.stdout );
 
 	const message = interpolate(
 		stableTag[ 'notify-qit' ].steps.find(
