@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\Internal\POS\StoreApi;
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Utilities\ActionSchedulerUtil;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -46,9 +47,19 @@ final class AbandonedCheckouts {
 	private const INTERVAL = HOUR_IN_SECONDS;
 
 	/**
-	 * Orders removed in one run. A run that fills its batch queues the next one.
+	 * Orders loaded by one query, and the number of removed orders after which a run stops.
 	 */
 	private const BATCH_SIZE = 20;
+
+	/**
+	 * Queries one run makes at most: each one past the first skips the orders the run could not remove.
+	 */
+	private const MAX_PAGES = 5;
+
+	/**
+	 * Source of the log entries of the cleanup.
+	 */
+	private const LOG_SOURCE = 'woocommerce-pos';
 
 	/**
 	 * Action Scheduler group of the cleanup.
@@ -98,39 +109,92 @@ final class AbandonedCheckouts {
 	}
 
 	/**
-	 * Handle the cleanup action: remove one batch of abandoned orders, oldest first.
+	 * Handle the cleanup action: remove abandoned orders, oldest first, and queue another run when more may be left.
 	 *
 	 * @internal
 	 */
 	public static function handle_cleanup(): void {
-		$orders = wc_get_orders(
-			array(
-				'type'          => 'shop_order',
-				'status'        => OrderInternalStatus::PENDING,
-				'created_via'   => Policies::POS_CREATED_VIA,
-				// Only the POS checkout route stores the operator: pending POS orders made through other endpoints are left alone.
-				'meta_key'      => OperatorSwap::ORDER_META_KEY, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- Narrows a query already limited by status, origin, date and batch size.
-				'meta_compare'  => 'EXISTS',
-				'date_modified' => '<' . ( time() - self::get_timeout() ),
-				'orderby'       => 'modified',
-				'order'         => 'ASC',
-				'limit'         => self::BATCH_SIZE,
-			)
-		);
+		$skipped_ids = array();
+		$removed     = 0;
+		$more        = false;
 
-		if ( ! is_array( $orders ) ) {
-			return;
-		}
+		for ( $page = 0; $page < self::MAX_PAGES && $removed < self::BATCH_SIZE; $page++ ) {
+			$orders = wc_get_orders( self::get_query_args( $skipped_ids ) );
 
-		foreach ( $orders as $order ) {
-			if ( $order instanceof \WC_Order && self::is_abandoned( $order ) ) {
-				self::remove( $order );
+			if ( ! is_array( $orders ) ) {
+				return;
+			}
+
+			foreach ( $orders as $order ) {
+				if ( ! $order instanceof \WC_Order ) {
+					continue;
+				}
+
+				$order_id = $order->get_id();
+				if ( self::is_abandoned( $order ) && self::remove( $order ) ) {
+					++$removed;
+				} else {
+					$skipped_ids[] = $order_id;
+				}
+			}
+
+			$more = count( $orders ) >= self::BATCH_SIZE;
+			if ( ! $more ) {
+				break;
 			}
 		}
 
-		if ( count( $orders ) >= self::BATCH_SIZE ) {
+		// A run that removed nothing would find the same orders again, so it waits for the next scheduled run.
+		if ( $more && $removed > 0 ) {
 			ActionSchedulerUtil::enqueue_async( self::CLEANUP_HOOK, array(), self::GROUP, true );
 		}
+	}
+
+	/**
+	 * Arguments of the query for one page of orders that look abandoned.
+	 *
+	 * @param int[] $exclude_ids Orders this run already looked at and left in place.
+	 * @return array<string, mixed>
+	 */
+	private static function get_query_args( array $exclude_ids ): array {
+		$args = array(
+			'type'          => 'shop_order',
+			'status'        => OrderInternalStatus::PENDING,
+			'created_via'   => Policies::POS_CREATED_VIA,
+			'date_modified' => '<' . ( time() - self::get_timeout() ),
+			'orderby'       => array(
+				'modified' => 'ASC',
+				'ID'       => 'ASC',
+			),
+			// Only the POS checkout route stores the operator: pending POS orders made through other endpoints are left alone.
+			'meta_key'      => OperatorSwap::ORDER_META_KEY, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- Narrows a query already limited by status, origin, date and batch size.
+			'meta_compare'  => 'EXISTS',
+			'limit'         => self::BATCH_SIZE,
+			'exclude'       => $exclude_ids,
+		);
+
+		// The posts store takes neither a field query nor a meta query: there, the run pages past unpaid-looking orders it then keeps.
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$args['field_query'] = array(
+				array(
+					'field'   => 'date_paid',
+					'compare' => 'NOT EXISTS',
+				),
+				array(
+					'relation' => 'OR',
+					array(
+						'field'   => 'transaction_id',
+						'compare' => 'NOT EXISTS',
+					),
+					array(
+						'field' => 'transaction_id',
+						'value' => '',
+					),
+				),
+			);
+		}
+
+		return $args;
 	}
 
 	/**
@@ -189,18 +253,34 @@ final class AbandonedCheckouts {
 	 * Cancel the order, then delete it for good.
 	 *
 	 * @param \WC_Order $order Order to remove.
+	 * @return bool Whether the order was removed. A failure is logged, so that it does not stop the orders after it.
 	 */
-	private static function remove( \WC_Order $order ): void {
-		self::$cancelling_order_id = $order->get_id();
+	private static function remove( \WC_Order $order ): bool {
+		$order_id                  = $order->get_id();
+		self::$cancelling_order_id = $order_id;
 
 		try {
 			$cancelled = $order->update_status( OrderStatus::CANCELLED, __( 'Unpaid Point of Sale order cancelled: the checkout was abandoned.', 'woocommerce' ) );
+
+			if ( ! $cancelled || ! $order->has_status( OrderStatus::CANCELLED ) ) {
+				return false;
+			}
+
+			$order->delete( true );
+
+			return ! wc_get_order( $order_id ) instanceof \WC_Order;
+		} catch ( \Throwable $e ) {
+			wc_get_logger()->error(
+				sprintf( 'Could not remove the abandoned Point of Sale checkout order %d: %s', $order_id, $e->getMessage() ),
+				array(
+					'source'   => self::LOG_SOURCE,
+					'order_id' => $order_id,
+				)
+			);
+
+			return false;
 		} finally {
 			self::$cancelling_order_id = 0;
-		}
-
-		if ( $cancelled && $order->has_status( OrderStatus::CANCELLED ) ) {
-			$order->delete( true );
 		}
 	}
 }

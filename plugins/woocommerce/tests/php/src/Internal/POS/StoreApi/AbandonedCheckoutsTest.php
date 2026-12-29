@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\POS\StoreApi\AbandonedCheckouts;
 use Automattic\WooCommerce\Internal\POS\StoreApi\OperatorSwap;
+use Automattic\WooCommerce\RestApi\UnitTests\LoggerSpyTrait;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
@@ -13,6 +14,7 @@ use Automattic\WooCommerce\Utilities\OrderUtil;
  * Tests for the AbandonedCheckouts class.
  */
 class AbandonedCheckoutsTest extends PosStoreApiTestCase {
+	use LoggerSpyTrait;
 
 	/**
 	 * A pending order as the POS checkout route leaves it, last changed some time ago.
@@ -212,5 +214,140 @@ class AbandonedCheckoutsTest extends PosStoreApiTestCase {
 
 		$this->assertTrue( AbandonedCheckouts::handle_email_enabled_cancelled_order( true, $order ) );
 		$this->assertTrue( AbandonedCheckouts::handle_email_enabled_cancelled_order( true ) );
+	}
+
+	/**
+	 * @testdox Should reach an abandoned order behind a full batch of older orders it must keep, without loading those or queueing a run.
+	 */
+	public function test_cleanup_is_not_stalled_by_older_orders_it_keeps(): void {
+		$kept_ids = array();
+		for ( $i = 0; $i < 20; $i++ ) {
+			$kept_ids[] = $this->create_order( 2 * DAY_IN_SECONDS, array( 'transaction_id' => 'ch_' . $i ) )->get_id();
+		}
+		$abandoned  = $this->create_order();
+		$loaded_ids = $this->record_loaded_order_ids();
+		as_unschedule_all_actions( AbandonedCheckouts::CLEANUP_HOOK );
+
+		AbandonedCheckouts::handle_cleanup();
+
+		$this->assert_removed( $abandoned->get_id() );
+		$this->assertSame( $kept_ids, array_values( array_filter( $kept_ids, array( $this, 'is_pending' ) ) ) );
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$this->assertSame( array(), array_intersect( $kept_ids, $loaded_ids->getArrayCopy() ), 'The query must leave out the orders that are not abandoned.' );
+		}
+		$this->assertFalse( as_has_scheduled_action( AbandonedCheckouts::CLEANUP_HOOK ), 'Nothing is left to remove, so no run must be queued.' );
+	}
+
+	/**
+	 * @testdox Should log an order whose removal throws and go on to the orders behind it.
+	 */
+	public function test_cleanup_continues_after_a_removal_that_throws(): void {
+		$failing_ids = array();
+		for ( $i = 0; $i < 20; $i++ ) {
+			$failing_ids[] = $this->create_order( 2 * DAY_IN_SECONDS )->get_id();
+		}
+		$abandoned = $this->create_order();
+		$this->fail_removal_of( $failing_ids );
+		as_unschedule_all_actions( AbandonedCheckouts::CLEANUP_HOOK );
+
+		AbandonedCheckouts::handle_cleanup();
+
+		$this->assert_removed( $abandoned->get_id() );
+		$this->assertCount( 20, array_filter( $failing_ids, 'wc_get_order' ) );
+		$this->assertCount( 20, $this->get_logs_by_level( 'error' ) );
+		$this->assertLogged( 'error', 'The order cannot be removed.', array( 'order_id' => $failing_ids[0] ) );
+		$this->assertFalse( as_has_scheduled_action( AbandonedCheckouts::CLEANUP_HOOK ) );
+	}
+
+	/**
+	 * @testdox Should stop after a bounded number of queries and queue no run when it could remove nothing.
+	 */
+	public function test_cleanup_that_removes_nothing_does_not_queue_another_run(): void {
+		$failing_ids = array();
+		for ( $i = 0; $i < 101; $i++ ) {
+			$failing_ids[] = $this->create_order()->get_id();
+		}
+		$this->fail_removal_of( $failing_ids );
+		$queries = 0;
+		add_filter(
+			'woocommerce_order_query',
+			static function ( $results, $args ) use ( &$queries ) {
+				$queries += 'pos-rest-api' === ( $args['created_via'] ?? '' ) ? 1 : 0;
+
+				return $results;
+			},
+			10,
+			2
+		);
+		as_unschedule_all_actions( AbandonedCheckouts::CLEANUP_HOOK );
+
+		AbandonedCheckouts::handle_cleanup();
+
+		$this->assertSame( 5, $queries );
+		$this->assertCount( 100, $this->get_logs_by_level( 'error' ), 'Each query must skip the orders the run already failed to remove.' );
+		$this->assertFalse( as_has_scheduled_action( AbandonedCheckouts::CLEANUP_HOOK ), 'A run that removed nothing must not queue another one.' );
+	}
+
+	/**
+	 * Make the removal of the given orders throw.
+	 *
+	 * @param int[] $order_ids Order ids.
+	 */
+	private function fail_removal_of( array $order_ids ): void {
+		add_filter(
+			'woocommerce_pre_delete_order',
+			static function ( $check, $order ) use ( $order_ids ) {
+				if ( in_array( $order->get_id(), $order_ids, true ) ) {
+					throw new \RuntimeException( 'The order cannot be removed.' );
+				}
+
+				return $check;
+			},
+			10,
+			2
+		);
+	}
+
+	/**
+	 * Record the ids of the orders every order query loads from now on.
+	 *
+	 * @return \ArrayObject<int, int>
+	 */
+	private function record_loaded_order_ids(): \ArrayObject {
+		$loaded_ids = new \ArrayObject();
+		add_filter(
+			'woocommerce_order_query',
+			static function ( $results ) use ( $loaded_ids ) {
+				foreach ( (array) $results as $order ) {
+					if ( $order instanceof \WC_Order ) {
+						$loaded_ids->append( $order->get_id() );
+					}
+				}
+
+				return $results;
+			}
+		);
+
+		return $loaded_ids;
+	}
+
+	/**
+	 * Whether the order is still there and pending.
+	 *
+	 * @param int $order_id Order id.
+	 */
+	private function is_pending( int $order_id ): bool {
+		$order = wc_get_order( $order_id );
+
+		return $order instanceof \WC_Order && $order->has_status( OrderStatus::PENDING );
+	}
+
+	/**
+	 * Assert the cleanup removed the order.
+	 *
+	 * @param int $order_id Order id.
+	 */
+	private function assert_removed( int $order_id ): void {
+		$this->assertFalse( wc_get_order( $order_id ) );
 	}
 }
