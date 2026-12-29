@@ -92,11 +92,11 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	private $order;
 
 	/**
-	 * Calculations saved during this editor addition, shared by the order's copies of the new lines.
+	 * Calculations shared by copies of the same line during an editor save.
 	 *
 	 * @var ArrayObject<int, array>|null
 	 */
-	private $added_item_costs;
+	private $editor_item_costs;
 
 	/**
 	 * Inputs used by the last successful calculation, pending save.
@@ -106,25 +106,25 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	private $calculated_cost_inputs;
 
 	/**
-	 * Remember explicit costs saved by product addition hooks.
+	 * Remember explicit costs saved by order editor hooks.
 	 *
 	 * @internal
 	 * @since 11.6.0
-	 * @param ArrayObject $costs Saved calculations for this addition.
+	 * @param ArrayObject $costs Saved calculations for this edit.
 	 * @phpstan-param ArrayObject<int, array> $costs
 	 */
-	public function track_added_item_costs( ArrayObject $costs ): void {
-		$this->added_item_costs = $costs;
+	public function track_editor_item_costs( ArrayObject $costs ): void {
+		$this->editor_item_costs = $costs;
 	}
 
 	/**
-	 * Check whether an addition hook already saved a calculation for this line.
+	 * Check whether an editor hook already saved a calculation for this line.
 	 *
 	 * @internal
 	 * @since 11.6.0
 	 */
-	public function has_saved_added_item_cost(): bool {
-		return isset( $this->added_item_costs[ $this->get_id() ] ) && null === $this->calculated_cost_inputs;
+	public function has_saved_editor_item_cost(): bool {
+		return isset( $this->editor_item_costs[ $this->get_id() ] ) && null === $this->calculated_cost_inputs;
 	}
 
 	/**
@@ -168,8 +168,8 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	 * @since 3.2.0
 	 */
 	public function apply_changes() {
-		if ( null !== $this->added_item_costs && null !== $this->calculated_cost_inputs && $this->get_id() ) {
-			$this->added_item_costs[ $this->get_id() ] = array(
+		if ( null !== $this->editor_item_costs && null !== $this->calculated_cost_inputs && $this->get_id() ) {
+			$this->editor_item_costs[ $this->get_id() ] = array(
 				'inputs' => $this->calculated_cost_inputs,
 				'cost'   => (string) $this->get_cogs_value( 'edit' ),
 			);
@@ -572,7 +572,7 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 		}
 
 		// A bundle can price a new product before attaching it to the order.
-		$track  = null !== $this->added_item_costs || ( ! $this->get_id() && $this instanceof WC_Order_Item_Product );
+		$track  = null !== $this->editor_item_costs || ( ! $this->get_id() && $this instanceof WC_Order_Item_Product );
 		$inputs = $track ? OrderItemCostInputs::capture( $this, array() ) : null;
 		$value  = $this->calculate_cogs_value_core();
 

@@ -1716,8 +1716,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				);
 			}
 		} else {
-			if ( isset( $this->added_item_calculation['added'] ) && $item instanceof WC_Order_Item_Product ) {
-				$item->track_added_item_costs( $this->added_item_calculation['added'] );
+			if ( isset( $this->added_item_calculation['calculated'] ) && $item instanceof WC_Order_Item_Product ) {
+				$item->track_editor_item_costs( $this->added_item_calculation['calculated'] );
 			}
 			$this->items[ $items_key ][ 'new:' . $items_key . $this->temp_item_id_counter++ ] = $item;
 		}
@@ -2601,8 +2601,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			wc_get_container()->get( EnteredLinePrice::class )->record_product_line( $item, $product, $this );
 		}
 		$item->set_order_id( $this->get_id() );
-		if ( isset( $this->added_item_calculation['added'] ) ) {
-			$item->track_added_item_costs( $this->added_item_calculation['added'] );
+		if ( isset( $this->added_item_calculation['calculated'] ) ) {
+			$item->track_editor_item_costs( $this->added_item_calculation['calculated'] );
 		}
 		$item->save();
 		$this->add_item( $item );
@@ -3879,7 +3879,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					continue;
 				}
 
-				$original = $this->preserved_cost_inputs['items'][ $item->get_id() ] ?? $this->preserved_cost_inputs['added'][ $item->get_id() ] ?? null;
+				$original = $this->preserved_cost_inputs['items'][ $item->get_id() ] ?? $this->preserved_cost_inputs['calculated'][ $item->get_id() ] ?? null;
 				$inputs   = $original['inputs'] ?? null;
 				if ( null === $inputs || OrderItemCostInputs::capture( $item, array() ) !== $inputs ) {
 					$calculated = $this->calculate_order_item_cost( $item );
@@ -3898,10 +3898,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		// A new line's callback can explicitly reprice earlier lines on the same order.
 		foreach ( $deferred as $item ) {
-			$added = $this->preserved_cost_inputs['added'][ $item->get_id() ] ?? null;
-			// A new line that loaded back in its calculated units still needs the getter, even on a zero-cost sale.
-			$use_getter = $added && has_filter( 'woocommerce_order_item_get_cogs_value' ) && has_filter( 'woocommerce_save_order_item_cogs_value' )
-				? $added['cost'] === (string) $item->get_cogs_value( 'edit' )
+			$calculation = $this->preserved_cost_inputs['calculated'][ $item->get_id() ] ?? null;
+			// A line that loaded back in its calculated units still needs the getter, even on a zero-cost sale.
+			$use_getter = $calculation && has_filter( 'woocommerce_order_item_get_cogs_value' ) && has_filter( 'woocommerce_save_order_item_cogs_value' )
+				? $calculation['cost'] === (string) $item->get_cogs_value( 'edit' )
 				: ! empty( $this->original_cost_inputs['use_getter'] );
 			$cost       = OrderItemCostInputs::recorded_item_cost( $item, $use_getter );
 			$value     += $cost;

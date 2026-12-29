@@ -1335,7 +1335,7 @@ class WC_AJAX {
 				if ( null === $original_costs ) {
 					throw new Exception( __( 'Could not load all order items. Check the order before adding products.', 'woocommerce' ) );
 				}
-				$original_costs['added'] = new ArrayObject();
+				$original_costs['calculated'] = new ArrayObject();
 				$order->start_tracking_added_item_costs( $original_costs );
 			}
 
@@ -1381,11 +1381,11 @@ class WC_AJAX {
 				$item    = $order->get_item( $item_id );
 				if ( null !== $original_costs && $item instanceof WC_Order_Item_Product ) {
 					// get_item() loads a separate object from the one saved by add_product().
-					$item->track_added_item_costs( $original_costs['added'] );
+					$item->track_editor_item_costs( $original_costs['calculated'] );
 				}
 				$filtered = apply_filters( 'woocommerce_ajax_order_item', $item, $item_id, $order, $product );
 				if ( null !== $original_costs && $filtered !== $item && $filtered instanceof WC_Order_Item_Product && $item_id === $filtered->get_id() ) {
-					$filtered->track_added_item_costs( $original_costs['added'] );
+					$filtered->track_editor_item_costs( $original_costs['calculated'] );
 				}
 				$item                    = $filtered;
 				$added_items[ $item_id ] = $item;
@@ -1481,7 +1481,7 @@ class WC_AJAX {
 		}
 
 		if ( null !== $original_costs && $has_coupons ) {
-			unset( $original_costs['added'] );
+			unset( $original_costs['calculated'] );
 			// Tax and discount calculations save their results before the cost calculation runs.
 			$order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX ) );
 			if ( $order->has_item_read_error() ) {

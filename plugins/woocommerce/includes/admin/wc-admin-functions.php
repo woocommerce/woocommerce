@@ -355,6 +355,9 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 			}
 			return false;
 		}
+		if ( $completed && has_filter( 'woocommerce_order_item_get_cogs_value' ) && has_filter( 'woocommerce_save_order_item_cogs_value' ) ) {
+			$original_cost_inputs['calculated'] = new ArrayObject();
+		}
 		if ( $completed && ! empty( $items['meta_key'] ) ) {
 			foreach ( $before->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $line ) {
 				$id = $line->get_id();
@@ -396,6 +399,9 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 				continue;
 			}
 
+			if ( isset( $original_cost_inputs['calculated'] ) ) {
+				$item->track_editor_item_costs( $original_cost_inputs['calculated'] );
+			}
 			$item_data = array();
 
 			foreach ( $data_keys as $key => $default ) {
@@ -521,6 +527,9 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 				continue;
 			}
 
+			if ( isset( $original_cost_inputs['calculated'] ) ) {
+				$item->track_editor_item_costs( $original_cost_inputs['calculated'] );
+			}
 			$item_data = array();
 
 			foreach ( $data_keys as $key => $default ) {
@@ -615,7 +624,14 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 
 	// A callback can prevent loading a saved row after the first read succeeded.
 	if ( null !== $original_cost_inputs && $order instanceof WC_Order ) {
-		$order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX ) );
+		$lines = $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX ) );
+		if ( isset( $original_cost_inputs['calculated'] ) ) {
+			foreach ( $lines as $line ) {
+				if ( $line instanceof WC_Order_Item ) {
+					$line->track_editor_item_costs( $original_cost_inputs['calculated'] );
+				}
+			}
+		}
 		if ( $order->has_item_read_error() ) {
 			if ( ! $items_only && class_exists( 'WC_Admin_Meta_Boxes' ) ) {
 				WC_Admin_Meta_Boxes::add_error( __( 'Could not load all order items. Check the order before making more changes.', 'woocommerce' ) );

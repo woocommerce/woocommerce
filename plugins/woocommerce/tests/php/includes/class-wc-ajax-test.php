@@ -962,6 +962,49 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox An explicit calculation on a previously free line uses order units even after an early save.
+	 *
+	 * @testWith [true, true]
+	 *           [false, true]
+	 *           [true, false]
+	 *           [false, false]
+	 *
+	 * @param bool $inverse Whether storage reverses the getter.
+	 * @param bool $early   Whether the extension saves the line before the order is reloaded.
+	 */
+	public function test_reprice_zero_cost_line( bool $inverse, bool $early ): void {
+		$this->enable_cogs_feature();
+		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
+		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => $inverse ? $value / 2 : $value );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 0 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product );
+		$order->calculate_totals();
+		$this->assertSame( 0.0, $order->get_cogs_total_value() );
+		$product->set_cogs_value( 10 );
+		$product->save();
+
+		$reprice = static function ( $item, $current = null ) use ( $item_id ) {
+			if ( $current ) {
+				$item = $current->get_items()[ $item_id ];
+			}
+			$item->calculate_cogs_value();
+			$item->save();
+		};
+		$hook    = $early ? 'woocommerce_before_save_order_item' : 'woocommerce_order_before_calculate_totals';
+		$fields  = array(
+			'order_status'  => OrderInternalStatus::COMPLETED,
+			'order_item_id' => array( $item_id ),
+		);
+		add_action( $hook, $reprice, 10, 2 );
+		wc_save_order_items( $order->get_id(), $fields );
+		remove_action( $hook, $reprice );
+		$this->assertSame( 20.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		wc_save_order_items( $order->get_id(), $fields );
+		$this->assertSame( 20.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox The first paid lines use the same cost units whether an extension or the editor prices them.
 	 *
 	 * @testWith [true]
