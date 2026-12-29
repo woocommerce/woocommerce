@@ -2457,6 +2457,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_order_item", "item_save"]
 	 *           ["add_order_item", "unavailable"]
 	 *           ["add_order_item", "explicit_unavailable"]
+	 *           ["add_order_item", "changed_quantity"]
+	 *           ["add_order_item", "coupon_quantity"]
 	 *
 	 * @param string $action Order editor action.
 	 * @param string $error  Failure during save or calculation.
@@ -2546,7 +2548,19 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 			throw new Exception( 'Cannot save cost.' );
 		};
-		if ( 'unavailable' === $error || 'explicit_unavailable' === $error ) {
+		if ( in_array( $error, array( 'changed_quantity', 'coupon_quantity' ), true ) ) {
+			add_action(
+				'woocommerce_ajax_order_items_added',
+				static function ( $items ) {
+					$item = reset( $items );
+					$item->calculate_cogs_value();
+					$item->set_quantity( 2 );
+					$item->save();
+				}
+			);
+			$failure = static fn( $value, $line ) => 2 === $line->get_quantity() ? null : $value;
+			add_filter( $hook, $failure, 10, 2 );
+		} elseif ( 'unavailable' === $error || 'explicit_unavailable' === $error ) {
 			if ( 'explicit_unavailable' === $error ) {
 				add_action( 'woocommerce_ajax_order_items_added', static fn( $items, $current ) => $current->calculate_totals( false ), 10, 2 );
 			}
@@ -2624,9 +2638,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$product->save();
 		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
 		$expected = array(
-			'item_save'     => 64.0,
-			'null'          => 56.0,
-			'service_error' => 48.0,
+			'item_save'        => 64.0,
+			'null'             => 56.0,
+			'service_error'    => 48.0,
+			'changed_quantity' => 48.0,
+			'coupon_quantity'  => 48.0,
 		);
 		$original = 'delete_refund' === $action ? 32.0 : 40.0;
 		$this->assertSame( $expected[ $error ] ?? $original, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );

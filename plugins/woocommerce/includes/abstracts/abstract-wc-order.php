@@ -3914,8 +3914,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					continue;
 				}
 
-				$original = $this->preserved_cost_inputs['items'][ $item->get_id() ] ?? $this->preserved_cost_inputs['calculated'][ $item->get_id() ] ?? null;
-				$inputs   = $original['inputs'] ?? null;
+				$original = $this->preserved_cost_inputs['items'][ $item->get_id() ] ?? null;
+				if ( ! $original && empty( $this->preserved_cost_inputs['reapply_coupons'] ) ) {
+					$original = $this->preserved_cost_inputs['calculated'][ $item->get_id() ] ?? null;
+				}
+				$inputs = $original['inputs'] ?? null;
 				if ( null === $inputs || OrderItemCostInputs::capture( $item, array() ) !== $inputs ) {
 					$calculated = $this->calculate_order_item_cost( $item );
 					if ( ! $calculated && null !== $this->original_cost_inputs && null === $this->preserved_cost_inputs ) {
@@ -4000,6 +4003,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	private function is_missing_item_cost( WC_Order_Item $item, array $before ): bool {
 		$previous = $before['items'][ $item->get_id() ] ?? null;
 		$current  = isset( $previous['inputs']['sale_id'] ) ? OrderItemCostInputs::refund_inputs( $item ) : OrderItemCostInputs::capture( $item, array() );
+		// A newly added product can already have a saved cost for a different quantity or product.
+		if ( ! $previous && isset( $before['calculated'][ $item->get_id() ] ) ) {
+			return $current !== $before['calculated'][ $item->get_id() ]['inputs'];
+		}
 		// Keep the cost of a deleted product or service, but report a failed replacement.
 		if ( $item instanceof WC_Order_Item_Product && ! $item->get_product()
 			&& ( $previous['inputs']['product_id'] ?? 0 ) === $current['product_id']
