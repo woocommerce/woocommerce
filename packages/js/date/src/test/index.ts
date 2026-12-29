@@ -2220,7 +2220,7 @@ describe( 'getStoreTimeZoneMoment', () => {
 	it( 'should not rely on the clobberable window.moment.tz (regression for #64020)', () => {
 		// A third-party plugin can replace window.moment with a build that
 		// has no timezone data, removing the `.tz` method. Because the admin
-		// build externalises moment-timezone to window.moment, this used to
+		// build externalised moment-timezone to window.moment, this used to
 		// crash getStoreTimeZoneMoment with `TypeError: tz is not a function`.
 		// The offset is now resolved via the browser Intl API, so the
 		// missing `.tz` no longer matters.

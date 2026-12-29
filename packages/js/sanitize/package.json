@@ -85,12 +85,6 @@
 		"watch:build:project": "pnpm --stream '/^watch:build:project:.*$/'",
 		"watch:build:project:esm": "node build.mjs --watch"
 	},
-	"lint-staged": {
-		"*.(t|j)s?(x)": [
-			"pnpm lint:fix",
-			"pnpm test:js"
-		]
-	},
 	"config": {
 		"ci": {
 			"lint": {

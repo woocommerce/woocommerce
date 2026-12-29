@@ -535,6 +535,66 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should accept the sale dates products-query returns, with their UTC offset, and keep the same instants.
+	 */
+	public function test_sale_dates_round_trip_with_offset(): void {
+		update_option( 'timezone_string', 'Europe/Berlin' );
+
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'              => 'Sale tee',
+				'regular_price'     => '20',
+				'sale_price'        => '15',
+				'date_on_sale_from' => '2030-01-01T09:00:00Z',
+				'date_on_sale_to'   => '2030-01-31T23:59:59-05:00',
+			)
+		);
+		$queried = $this->query_product( $created['product']['id'] );
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $created['product']['id'],
+				'date_on_sale_from' => $queried['date_on_sale_from'],
+				'date_on_sale_to'   => $queried['date_on_sale_to'],
+			)
+		);
+
+		$this->assertSame( '2030-01-01T10:00:00+01:00', $queried['date_on_sale_from'] );
+		$this->assertSame( '2030-02-01T05:59:59+01:00', $queried['date_on_sale_to'] );
+		$this->assertSame( $queried['date_on_sale_from'], $updated['product']['date_on_sale_from'] );
+		$this->assertSame( $queried['date_on_sale_to'], $updated['product']['date_on_sale_to'] );
+	}
+
+	/**
+	 * @testdox Should remove the sale dates when an update sends them empty.
+	 */
+	public function test_empty_sale_dates_remove_them(): void {
+		$created = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'name'              => 'Sale tee',
+				'regular_price'     => '20',
+				'sale_price'        => '15',
+				'date_on_sale_from' => '2030-01-01',
+				'date_on_sale_to'   => '2030-01-31',
+			)
+		);
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $created['product']['id'],
+				'date_on_sale_from' => '',
+				'date_on_sale_to'   => '',
+			)
+		);
+
+		$stored = wc_get_product( $created['product']['id'] );
+		$this->assertNull( $stored->get_date_on_sale_from() );
+		$this->assertNull( $stored->get_date_on_sale_to() );
+	}
+
+	/**
 	 * @testdox Should set catalog fields on a variable product and the fields its variations inherit.
 	 */
 	public function test_variable_product_fields(): void {
