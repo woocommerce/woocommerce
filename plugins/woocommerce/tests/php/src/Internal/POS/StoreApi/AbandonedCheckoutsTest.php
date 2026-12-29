@@ -7,6 +7,7 @@ use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\POS\StoreApi\AbandonedCheckouts;
 use Automattic\WooCommerce\Internal\POS\StoreApi\OperatorSwap;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 
 /**
  * Tests for the AbandonedCheckouts class.
@@ -46,10 +47,25 @@ class AbandonedCheckoutsTest extends PosStoreApiTestCase {
 	 * @param int       $age   Seconds since the order last changed.
 	 */
 	private function age_order( \WC_Order $order, int $age ): \WC_Order {
-		$order->set_date_modified( time() - $age );
-		$order->save();
+		global $wpdb;
 
-		return $order;
+		// Written to the database directly: saving the order sets the modified date of its post back to now.
+		$modified = gmdate( 'Y-m-d H:i:s', time() - $age );
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$wpdb->update( OrderUtil::get_table_for_orders(), array( 'date_updated_gmt' => $modified ), array( 'id' => $order->get_id() ) );
+		} else {
+			$wpdb->update(
+				$wpdb->posts,
+				array(
+					'post_modified'     => get_date_from_gmt( $modified ),
+					'post_modified_gmt' => $modified,
+				),
+				array( 'ID' => $order->get_id() )
+			);
+		}
+		wp_cache_flush();
+
+		return wc_get_order( $order->get_id() );
 	}
 
 	/**
