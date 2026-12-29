@@ -1542,10 +1542,12 @@ describe( 'getShortDateFormat', () => {
 		} );
 
 		it.each( [
-			// Untranslated, or a translation that isn't a Moment.js format.
+			// Untranslated.
 			[ 'PT', 'MM/DD/YYYY', 'YYYY-MM-DD' ],
-			[ 'GB', 'M/D/YYYY', 'YYYY-MM-DD' ],
 			[ 'CA:ON', 'MM/DD/YYYY', 'YYYY-MM-DD' ],
+			// Padding makes this the US format, so it's treated as untranslated.
+			[ 'GB', 'M/D/YYYY', 'YYYY-MM-DD' ],
+			// Translations that aren't usable Moment.js formats.
 			[ 'CZ', 'MM/DD/RRRR', 'YYYY-MM-DD' ],
 			[ 'FR', 'L', 'YYYY-MM-DD' ],
 			[ 'US', 'MM/DD/YYYY', 'MM/DD/YYYY' ],

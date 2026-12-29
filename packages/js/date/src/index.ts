@@ -1471,9 +1471,9 @@ function padShortDateTokens( format: string ) {
 
 /**
  * Returns the translated Moment.js format for typing a date, like "DD/MM/YYYY".
- * Falls back to a format based on the store country when the string is untranslated,
- * or when the translation doesn't format and parse a date back to itself because it
- * isn't a Moment.js format (e.g. "MM/DD/RRRR").
+ * Falls back to a format based on the store country when the string is untranslated
+ * or translated to the same US order, or when the translation doesn't format and parse
+ * a date back to itself because it isn't a Moment.js format (e.g. "MM/DD/RRRR").
  *
  * @return {string} Moment.js date format for date inputs.
  */
