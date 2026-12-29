@@ -364,9 +364,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$persisted             = false;
 		$this->last_save_error = null;
 
-		if ( isset( $this->original_cost_inputs['cost_before_rebuild'] ) ) {
-			$cost_before_rebuild = $this->original_cost_inputs['cost_before_rebuild'];
-			unset( $this->original_cost_inputs['cost_before_rebuild'] );
+		if ( isset( $this->original_cost_inputs['before_save'] ) ) {
+			$before_save = $this->original_cost_inputs['before_save'];
+			unset( $this->original_cost_inputs['before_save'] );
 		}
 
 		try {
@@ -379,10 +379,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			do_action( 'woocommerce_before_' . $this->object_type . '_object_save', $this, $this->data_store );
 
 			// Include late line calculations without replacing an explicit order cost or pricing new products twice.
-			if ( isset( $cost_before_rebuild ) && ! empty( $this->original_cost_inputs['line_repriced'] ) && empty( $this->original_cost_inputs['order_cost_set'] ) && empty( $this->original_cost_inputs['failed'] ) ) {
+			if ( isset( $before_save ) && empty( $this->original_cost_inputs['order_cost_set'] ) && empty( $this->original_cost_inputs['failed'] )
+				&& ( ! empty( $this->original_cost_inputs['line_repriced'] ) || $before_save['products'] !== $this->get_editor_product_inputs() ) ) {
 				// The item snapshot and any inferred refund deductions belong to the original net cost.
-				if ( $cost_before_rebuild !== (float) $this->get_prop( 'cogs_total_value', 'edit' ) ) {
-					$this->set_cogs_total_value( $cost_before_rebuild );
+				if ( $before_save['cost'] !== (float) $this->get_prop( 'cogs_total_value', 'edit' ) ) {
+					$this->set_cogs_total_value( $before_save['cost'] );
 				}
 				$this->rebuild_costs_from_items( ! empty( $this->original_cost_inputs['reprice'] ) );
 			}
@@ -3108,8 +3109,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			} else {
 				// Adding products without coupons and deleting refunds do not recalculate order totals.
 				// Any totals call during the save is explicit.
-				$this->original_cost_inputs['totals_started']      = true;
-				$this->original_cost_inputs['cost_before_rebuild'] = $this->prepare_editor_costs_for_save();
+				$this->original_cost_inputs['totals_started'] = true;
+				$this->original_cost_inputs['before_save']    = $this->prepare_editor_costs_for_save();
 				$this->save();
 			}
 			if ( ! $this->get_last_save_error() ) {
@@ -3223,7 +3224,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			if ( ! $editor || null === $this->original_cost_inputs || ( $completed && ! $this->has_status( OrderStatus::COMPLETED ) ) ) {
 				$this->calculate_cogs_total_value();
 			} else {
-				$cost_before_rebuild = $this->prepare_editor_costs_for_save();
+				$before_save = $this->prepare_editor_costs_for_save();
 			}
 		}
 
@@ -3236,8 +3237,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		 */
 		do_action( 'woocommerce_order_after_calculate_totals', $and_taxes, $this );
 
-		if ( isset( $cost_before_rebuild ) ) {
-			$this->original_cost_inputs['cost_before_rebuild'] = $cost_before_rebuild;
+		if ( isset( $before_save ) ) {
+			$this->original_cost_inputs['before_save'] = $before_save;
 		}
 		$this->save();
 
@@ -3927,22 +3928,38 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$inputs = $costs[ $id ]['inputs'];
 		}
 		if ( null !== $this->original_cost_inputs ) {
-			if ( ! isset( $this->original_cost_inputs['items'][ $id ] ) ) {
-				$this->original_cost_inputs['priced']        ??= new SplObjectStorage();
-				$this->original_cost_inputs['priced'][ $item ] = $inputs ?? OrderItemCostInputs::capture( $item, array() );
-			}
-			$this->original_cost_inputs['line_repriced'] = true;
+			$this->original_cost_inputs['priced']        ??= new SplObjectStorage();
+			$this->original_cost_inputs['priced'][ $item ] = $inputs ?? OrderItemCostInputs::capture( $item, array() );
+			$this->original_cost_inputs['line_repriced']   = true;
 		}
 	}
 
 	/**
-	 * Keep the starting cost until after the totals and before-save hooks have both run.
+	 * Check the products save_items() will persist without calling item filters again.
 	 */
-	private function prepare_editor_costs_for_save(): float {
+	private function get_editor_product_inputs(): array {
+		$products = array();
+		foreach ( $this->items['line_items'] ?? array() as $key => $item ) {
+			if ( $item instanceof WC_Order_Item_Product ) {
+				$products[ $key ] = OrderItemCostInputs::capture( $item, array() );
+			}
+		}
+		return $products;
+	}
+
+	/**
+	 * Remember the starting cost and the products priced before the final callbacks.
+	 *
+	 * @return array{cost: float, products: array}
+	 */
+	private function prepare_editor_costs_for_save(): array {
 		$cost = (float) $this->get_prop( 'cogs_total_value', 'edit' );
 		$this->rebuild_costs_from_items();
 		unset( $this->original_cost_inputs['line_repriced'] );
-		return $cost;
+		return array(
+			'cost'     => $cost,
+			'products' => $this->get_editor_product_inputs(),
+		);
 	}
 
 	/**

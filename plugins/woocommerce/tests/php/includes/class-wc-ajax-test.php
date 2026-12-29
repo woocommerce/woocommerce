@@ -1179,6 +1179,56 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A final save callback can change a product quantity with or without calculating its cost.
+	 *
+	 * @testWith ["new", 30]
+	 *           ["existing", 30]
+	 *           ["priced", 33]
+	 *           ["changed", 40]
+	 *
+	 * @param string $edit     Change made by the extension.
+	 * @param float  $expected Expected order cost.
+	 */
+	public function test_editor_final_quantity_change( string $edit, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product );
+		$order->calculate_totals();
+		add_action(
+			'woocommerce_before_order_object_save',
+			static function ( $current ) use ( $id, $edit ) {
+				if ( 20.0 !== $current->get_cogs_total_value() ) {
+					return;
+				}
+				$items = $current->get_items();
+				$item  = 'new' === $edit ? end( $items ) : $items[ $id ];
+				$item->set_quantity( 2 );
+				if ( 'priced' === $edit || 'changed' === $edit ) {
+					$adjust = static fn( $value ) => $value + 3;
+					add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+					$item->calculate_cogs_value();
+					remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+					if ( 'changed' === $edit ) {
+						$item->set_quantity( 3 );
+					}
+				}
+			}
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$lines   = $updated->get_items();
+		$edited  = 'new' === $edit ? end( $lines ) : $lines[ $id ];
+		$this->assertSame( $expected - 10, $edited->get_cogs_value() );
+		$this->assertSame( $expected, $updated->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox A product added during Update contributes the saved calculation in order units.
 	 *
 	 * @testWith [false]
