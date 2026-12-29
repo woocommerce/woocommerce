@@ -162,7 +162,6 @@
 				"css-loader",
 				"eslint",
 				"jest",
-				"jest-circus",
 				"jest-environment-jsdom",
 				"jest-environment-node",
 				"jest-fixed-jsdom",
