@@ -383,19 +383,12 @@ test.describe(
 					} )
 				).not.toBeAttached();
 
+				// Jetpack requires a WordPress.com connection, so selecting it sends the profiler to the
+				// Jetpack connection flow instead of the WooCommerce dashboard.
+				await getPluginLocator( page, 'jetpack' )
+					.getByRole( 'checkbox' )
+					.uncheck();
 				// select and install the rest of the extensions
-				try {
-					await page
-						.getByText(
-							'Boost content creation with Jetpack AI AssistantSave time on content creation'
-						)
-						.getByRole( 'checkbox' )
-						.uncheck( { timeout: 2000 } );
-				} catch ( e ) {
-					console.log(
-						'Checkbox not present for Jetpack AI Assistant'
-					);
-				}
 				try {
 					await getPluginLocator( page, 'pinterest-for-woocommerce' )
 						.getByRole( 'checkbox' )
