@@ -1174,17 +1174,18 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Sending the same review again reports it as saved instead of refusing it.
-	 * @testWith ["0", "ok"]
-	 *           ["1", "pending_moderation"]
+	 * @testWith ["0", "ok", "Great shop, see <a href=\"https://example.com\">here</a>."]
+	 *           ["1", "pending_moderation", "Great shop, see <a href=\"https://example.com\">here</a>."]
+	 *           ["0", "ok", "Worth &#128;10 & more."]
 	 *
 	 * @param string $moderation Value of the comment_moderation option.
 	 * @param string $status     Status both submissions should report.
+	 * @param string $text       Review text, which core changes on save.
 	 */
-	public function test_sending_the_same_review_again_reports_it_as_saved( string $moderation, string $status ): void {
+	public function test_sending_the_same_review_again_reports_it_as_saved( string $moderation, string $status, string $text ): void {
 		update_option( 'comment_moderation', $moderation );
 		$built      = $this->make_order( 1 );
 		$product_id = $built['product_ids'][0];
-		$text       = 'Great shop, see <a href="https://example.com">here</a>.';
 
 		$first  = $this->submit_review( $built['order'], $product_id, $built['item_ids'][0], 4, $text );
 		$second = $this->submit_review( $built['order'], $product_id, $built['item_ids'][0], 4, $text );
@@ -1193,6 +1194,20 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$this->assertSame( $status, $second['status'] );
 		$this->assertSame( $first['comment_id'], $second['comment_id'] );
 		$this->assertSame( 1, $this->count_reviews( $product_id ) );
+	}
+
+	/**
+	 * @testdox The deprecated callback for moderator holds does nothing.
+	 */
+	public function test_deprecated_moderator_hold_callback_does_nothing(): void {
+		$this->setExpectedDeprecated( SubmissionHandler::class . '::record_moderator_hold' );
+		$built  = $this->make_order( 1 );
+		$review = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5, 'Great.' );
+		$meta   = get_comment_meta( (int) $review['comment_id'] );
+
+		wc_get_container()->get( SubmissionHandler::class )->record_moderator_hold( 'unapproved', 'approved', get_comment( (int) $review['comment_id'] ) );
+
+		$this->assertSame( $meta, get_comment_meta( (int) $review['comment_id'] ) );
 	}
 
 	/**
