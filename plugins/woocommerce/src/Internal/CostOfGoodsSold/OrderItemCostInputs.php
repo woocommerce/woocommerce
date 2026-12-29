@@ -41,9 +41,10 @@ final class OrderItemCostInputs {
 			return null;
 		}
 		$original = array(
-			'completed' => $order->has_status( OrderStatus::COMPLETED ),
-			'items'     => $items,
-			'refunds'   => $refunds ? self::capture_refunds( $order, $refunds ) : array(),
+			'completed'  => $order->has_status( OrderStatus::COMPLETED ),
+			'items'      => $items,
+			'refunds'    => $refunds ? self::capture_refunds( $order, $refunds ) : array(),
+			'refund_ids' => array_map( static fn( $refund ) => $refund->get_id(), $refunds ),
 		);
 		$getter   = has_filter( 'woocommerce_order_item_get_cogs_value' );
 		if ( ! has_filter( 'woocommerce_save_order_item_cogs_value' ) || ( ! $getter && ! has_filter( 'woocommerce_load_order_item_cogs_value' ) ) ) {

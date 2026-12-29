@@ -1747,14 +1747,16 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox A failed refund lookup still reconciles refunds already deleted in the same request.
+	 * @testdox A failed refund lookup reports an error and keeps the recorded cost if the remaining refunds cannot be read.
 	 *
 	 * @testWith [true]
 	 *           [false]
+	 *           [false, false]
 	 *
 	 * @param bool $throws Whether a callback throws while reading the second refund.
+	 * @param bool $batch  Whether the second refund is also requested for deletion.
 	 */
-	public function test_interrupted_refund_lookup( bool $throws ): void {
+	public function test_interrupted_refund_lookup( bool $throws, bool $batch = true ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -1781,10 +1783,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 		);
 		$_POST['security']  = wp_create_nonce( 'order-item' );
-		$_POST['refund_id'] = array( $first->get_id(), $second->get_id() );
+		$_POST['refund_id'] = $batch ? array( $first->get_id(), $second->get_id() ) : $first->get_id();
 		$response           = $this->do_ajax( 'woocommerce_delete_refund' );
 		$this->assertFalse( $response['success'] ?? null );
-		$this->assertSame( 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( $batch ? 32.0 : 24.0, $updated->get_cogs_total_value() );
+		$this->assertCount( 1, $updated->get_refunds() );
 	}
 
 	/**
