@@ -966,11 +966,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith [false, 43]
 	 *           [true, 40]
+	 *           [false, 24, true]
 	 *
 	 * @param bool  $batch    Whether a second deletion follows the adjustment.
 	 * @param float $expected Final order cost.
+	 * @param bool  $change   Whether the quantity changes between calculation and save.
 	 */
-	public function test_refund_deleted_callback_cost( bool $batch, float $expected ): void {
+	public function test_refund_deleted_callback_cost( bool $batch, float $expected, bool $change = false ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -981,7 +983,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$ids    = $batch ? array( $refund->get_id(), $this->refund_units( $order, $item_id )->get_id() ) : $refund->get_id();
 		add_action(
 			'woocommerce_refund_deleted',
-			static function ( $refund_id, $order_id ) use ( $refund ) {
+			static function ( $refund_id, $order_id ) use ( $refund, $item_id, $change ) {
 				if ( $refund_id !== $refund->get_id() ) {
 					return;
 				}
@@ -990,6 +992,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				add_filter( 'woocommerce_calculated_order_cogs_value', $adjust );
 				$current->calculate_cogs_total_value();
 				remove_filter( 'woocommerce_calculated_order_cogs_value', $adjust );
+				if ( $change ) {
+					$current->get_items()[ $item_id ]->set_quantity( 3 );
+				}
 				$current->save();
 			},
 			10,

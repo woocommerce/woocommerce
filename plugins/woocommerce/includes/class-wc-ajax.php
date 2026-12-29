@@ -3305,12 +3305,17 @@ class WC_AJAX {
 				}
 				// Refund callbacks receive IDs and can save a new calculation on another copy of this order.
 				if ( null !== $before || isset( $affected_orders[ $order_id ] ) ) {
-					$remember = static function ( $saved_order ) use ( $order_id, &$explicit_costs ) {
-						if ( $saved_order instanceof WC_Order && $order_id === $saved_order->get_id() && isset( $saved_order->get_changes()['cogs_total_value'] ) ) {
-							$explicit_costs[ $order_id ] = OrderItemCostInputs::capture_calculation( $saved_order );
+					$remember = static function ( $cost, $current ) use ( $order_id, &$explicit_costs ) {
+						if ( $current instanceof WC_Order && $order_id === $current->get_id() && is_numeric( $cost ) ) {
+							$calculation = OrderItemCostInputs::capture_calculation( $current );
+							if ( null !== $calculation ) {
+								$calculation['total']        = (string) (float) $cost;
+								$explicit_costs[ $order_id ] = $calculation;
+							}
 						}
+						return $cost;
 					};
-					add_action( 'woocommerce_before_order_object_save', $remember, PHP_INT_MAX );
+					add_filter( 'woocommerce_calculated_order_cogs_value', $remember, PHP_INT_MAX, 2 );
 				}
 				$refund->delete( true );
 				do_action( 'woocommerce_refund_deleted', $refund_id, $order_id );
@@ -3328,7 +3333,7 @@ class WC_AJAX {
 				break;
 			} finally {
 				if ( null !== $remember ) {
-					remove_action( 'woocommerce_before_order_object_save', $remember, PHP_INT_MAX );
+					remove_filter( 'woocommerce_calculated_order_cogs_value', $remember, PHP_INT_MAX );
 				}
 				// The posts data store clears the object's ID even when WordPress vetoes deletion.
 				if ( null !== $before && ! OrderUtil::is_order( $refund_id, array( 'shop_order_refund' ) ) ) {
