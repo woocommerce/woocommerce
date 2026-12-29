@@ -8,7 +8,7 @@ use Automattic\WooCommerce\Tests\Blocks\Mocks\CartCheckoutUtilsMock;
  *
  * @since $VID:$
  */
-class Cart extends \WP_UnitTestCase {
+class Cart extends \WC_Unit_Test_Case {
 	/**
 	 * We ensure deep sort works with all sort of arrays.
 	 */
