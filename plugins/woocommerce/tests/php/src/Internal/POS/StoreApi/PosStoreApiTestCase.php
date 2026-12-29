@@ -3,12 +3,14 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi;
 
+use Automattic\WooCommerce\Internal\POS\StoreApi\CartToken;
 use Automattic\WooCommerce\Internal\POS\StoreApi\Context;
+use Automattic\WooCommerce\Internal\POS\StoreApi\PosStoreApi;
 use WC_Unit_Test_Case;
 
 /**
- * Base for POS Store API tests: a REST server with the web Store API routes, and helpers that stand in
- * for the HTTP requests of a POS client.
+ * Base for POS Store API tests: a REST server with the web and POS Store API routes, and helpers that
+ * stand in for the HTTP requests of a POS client.
  */
 abstract class PosStoreApiTestCase extends WC_Unit_Test_Case {
 
@@ -44,6 +46,7 @@ abstract class PosStoreApiTestCase extends WC_Unit_Test_Case {
 				do_action( 'rest_api_init', $wp_rest_server );
 			}
 		);
+		wc_get_container()->get( PosStoreApi::class )->register_routes();
 	}
 
 	/**
@@ -98,6 +101,53 @@ abstract class PosStoreApiTestCase extends WC_Unit_Test_Case {
 		}
 
 		$_SERVER['HTTP_CART_TOKEN'] = $token;
+	}
+
+	/**
+	 * Log in as a POS operator.
+	 *
+	 * @param string $role Role of the operator.
+	 * @return int The operator's user id.
+	 */
+	protected function log_in_as_operator( string $role = 'shop_manager' ): int {
+		$operator_id = self::factory()->user->create( array( 'role' => $role ) );
+		wp_set_current_user( $operator_id );
+
+		return $operator_id;
+	}
+
+	/**
+	 * Send one POS HTTP request and end it, as a client talking to the store would.
+	 *
+	 * @param string               $method HTTP method.
+	 * @param string               $path   Path under the POS namespace, such as `/cart`.
+	 * @param string               $token  Cart token to send, or an empty string for none.
+	 * @param array<string, mixed> $body   Body parameters.
+	 * @return \WP_REST_Response
+	 */
+	protected function pos_request( string $method, string $path, string $token = '', array $body = array() ): \WP_REST_Response {
+		$this->set_request_cart_token( $token );
+
+		$request = new \WP_REST_Request( $method, '/wc/internal/pos/v1' . $path );
+		$request->set_body_params( $body );
+
+		try {
+			return rest_get_server()->dispatch( $request );
+		} finally {
+			$this->end_http_request();
+		}
+	}
+
+	/**
+	 * The session id inside the POS cart token of a response.
+	 *
+	 * @param \WP_REST_Response $response Response of a POS route.
+	 * @return string|null Null when the response carries no valid POS token.
+	 */
+	protected function get_response_session_id( \WP_REST_Response $response ): ?string {
+		$session = CartToken::get_session( (string) ( $response->get_headers()['Cart-Token'] ?? '' ) );
+
+		return $session['session_id'] ?? null;
 	}
 
 	/**
