@@ -2314,6 +2314,11 @@ class WC_Order extends WC_Abstract_Order {
 			}
 		}
 
+		// A later successful read must not validate a cost calculated without all the cached refunds.
+		if ( is_array( $refund_ids ) && count( $this->refunds ) < count( $refund_ids ) ) {
+			$this->item_read_failed = true;
+		}
+
 		return $this->refunds;
 	}
 
@@ -2799,7 +2804,7 @@ class WC_Order extends WC_Abstract_Order {
 				}
 			}
 		}
-		if ( null === $this->preserved_cost_inputs || $recorded || $custom ) {
+		if ( ! $this->has_item_read_error() && ( null === $this->preserved_cost_inputs || $recorded || $custom ) ) {
 			$this->calculated_refund_costs = $custom;
 		}
 

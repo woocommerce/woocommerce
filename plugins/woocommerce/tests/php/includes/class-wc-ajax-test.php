@@ -1003,9 +1003,21 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox A failed refund line read cannot make a callback calculation look complete on retry.
+	 * @testdox A failed refund read cannot make a callback calculation look complete on retry.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *           [false, true]
+	 *           [false, true, false]
+	 *
+	 * @param bool $custom Whether the remaining refund has a custom deduction.
+	 * @param bool $query  Whether the refund query fails instead of a line read.
+	 * @param bool $cached Whether the remaining refund IDs were loaded before the query.
 	 */
-	public function test_refund_callback_missing_line(): void {
+	public function test_refund_callback_missing_line( bool $custom, bool $query = false, bool $cached = true ): void {
+		if ( $query && ! Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$this->markTestSkipped( 'Only HPOS uses the orders table query filter.' );
+		}
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -1013,25 +1025,48 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$item_id = $order->add_product( $product, 5 );
 		$order->calculate_totals();
 		$first = $this->refund_units( $order, $item_id );
+		$half  = static fn( $cost, $item ) => $item->get_quantity() < 0 ? $cost / 2 : $cost;
+		if ( $custom ) {
+			add_filter( 'woocommerce_calculated_order_item_cogs_value', $half, 10, 2 );
+		}
 		$lines = $this->refund_units( $order, $item_id )->get_items();
-		$id    = reset( $lines )->get_id();
-		$read  = false;
+		remove_filter( 'woocommerce_calculated_order_item_cogs_value', $half );
+		$id   = reset( $lines )->get_id();
+		$read = false;
 		add_action(
 			'woocommerce_refund_deleted',
-			static function ( $refund_id, $order_id ) use ( $id, &$read ) {
+			static function ( $refund_id, $order_id ) use ( $id, &$read, $query, $cached ) {
 				$current = wc_get_order( $order_id );
-				add_filter(
-					'woocommerce_load_order_item_cogs_value',
-					static function ( $cost, $line ) use ( $id, &$read ) {
-						if ( ! $read && $line->get_id() === $id ) {
-							$read = true;
-							throw new Exception( 'Unreadable refund.' );
-						}
-						return $cost;
-					},
-					10,
-					2
-				);
+				if ( $query ) {
+					if ( $cached ) {
+						$current->get_refunds();
+					}
+					add_filter(
+						'woocommerce_hpos_pre_query',
+						static function ( $result, $orders ) use ( &$read ) {
+							if ( ! $read && in_array( 'shop_order_refund', (array) $orders->get( 'type' ), true ) ) {
+								$read = true;
+								return array( array(), 0, 0 );
+							}
+							return $result;
+						},
+						10,
+						2
+					);
+				} else {
+					add_filter(
+						'woocommerce_load_order_item_cogs_value',
+						static function ( $cost, $line ) use ( $id, &$read ) {
+							if ( ! $read && $line->get_id() === $id ) {
+								$read = true;
+								throw new Exception( 'Unreadable refund.' );
+							}
+							return $cost;
+						},
+						10,
+						2
+					);
+				}
 				$current->calculate_cogs_total_value();
 				$current->save();
 			},
@@ -1042,7 +1077,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$_POST['refund_id'] = $first->get_id();
 		$this->do_ajax( 'woocommerce_delete_refund' );
 		$this->assertTrue( $read );
-		$this->assertSame( 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( $custom ? 36.0 : 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
