@@ -1260,9 +1260,6 @@ importers:
       moment:
         specifier: ^2.29.4
         version: 2.31.0
-      qs:
-        specifier: ^6.11.2
-        version: 6.16.2
     devDependencies:
       '@babel/core':
         specifier: catalog:tooling
@@ -1276,9 +1273,6 @@ importers:
       '@types/node':
         specifier: catalog:types
         version: 24.12.2
-      '@types/qs':
-        specifier: catalog:types
-        version: 6.15.0
       '@woocommerce/eslint-config':
         specifier: workspace:*
         version: link:../../../tools/eslint-config
