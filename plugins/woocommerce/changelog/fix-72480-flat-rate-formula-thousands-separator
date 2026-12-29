@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show an error when a flat rate cost formula uses a comma thousands separator, such as 1,000 * [qty], instead of saving a cost that charges 1.

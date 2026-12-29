@@ -531,8 +531,8 @@ class SubmissionHandler {
 
 	/**
 	 * Approval status for an edited review, run through the same moderation an insert
-	 * gets: the Discussion settings, the disallowed-keys list, and the
-	 * `pre_comment_approved` filter. `wp_update_comment()` never runs these itself.
+	 * gets, since `wp_update_comment()` never runs it. The one exception: a published
+	 * review skips the "previously approved comment" setting, as it was already approved.
 	 *
 	 * @param \WP_Comment $existing The review being edited.
 	 * @param string      $content  The new content.
