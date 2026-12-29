@@ -1334,6 +1334,7 @@ class WC_AJAX {
 				if ( null === $original_costs ) {
 					throw new Exception( __( 'Could not load all order items. Check the order before adding products.', 'woocommerce' ) );
 				}
+				$original_costs['added'] = new ArrayObject();
 				$order->start_tracking_added_item_costs( $original_costs );
 			}
 
@@ -1377,18 +1378,15 @@ class WC_AJAX {
 					)
 				);
 				$item    = $order->get_item( $item_id );
-				$inputs  = null;
-				if ( null !== $original_costs && $item instanceof WC_Order_Item_Product && ! isset( $item->get_data()['cogs_value'] ) ) {
-					$inputs = OrderItemCostInputs::capture( $item, array() );
+				if ( null !== $original_costs && $item instanceof WC_Order_Item_Product ) {
+					// get_item() loads a separate object from the one saved by add_product().
+					$item->track_added_item_costs( $original_costs['added'] );
 				}
-				$item = apply_filters( 'woocommerce_ajax_order_item', $item, $item_id, $order, $product );
-				if ( null !== $inputs && $item instanceof WC_Order_Item_Product && $item_id === $item->get_id() ) {
-					// Only the hook's copy distinguishes a saved zero from a missing cost after the order is reloaded.
-					$original_costs['added'][ $item_id ] = array(
-						'item'   => $item,
-						'inputs' => $inputs,
-					);
+				$filtered = apply_filters( 'woocommerce_ajax_order_item', $item, $item_id, $order, $product );
+				if ( null !== $original_costs && $filtered !== $item && $filtered instanceof WC_Order_Item_Product && $item_id === $filtered->get_id() ) {
+					$filtered->track_added_item_costs( $original_costs['added'] );
 				}
+				$item                    = $filtered;
 				$added_items[ $item_id ] = $item;
 				$order_notes[ $item_id ] = $product->get_formatted_name();
 

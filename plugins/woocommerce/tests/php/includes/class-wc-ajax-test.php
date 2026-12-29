@@ -1790,6 +1790,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith ["saved", 13]
 	 *           ["zero", 0]
+	 *           ["created", 13]
+	 *           ["created_zero", 0]
+	 *           ["before", 23]
 	 *           ["unsaved", 10]
 	 *           ["changed", 20]
 	 *           ["inverse", 26]
@@ -1810,9 +1813,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->add_product( $product, 4 );
 		$order->calculate_totals();
 		add_action(
-			'woocommerce_ajax_add_order_item_meta',
+			0 === strpos( $scenario, 'created' ) ? 'woocommerce_new_order_item' : 'woocommerce_ajax_add_order_item_meta',
 			static function ( $id, $item ) use ( $scenario ) {
-				$adjust = static fn( $value ) => 'zero' === $scenario ? 0 : $value + 3;
+				if ( 'before' === $scenario ) {
+					$item->set_quantity( 2 );
+				}
+				$adjust = static fn( $value ) => in_array( $scenario, array( 'zero', 'created_zero' ), true ) ? 0 : $value + 3;
 				add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
 				$item->calculate_cogs_value();
 				remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );

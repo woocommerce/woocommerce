@@ -1716,6 +1716,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				);
 			}
 		} else {
+			if ( isset( $this->added_item_calculation['added'] ) && $item instanceof WC_Order_Item_Product ) {
+				$item->track_added_item_costs( $this->added_item_calculation['added'] );
+			}
 			$this->items[ $items_key ][ 'new:' . $items_key . $this->temp_item_id_counter++ ] = $item;
 		}
 	}
@@ -2598,6 +2601,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			wc_get_container()->get( EnteredLinePrice::class )->record_product_line( $item, $product, $this );
 		}
 		$item->set_order_id( $this->get_id() );
+		if ( isset( $this->added_item_calculation['added'] ) ) {
+			$item->track_added_item_costs( $this->added_item_calculation['added'] );
+		}
 		$item->save();
 		$this->add_item( $item );
 		wc_do_deprecated_action( 'woocommerce_order_add_product', array( $this->get_id(), $item->get_id(), $product, $qty, $args ), '3.0', 'woocommerce_new_order_item action instead' );
@@ -3874,11 +3880,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				}
 
 				$original = $this->preserved_cost_inputs['items'][ $item->get_id() ] ?? null;
-				$added    = $this->preserved_cost_inputs['added'][ $item->get_id() ] ?? null;
-				if ( $added && isset( $added['item']->get_data()['cogs_value'] ) ) {
-					$original = $added;
-				}
-				if ( ! $original || OrderItemCostInputs::capture( $item, array() ) !== $original['inputs'] ) {
+				$inputs   = $original['inputs'] ?? $this->preserved_cost_inputs['added'][ $item->get_id() ] ?? null;
+				if ( null === $inputs || OrderItemCostInputs::capture( $item, array() ) !== $inputs ) {
 					$calculated = $this->calculate_order_item_cost( $item );
 					if ( ! $calculated && null !== $this->original_cost_inputs && null === $this->preserved_cost_inputs ) {
 						$value += OrderItemCostInputs::recorded_item_cost( $item, ! empty( $this->original_cost_inputs['use_getter'] ) );

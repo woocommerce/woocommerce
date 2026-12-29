@@ -13,6 +13,7 @@
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -91,6 +92,32 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	private $order;
 
 	/**
+	 * Calculations saved during this editor addition, shared by the order's copies of the new lines.
+	 *
+	 * @var ArrayObject<int, array>|null
+	 */
+	private $added_item_costs;
+
+	/**
+	 * Inputs used by the last successful calculation, pending save.
+	 *
+	 * @var array|null
+	 */
+	private $calculated_cost_inputs;
+
+	/**
+	 * Remember explicit costs saved by product addition hooks.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param ArrayObject $costs Saved calculations for this addition.
+	 * @phpstan-param ArrayObject<int, array> $costs
+	 */
+	public function track_added_item_costs( ArrayObject $costs ): void {
+		$this->added_item_costs = $costs;
+	}
+
+	/**
 	 * Constructor.
 	 *
 	 * @param int|object|array $item ID to load from the DB, or WC_Order_Item object.
@@ -131,6 +158,10 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	 * @since 3.2.0
 	 */
 	public function apply_changes() {
+		if ( null !== $this->added_item_costs && null !== $this->calculated_cost_inputs && $this->get_id() ) {
+			$this->added_item_costs[ $this->get_id() ] = $this->calculated_cost_inputs;
+			$this->calculated_cost_inputs              = null;
+		}
 		$this->data    = array_replace( $this->data, $this->changes );
 		$this->changes = array();
 	}
@@ -527,7 +558,8 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 			return false;
 		}
 
-		$value = $this->calculate_cogs_value_core();
+		$inputs = null !== $this->added_item_costs ? OrderItemCostInputs::capture( $this, array() ) : null;
+		$value  = $this->calculate_cogs_value_core();
 
 		/**
 		 * Filter to modify the Cost of Goods Sold value that gets calculated for a given order item.
@@ -543,6 +575,7 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 			return false;
 		}
 
+		$this->calculated_cost_inputs = $inputs;
 		$this->set_cogs_value( (float) $value );
 		// A recalculated raw amount can equal the previously stored, filtered amount.
 		if ( $this->get_object_read() && ( has_filter( 'woocommerce_order_item_get_cogs_value' ) || has_filter( 'woocommerce_load_order_item_cogs_value' ) ) ) {
