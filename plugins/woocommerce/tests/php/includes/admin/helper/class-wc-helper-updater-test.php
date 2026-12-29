@@ -3268,6 +3268,7 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 	 * @param mixed $markup Value another callback returned.
 	 */
 	public function test_unexpected_auto_update_markup_is_left_alone( $markup ): void {
+		$this->let_auto_updates_run();
 		$plugin_file = $this->mock_local_woo_plugin();
 
 		$this->assertSame( $markup, apply_filters( 'plugin_auto_update_setting_html', $markup, $plugin_file, array( 'requires' => '99.0' ) ) );
