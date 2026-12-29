@@ -178,7 +178,7 @@ final class OrderItemCostInputs {
 		}
 		if ( $order instanceof WC_Order ) {
 			$refunds = $refunds ?? $order->get_refunds();
-			$adjusts = $explicit || ( $refunds && self::has_order_adjustment( $order ) );
+			$adjusts = $explicit || self::has_order_adjustment( $order );
 			foreach ( $refunds as $refund ) {
 				if ( $adjusts ) {
 					// An order adjustment can depend on refunds without product lines.
@@ -197,17 +197,24 @@ final class OrderItemCostInputs {
 			}
 		}
 		foreach ( $lines as $item ) {
+			$id = $item->get_id();
 			// Even products without their own cost can affect order-level adjustments.
-			if ( ! $item instanceof WC_Order_Item_Product && ! $item->has_cogs() ) {
+			if ( $item instanceof WC_Order_Item_Product || $item->has_cogs() ) {
+				$line = array(
+					'inputs' => self::capture( $item, array() ),
+					'cost'   => self::recorded_item_cost( $item, $use_getter ),
+				);
+				if ( $explicit ) {
+					$line['cost'] = (string) $line['cost'];
+				}
+			} elseif ( $item instanceof WC_Order_Item_Shipping && ! empty( $adjusts ) ) {
+				// A carrier change can affect the order adjustment without repricing the sale.
+				$line = array(
+					'method_id'   => $item->get_method_id( 'edit' ),
+					'instance_id' => $item->get_instance_id( 'edit' ),
+				);
+			} else {
 				continue;
-			}
-			$id   = $item->get_id();
-			$line = array(
-				'inputs' => self::capture( $item, array() ),
-				'cost'   => self::recorded_item_cost( $item, $use_getter ),
-			);
-			if ( $explicit ) {
-				$line['cost'] = (string) $line['cost'];
 			}
 			if ( $explicit && ! $id ) {
 				$id              = -spl_object_id( $item );

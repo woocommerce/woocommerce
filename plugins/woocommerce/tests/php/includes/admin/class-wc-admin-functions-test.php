@@ -887,6 +887,47 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Changing delivery to pickup removes a carrier adjustment without repricing the products.
+	 */
+	public function test_completed_order_shipping_method_adjustment(): void {
+		$this->enable_cogs_feature();
+		$order    = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$product  = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$item_id  = $order->add_product( $product, 1 );
+		$shipping = new WC_Order_Item_Shipping();
+		$shipping->set_method_id( 'flat_rate' );
+		$order->add_item( $shipping );
+		$calls = 0;
+		add_filter(
+			'woocommerce_calculated_order_cogs_value',
+			static function ( $cost, $current ) use ( &$calls ) {
+				++$calls;
+				return $current->has_shipping_method( 'flat_rate' ) ? $cost + 5 : $cost;
+			},
+			10,
+			2
+		);
+		$order->calculate_totals();
+		$this->assertSame( 13.0, $order->get_cogs_total_value() );
+		$product->set_cogs_value( 12 );
+		$product->save();
+		$id     = $shipping->get_id();
+		$fields = array(
+			'order_status'          => OrderInternalStatus::COMPLETED,
+			'shipping_method_id'    => array( $id ),
+			'shipping_method'       => array( $id => 'flat_rate' ),
+			'shipping_method_title' => array( $id => 'Delivery' ),
+		);
+		wc_save_order_items( $order->get_id(), $fields );
+		$this->assertSame( 1, $calls );
+		$fields['shipping_method'][ $id ] = 'local_pickup';
+		wc_save_order_items( $order->get_id(), $fields );
+		$this->assertSame( 8.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( 8.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( 2, $calls );
+	}
+
+	/**
 	 * @testdox A carrier with its own cost recalculates when only the shipping method changes.
 	 */
 	public function test_completed_order_shipping_method_cost(): void {
