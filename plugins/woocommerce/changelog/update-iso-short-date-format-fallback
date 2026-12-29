@@ -1,0 +1,4 @@
+Significance: minor
+Type: update
+
+Show YYYY-MM-DD instead of MM/DD/YYYY in Analytics date fields for stores outside the US when no local format is available.
