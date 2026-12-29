@@ -3176,9 +3176,9 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 	public function test_theme_template_prints_auto_update_on_hold_text(): void {
 		// The function that returns the template can't be loaded without rendering the screen, so this filters its source.
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local WordPress file.
-		$source  = file_get_contents( ABSPATH . 'wp-admin/themes.php' );
-		$message = "' . wp_get_auto_update_message( 'theme' ) . '";
-		$this->assertStringContainsString( "<br />{$message}</span>", $source );
+		$source = file_get_contents( ABSPATH . 'wp-admin/themes.php' );
+		$this->assertSame( 1, preg_match( '~<br />(.*wp_get_auto_update_message\(.*)</span>~', $source, $matches ), 'WordPress should print the update time in the template' );
+		$message = $matches[1];
 
 		$this->assertSame(
 			str_replace( $message, "<# if ( data.wcAutoUpdateOnHold ) { #>{{ data.wcAutoUpdateOnHold }}<# } else { #>{$message}<# } #>", $source ),
