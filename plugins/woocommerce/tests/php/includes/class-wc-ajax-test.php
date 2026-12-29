@@ -994,6 +994,54 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Repricing a free line during an addition counts both products in the same units.
+	 *
+	 * @testWith [true, false]
+	 *           [false, false]
+	 *           [true, true]
+	 *           [false, true]
+	 *           [true, true, true]
+	 *           [false, true, true]
+	 *
+	 * @param bool $inverse  Whether storage reverses the getter.
+	 * @param bool $coupon   Whether to reprice while reapplying a coupon.
+	 * @param bool $separate Whether to save a separate copy before the coupon calculation.
+	 */
+	public function test_reprice_existing_line_during_addition( bool $inverse, bool $coupon, bool $separate = false ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
+		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => $inverse ? $value / 2 : $value );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 0 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product );
+		$order->calculate_totals();
+		if ( $coupon ) {
+			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '1' ) );
+			$this->assertTrue( $order->apply_coupon( 'discount' ) );
+		}
+		$product->set_cogs_value( 10 );
+		$product->save();
+
+		$hook    = $coupon && ! $separate ? 'woocommerce_order_before_calculate_totals' : 'woocommerce_ajax_order_items_added';
+		$reprice = static function ( $unused, $current ) use ( $item_id, $separate ) {
+			$item = $separate ? $current->get_item( $item_id ) : $current->get_items()[ $item_id ];
+			$item->calculate_cogs_value();
+			$item->save();
+		};
+		add_action( $hook, $reprice, 10, 2 );
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		remove_action( $hook, $reprice );
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox An explicit calculation on a previously free line uses order units even after an early save.
 	 *
 	 * @testWith [true, true]

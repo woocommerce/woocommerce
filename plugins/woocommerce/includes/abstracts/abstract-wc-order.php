@@ -1440,7 +1440,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					}
 
 					// Set the back-reference to the parent order on each loaded item.
-					array_walk( $read_items, fn( $item ) => $item instanceof WC_Order_Item && $item->set_order( $this ) );
+					array_walk(
+						$read_items,
+						function ( $item ) {
+							if ( $item instanceof WC_Order_Item ) {
+								$item->set_order( $this );
+								$this->track_added_item_cost( $item );
+							}
+						}
+					);
 
 					$this->items[ $group ] = $read_items;
 				}
@@ -1574,7 +1582,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function get_item( $item_id, $load_from_db = true ) {
 		if ( $load_from_db ) {
-			return WC_Order_Factory::get_order_item( $item_id );
+			$item = WC_Order_Factory::get_order_item( $item_id );
+			if ( null !== $this->added_item_calculation && $item instanceof WC_Order_Item && $item->get_order_id( 'edit' ) === $this->get_id() ) {
+				$this->track_added_item_cost( $item );
+			}
+			return $item;
 		}
 
 		// Search for item id.
@@ -1703,9 +1715,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				);
 			}
 		} else {
-			if ( isset( $this->added_item_calculation['calculated'] ) && $item instanceof WC_Order_Item_Product ) {
-				$item->track_editor_item_costs( $this->added_item_calculation['calculated'] );
-			}
+			$this->track_added_item_cost( $item );
 			$this->items[ $items_key ][ 'new:' . $items_key . $this->temp_item_id_counter++ ] = $item;
 		}
 	}
@@ -2588,9 +2598,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			wc_get_container()->get( EnteredLinePrice::class )->record_product_line( $item, $product, $this );
 		}
 		$item->set_order_id( $this->get_id() );
-		if ( isset( $this->added_item_calculation['calculated'] ) ) {
-			$item->track_editor_item_costs( $this->added_item_calculation['calculated'] );
-		}
+		$this->track_added_item_cost( $item );
 		$item->save();
 		$this->add_item( $item );
 		wc_do_deprecated_action( 'woocommerce_order_add_product', array( $this->get_id(), $item->get_id(), $product, $qty, $args ), '3.0', 'woocommerce_new_order_item action instead' );
@@ -2997,6 +3005,20 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function start_tracking_added_item_costs( array $original_costs ): void {
 		$this->added_item_calculation = $original_costs;
+		foreach ( $this->items['line_items'] ?? array() as $item ) {
+			$this->track_added_item_cost( $item );
+		}
+	}
+
+	/**
+	 * An addition hook can price either the new product or another product already on this order.
+	 *
+	 * @param WC_Order_Item $item Product being added or loaded.
+	 */
+	private function track_added_item_cost( $item ): void {
+		if ( isset( $this->added_item_calculation['calculated'] ) && $item instanceof WC_Order_Item_Product ) {
+			$item->track_editor_item_costs( $this->added_item_calculation['calculated'] );
+		}
 	}
 
 	/**

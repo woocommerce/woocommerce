@@ -1370,7 +1370,7 @@ class WC_AJAX {
 					// The message is shown in a JS alert, not rendered as HTML.
 					throw new Exception( wp_strip_all_tags( html_entity_decode( $message, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401 ) ) );
 				}
-				$item_id = $order->add_product(
+				$item_id  = $order->add_product(
 					$product,
 					$qty,
 					array(
@@ -1378,11 +1378,7 @@ class WC_AJAX {
 						'tax_location' => $tax_location,
 					)
 				);
-				$item    = $order->get_item( $item_id );
-				if ( null !== $original_costs && $item instanceof WC_Order_Item_Product ) {
-					// get_item() loads a separate object from the one saved by add_product().
-					$item->track_editor_item_costs( $original_costs['calculated'] );
-				}
+				$item     = $order->get_item( $item_id );
 				$filtered = apply_filters( 'woocommerce_ajax_order_item', $item, $item_id, $order, $product );
 				if ( null !== $original_costs && $filtered !== $item && $filtered instanceof WC_Order_Item_Product && $item_id === $filtered->get_id() ) {
 					$filtered->track_editor_item_costs( $original_costs['calculated'] );
@@ -1481,9 +1477,14 @@ class WC_AJAX {
 		}
 
 		if ( null !== $original_costs && $has_coupons ) {
-			unset( $original_costs['calculated'] );
-			// Tax and discount calculations save their results before the cost calculation runs.
-			$order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX ) );
+			// Coupon totals reprice new products. Keep explicit calculations on pre-existing lines across tax and discount saves.
+			$original_costs['calculated'] = new ArrayObject( array_intersect_key( $original_costs['calculated']->getArrayCopy(), $original_costs['items'] ) );
+			$lines                        = $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX ) );
+			foreach ( $lines as $line ) {
+				if ( $line instanceof WC_Order_Item_Product && isset( $original_costs['items'][ $line->get_id() ] ) ) {
+					$line->track_editor_item_costs( $original_costs['calculated'] );
+				}
+			}
 			if ( $order->has_item_read_error() ) {
 				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Sent as JSON for a plain text alert.
 				throw new Exception( __( 'Products were added. Reload the order and check totals, discounts and costs before adding more products.', 'woocommerce' ) );
