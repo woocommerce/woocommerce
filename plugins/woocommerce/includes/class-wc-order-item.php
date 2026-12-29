@@ -95,7 +95,7 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	/**
 	 * Parent used only to check the status while saving a filtered cost.
 	 *
-	 * @var WC_Order|null
+	 * @var WC_Abstract_Order|null
 	 */
 	private $editor_order;
 
@@ -155,17 +155,17 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	}
 
 	/**
-	 * Reuse the editor's order for cost checks without changing the parent returned to item callbacks.
+	 * Reuse the order or refund for cost checks without changing the parent returned to item callbacks.
 	 *
 	 * @internal
 	 * @since 11.6.0
 	 * @template TResult
-	 * @param WC_Order $order Order being edited.
-	 * @param callable $save  Operation that saves this item.
+	 * @param WC_Abstract_Order $order Order or refund being saved.
+	 * @param callable          $save  Operation that saves this item.
 	 * @phpstan-param callable(): TResult $save
 	 * @return TResult Result of the operation.
 	 */
-	public function with_editor_order( WC_Order $order, callable $save ) {
+	public function with_editor_order( WC_Abstract_Order $order, callable $save ) {
 		$previous           = $this->editor_order;
 		$this->editor_order = $order;
 		try {

@@ -27,6 +27,44 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 	private $registered_order_statuses = array();
 
 	/**
+	 * @testdox A cost load filter does not reload the refund for each unchanged item.
+	 */
+	public function test_filtered_refund_parent_reads(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$lines   = array();
+		for ( $i = 0; $i < 5; ++$i ) {
+			$lines[ $order->add_product( $product ) ] = array(
+				'qty'          => 1,
+				'refund_total' => 1,
+			);
+		}
+		$order->calculate_totals();
+		$refund = wc_create_refund(
+			array(
+				'order_id'   => $order->get_id(),
+				'amount'     => 5,
+				'line_items' => $lines,
+			)
+		);
+		$this->assertInstanceOf( WC_Order_Refund::class, $refund );
+		$reads = array();
+		foreach ( array( false, true ) as $filtered ) {
+			if ( $filtered ) {
+				add_filter( 'woocommerce_load_order_item_cogs_value', 'floatval' );
+			}
+			$current = new WC_Order_Refund( $refund->get_id() );
+			$this->assertCount( 5, $current->get_items() );
+			$before = did_filter( 'woocommerce_order_class' );
+			$current->save();
+			$this->assertNull( $current->get_last_save_error() );
+			$reads[] = did_filter( 'woocommerce_order_class' ) - $before;
+		}
+		$this->assertSame( $reads[0], $reads[1] );
+	}
+
+	/**
 	 * @testdox Order coupon amounts and totals respect the filtered VAT exemption when applied and recalculated.
 	 * @testWith ["yes", "yes", null, true]
 	 *           ["no", "yes", null, true]

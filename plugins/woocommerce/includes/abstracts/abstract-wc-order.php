@@ -668,7 +668,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				foreach ( $items as $item_key => $item ) {
 					$item->set_order_id( $this->get_id() );
 
-					$item_id = $item->save();
+					// Refund items do not retain their parent for get_order(). Reuse it for the cost check only.
+					$item_id = $this instanceof WC_Order_Refund && $item instanceof WC_Order_Item
+						? $item->with_editor_order( $this, array( $item, 'save' ) )
+						: $item->save();
 
 					// If ID changed (new item saved to DB)...
 					if ( $item_id !== $item_key ) {
