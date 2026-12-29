@@ -46,4 +46,13 @@ class TaxRateDataStore {
 
 		return $result;
 	}
+
+	/**
+	 * Drop the cached tax rate rows, so the next read gets them from the database.
+	 *
+	 * @since 11.6.0
+	 */
+	public function reset_cache(): void {
+		$this->rate_objects_cache = array();
+	}
 }
