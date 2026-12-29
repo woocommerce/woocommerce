@@ -642,7 +642,7 @@ class WC_Helper_Updater {
 	 * @since 11.6.0
 	 * @param mixed  $html HTML of the cell.
 	 * @param string $text The text to show instead.
-	 * @return mixed The HTML, unchanged when it has no update time.
+	 * @return mixed The HTML, unchanged when the element isn't there or has more than text in it.
 	 */
 	private static function replace_auto_update_time( $html, string $text ) {
 		if ( ! is_string( $html ) ) {
@@ -650,11 +650,15 @@ class WC_Helper_Updater {
 		}
 
 		$processor = new WP_HTML_Tag_Processor( $html );
-		if ( $processor->next_tag( array( 'class_name' => 'auto-update-time' ) ) && $processor->next_token() && '#text' === $processor->get_token_type() ) {
-			$processor->set_modifiable_text( $text );
+		if ( ! $processor->next_tag( array( 'class_name' => 'auto-update-time' ) ) || ! $processor->next_token() || '#text' !== $processor->get_token_type() ) {
+			return $html;
 		}
 
-		return $processor->get_updated_html();
+		$processor->set_modifiable_text( $text );
+		$processor->next_token();
+
+		// Text followed by another element is another plugin's markup.
+		return $processor->is_tag_closer() ? $processor->get_updated_html() : $html;
 	}
 
 	/**
