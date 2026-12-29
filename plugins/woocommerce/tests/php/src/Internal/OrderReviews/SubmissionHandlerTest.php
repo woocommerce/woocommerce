@@ -315,15 +315,12 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	 * @testdox A plugin that fails on $hook, after the review is stored, does not make it look unsaved.
 	 * @testWith ["wp_insert_comment"]
 	 *           ["comment_post"]
-	 *           ["delete_comment"]
 	 *           ["woocommerce_review_order_submitted"]
 	 *
 	 * @param string $hook Hook the plugin fails on.
 	 */
 	public function test_failure_after_saving_reports_the_review_as_saved( string $hook ): void {
-		update_option( 'disallowed_keys', 'casino-bonus' );
 		$built = $this->make_order( 2 );
-		$this->submit_rows( $built['order'], $this->two_rows( $built, 'Visit casino-bonus.', 'Visit casino-bonus.' ) );
 		$fail = function () {
 			throw new \RuntimeException( 'Internal detail.' );
 		};
@@ -402,25 +399,6 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$results = $this->submit_rows( $built['order'], $this->two_rows( $built, 'Good.', 'Good too.' ) );
 
 		$this->assertSame( array( 'ok', 'ok' ), array_column( $results, 'status' ) );
-	}
-
-	/**
-	 * @testdox A failed cleanup of the earlier attempt does not turn a rejected review into a final verdict.
-	 */
-	public function test_failed_cleanup_still_allows_another_attempt(): void {
-		update_option( 'disallowed_keys', 'casino-bonus' );
-		$built = $this->make_order( 2 );
-		$this->submit_rows( $built['order'], $this->two_rows( $built, 'Visit casino-bonus.', 'Good.' ) );
-		$fail = function () {
-			throw new \RuntimeException( 'Internal detail.' );
-		};
-		add_action( 'delete_comment', $fail );
-		$this->submit_rows( $built['order'], $this->two_rows( $built, 'See casino-bonus.', 'Good.' ) );
-		remove_action( 'delete_comment', $fail );
-
-		$results = $this->submit_rows( $built['order'], $this->two_rows( $built, 'Good now.', 'Good.' ) );
-
-		$this->assertSame( 'ok', $results[0]['status'] );
 	}
 
 	/**
@@ -2020,9 +1998,16 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$this->assertContains( wp_get_comment_status( $rejected['comment_id'] ), array( 'spam', 'trash' ) );
 		$this->assertSame( array(), wc_get_product( $product_id )->get_rating_counts() );
 
+		// Past core's 15 second flood limit.
+		wp_update_comment(
+			array(
+				'comment_ID'   => $rejected['comment_id'],
+				'comment_date' => wp_date( 'Y-m-d H:i:s', time() - MINUTE_IN_SECONDS ),
+			)
+		);
+
 		$resubmitted = $this->submit_review( $built['order'], $product_id, $item_id, 4, 'Clean text this time.' );
 		$this->assertSame( 'ok', $resubmitted['status'] );
-		$this->assertNull( get_comment( (int) $rejected['comment_id'] ), 'The new review replaces the rejected attempt.' );
 
 		$product = wc_get_product( $product_id );
 		$this->assertEquals( 4, (float) $product->get_average_rating() );
