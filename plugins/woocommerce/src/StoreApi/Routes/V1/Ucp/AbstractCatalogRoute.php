@@ -117,8 +117,11 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 
 		$bounds = array();
 
-		// From 2026-08-25 an amount is capped at 2^53 - 1; before it the limit is what the integer cast below can hold.
-		$limit = strcmp( Utils::negotiated_version(), '2026-08-25' ) >= 0 ? 9007199254740992.0 : (float) PHP_INT_MAX;
+		// The limit is what the integer cast below can hold; from 2026-08-25 an amount is also capped at 2^53 - 1.
+		$limit = (float) PHP_INT_MAX;
+		if ( strcmp( Utils::negotiated_version(), '2026-08-25' ) >= 0 ) {
+			$limit = min( $limit, 9007199254740992.0 );
+		}
 
 		foreach ( array( 'min', 'max' ) as $bound ) {
 			if ( ! isset( $filters['price'][ $bound ] ) ) {
