@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Improve sanitization of page ID selectors in settings.
