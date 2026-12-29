@@ -34,6 +34,8 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 		'woocommerce/product-term-delete'         => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/shipping-zone-delete'        => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/shipping-zone-method-delete' => 'Returns what it deleted, which is no longer stored.',
+		'woocommerce/tax-class-create'            => 'WC_Tax fires no hook while it saves a class, so nothing can change it during the save.',
+		'woocommerce/tax-class-delete'            => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/tax-rate-delete'             => 'Returns what it deleted, which is no longer stored.',
 		'woocommerce/customer-create'             => 'Returns only the IDs of the new customer.',
 		'woocommerce/order-send-email'            => 'Sends an email and returns no object data.',
@@ -595,6 +597,28 @@ class WriteAbilityResponsesTest extends \WC_Unit_Test_Case {
 			},
 			'path'     => array( 'settings', 0, 'value' ),
 			'expected' => 'Stored',
+		);
+	}
+
+	/**
+	 * Arrange feature-update.
+	 *
+	 * @return array
+	 */
+	private function arrange_feature_update(): array {
+		update_option( 'woocommerce_feature_blueprint_enabled', 'no' );
+
+		return array(
+			'input'    => array(
+				'id'      => 'blueprint',
+				'enabled' => true,
+			),
+			'hook'     => 'update_option_woocommerce_feature_blueprint_enabled',
+			'write'    => static function (): void {
+				update_option( 'woocommerce_feature_blueprint_enabled', 'no' );
+			},
+			'path'     => array( 'feature', 'enabled' ),
+			'expected' => false,
 		);
 	}
 

@@ -64,6 +64,12 @@ The product term abilities accept categories, tags, brands, shipping classes and
 | `woocommerce/coupon-create` | Creates a coupon. | Write |
 | `woocommerce/coupon-update` | Updates a coupon's details, such as its amount, expiry date, or usage limits. | Write |
 
+## Marketing
+
+| Ability ID | What it does | Effect |
+| --- | --- | --- |
+| `woocommerce/marketing-channels-query` | Lists the marketing channels that active extensions register, with their setup, sync, and error status, and a link to finish setup. | Read |
+
 ## Shipping
 
 | Ability ID | What it does | Effect |
@@ -80,6 +86,9 @@ The product term abilities accept categories, tags, brands, shipping classes and
 
 | Ability ID | What it does | Effect |
 | --- | --- | --- |
+| `woocommerce/tax-classes-query` | Lists the tax classes, with the standard class first. | Read |
+| `woocommerce/tax-class-create` | Adds a tax class. | Write |
+| `woocommerce/tax-class-delete` | Permanently deletes a tax class and its tax rates. | Write |
 | `woocommerce/tax-rates-query` | Lists tax rates across tax classes. | Read |
 | `woocommerce/tax-rate-create` | Adds a tax rate to a tax class. | Write |
 | `woocommerce/tax-rate-update` | Updates specified fields of an existing tax rate. | Write |
@@ -106,6 +115,7 @@ The product term abilities accept categories, tags, brands, shipping classes and
 | Ability ID | What it does | Effect |
 | --- | --- | --- |
 | `woocommerce/system-status-get` | Reports store diagnostics such as the WooCommerce version, order storage, enabled features, and installed plugins. | Read |
+| `woocommerce/store-logs-query` | Reads recent entries from WooCommerce's own error and update logs, masking values that may identify a person. | Read |
 | `woocommerce/system-status-tools-query` | Lists WooCommerce maintenance tools and identifies which ones can run through an ability. | Read |
 | `woocommerce/system-status-tool-run` | Runs a supported maintenance tool, such as clearing a cache or rebuilding a lookup table. | Write |
 | `woocommerce/scheduled-actions-query` | Lists background jobs from Action Scheduler with their status and dates, without their arguments. | Read |
