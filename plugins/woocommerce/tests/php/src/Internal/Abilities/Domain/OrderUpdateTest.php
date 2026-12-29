@@ -430,6 +430,39 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse a fractional quantity on a changed line that the store would round, and scale the line to it when the store sells fractional quantities.
+	 */
+	public function test_changes_a_line_to_a_fractional_quantity_only_when_the_store_keeps_it(): void {
+		$order   = WC_Helper_Order::create_order();
+		$line_id = array_key_first( $order->get_items() );
+		$input   = array(
+			'id'         => $order->get_id(),
+			'line_items' => array(
+				array(
+					'id'       => $line_id,
+					'quantity' => 1.5,
+				),
+			),
+		);
+
+		$error = $this->execute_error( $input );
+
+		$this->assertSame( array( 'woocommerce_order_line_item_quantity_invalid' ), $error->get_error_codes() );
+		$this->assertSame( 400, $error->get_error_data()['status'] );
+		$this->assertSame( 4, wc_get_order( $order->get_id() )->get_item( $line_id )->get_quantity(), 'A refused line should keep its quantity.' );
+
+		remove_filter( 'woocommerce_stock_amount', 'intval' );
+		add_filter( 'woocommerce_stock_amount', 'floatval' );
+
+		$this->execute( $input );
+
+		$item = wc_get_order( $order->get_id() )->get_item( $line_id );
+		$this->assertSame( 1.5, $item->get_quantity() );
+		$this->assertSame( 15.0, (float) $item->get_subtotal(), 'The subtotal should keep the price of 10 per unit.' );
+		$this->assertSame( 15.0, (float) $item->get_total(), 'The total should keep the price of 10 per unit.' );
+	}
+
+	/**
 	 * @testdox Should reduce the stock of an added product on an on-hold order and note the change.
 	 *
 	 * @dataProvider feature_states

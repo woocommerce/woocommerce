@@ -73,6 +73,14 @@ class PaymentGatewaysQuery extends AbstractDomainAbility implements AbilityDefin
 	 * @since 11.4.0
 	 */
 	public static function execute( array $input ) {
+		if ( isset( $input['id'], $input['include'] ) ) {
+			return new \WP_Error(
+				'woocommerce_ability_include_with_id',
+				__( 'Send either an id or include, not both.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
+		}
+
 		$gateways = WC()->payment_gateways()->payment_gateways();
 
 		if ( isset( $input['id'] ) && ! isset( $gateways[ $input['id'] ] ) ) {
@@ -83,7 +91,7 @@ class PaymentGatewaysQuery extends AbstractDomainAbility implements AbilityDefin
 		$order = 0;
 
 		foreach ( $gateways as $id => $gateway ) {
-			if ( ! isset( $input['id'] ) || $input['id'] === (string) $id ) {
+			if ( ( ! isset( $input['id'] ) || $input['id'] === (string) $id ) && ( ! isset( $input['include'] ) || in_array( (string) $id, $input['include'], true ) ) ) {
 				$items[] = self::format_payment_gateway_for_response( $gateway, $order );
 			}
 			++$order;
@@ -110,7 +118,7 @@ class PaymentGatewaysQuery extends AbstractDomainAbility implements AbilityDefin
 	}
 
 	/**
-	 * Optional gateway ID; no paging, since stores have a handful of gateways.
+	 * Optional gateway filters; no paging, since stores have a handful of gateways.
 	 *
 	 * @return array
 	 */
@@ -118,10 +126,20 @@ class PaymentGatewaysQuery extends AbstractDomainAbility implements AbilityDefin
 		return array(
 			'type'                 => 'object',
 			'properties'           => array(
-				'id' => array(
+				'id'      => array(
 					'type'        => 'string',
 					'description' => __( 'Payment gateway ID, such as bacs or cod.', 'woocommerce' ),
 					'minLength'   => 1,
+				),
+				'include' => array(
+					'type'        => 'array',
+					'description' => __( 'Return only these payment gateway IDs, up to 100.', 'woocommerce' ),
+					'minItems'    => 1,
+					'maxItems'    => 100,
+					'items'       => array(
+						'type'      => 'string',
+						'minLength' => 1,
+					),
 				),
 			),
 			'default'              => array(),
