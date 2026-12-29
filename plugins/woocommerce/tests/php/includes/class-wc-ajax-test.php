@@ -1793,6 +1793,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["created", 13]
 	 *           ["created_zero", 0]
 	 *           ["before", 23]
+	 *           ["bundle", 13]
 	 *           ["unsaved", 10]
 	 *           ["changed", 20]
 	 *           ["inverse", 26]
@@ -1814,7 +1815,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->calculate_totals();
 		add_action(
 			0 === strpos( $scenario, 'created' ) ? 'woocommerce_new_order_item' : 'woocommerce_ajax_add_order_item_meta',
-			static function ( $id, $item ) use ( $scenario ) {
+			static function ( $id, $item, $current_order ) use ( $scenario, $product ) {
+				if ( 'bundle' === $scenario ) {
+					$item = new WC_Order_Item_Product();
+					$item->set_product( $product );
+				}
 				if ( 'before' === $scenario ) {
 					$item->set_quantity( 2 );
 				}
@@ -1825,12 +1830,15 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				if ( 'changed' === $scenario ) {
 					$item->set_quantity( 2 );
 				}
-				if ( 'unsaved' !== $scenario ) {
+				if ( 'bundle' === $scenario ) {
+					$current_order->add_item( $item );
+					$current_order->save();
+				} elseif ( 'unsaved' !== $scenario ) {
 					$item->save();
 				}
 			},
 			10,
-			2
+			3
 		);
 		$addition = array(
 			'id'  => $product->get_id(),
@@ -1840,7 +1848,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$updated = new WC_Order( $order->get_id() );
 		$lines   = $updated->get_items();
 		$this->assertSame( 'inverse' === $scenario ? 13.0 : $expected, end( $lines )->get_cogs_value( 'edit' ) );
-		$this->assertSame( $order->get_cogs_total_value() + $expected, $updated->get_cogs_total_value() );
+		$this->assertSame( $order->get_cogs_total_value() + $expected + ( 'bundle' === $scenario ? 10 : 0 ), $updated->get_cogs_total_value() );
 	}
 
 	/**

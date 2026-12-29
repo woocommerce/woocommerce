@@ -160,10 +160,10 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	public function apply_changes() {
 		if ( null !== $this->added_item_costs && null !== $this->calculated_cost_inputs && $this->get_id() ) {
 			$this->added_item_costs[ $this->get_id() ] = $this->calculated_cost_inputs;
-			$this->calculated_cost_inputs              = null;
 		}
-		$this->data    = array_replace( $this->data, $this->changes );
-		$this->changes = array();
+		$this->calculated_cost_inputs = null;
+		$this->data                   = array_replace( $this->data, $this->changes );
+		$this->changes                = array();
 	}
 
 	/*
@@ -558,7 +558,9 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 			return false;
 		}
 
-		$inputs = null !== $this->added_item_costs ? OrderItemCostInputs::capture( $this, array() ) : null;
+		// A bundle can price a new product before attaching it to the order.
+		$track  = null !== $this->added_item_costs || ( ! $this->get_id() && $this instanceof WC_Order_Item_Product );
+		$inputs = $track ? OrderItemCostInputs::capture( $this, array() ) : null;
 		$value  = $this->calculate_cogs_value_core();
 
 		/**

@@ -371,7 +371,7 @@ final class OrderItemCostInputs {
 		$ids = array();
 		foreach ( array( 'product_id', 'variation_id' ) as $key ) {
 			$id          = $item->{"get_$key"}( 'edit' );
-			$ids[ $key ] = $id || isset( $item->get_changes()[ $key ] ) ? $id : absint( wc_get_order_item_meta( $item->get_id(), '_' . $key, true ) );
+			$ids[ $key ] = $id || ! $item->get_id() || isset( $item->get_changes()[ $key ] ) ? $id : absint( wc_get_order_item_meta( $item->get_id(), '_' . $key, true ) );
 		}
 		return $ids;
 	}
