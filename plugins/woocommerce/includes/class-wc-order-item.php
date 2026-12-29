@@ -118,6 +118,16 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	}
 
 	/**
+	 * Check whether an addition hook already saved a calculation for this line.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 */
+	public function has_saved_added_item_cost(): bool {
+		return isset( $this->added_item_costs[ $this->get_id() ] ) && null === $this->calculated_cost_inputs;
+	}
+
+	/**
 	 * Constructor.
 	 *
 	 * @param int|object|array $item ID to load from the DB, or WC_Order_Item object.

@@ -1330,7 +1330,8 @@ class WC_AJAX {
 			$added_items    = array();
 			$original_costs = null;
 			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
-				$original_costs = OrderItemCostInputs::capture_order( $order );
+				// Creation hooks must still be able to load the just-saved line before add_product() attaches it.
+				$original_costs = OrderItemCostInputs::capture_order( clone $order );
 				if ( null === $original_costs ) {
 					throw new Exception( __( 'Could not load all order items. Check the order before adding products.', 'woocommerce' ) );
 				}

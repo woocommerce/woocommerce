@@ -1786,6 +1786,34 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A creation hook calculating totals can see the product that has just been saved.
+	 */
+	public function test_product_creation_hook_totals(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( $product, 5 );
+		$order->calculate_totals();
+		add_action(
+			'woocommerce_new_order_item',
+			static function ( $id, $item ) {
+				$item->get_order()->calculate_totals( false );
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertEquals( 60, $updated->get_total() );
+		$this->assertSame( 48.0, $updated->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox An explicit item calculation saved in the product addition hook survives the editor cost update.
 	 *
 	 * @testWith ["saved", 13]
@@ -1794,6 +1822,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["created_zero", 0]
 	 *           ["before", 23]
 	 *           ["bundle", 13]
+	 *           ["order_save", 13]
+	 *           ["order_save_zero", 0]
 	 *           ["unsaved", 10]
 	 *           ["changed", 20]
 	 *           ["inverse", 26]
@@ -1823,7 +1853,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				if ( 'before' === $scenario ) {
 					$item->set_quantity( 2 );
 				}
-				$adjust = static fn( $value ) => in_array( $scenario, array( 'zero', 'created_zero' ), true ) ? 0 : $value + 3;
+				$adjust = static fn( $value ) => in_array( $scenario, array( 'zero', 'created_zero', 'order_save_zero' ), true ) ? 0 : $value + 3;
 				add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
 				$item->calculate_cogs_value();
 				remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
@@ -1835,6 +1865,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					$current_order->save();
 				} elseif ( 'unsaved' !== $scenario ) {
 					$item->save();
+					if ( 0 === strpos( $scenario, 'order_save' ) ) {
+						$current_order->update_meta_data( 'bundle_label', 'Gift' );
+						$current_order->save();
+					}
 				}
 			},
 			10,
