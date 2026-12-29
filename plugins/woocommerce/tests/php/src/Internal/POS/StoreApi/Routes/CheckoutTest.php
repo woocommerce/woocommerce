@@ -723,6 +723,56 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
+	 * @testdox Should require a billing email for a cart with a downloadable product, and place the order once it has one.
+	 */
+	public function test_downloadable_product_needs_a_billing_email(): void {
+		$download = ( new FixtureData() )->get_simple_product(
+			array(
+				'regular_price' => 10,
+				'virtual'       => true,
+				'downloadable'  => true,
+			)
+		);
+		$token    = (string) $this->pos_add_items( array( array( 'id' => $this->product->get_id() ), array( 'id' => $download->get_id() ) ) )->get_headers()['Cart-Token'];
+
+		$refused = $this->pos_checkout( $token );
+		$placed  = $this->pos_checkout( $token, array( 'billing_address' => array( 'email' => 'ada@example.com' ) ) );
+
+		$this->assertSame( 400, $refused->get_status() );
+		$this->assertSame( 'woocommerce_rest_missing_email_address', $refused->get_data()['code'] );
+		$this->assertSame( 200, $placed->get_status(), (string) wp_json_encode( $placed->get_data() ) );
+		$this->assertSame( 'ada@example.com', wc_get_order( $placed->get_data()['order_id'] )->get_billing_email() );
+		$this->assertSame( array( $placed->get_data()['order_id'] ), $this->get_order_ids(), 'The second attempt must reuse the order of the first.' );
+	}
+
+	/**
+	 * @testdox Should place an order without a billing email for a virtual product that is not downloadable.
+	 */
+	public function test_virtual_product_needs_no_billing_email(): void {
+		$service = ( new FixtureData() )->get_simple_product(
+			array(
+				'regular_price' => 10,
+				'virtual'       => true,
+			)
+		);
+
+		$response = $this->pos_checkout( $this->pos_add_item( $service ) );
+
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$this->assertSame( '', wc_get_order( $response->get_data()['order_id'] )->get_billing_email() );
+	}
+
+	/**
+	 * @testdox Should leave the billing email requirement of a web request alone, whatever the order holds.
+	 */
+	public function test_email_rule_does_nothing_on_web(): void {
+		$order = wc_create_order();
+		$order->add_product( $this->product );
+
+		$this->assertTrue( Policies::handle_checkout_billing_email_required( true, $order ) );
+	}
+
+	/**
 	 * @testdox Should leave the checkout requirements and the orders of web requests alone.
 	 */
 	public function test_checkout_policies_do_nothing_on_web(): void {
