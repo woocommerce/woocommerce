@@ -2164,6 +2164,44 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A second successful read cannot validate a calculation that omitted a refund.
+	 */
+	public function test_transient_refund_failure_in_explicit_addition(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$lines = $this->refund_units( $order, $item_id )->get_items();
+		$id    = reset( $lines )->get_id();
+		add_action(
+			'woocommerce_ajax_order_items_added',
+			static function ( $items, $current ) use ( $id ) {
+				$fail = static function ( $cost, $line ) use ( $id ) {
+					static $failed = false;
+					if ( ! $failed && $line->get_id() === $id ) {
+						$failed = true;
+						throw new Exception( 'Unreadable refund.' );
+					}
+					return $cost;
+				};
+				add_filter( 'woocommerce_load_order_item_cogs_value', $fail, 10, 2 );
+				$current->calculate_totals( false );
+				remove_filter( 'woocommerce_load_order_item_cogs_value', $fail );
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox A refund read failure during an explicit calculation reports an incomplete editor save.
 	 */
 	public function test_nested_cost_calculation_with_unreadable_refund(): void {

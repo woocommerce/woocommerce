@@ -2719,7 +2719,7 @@ class WC_Order extends WC_Abstract_Order {
 	 * Calculate the Cost of Goods Sold value for this order
 	 * as the base cost minus the cost of the refunded items.
 	 *
-	 * @throws Exception If an editor calculation cannot load all refund items.
+	 * @throws WC_Data_Exception If an editor calculation cannot load all refund items.
 	 * @return float The calculated value.
 	 */
 	protected function calculate_cogs_total_value_core(): float {
@@ -2729,7 +2729,7 @@ class WC_Order extends WC_Abstract_Order {
 		$original = $this->preserved_cost_inputs;
 		$before   = $this->get_original_cost_inputs();
 		if ( $before && ! OrderItemCostInputs::has_all_refunds( $this, $refunds ) ) {
-			throw new Exception( 'Could not read all refunds while calculating order costs.' );
+			throw new WC_Data_Exception( 'woocommerce_unreadable_order_refunds', 'Could not read all refunds while calculating order costs.' );
 		}
 		// Existing refunds are already included in the recorded total. Recheck the sale after new item callbacks.
 		if ( ! empty( $original['added_costs'] ) && $original['cost_total'] === (float) $this->get_prop( 'cogs_total_value', 'edit' ) && ! OrderItemCostInputs::has_order_adjustment( $this ) ) {
@@ -2754,7 +2754,7 @@ class WC_Order extends WC_Abstract_Order {
 		foreach ( $refunds as $refund ) {
 			$refund_items = $refund->get_items();
 			if ( $before && $refund->has_item_read_error() ) {
-				throw new Exception( 'Could not read all refund items while calculating order costs.' );
+				throw new WC_Data_Exception( 'woocommerce_unreadable_order_refunds', 'Could not read all refund items while calculating order costs.' );
 			}
 			foreach ( $refund_items as $refund_item ) {
 				if ( ! $refund_item->has_cogs() ) {

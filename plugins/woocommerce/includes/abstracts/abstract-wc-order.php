@@ -3773,11 +3773,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$cogs_value   = $this->calculate_cogs_total_value_core();
 			$refund_costs = $this->calculated_refund_costs;
 		} catch ( Throwable $e ) {
-			if ( null === $this->original_cost_inputs ) {
+			if ( null !== $this->original_cost_inputs ) {
+				// An extension can request a calculation inside a totals hook, outside the automatic rebuild.
+				$this->original_cost_inputs['failed'] = true;
+			} elseif ( null !== $this->added_item_calculation && $e instanceof WC_Data_Exception && 'woocommerce_unreadable_order_refunds' === $e->getErrorCode() ) {
+				// Let the editor rebuild from persisted lines after the addition.
+				unset( $this->added_item_calculation['result'] );
+			} else {
 				throw $e;
 			}
-			// An extension can request a calculation inside a totals hook, outside the automatic rebuild.
-			$this->original_cost_inputs['failed'] = true;
 			wc_get_logger()->error( 'Could not calculate order costs.', array( 'exception' => $e ) );
 			return (float) $this->get_prop( 'cogs_total_value', 'edit' );
 		} finally {
@@ -3954,7 +3958,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @since 11.6.0
 	 */
 	protected function get_original_cost_inputs(): array {
-		return $this->original_cost_inputs ?? array();
+		return $this->original_cost_inputs ?? $this->added_item_calculation ?? array();
 	}
 
 	/**
