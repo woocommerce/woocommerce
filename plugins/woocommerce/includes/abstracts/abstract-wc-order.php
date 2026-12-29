@@ -64,7 +64,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	private $added_item_calculation = null;
 
 	/**
-	 * Product details before the current admin edit, or null for a full cost recalculation.
+	 * Snapshot for the current editor save. The original items and refunds stay fixed.
+	 * 'calculated' follows saved copies by line ID, 'priced' records inputs by object.
+	 * 'preserve_next' is consumed by one automatic pass. Explicit order costs set
+	 * 'order_cost_set' and take precedence over a late 'line_repriced' notification.
 	 *
 	 * @var array|null
 	 */
@@ -3214,7 +3217,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			if ( $cost_before_rebuild !== (float) $this->get_prop( 'cogs_total_value', 'edit' ) ) {
 				$this->set_cogs_total_value( $cost_before_rebuild );
 			}
-			$this->rebuild_costs_from_items();
+			$this->rebuild_costs_from_items( ! empty( $this->original_cost_inputs['reprice'] ) );
 		}
 		$this->save();
 
@@ -3791,7 +3794,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		// Only the automatic invocation consumes the request to preserve line costs.
 		unset( $this->added_item_calculation['failed'] );
-		$preserve = ! empty( $this->original_cost_inputs['preserve_next'] );
+		$automatic = isset( $this->original_cost_inputs['preserve_next'] );
+		$preserve  = ! empty( $this->original_cost_inputs['preserve_next'] );
 		unset( $this->original_cost_inputs['preserve_next'] );
 		$previous                    = $this->preserved_cost_inputs;
 		$this->preserved_cost_inputs = $preserve ? $this->original_cost_inputs : null;
@@ -3840,7 +3844,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		if ( $preserving && ! empty( $this->original_cost_inputs['reprice'] ) && (float) $unfiltered === (float) $cogs_value ) {
 			return (float) $this->get_prop( 'cogs_total_value', 'edit' );
 		}
-		$automatic = $preserving && empty( $this->original_cost_inputs['order_cost_set'] );
+		$automatic = $automatic && empty( $this->original_cost_inputs['order_cost_set'] );
 		$this->set_cogs_total_value( $cogs_value );
 		if ( $automatic ) {
 			unset( $this->original_cost_inputs['order_cost_set'] );
@@ -3900,8 +3904,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 	/**
 	 * Rebuild the order cost, keeping unchanged line costs unless a submitted edit requires repricing.
+	 *
+	 * @param bool $already_repriced Whether the editor priced all lines before the after-totals hook.
 	 */
-	private function rebuild_costs_from_items(): void {
+	private function rebuild_costs_from_items( bool $already_repriced = false ): void {
 		// Totals hooks can change submitted configuration after the editor has saved each row.
 		if ( ! empty( $this->original_cost_inputs['submitted'] ) ) {
 			foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $item ) {
@@ -3938,6 +3944,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				wp_cache_delete( $prefix . $key . $this->get_id(), $this->cache_group );
 			}
 		}
+		// A full calculation already priced the changed inputs. Reuse those prices and any later overrides.
+		if ( $already_repriced ) {
+			$this->original_cost_inputs['reprice'] = false;
+		}
 		$this->original_cost_inputs['preserve_next'] = empty( $this->original_cost_inputs['reprice'] );
 		try {
 			$this->calculate_cogs_total_value();
@@ -3973,7 +3983,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				}
 				// A late order adjustment can reuse prices already calculated for these inputs, including unsaved products.
 				$inputs  = $this->preserved_cost_inputs['priced'][ spl_object_id( $item ) ] ?? $original['inputs'] ?? null;
-				$current = null !== $this->preserved_cost_inputs ? OrderItemCostInputs::capture( $item, array() ) : null;
+				$current = null !== $this->original_cost_inputs ? OrderItemCostInputs::capture( $item, array() ) : null;
 				if ( null === $current || $current !== $inputs ) {
 					if ( null !== $current ) {
 						$this->original_cost_inputs['priced'][ spl_object_id( $item ) ] = $current;

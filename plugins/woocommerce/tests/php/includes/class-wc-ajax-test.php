@@ -1184,6 +1184,49 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A quantity edit includes a late line adjustment unless the callback sets an explicit order cost.
+	 *
+	 * @testWith [false, 19]
+	 *           [true, 17]
+	 *
+	 * @param bool  $override Whether the callback also sets the order cost.
+	 * @param float $expected Expected saved order cost.
+	 */
+	public function test_editor_late_quantity_cost( bool $override, float $expected ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product );
+		$order->calculate_totals();
+		add_action(
+			'woocommerce_order_after_calculate_totals',
+			static function ( $taxes, $current ) use ( $item_id, $override ) {
+				$adjust = static fn( $cost ) => $cost + 3;
+				add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+				$item   = $current->get_item( $item_id );
+				$item->calculate_cogs_value();
+				$item->save();
+				remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+				if ( $override ) {
+					$current->set_cogs_total_value( 17 );
+				}
+			},
+			10,
+			2
+		);
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'   => OrderInternalStatus::COMPLETED,
+				'order_item_id'  => array( $item_id ),
+				'order_item_qty' => array( $item_id => '2' ),
+			)
+		);
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( 19.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+	}
+
+	/**
 	 * @testdox Reversing a temporary line price restores the recorded order cost, including a manual adjustment.
 	 *
 	 * @testWith [8]
