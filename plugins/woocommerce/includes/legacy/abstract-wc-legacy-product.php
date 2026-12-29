@@ -244,8 +244,6 @@ abstract class WC_Abstract_Legacy_Product extends WC_Data {
 	 * Retrieves related product terms.
 	 * @deprecated 3.0.0 Use wc_get_product_term_ids instead.
 	 *
-	 * @param $term
-	 *
 	 * @return array
 	 */
 	protected function get_related_terms( $term ) {
@@ -256,11 +254,6 @@ abstract class WC_Abstract_Legacy_Product extends WC_Data {
 	/**
 	 * Builds the related posts query.
 	 * @deprecated 3.0.0 Use Product Data Store get_related_products_query instead.
-	 *
-	 * @param $cats_array
-	 * @param $tags_array
-	 * @param $exclude_ids
-	 * @param $limit
 	 */
 	protected function build_related_query( $cats_array, $tags_array, $exclude_ids, $limit ) {
 		wc_deprecated_function( 'WC_Product::build_related_query', '3.0', 'Product Data Store get_related_products_query' );

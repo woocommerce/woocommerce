@@ -417,8 +417,6 @@ abstract class WC_Legacy_Cart {
 	 * Function to apply cart discounts after tax.
 	 *
 	 * @deprecated 2.3.0 Coupons can not be applied after tax.
-	 * @param $values
-	 * @param $price
 	 */
 	public function apply_cart_discounts_after_tax( $values, $price ) {
 		wc_deprecated_function( 'apply_cart_discounts_after_tax', '2.3' );
@@ -428,9 +426,6 @@ abstract class WC_Legacy_Cart {
 	 * Function to apply product discounts after tax.
 	 *
 	 * @deprecated 2.3.0 Coupons can not be applied after tax.
-	 *
-	 * @param $values
-	 * @param $price
 	 */
 	public function apply_product_discounts_after_tax( $values, $price ) {
 		wc_deprecated_function( 'apply_product_discounts_after_tax', '2.3' );
