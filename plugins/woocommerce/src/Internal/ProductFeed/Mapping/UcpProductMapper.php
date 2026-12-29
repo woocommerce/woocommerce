@@ -1097,6 +1097,21 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	}
 
 	/**
+	 * Build a variant's availability from its item response.
+	 *
+	 * @param array $item Store API item response of the product or variation.
+	 * @return array
+	 */
+	private function build_availability( array $item ): array {
+		$status = $item['is_on_backorder'] ? 'backorder' : 'in_stock';
+
+		return array(
+			'available' => $item['is_purchasable'] && $item['is_in_stock'],
+			'status'    => $item['is_in_stock'] ? $status : 'out_of_stock',
+		);
+	}
+
+	/**
 	 * Build a variant entry from a simple product's item response.
 	 *
 	 * @param \WC_Product $product The product.
@@ -1110,7 +1125,7 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 			'title'        => (string) $item['name'],
 			'description'  => $this->build_description( $item ),
 			'price'        => $this->price( $item['prices']['price'], $currency ),
-			'availability' => array( 'available' => $item['is_purchasable'] && $item['is_in_stock'] ),
+			'availability' => $this->build_availability( $item ),
 		);
 
 		$sku = (string) $item['sku'];
@@ -1148,7 +1163,7 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 			'title'        => empty( $labels ) ? (string) $item['name'] : implode( ' / ', $labels ),
 			'description'  => $this->build_description( $item ),
 			'price'        => $this->price( $item['prices']['price'], $currency ),
-			'availability' => array( 'available' => $item['is_purchasable'] && $item['is_in_stock'] ),
+			'availability' => $this->build_availability( $item ),
 		);
 
 		$sku = (string) $item['sku'];
