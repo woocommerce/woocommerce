@@ -1,0 +1,4 @@
+Significance: patch
+Type: security
+
+Mark pages with the All Products, Cart or Checkout block as non-cacheable for shoppers with a session or items in the cart.

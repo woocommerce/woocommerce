@@ -47,16 +47,6 @@ class BlocksSharedState {
 	private static ?array $blocks_shared_cart_state = null;
 
 	/**
-	 * Prevent caching on certain pages.
-	 *
-	 * @return void
-	 */
-	private static function prevent_cache(): void {
-		\WC_Cache_Helper::set_nocache_constants();
-		nocache_headers();
-	}
-
-	/**
 	 * Check that the consent statement was passed.
 	 *
 	 * @param string $consent_statement The consent statement string.
@@ -102,23 +92,14 @@ class BlocksSharedState {
 		self::check_consent( $consent_statement );
 
 		if ( null === self::$blocks_shared_cart_state ) {
-			$cart_exists       = isset( WC()->cart );
-			$cart_has_contents = $cart_exists && ! WC()->cart->is_empty();
-			if ( $cart_exists ) {
+			if ( isset( WC()->cart ) ) {
 				$cart_response                  = Package::container()->get( Hydration::class )->get_rest_api_response_data( '/wc/store/v1/cart' );
 				self::$blocks_shared_cart_state = $cart_response['body'] ?? array();
 			} else {
 				self::$blocks_shared_cart_state = array();
 			}
 
-			// The cart response holds the session customer's data, such as their addresses, even when the cart is empty.
-			// Session handlers that can't report whether the visitor has a session are treated as if they had one.
-			$session     = WC()->session;
-			$has_session = $session instanceof \WC_Session_Handler ? $session->has_session() : null !== $session;
-
-			if ( $cart_has_contents || $has_session ) {
-				self::prevent_cache();
-			}
+			CartCheckoutUtils::prevent_cache_for_customer_data();
 
 			wp_interactivity_config(
 				self::$settings_namespace,
