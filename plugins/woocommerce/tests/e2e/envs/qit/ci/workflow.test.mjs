@@ -242,12 +242,12 @@ const runNewestStep = ( workPath, contexts, runnerEnv = {} ) => {
 	};
 };
 
-// Logs each call's arguments, one per line, to <work path>/gh-args, and exits with GH_STATUS.
+// Logs each call's arguments, one per line, to <work path>/gh-args, and exits with GH_STATUS; fails without GH_TOKEN.
 const stubGh = ( workPath ) => {
 	mkdirSync( path.join( workPath, 'bin' ) );
 	writeFileSync(
 		path.join( workPath, 'bin/gh' ),
-		'#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" >> "$STUB_DIR/gh-args"\nexit "${GH_STATUS:-0}"\n'
+		'#!/usr/bin/env bash\n[ -n "$GH_TOKEN" ] || { echo \'gh: GH_TOKEN is not set\' >&2; exit 4; }\nprintf \'%s\\n\' "$@" >> "$STUB_DIR/gh-args"\nexit "${GH_STATUS:-0}"\n'
 	);
 	chmodSync( path.join( workPath, 'bin/gh' ), 0o755 );
 	return {
@@ -568,7 +568,8 @@ test( "builds a release tag's commit only once the workflow's own release-commit
 			} ) ),
 		[
 			{
-				condition: "${{ github.ref == 'refs/heads/trunk' }}",
+				condition:
+					"${{ github.ref == 'refs/heads/trunk' && inputs.release-tag == '' }}",
 				path: 'nightly-commit',
 				'persist-credentials': false,
 				'sparse-checkout': SCRIPTS_FOLDER,
@@ -668,6 +669,30 @@ test( "builds a release tag's commit only once the workflow's own release-commit
 	);
 } );
 
+// A release tag run started on trunk by mistake fails on its ref; its alert isn't a nightly's for the next nightly to close.
+test( 'a release tag run on trunk reads no nightly and records no nightly alert', () => {
+	const nightlySteps = jobs.build.steps.filter(
+		( { id, with: inputs } ) =>
+			id === 'nightly' || inputs?.path === 'nightly-commit'
+	);
+	const record = jobs.notify.steps.find( ( { id } ) => id === 'record' );
+	assert.equal( nightlySteps.length, 2 );
+	for ( const releaseTag of [ undefined, '11.5.2' ] ) {
+		const contexts = {
+			github: { ref: 'refs/heads/trunk' },
+			inputs: releaseTag ? { 'release-tag': releaseTag } : {},
+			steps: { slack: { outputs: { ts: '1700000000.000100' } } },
+		};
+		for ( const step of [ ...nightlySteps, record ] ) {
+			assert.equal(
+				isMet( step.if, contexts ),
+				! releaseTag,
+				`${ step.name } ${ releaseTag }`
+			);
+		}
+	}
+} );
+
 test( "every publish step reads the ref and commit of the release tag a run builds, or the run's own", () => {
 	const contextsOf = ( ref, releaseTag ) => ( {
 		github: { ref, sha: NEWER },
@@ -696,7 +721,8 @@ test( "every publish step reads the ref and commit of the release tag a run buil
 	}
 } );
 
-test( "a branch push doesn't share the publish queue of a release tag run", () => {
+// Both move `x.y` until the line's first final tag, so the freshness check must see them one at a time.
+test( 'a release tag run waits in the same publish queue as a push to its branch', () => {
 	const groupOf = ( ref, releaseTag ) =>
 		interpolate( jobs.publish.concurrency.group, {
 			github: { ref },
@@ -706,7 +732,7 @@ test( "a branch push doesn't share the publish queue of a release tag run", () =
 	assert.equal( groupOf( 'refs/heads/release/11.5' ), 'qit-publish-release' );
 	assert.equal(
 		groupOf( 'refs/heads/release/11.5', '11.5.2' ),
-		'qit-publish-release-tag'
+		'qit-publish-release'
 	);
 	assert.equal( jobs.publish.concurrency[ 'cancel-in-progress' ], false );
 	assert.equal( jobs.publish.concurrency.queue, 'max' );
@@ -812,9 +838,12 @@ test( 'names the release tag of a run in its alert', () => {
 
 const stableTag = loadWorkflow( 'release-update-stable-tag.yml' ).jobs;
 
-test( 'Release: Update stable tag starts the run on the release branch of the newest tag, for that tag', ( t ) => {
+const startJob = stableTag[ 'start-qit-test-packages' ];
+
+// Runs the start step for 11.5.2, the newest tag of stable line 11.5.0, with a `gh` that exits with ghStatus.
+const runStableTagStart = ( t, ghStatus = 0 ) => {
 	const workPath = makeWorkPath( t );
-	const runnerEnv = stubGh( workPath );
+	const runnerEnv = { ...stubGh( workPath ), GH_STATUS: String( ghStatus ) };
 	writeFileSync(
 		path.join( workPath, 'bin/git' ),
 		`#!/usr/bin/env bash\necho ${ TAGGED }\n`
@@ -826,19 +855,26 @@ test( 'Release: Update stable tag starts the run on the release branch of the ne
 		"console.log( '11.5\\nlatest' );\n"
 	);
 
-	const { status, output } = runStep( {
-		step: stableTag[ 'start-qit-test-packages' ].steps.find(
-			( { id } ) => id === 'start'
-		),
-		contexts: {
-			github: { token: 'x' },
-			needs: { 'validate-release': { outputs: { version: '11.5.2' } } },
-			steps: { newest: { outputs: { tag: '11.5.2' } } },
-		},
-		cwd: workPath,
-		runnerEnv,
-		shellOptions: [ '-e' ],
-	} );
+	return {
+		workPath,
+		...runStep( {
+			step: startJob.steps.find( ( { id } ) => id === 'start' ),
+			contexts: {
+				github: { token: 'x' },
+				needs: {
+					'validate-release': { outputs: { version: '11.5.0' } },
+				},
+				steps: { newest: { outputs: { tag: '11.5.2' } } },
+			},
+			cwd: workPath,
+			runnerEnv,
+			shellOptions: [ '-e' ],
+		} ),
+	};
+};
+
+test( 'Release: Update stable tag starts the run on the release branch of the newest tag, for that tag', ( t ) => {
+	const { workPath, status, output } = runStableTagStart( t );
 	assert.equal( status, 0 );
 	assert.match( output, /^started-or-not-needed=true$/m );
 	assert.deepEqual( ghArgsOf( workPath ), [
@@ -856,8 +892,30 @@ test( 'Release: Update stable tag starts the run on the release branch of the ne
 
 test( 'Release: Update stable tag gives the command for the release branch when the run needs starting by hand', ( t ) => {
 	const command = `gh workflow run qit-test-packages.yml --repo ${ REPOSITORY } --ref release/11.5 -f release-tag=11.5.2`;
+	const notStarted = runStableTagStart( t, 1 );
+	assert.equal( notStarted.status, 0 );
+	assert.ok( notStarted.stdout.includes( command ), notStarted.stdout );
+	assert.doesNotMatch( notStarted.output, /started-or-not-needed/ );
+
+	// The Slack message below names the line from this output.
+	assert.equal( startJob.outputs.line, '${{ steps.newest.outputs.line }}' );
+	const newest = runStep( {
+		step: startJob.steps.find( ( { id } ) => id === 'newest' ),
+		contexts: {
+			needs: {
+				'validate-release': {
+					outputs: { version: '11.5.2', 'current-stable': '11.5.1' },
+				},
+			},
+		},
+		cwd: makeWorkPath( t ),
+		shellOptions: [ '-e' ],
+	} );
+	assert.equal( newest.status, 0 );
+	assert.match( newest.output, /^line=11\.5$/m );
+
 	const { stdout } = runStep( {
-		step: stableTag[ 'start-qit-test-packages' ].steps.find(
+		step: startJob.steps.find(
 			( { if: condition } ) => condition === '${{ ! success() }}'
 		),
 		contexts: {

@@ -81,16 +81,12 @@ const assertFails = ( result, message ) => {
 const calledGitHub = () => existsSync( path.join( workPath, 'calls' ) );
 
 test( "prints the tag's commit when it is in the history of the run's commit", () => {
-	assert.equal(
-		releaseCommit( BRANCH, RUN, '11.4.1' ).stdout,
-		`${ TAGGED }\n`
-	);
-
-	compareToRun( TAGGED, 'identical' );
-	assert.equal(
-		releaseCommit( BRANCH, RUN, '11.4.1' ).stdout,
-		`${ TAGGED }\n`
-	);
+	for ( const comparison of [ 'ahead', 'identical' ] ) {
+		compareToRun( TAGGED, comparison );
+		const { status, stdout } = releaseCommit( BRANCH, RUN, '11.4.1' );
+		assert.equal( status, 0, comparison );
+		assert.equal( stdout, `${ TAGGED }\n`, comparison );
+	}
 } );
 
 test( "refuses a run on any ref but the tag's own release branch, before asking GitHub", () => {

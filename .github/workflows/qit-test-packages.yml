@@ -86,7 +86,7 @@ jobs:
             commit: ${{ steps.commit.outputs.sha }}
         steps:
             - name: 'Checkout the nightly commit script'
-              if: ${{ github.ref == 'refs/heads/trunk' }}
+              if: ${{ github.ref == 'refs/heads/trunk' && inputs.release-tag == '' }}
               uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
               with:
                   path: nightly-commit
@@ -97,7 +97,7 @@ jobs:
             # tag may already point to a newer commit whose nightly failed.
             - name: 'Read the commit of the nightly to build'
               id: nightly
-              if: ${{ github.ref == 'refs/heads/trunk' }}
+              if: ${{ github.ref == 'refs/heads/trunk' && inputs.release-tag == '' }}
               env:
                   GH_TOKEN: ${{ github.token }}
                   RUN_ID: ${{ github.event.workflow_run.id }}
@@ -200,11 +200,11 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 20
         environment: qit-publish
-        # Release branch runs share labels, so they share a group, and the freshness check below runs inside it. Runs for a
-        # release tag get their own, so a push to the branch can't take a tag's place in the queue.
+        # Release branch runs share labels, so they share a group, and the freshness check below runs inside it. That
+        # includes runs for a release tag: until the line's first final tag, a push to the branch moves `x.y` too.
         # The default queue keeps only the last job to arrive, which can be an older build that then publishes nothing.
         concurrency:
-            group: qit-publish-${{ github.ref == 'refs/heads/trunk' && 'nightly' || inputs.release-tag != '' && 'release-tag' || 'release' }}
+            group: qit-publish-${{ github.ref == 'refs/heads/trunk' && 'nightly' || 'release' }}
             cancel-in-progress: false
             queue: max
         permissions:
@@ -389,7 +389,7 @@ jobs:
     notify:
         name: 'Alert Slack that the packages were not published'
         needs: [start-release-run, build, publish]
-        # A nightly that didn't succeed skips both jobs, so their results alone would miss it. `github.ref` is always
+        # A nightly that didn't succeed skips build and publish, so their results alone would miss it. `github.ref` is always
         # trunk on `workflow_run`, so the nightly's own branch comes from the event.
         # Keep the refs the same as the publish job's, plus the start job's tags, or a failure from a missing one alerts nobody.
         if: ${{ always() && github.repository == 'woocommerce/woocommerce' && github.event_name != 'pull_request' && ( github.ref == 'refs/heads/trunk' || startsWith( github.ref, 'refs/heads/release/' ) || startsWith( github.ref, 'refs/tags/' ) ) && ( contains( needs.*.result, 'failure' ) || contains( needs.*.result, 'cancelled' ) || ( github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'trunk' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.conclusion != 'success' ) ) }}
@@ -420,7 +420,7 @@ jobs:
             # `manual`, and works out later what fixes the alert, because it can try again if GitHub doesn't answer.
             - name: 'Record the trunk alert'
               id: record
-              if: ${{ github.ref == 'refs/heads/trunk' && steps.slack.outputs.ts }}
+              if: ${{ github.ref == 'refs/heads/trunk' && inputs.release-tag == '' && steps.slack.outputs.ts }}
               continue-on-error: true
               env:
                   NIGHTLY: ${{ github.event_name == 'workflow_run' && format( '{0}-{1}', github.event.workflow_run.id, github.event.workflow_run.run_attempt ) || 'manual' }}
