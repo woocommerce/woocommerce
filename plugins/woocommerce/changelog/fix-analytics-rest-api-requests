@@ -1,4 +1,0 @@
-Significance: patch
-Type: security
-
-Improve how Analytics builds REST API requests from page URLs.

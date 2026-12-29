@@ -1,4 +1,0 @@
-Significance: patch
-Type: security
-
-Keep the Store API available to shoppers when a cart token contains invalid data.

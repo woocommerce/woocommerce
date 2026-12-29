@@ -1,4 +1,0 @@
-Significance: patch
-Type: security
-
-Improve checkout safeguards for overlapping payment attempts.

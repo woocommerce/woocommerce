@@ -1,4 +1,0 @@
-Significance: patch
-Type: security
-
-Improve Store API rate limiting.

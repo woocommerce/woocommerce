@@ -1,4 +1,0 @@
-Significance: patch
-Type: security
-
-Improve permission checks for REST API key assignment.
