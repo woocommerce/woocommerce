@@ -6,7 +6,7 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates
- * @version 11.5.0
+ * @version 11.6.0
  *
  * @var string             $name      Form field name (e.g. `reviews[123][rating]`).
  * @var string             $id_prefix Prefix used for unique radio ids.

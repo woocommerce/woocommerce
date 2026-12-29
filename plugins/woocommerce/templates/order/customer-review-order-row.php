@@ -6,7 +6,7 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates
- * @version 11.5.0
+ * @version 11.6.0
  *
  * @var WC_Order_Item_Product $item      Order line item being rendered.
  * @var WC_Product            $product   Product attached to the line item.
