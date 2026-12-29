@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi\Routes;
 
+use Automattic\WooCommerce\Internal\POS\StoreApi\CartToken;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 use Automattic\WooCommerce\Tests\Internal\POS\StoreApi\PosStoreApiTestCase;
@@ -341,7 +342,7 @@ class CartAddItemsTest extends PosStoreApiTestCase {
 		);
 
 		$this->assertSame( 201, $response->get_status() );
-		$this->assertSame( $token, $response->get_headers()['Cart-Token'], 'The cart keeps its session.' );
+		$this->assertSame( CartToken::get_session( $token ), CartToken::get_session( $response->get_headers()['Cart-Token'] ), 'The cart keeps its session.' );
 		$expected = array(
 			'items'   => array( $this->products[1]->get_id() => 1 ),
 			'coupons' => array(),
