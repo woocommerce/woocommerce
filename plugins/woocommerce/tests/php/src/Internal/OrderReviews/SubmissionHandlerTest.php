@@ -300,9 +300,9 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A retry can repeat the text of an attempt that was rejected automatically.
+	 * @testdox Repeating the text of a review that was marked as spam is refused, as on the product page.
 	 */
-	public function test_retry_can_repeat_the_text_of_a_rejected_attempt(): void {
+	public function test_repeating_the_text_of_a_spam_review_is_refused(): void {
 		$built = $this->make_order( 1 );
 		$rows  = array(
 			array(
@@ -321,7 +321,8 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 
 		$retry = $this->submit_rows( $built['order'], $rows );
 
-		$this->assertSame( 'ok', $retry[0]['status'] );
+		$this->assertSame( 'insert_failed', $retry[0]['error'] ?? null );
+		$this->assertStringContainsString( 'Duplicate comment detected', $retry[0]['message'] ?? '' );
 		$this->assertSame( 1, $this->count_reviews( $built['product_ids'][0] ) );
 	}
 
@@ -1901,9 +1902,16 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$this->assertContains( wp_get_comment_status( $rejected['comment_id'] ), array( 'spam', 'trash' ) );
 		$this->assertSame( array(), wc_get_product( $product_id )->get_rating_counts() );
 
+		// Past core's 15 second flood limit.
+		wp_update_comment(
+			array(
+				'comment_ID'   => $rejected['comment_id'],
+				'comment_date' => wp_date( 'Y-m-d H:i:s', time() - MINUTE_IN_SECONDS ),
+			)
+		);
+
 		$resubmitted = $this->submit_review( $built['order'], $product_id, $item_id, 4, 'Clean text this time.' );
 		$this->assertSame( 'ok', $resubmitted['status'] );
-		$this->assertNull( get_comment( (int) $rejected['comment_id'] ), 'The new review replaces the rejected attempt.' );
 
 		$product = wc_get_product( $product_id );
 		$this->assertEquals( 4, (float) $product->get_average_rating() );
