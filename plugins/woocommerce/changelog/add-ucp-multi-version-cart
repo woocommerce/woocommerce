@@ -1,4 +1,4 @@
-Significance: patch
-Type: fix
+Significance: minor
+Type: add
 
-UCP: Refuse a fractional line item quantity in cart and checkout requests instead of rounding it down.
+UCP: Serve protocol version 2026-08-25 on the cart routes, behind a feature flag.
