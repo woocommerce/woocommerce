@@ -170,7 +170,7 @@ class FulfillmentsCsvImporter {
 	 * Codes of a skipped row. A merchant has to act on the first and not on the others,
 	 * so the summary counts them apart.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	public const CODE_DUPLICATE_IN_FILE = 'duplicate_in_file';
 	public const CODE_TRACKING_EXISTS   = 'tracking_exists';
@@ -180,7 +180,7 @@ class FulfillmentsCsvImporter {
 	 * Count key of each skip code. Flat keys, because a chunk's counts are summed key by
 	 * key into the session's running totals.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	public const SKIP_COUNT_KEYS = array(
 		self::CODE_DUPLICATE_IN_FILE => 'skipped_duplicate',
