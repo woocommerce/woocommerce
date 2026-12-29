@@ -65,6 +65,12 @@ $wc-setting-email-width: 634px;
 	position: relative;
 }
 
+// WordPress 7.1's components fill the icons in this panel, which turns the check
+// marks of DataViews into solid shapes. Remove when WordPress 7.2 is the minimum.
+.dataviews-view-config .components-item path {
+	fill: inherit;
+}
+
 .wc-settings-email-preview-container {
 	background: $gray-100;
 	border: 1px solid $gray-200;
