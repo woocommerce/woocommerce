@@ -55,6 +55,30 @@ final class CartFees {
 	}
 
 	/**
+	 * Everything the loaded cart session stores about its fees, to give back to restore_stored().
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return mixed
+	 */
+	public static function get_stored() {
+		return WC()->session instanceof \WC_Session ? WC()->session->get( self::SESSION_KEY, null ) : null;
+	}
+
+	/**
+	 * Put the fees of the loaded cart session back to what get_stored() returned.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param mixed $stored Value get_stored() returned.
+	 */
+	public static function restore_stored( $stored ): void {
+		if ( WC()->session instanceof \WC_Session ) {
+			WC()->session->set( self::SESSION_KEY, $stored );
+		}
+	}
+
+	/**
 	 * Handle the woocommerce_cart_calculate_fees hook: add the stored fees to the cart of a POS request.
 	 *
 	 * @internal

@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi\Routes;
 
+use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 use Automattic\WooCommerce\Tests\Internal\POS\StoreApi\PosStoreApiTestCase;
 
@@ -248,6 +249,168 @@ class CartAddItemsTest extends PosStoreApiTestCase {
 		$this->assertSame( array( $this->products[0]->get_id() ), wp_list_pluck( $cart['items'], 'id' ) );
 		$this->assertSame( 1, $cart['items'][0]['quantity'] );
 		$this->assertSame( '1000', $cart['totals']->total_price );
+	}
+
+	/**
+	 * Start a cart holding two of the first product, a coupon and a fee.
+	 *
+	 * @return string The cart token.
+	 */
+	private function start_cart_with_coupon_and_fee(): string {
+		( new FixtureData() )->get_coupon(
+			array(
+				'code'   => 'one-off',
+				'amount' => 1,
+			)
+		);
+		$items = array(
+			array(
+				'id'       => $this->products[0]->get_id(),
+				'quantity' => 2,
+			),
+		);
+		$token = (string) $this->pos_request( 'POST', '/cart/add-items', '', array( 'items' => $items ) )->get_headers()['Cart-Token'];
+		$this->pos_request( 'POST', '/cart/apply-coupon', $token, array( 'code' => 'one-off' ) );
+		$this->pos_request(
+			'POST',
+			'/cart/add-fee',
+			$token,
+			array(
+				'id'     => 'fee-1',
+				'name'   => 'Gift wrapping',
+				'amount' => '250',
+			)
+		);
+
+		return $token;
+	}
+
+	/**
+	 * What a cart response says about the cart's items, coupons, fees and total.
+	 *
+	 * @param array<string, mixed> $cart Cart response data.
+	 * @return array<string, mixed>
+	 */
+	private function summarize_cart( array $cart ): array {
+		return array(
+			'items'   => array_column( $cart['items'], 'quantity', 'id' ),
+			'coupons' => wp_list_pluck( $cart['coupons'], 'code' ),
+			'fees'    => wp_list_pluck( $cart['fees'], 'name' ),
+			'total'   => $cart['totals']->total_price,
+		);
+	}
+
+	/**
+	 * @testdox Should add to what the cart holds, keeping its coupons and fees, when replace is not sent or false.
+	 * @testWith [{}]
+	 *           [{"replace": false}]
+	 *
+	 * @param array<string, mixed> $params Body parameters besides the items.
+	 */
+	public function test_adds_to_the_cart_by_default( array $params ): void {
+		$token = $this->start_cart_with_coupon_and_fee();
+
+		$response = $this->pos_request( 'POST', '/cart/add-items', $token, array_merge( $params, array( 'items' => array( array( 'id' => $this->products[0]->get_id() ) ) ) ) );
+
+		$this->assertSame( 201, $response->get_status() );
+		$this->assertSame(
+			array(
+				'items'   => array( $this->products[0]->get_id() => 3 ),
+				'coupons' => array( 'one-off' ),
+				'fees'    => array( 'Gift wrapping' ),
+				'total'   => '3150',
+			),
+			$this->summarize_cart( $response->get_data() )
+		);
+	}
+
+	/**
+	 * @testdox Should drop the items, coupons and fees the cart holds before adding the items when replace is true.
+	 */
+	public function test_replace_empties_the_cart_first(): void {
+		$token = $this->start_cart_with_coupon_and_fee();
+
+		$response = $this->pos_request(
+			'POST',
+			'/cart/add-items',
+			$token,
+			array(
+				'replace' => true,
+				'items'   => array( array( 'id' => $this->products[1]->get_id() ) ),
+			)
+		);
+
+		$this->assertSame( 201, $response->get_status() );
+		$this->assertSame( $token, $response->get_headers()['Cart-Token'], 'The cart keeps its session.' );
+		$expected = array(
+			'items'   => array( $this->products[1]->get_id() => 1 ),
+			'coupons' => array(),
+			'fees'    => array(),
+			'total'   => '700',
+		);
+		$this->assertSame( $expected, $this->summarize_cart( $response->get_data() ) );
+		$this->assertSame( $expected, $this->summarize_cart( $this->pos_request( 'GET', '/cart', $token )->get_data() ), 'The stored cart is the replaced one.' );
+	}
+
+	/**
+	 * @testdox Should leave the items, coupons and fees of the cart as they were when an item fails with replace.
+	 */
+	public function test_failed_replace_leaves_the_cart_untouched(): void {
+		$token  = $this->start_cart_with_coupon_and_fee();
+		$before = $this->summarize_cart( $this->pos_request( 'GET', '/cart', $token )->get_data() );
+
+		$response = $this->pos_request(
+			'POST',
+			'/cart/add-items',
+			$token,
+			array(
+				'replace' => true,
+				'items'   => array(
+					array( 'id' => $this->products[1]->get_id() ),
+					array( 'id' => 999999 ),
+				),
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'woocommerce_pos_cart_add_items_failed', $response->get_data()['code'] );
+		$this->assertSame(
+			array(
+				'items'   => array( $this->products[0]->get_id() => 2 ),
+				'coupons' => array( 'one-off' ),
+				'fees'    => array( 'Gift wrapping' ),
+				'total'   => '2150',
+			),
+			$before
+		);
+		$this->assertSame( $before, $this->summarize_cart( $this->pos_request( 'GET', '/cart', $token )->get_data() ) );
+	}
+
+	/**
+	 * @testdox Should keep the order of a failed checkout in the session when a replace is refused.
+	 */
+	public function test_failed_replace_keeps_the_session_order(): void {
+		$token    = $this->start_cart_with_coupon_and_fee();
+		$callback = static function () {
+			throw new RouteException( 'test_extension_failure', 'An extension refused the order.', 400 );
+		};
+		add_action( 'woocommerce_store_api_checkout_order_processed', $callback );
+		$this->pos_request( 'POST', '/checkout', $token );
+		remove_action( 'woocommerce_store_api_checkout_order_processed', $callback );
+		$this->pos_request(
+			'POST',
+			'/cart/add-items',
+			$token,
+			array(
+				'replace' => true,
+				'items'   => array( array( 'id' => 999999 ) ),
+			)
+		);
+
+		$response = $this->pos_request( 'POST', '/checkout', $token );
+
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$this->assertCount( 1, wc_get_orders( array( 'status' => array_merge( array_keys( wc_get_order_statuses() ), array( 'wc-checkout-draft' ) ) ) ), 'The retried checkout reuses the order of the failed one.' );
 	}
 
 	/**

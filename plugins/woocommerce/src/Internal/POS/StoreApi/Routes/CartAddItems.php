@@ -3,6 +3,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\POS\StoreApi\Routes;
 
+use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
+use Automattic\WooCommerce\Internal\POS\StoreApi\CartFees;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Utilities\AddItemToCartTrait;
 
@@ -12,7 +14,8 @@ defined( 'ABSPATH' ) || exit;
  * Adds several items to the POS cart in one request: `POST /wc/internal/pos/v1/cart/add-items`.
  *
  * Each item goes through the same steps as the web add-item route. Either every item is added or
- * the cart is left as it was, and totals are calculated once for the whole request.
+ * the cart is left as it was, and totals are calculated once for the whole request. With `replace`
+ * the items become the whole cart: what the cart held before, coupons and fees included, is dropped.
  *
  * @since 11.5.0
  * @internal
@@ -26,6 +29,16 @@ class CartAddItems extends AbstractPosRoute {
 	 * @var string
 	 */
 	const IDENTIFIER = 'pos-cart-add-items';
+
+	/**
+	 * Session values that emptying the cart clears, and that a refused `replace` puts back.
+	 */
+	private const SESSION_KEYS_CLEARED_WITH_CART = array(
+		'order_awaiting_payment',
+		PaymentRecovery::ORDER_SENT_TO_GATEWAY,
+		PaymentRecovery::CART_SENT_TO_GATEWAY,
+		'store_api_draft_order',
+	);
 
 	/**
 	 * Get the path of this REST route.
@@ -48,7 +61,12 @@ class CartAddItems extends AbstractPosRoute {
 				'callback'            => array( $this, 'get_response' ),
 				'permission_callback' => array( $this, 'check_permission' ),
 				'args'                => array(
-					'items' => array(
+					'replace' => array(
+						'description' => __( 'Whether the items replace the cart. When true, the items, coupons and fees the cart holds are removed before the items are added. A request that fails leaves the cart as it was.', 'woocommerce' ),
+						'type'        => 'boolean',
+						'default'     => false,
+					),
+					'items'   => array(
 						'description' => __( 'The items to add to the cart, in order.', 'woocommerce' ),
 						'type'        => 'array',
 						'required'    => true,
@@ -106,13 +124,17 @@ class CartAddItems extends AbstractPosRoute {
 	 */
 	protected function get_route_post_response( \WP_REST_Request $request ) {
 		$cart             = $this->cart_controller->get_cart_instance();
-		$contents_before  = $cart->get_cart_contents();
+		$restore_cart     = $this->get_cart_restorer( $cart );
 		$results          = array();
 		$first_error      = null;
 		$per_item_totals  = array( $cart, 'calculate_totals' );
 		$totals_suspended = remove_action( 'woocommerce_add_to_cart', $per_item_totals, 20 );
 
 		try {
+			if ( true === $request['replace'] ) {
+				$cart->empty_cart();
+			}
+
 			foreach ( array_values( (array) $request['items'] ) as $index => $item ) {
 				$result = array(
 					'index'   => $index,
@@ -132,8 +154,7 @@ class CartAddItems extends AbstractPosRoute {
 				$results[] = $result;
 			}
 		} catch ( \Throwable $error ) {
-			$cart->set_cart_contents( $contents_before );
-			$this->cart_controller->calculate_totals();
+			$restore_cart();
 
 			throw $error;
 		} finally {
@@ -143,8 +164,7 @@ class CartAddItems extends AbstractPosRoute {
 		}
 
 		if ( null !== $first_error ) {
-			$cart->set_cart_contents( $contents_before );
-			$this->cart_controller->calculate_totals();
+			$restore_cart();
 
 			throw new RouteException(
 				'woocommerce_pos_cart_add_items_failed',
@@ -160,6 +180,37 @@ class CartAddItems extends AbstractPosRoute {
 		$response->set_status( 201 );
 
 		return $response;
+	}
+
+	/**
+	 * Remember the cart as it is now, and return the callback that puts it back.
+	 *
+	 * @param \WC_Cart $cart The cart of the request.
+	 * @return callable(): void
+	 */
+	private function get_cart_restorer( \WC_Cart $cart ): callable {
+		$contents = $cart->get_cart_contents();
+		$removed  = $cart->get_removed_cart_contents();
+		$coupons  = $cart->get_applied_coupons();
+		$fees     = CartFees::get_stored();
+		$session  = array();
+
+		foreach ( self::SESSION_KEYS_CLEARED_WITH_CART as $key ) {
+			$session[ $key ] = WC()->session->get( $key, null );
+		}
+
+		return function () use ( $cart, $contents, $removed, $coupons, $fees, $session ): void {
+			$cart->set_cart_contents( $contents );
+			$cart->set_removed_cart_contents( $removed );
+			$cart->set_applied_coupons( $coupons );
+			CartFees::restore_stored( $fees );
+
+			foreach ( $session as $key => $value ) {
+				WC()->session->set( $key, $value );
+			}
+
+			$this->cart_controller->calculate_totals();
+		};
 	}
 
 	/**

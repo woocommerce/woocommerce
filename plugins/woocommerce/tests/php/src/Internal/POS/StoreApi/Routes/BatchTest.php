@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi\Routes;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\POS\StoreApi\OperatorSwap;
 use Automattic\WooCommerce\Internal\POS\StoreApi\Routes\Batch;
+use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 use Automattic\WooCommerce\Tests\Internal\POS\StoreApi\PosStoreApiTestCase;
 
@@ -331,6 +332,40 @@ class BatchTest extends PosStoreApiTestCase {
 
 		$this->assertSame( array( 201, 200, 200, 200 ), $this->get_step_statuses( $response ) );
 		$this->assertSame( 5, $calculations, 'One for each cart step and two for checkout. A higher number means a step started calculating twice.' );
+	}
+
+	/**
+	 * @testdox Should build the same cart again, with no item doubled and the coupon applied again, when a failed batch is retried on its token with replace.
+	 */
+	public function test_failed_batch_retried_with_replace(): void {
+		$callback = static function () {
+			throw new RouteException( 'test_extension_failure', 'An extension refused the order.', 400 );
+		};
+		add_action( 'woocommerce_store_api_checkout_order_processed', $callback );
+		$failed = $this->pos_batch( $this->sale_steps() );
+		remove_action( 'woocommerce_store_api_checkout_order_processed', $callback );
+		$token      = (string) $failed->get_headers()['Cart-Token'];
+		$cart_after = $failed->get_data()['responses'][2]['body'];
+		$add_items  = array(
+			'replace' => true,
+			'items'   => array( array( 'id' => $this->product->get_id() ) ),
+		);
+
+		$without_replace = $this->pos_batch( array_slice( $this->sale_steps(), 0, 3 ), $token );
+		$retried         = $this->pos_batch( $this->sale_steps( array( '/cart/add-items' => $add_items ) ), $token );
+
+		$this->assertSame( array( 201, 200, 200, 400 ), $this->get_step_statuses( $failed ) );
+		$this->assertSame( array( 201, 200, 400 ), $this->get_step_statuses( $without_replace ), 'Without replace the retry stops at the coupon the cart already holds.' );
+		$this->assertSame( array( 201, 200, 200, 200 ), $this->get_step_statuses( $retried ), (string) wp_json_encode( $retried->get_data() ) );
+		$retried_cart = $retried->get_data()['responses'][2]['body'];
+		$this->assertSame( 1, $retried_cart['items'][0]['quantity'] );
+		$this->assertSame( array( 'one-off' ), wp_list_pluck( $retried_cart['coupons'], 'code' ) );
+		$this->assertCount( 1, $retried_cart['fees'] );
+		$this->assertSame( $cart_after['totals']->total_price, $retried_cart['totals']->total_price );
+		$this->assertSame( '1150', $retried_cart['totals']->total_price );
+		$order = wc_get_order( $retried->get_data()['responses'][3]['body']['order_id'] );
+		$this->assertSame( '11.50', $order->get_total() );
+		$this->assertSame( OrderStatus::PENDING, $order->get_status() );
 	}
 
 	/**
