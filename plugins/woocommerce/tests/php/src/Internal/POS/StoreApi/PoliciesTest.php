@@ -279,4 +279,45 @@ class PoliciesTest extends PosStoreApiTestCase {
 		$this->assertSame( $address, Policies::handle_customer_taxable_address( $address ) );
 		$this->assertSame( $location, Policies::handle_order_get_tax_location( $location ) );
 	}
+
+	/**
+	 * @testdox Should neither require nor offer an account at POS checkout when guest checkout is off and account creation at checkout is $signup, while web follows the settings.
+	 * @testWith ["yes"]
+	 *           ["no"]
+	 *
+	 * @param string $signup The "Allow customers to create an account during checkout" setting.
+	 */
+	public function test_pos_checkout_is_always_a_guest_checkout( string $signup ): void {
+		update_option( 'woocommerce_enable_guest_checkout', 'no' );
+		update_option( 'woocommerce_enable_signup_and_login_from_checkout', $signup );
+		$this->log_in_as_operator();
+		$this->register_probe_route(
+			static function () {
+				return array(
+					'required' => WC()->checkout()->is_registration_required(),
+					'enabled'  => WC()->checkout()->is_registration_enabled(),
+				);
+			}
+		);
+
+		$pos = $this->pos_request( 'POST', '/test-probe' )->get_data();
+
+		$this->assertSame(
+			array(
+				'required' => false,
+				'enabled'  => false,
+			),
+			$pos
+		);
+		$this->assertTrue( WC()->checkout()->is_registration_required(), 'Web checkout must still require an account.' );
+		$this->assertSame( 'yes' === $signup, WC()->checkout()->is_registration_enabled(), 'Web checkout must still follow the account creation setting.' );
+	}
+
+	/**
+	 * @testdox Should leave the registration filters alone outside a POS request.
+	 */
+	public function test_guest_checkout_policy_does_nothing_on_web(): void {
+		$this->assertTrue( Policies::handle_checkout_registration( true ) );
+		$this->assertFalse( Policies::handle_checkout_registration( false ) );
+	}
 }

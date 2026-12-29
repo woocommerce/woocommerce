@@ -27,6 +27,8 @@ final class Policies {
 		add_filter( 'woocommerce_product_backorders_allowed', array( self::class, 'handle_product_stock_check' ), PHP_INT_MAX );
 		add_filter( 'woocommerce_customer_taxable_address', array( self::class, 'handle_customer_taxable_address' ), PHP_INT_MAX );
 		add_filter( 'woocommerce_order_get_tax_location', array( self::class, 'handle_order_get_tax_location' ), PHP_INT_MAX );
+		add_filter( 'woocommerce_checkout_registration_required', array( self::class, 'handle_checkout_registration' ), PHP_INT_MAX );
+		add_filter( 'woocommerce_checkout_registration_enabled', array( self::class, 'handle_checkout_registration' ), PHP_INT_MAX );
 	}
 
 	/**
@@ -104,5 +106,20 @@ final class Policies {
 			'postcode' => (string) WC()->countries->get_base_postcode(),
 			'city'     => (string) WC()->countries->get_base_city(),
 		);
+	}
+
+	/**
+	 * Handle the woocommerce_checkout_registration_required and woocommerce_checkout_registration_enabled hooks.
+	 *
+	 * A POS sale is always a guest sale: checkout neither asks for an account nor creates one, whatever
+	 * the store's guest checkout and account creation settings say.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $registration Whether checkout requires, or offers, creating an account.
+	 * @return mixed
+	 */
+	public static function handle_checkout_registration( $registration ) {
+		return Context::is_pos_request() ? false : $registration;
 	}
 }
