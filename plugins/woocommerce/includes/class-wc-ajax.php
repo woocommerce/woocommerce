@@ -1477,11 +1477,11 @@ class WC_AJAX {
 		}
 
 		if ( null !== $original_costs && $has_coupons ) {
-			// Coupon totals reprice new products. Keep explicit calculations on pre-existing lines across tax and discount saves.
+			// Track prices saved by extension callbacks, including after coupons reprice new products.
 			$original_costs['reapply_coupons'] = true;
 			$lines                             = $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) );
 			foreach ( $lines as $line ) {
-				if ( $line instanceof WC_Order_Item && isset( $original_costs['items'][ $line->get_id() ] ) && $line->has_cogs() ) {
+				if ( $line instanceof WC_Order_Item && $line->has_cogs() ) {
 					$line->track_editor_item_costs( $original_costs['calculated'] );
 				}
 			}

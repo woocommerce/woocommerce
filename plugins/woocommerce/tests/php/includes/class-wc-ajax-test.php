@@ -1075,6 +1075,93 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Editor additions honor explicit prices during coupon callbacks and the final save.
+	 *
+	 * @testWith ["coupon"]
+	 *           ["converted"]
+	 *           ["save"]
+	 *           ["override"]
+	 *           ["nested"]
+	 *
+	 * @param string $when When the extension requests a price.
+	 */
+	public function test_editor_addition_price_hooks( string $when ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$converted = 'converted' === $when;
+		if ( $converted ) {
+			add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $cost ) => 2 * $cost );
+			add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $cost ) => $cost / 2 );
+		}
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => $converted ? 0 : 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product );
+		$order->calculate_totals();
+		if ( $converted || in_array( $when, array( 'coupon', 'nested' ), true ) ) {
+			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '1' ) );
+			$this->assertTrue( $order->apply_coupon( 'discount' ) );
+		}
+		$product->set_cogs_value( 10 );
+		$product->save();
+		if ( $converted ) {
+			add_action(
+				'woocommerce_order_after_calculate_totals',
+				static function ( $taxes, $current ) {
+					$lines = $current->get_items();
+					$added = end( $lines );
+					$added->calculate_cogs_value();
+					$added->save();
+				},
+				10,
+				2
+			);
+		} elseif ( 'nested' === $when ) {
+			add_action(
+				'woocommerce_order_after_calculate_totals',
+				static function ( $taxes, $current ) use ( $item_id ) {
+					$current->save();
+					$current->get_items()[ $item_id ]->calculate_cogs_value();
+				},
+				10,
+				2
+			);
+		} elseif ( 'coupon' === $when ) {
+			$seen = null;
+			add_filter(
+				'woocommerce_order_recalculate_coupons_coupon_object',
+				static function ( $coupon, $code, $item, $current ) use ( &$seen ) {
+					$current->calculate_totals( false );
+					$seen = $current->get_cogs_total_value();
+					return $coupon;
+				},
+				10,
+				4
+			);
+		} else {
+			add_action(
+				'woocommerce_before_order_object_save',
+				static function ( $current ) use ( $when, $item_id ) {
+					if ( 18.0 === $current->get_cogs_total_value() ) {
+						$current->get_items()[ $item_id ]->calculate_cogs_value();
+						if ( 'override' === $when ) {
+							$current->set_cogs_total_value( 17 );
+						}
+					}
+				}
+			);
+		}
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		if ( 'coupon' === $when ) {
+			$this->assertSame( 20.0, $seen );
+		}
+		$this->assertSame( 'override' === $when ? 17.0 : 20.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox Saved product costs follow the last calculation on the edited order.
 	 *
 	 * @testWith ["after", 10, 10]
@@ -1234,16 +1321,21 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith [false, 19]
 	 *           [true, 17]
+	 *           [false, 19, true]
 	 *
 	 * @param bool  $override Whether the callback also sets the order cost.
 	 * @param float $expected Expected saved order cost.
+	 * @param bool  $early    Whether the editor replaced an earlier override during repricing.
 	 */
-	public function test_editor_late_quantity_cost( bool $override, float $expected ): void {
+	public function test_editor_late_quantity_cost( bool $override, float $expected, bool $early = false ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$item_id = $order->add_product( $product );
 		$order->calculate_totals();
+		if ( $early ) {
+			add_action( 'woocommerce_order_before_calculate_totals', static fn( $taxes, $current ) => $current->set_cogs_total_value( 5 ), 10, 2 );
+		}
 		add_action(
 			'woocommerce_order_after_calculate_totals',
 			static function ( $taxes, $current ) use ( $item_id, $override ) {
