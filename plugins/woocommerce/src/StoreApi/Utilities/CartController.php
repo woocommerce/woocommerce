@@ -471,8 +471,8 @@ class CartController {
 		$message       = sprintf( $template, ArrayUtils::natural_language_join( $product_names, true ) );
 
 		// Cart responses and the preloaded checkout error screen also use these messages.
-		$route = $GLOBALS['wp']->query_vars['rest_route'] ?? '';
-		if ( ! preg_match( '#^/wc/store/(?:v1/)?checkout/?$#i', $route ) ) {
+		$route = strtolower( $GLOBALS['wp']->query_vars['rest_route'] ?? '' );
+		if ( ! in_array( $route, array( '/wc/store/checkout', '/wc/store/checkout/', '/wc/store/v1/checkout', '/wc/store/v1/checkout/' ), true ) ) {
 			return $message;
 		}
 
@@ -481,11 +481,9 @@ class CartController {
 			return $message;
 		}
 
-		// Notices decode entities before rendering HTML. Keep product names as text.
-		$message = wp_strip_all_tags( wp_specialchars_decode( $message, ENT_QUOTES ) );
 		return sprintf(
 			'%s <a href="%s">%s</a>',
-			esc_html( $message ),
+			esc_html( wp_strip_all_tags( $message ) ),
 			esc_url( $cart_url ),
 			esc_html__( 'Edit your cart', 'woocommerce' )
 		);
