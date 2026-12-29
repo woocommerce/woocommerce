@@ -646,10 +646,18 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 				return $this->ucp_error( 'VALIDATION_ERROR', __( 'Each line item requires item.id.', 'woocommerce' ), 'recoverable', 400, $path . '.item.id' );
 			}
 
-			$quantity = isset( $line_item['quantity'] ) ? (int) $line_item['quantity'] : 1;
+			$quantity = $line_item['quantity'] ?? 1;
 
-			if ( $quantity < 1 ) {
-				return $this->ucp_error( 'VALIDATION_ERROR', __( 'Line item quantity must be at least 1.', 'woocommerce' ), 'recoverable', 400, $path . '.quantity' );
+			// A fractional or out-of-range quantity would be changed by the integer cast below; 2^53 - 1 is the largest the protocol carries.
+			if ( ! is_numeric( $quantity ) || (float) $quantity < 1 || (float) $quantity >= min( (float) PHP_INT_MAX, 9007199254740992.0 ) || floor( (float) $quantity ) !== (float) $quantity ) {
+				return $this->ucp_error( 'VALIDATION_ERROR', __( 'Line item quantity must be a whole number of at least 1.', 'woocommerce' ), 'recoverable', 400, $path . '.quantity' );
+			}
+
+			$quantity = (int) $quantity;
+
+			// From 2026-08-25 a line may assert the unit its quantity counts in; the store sells whole items (`C62`) only.
+			if ( isset( $line_item['item']['quantity_unit'] ) && strcmp( Utils::negotiated_version(), '2026-08-25' ) >= 0 && 'C62' !== ( $line_item['item']['quantity_unit']['unit'] ?? null ) ) {
+				return $this->ucp_error( 'quantity_unit_mismatch', __( 'This item is sold by the piece. Resubmit the quantity as a count of whole items.', 'woocommerce' ), 'recoverable', 200, $path . '.item.quantity_unit' );
 			}
 
 			$item_key = isset( $line_item['id'] ) && is_scalar( $line_item['id'] ) ? (string) $line_item['id'] : '';

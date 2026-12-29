@@ -471,7 +471,7 @@ class Utils {
 	 */
 	private static function later_versions(): array {
 		return array(
-			'2026-08-25' => array( self::CAPABILITY_CATALOG_SEARCH, self::CAPABILITY_CATALOG_LOOKUP ),
+			'2026-08-25' => array( self::CAPABILITY_CATALOG_SEARCH, self::CAPABILITY_CATALOG_LOOKUP, self::CAPABILITY_CART ),
 		);
 	}
 

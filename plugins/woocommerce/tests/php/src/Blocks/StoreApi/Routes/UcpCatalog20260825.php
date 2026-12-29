@@ -25,16 +25,6 @@ class UcpCatalog20260825 extends UcpCatalog {
 	}
 
 	/**
-	 * @testdox The cart routes refuse the version while only the catalog serves it.
-	 */
-	public function test_the_cart_routes_refuse_the_version(): void {
-		$response = $this->post( '/carts', array( 'line_items' => array() ) );
-
-		$this->assertSame( 422, $response->get_status() );
-		$this->assertSame( 'version_unsupported', $response->get_data()['messages'][0]['code'] );
-	}
-
-	/**
 	 * @testdox A price filter bound above the largest amount the version allows is refused.
 	 */
 	public function test_price_filter_bound_above_the_amount_limit_is_refused(): void {
