@@ -350,35 +350,33 @@ class Utils {
 	/**
 	 * Spec and schema references for every capability the store serves, keyed by capability name.
 	 *
-	 * @param ProtocolVersion|null $protocol Version the references are for; VERSION when null.
+	 * @param ProtocolVersion|null $version Version the references are for; VERSION when null.
 	 * @return array
 	 */
-	public static function capability_declarations( ?ProtocolVersion $protocol = null ): array {
-		$protocol = $protocol ?? new ProtocolVersion();
-		$version  = $protocol->id();
-		$moved    = $protocol->has( ProtocolVersion::CHANGE_SHOPPING_SPEC_PATHS );
-		$spec     = 'https://ucp.dev/' . $version . '/specification/' . ( $moved ? 'shopping/' : '' );
+	public static function capability_declarations( ?ProtocolVersion $version = null ): array {
+		$version = $version ?? new ProtocolVersion();
+		$schemas = 'https://ucp.dev/' . $version->id() . '/schemas/shopping/';
 
 		$declarations = array(
 			self::CAPABILITY_CATALOG_SEARCH => array(
-				'version' => $version,
-				'spec'    => $spec . 'catalog/search',
-				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/catalog_search.json',
+				'version' => $version->id(),
+				'spec'    => $version->spec_url( self::CAPABILITY_CATALOG_SEARCH ),
+				'schema'  => $schemas . 'catalog_search.json',
 			),
 			self::CAPABILITY_CATALOG_LOOKUP => array(
-				'version' => $version,
-				'spec'    => $spec . 'catalog/lookup',
-				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/catalog_lookup.json',
+				'version' => $version->id(),
+				'spec'    => $version->spec_url( self::CAPABILITY_CATALOG_LOOKUP ),
+				'schema'  => $schemas . 'catalog_lookup.json',
 			),
 			self::CAPABILITY_CART           => array(
-				'version' => $version,
-				'spec'    => $spec . 'cart',
-				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/cart.json',
+				'version' => $version->id(),
+				'spec'    => $version->spec_url( self::CAPABILITY_CART ),
+				'schema'  => $schemas . 'cart.json',
 			),
 			self::CAPABILITY_CHECKOUT       => array(
-				'version' => $version,
-				'spec'    => $spec . 'checkout',
-				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/checkout.json',
+				'version' => $version->id(),
+				'spec'    => $version->spec_url( self::CAPABILITY_CHECKOUT ),
+				'schema'  => $schemas . 'checkout.json',
 			),
 		);
 
@@ -389,10 +387,10 @@ class Utils {
 		// A store with coupons turned off has no code to apply.
 		if ( wc_coupons_enabled() ) {
 			$declarations[ self::CAPABILITY_DISCOUNT ] = array(
-				'version' => $version,
+				'version' => $version->id(),
 				'extends' => array_values( array_intersect( array( self::CAPABILITY_CART, self::CAPABILITY_CHECKOUT ), array_keys( $declarations ) ) ),
-				'spec'    => $spec . ( $moved ? 'extensions/' : '' ) . 'discount',
-				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/discount.json',
+				'spec'    => $version->spec_url( self::CAPABILITY_DISCOUNT ),
+				'schema'  => $schemas . 'discount.json',
 			);
 		}
 
@@ -458,6 +456,56 @@ class Utils {
 		}
 
 		return self::error_response( $capability, 'VALIDATION_ERROR', __( 'UCP requests must be sent as application/json.', 'woocommerce' ), 'recoverable', 415, '$', $version );
+	}
+
+	/**
+	 * Versions a capability's routes serve, VERSION first.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param string $capability One of the CAPABILITY_* constants.
+	 * @return array<int, string>
+	 */
+	public static function served_versions( string $capability ): array {
+		return ProtocolVersion::served( $capability );
+	}
+
+	/**
+	 * Refuse a request naming a version the capability's routes do not serve.
+	 *
+	 * See https://ucp.dev/2026-04-08/specification/overview/#request-time-validation
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 * @param string           $capability One of the CAPABILITY_* constants.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return \WP_REST_Response|null The 422 refusal, or null when the version is served.
+	 */
+	public static function refuse_unsupported_version( \WP_REST_Request $request, string $capability ): ?\WP_REST_Response {
+		if ( null !== ProtocolVersion::from_request( $request, $capability ) ) {
+			return null;
+		}
+
+		$served = ProtocolVersion::served( $capability );
+
+		return self::error_response(
+			$capability,
+			'version_unsupported',
+			sprintf(
+				/* translators: 1: protocol version the agent asked for, 2: protocol versions the store implements, comma separated. */
+				_n(
+					'UCP version %1$s is not supported. This store implements version %2$s.',
+					'UCP version %1$s is not supported. This store implements versions %2$s.',
+					count( $served ),
+					'woocommerce'
+				),
+				self::quoted_header_parameter( (string) $request->get_header( 'UCP-Agent' ), 'version' ),
+				implode( ', ', $served )
+			),
+			'unrecoverable',
+			422
+		);
 	}
 
 	/**

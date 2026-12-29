@@ -74,7 +74,16 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 *
 	 * @var ProtocolVersion|null
 	 */
-	protected $version;
+	private $version;
+
+	/**
+	 * Version the request being answered is served under.
+	 *
+	 * @return ProtocolVersion
+	 */
+	protected function version(): ProtocolVersion {
+		return $this->version ?? new ProtocolVersion();
+	}
 
 	/**
 	 * Build the `ucp` envelope for a response from this route.
@@ -83,7 +92,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 * @return array
 	 */
 	protected function ucp_metadata( string $status ): array {
-		return Utils::response_metadata( $this->capability(), $status, $this->version );
+		return Utils::response_metadata( $this->capability(), $status, $this->version() );
 	}
 
 	/**
@@ -111,19 +120,14 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 * @return \WP_REST_Response
 	 */
 	public function get_response( \WP_REST_Request $request ) {
-		$version = ProtocolVersion::from_request( $request, $this->capability() );
-		if ( $version instanceof \WP_REST_Response ) {
-			return $this->add_response_headers( $version );
-		}
+		$this->version = ProtocolVersion::from_request( $request, $this->capability() );
 
-		$this->version = $version;
-
-		$refusal = Utils::refuse_non_json_payload( $request, $this->capability(), $version );
+		$refusal = Utils::refuse_unsupported_version( $request, $this->capability() ) ?? Utils::refuse_non_json_payload( $request, $this->capability(), $this->version() );
 		if ( null !== $refusal ) {
 			return $this->add_response_headers( $refusal );
 		}
 
-		$claim = IdempotencyClaim::for_request( $request, $this->capability(), $version );
+		$claim = IdempotencyClaim::for_request( $request, $this->capability(), $this->version() );
 
 		if ( $claim instanceof \WP_REST_Response ) {
 			// The gate answers without reaching the parent, so it stamps the cache directive itself.
@@ -579,7 +583,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function ucp_error( string $code, string $message, string $severity, int $status, string $path = '$' ): \WP_REST_Response {
-		return Utils::error_response( $this->capability(), $code, $message, $severity, $status, $path, $this->version );
+		return Utils::error_response( $this->capability(), $code, $message, $severity, $status, $path, $this->version() );
 	}
 
 	/**
@@ -616,7 +620,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function ucp_not_found(): \WP_REST_Response {
-		return Utils::error_response( Utils::CAPABILITY_CART, 'not_found', __( 'Cart not found.', 'woocommerce' ), 'unrecoverable', 200, '$.id', $this->version );
+		return Utils::error_response( Utils::CAPABILITY_CART, 'not_found', __( 'Cart not found.', 'woocommerce' ), 'unrecoverable', 200, '$.id', $this->version() );
 	}
 
 	/**

@@ -34,7 +34,16 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	 *
 	 * @var ProtocolVersion|null
 	 */
-	protected $version;
+	private $version;
+
+	/**
+	 * Version the request being answered is served under.
+	 *
+	 * @return ProtocolVersion
+	 */
+	protected function version(): ProtocolVersion {
+		return $this->version ?? new ProtocolVersion();
+	}
 
 	/**
 	 * The UCP capability this route serves, one of the Utils::CAPABILITY_* constants.
@@ -50,7 +59,7 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	 * @return array
 	 */
 	protected function ucp_metadata( string $status ): array {
-		return Utils::response_metadata( $this->get_capability(), $status, $this->version );
+		return Utils::response_metadata( $this->get_capability(), $status, $this->version() );
 	}
 
 	/**
@@ -81,14 +90,9 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	 * @return \WP_REST_Response
 	 */
 	public function get_response( \WP_REST_Request $request ) {
-		$version = ProtocolVersion::from_request( $request, $this->get_capability() );
-		if ( $version instanceof \WP_REST_Response ) {
-			return $version;
-		}
+		$this->version = ProtocolVersion::from_request( $request, $this->get_capability() );
 
-		$this->version = $version;
-
-		$refusal = Utils::refuse_non_json_payload( $request, $this->get_capability(), $version );
+		$refusal = Utils::refuse_unsupported_version( $request, $this->get_capability() ) ?? Utils::refuse_non_json_payload( $request, $this->get_capability(), $this->version() );
 		if ( null !== $refusal ) {
 			return $refusal;
 		}
@@ -132,7 +136,7 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 
 		$bounds = array();
 
-		$limit = ( $this->version ?? new ProtocolVersion() )->integer_limit();
+		$limit = $this->version()->integer_limit();
 
 		foreach ( array( 'min', 'max' ) as $bound ) {
 			if ( ! isset( $filters['price'][ $bound ] ) ) {
@@ -253,7 +257,7 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function ucp_error( string $code, string $message, string $severity, int $status ): \WP_REST_Response {
-		return Utils::error_response( $this->get_capability(), $code, $message, $severity, $status, '$', $this->version );
+		return Utils::error_response( $this->get_capability(), $code, $message, $severity, $status, '$', $this->version() );
 	}
 
 	/**

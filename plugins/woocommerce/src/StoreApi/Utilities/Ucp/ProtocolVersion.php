@@ -8,27 +8,41 @@ use Automattic\WooCommerce\Utilities\FeaturesUtil;
 /**
  * The UCP version one request is served under, and the one place that knows how versions differ.
  *
- * Routes ask has() for a change by name; no other code compares version dates.
+ * Each difference is a method here that answers for it; no other code compares version dates.
  *
  * @since 11.6.0
  */
 class ProtocolVersion {
 	/**
-	 * Specification pages are published under `shopping/`, and the extensions under `shopping/extensions/`.
-	 */
-	const CHANGE_SHOPPING_SPEC_PATHS = 'shopping_spec_paths';
-
-	/**
 	 * An integer the protocol carries is no larger than 2^53 - 1.
 	 */
-	const CHANGE_INTEGER_CEILING = 'integer_ceiling';
+	private const CHANGE_INTEGER_CEILING = 'integer_ceiling';
 
 	/**
 	 * Version that introduced each change.
 	 */
 	private const CHANGES = array(
-		self::CHANGE_SHOPPING_SPEC_PATHS => '2026-08-25',
-		self::CHANGE_INTEGER_CEILING     => '2026-08-25',
+		self::CHANGE_INTEGER_CEILING => '2026-08-25',
+	);
+
+	/**
+	 * Specification page of each capability, under `https://ucp.dev/{version}/specification/`, by the version that set it.
+	 */
+	private const SPEC_PAGES = array(
+		'2026-04-08' => array(
+			Utils::CAPABILITY_CATALOG_SEARCH => 'catalog/search',
+			Utils::CAPABILITY_CATALOG_LOOKUP => 'catalog/lookup',
+			Utils::CAPABILITY_CART           => 'cart',
+			Utils::CAPABILITY_CHECKOUT       => 'checkout',
+			Utils::CAPABILITY_DISCOUNT       => 'discount',
+		),
+		'2026-08-25' => array(
+			Utils::CAPABILITY_CATALOG_SEARCH => 'shopping/catalog/search',
+			Utils::CAPABILITY_CATALOG_LOOKUP => 'shopping/catalog/lookup',
+			Utils::CAPABILITY_CART           => 'shopping/cart',
+			Utils::CAPABILITY_CHECKOUT       => 'shopping/checkout',
+			Utils::CAPABILITY_DISCOUNT       => 'shopping/extensions/discount',
+		),
 	);
 
 	/**
@@ -71,8 +85,27 @@ class ProtocolVersion {
 	 * @param string $change One of the CHANGE_* constants.
 	 * @return bool
 	 */
-	public function has( string $change ): bool {
-		return isset( self::CHANGES[ $change ] ) && strcmp( $this->id, self::CHANGES[ $change ] ) >= 0;
+	private function has( string $change ): bool {
+		return strcmp( $this->id, self::CHANGES[ $change ] ) >= 0;
+	}
+
+	/**
+	 * Address of the specification page for a capability, as this version publishes it.
+	 *
+	 * @param string $capability One of the Utils::CAPABILITY_* constants.
+	 * @return string
+	 */
+	public function spec_url( string $capability ): string {
+		$pages = array();
+
+		// The latest table this version has reached; the tables are listed oldest first.
+		foreach ( self::SPEC_PAGES as $since => $table ) {
+			if ( strcmp( $this->id, $since ) >= 0 ) {
+				$pages = $table;
+			}
+		}
+
+		return 'https://ucp.dev/' . $this->id . '/specification/' . ( $pages[ $capability ] ?? '' );
 	}
 
 	/**
@@ -108,46 +141,22 @@ class ProtocolVersion {
 	}
 
 	/**
-	 * Settle the version a request is served under, refusing one the capability's routes do not serve.
-	 *
-	 * The version is the one the `UCP-Agent` header names, and Utils::VERSION when it names none.
-	 * https://ucp.dev/2026-04-08/specification/overview/#request-time-validation
+	 * Version a request is served under: the one its `UCP-Agent` header names, and Utils::VERSION when it names none.
 	 *
 	 * @param \WP_REST_Request $request Request object.
 	 * @param string           $capability One of the Utils::CAPABILITY_* constants.
 	 *
 	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return self|\WP_REST_Response The version, or the 422 refusal.
+	 * @return self|null Null when the capability's routes do not serve the version named.
 	 */
-	public static function from_request( \WP_REST_Request $request, string $capability ) {
-		$named  = Utils::quoted_header_parameter( (string) $request->get_header( 'UCP-Agent' ), 'version' );
-		$served = self::served( $capability );
+	public static function from_request( \WP_REST_Request $request, string $capability ): ?self {
+		$named = Utils::quoted_header_parameter( (string) $request->get_header( 'UCP-Agent' ), 'version' );
 
 		if ( '' === $named ) {
 			return new self();
 		}
 
-		if ( in_array( $named, $served, true ) ) {
-			return new self( $named );
-		}
-
-		return Utils::error_response(
-			$capability,
-			'version_unsupported',
-			sprintf(
-				/* translators: 1: protocol version the agent asked for, 2: protocol versions the store implements, comma separated. */
-				_n(
-					'UCP version %1$s is not supported. This store implements version %2$s.',
-					'UCP version %1$s is not supported. This store implements versions %2$s.',
-					count( $served ),
-					'woocommerce'
-				),
-				$named,
-				implode( ', ', $served )
-			),
-			'unrecoverable',
-			422
-		);
+		return in_array( $named, self::served( $capability ), true ) ? new self( $named ) : null;
 	}
 }
