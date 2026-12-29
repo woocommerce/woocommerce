@@ -594,11 +594,18 @@ class WC_Helper_Updater {
 	 * @return string The text, or an empty string when the site meets the update's requirements.
 	 */
 	private static function get_auto_update_on_hold_text( $offer ): string {
-		if ( '' !== self::get_unmet_wp_requirement( $offer ) ) {
+		$needs_wp = '' !== self::get_unmet_wp_requirement( $offer );
+		$needs_wc = '' !== self::get_unmet_wc_requirement( $offer );
+
+		if ( $needs_wp && $needs_wc ) {
+			return __( 'Automatic update on hold until WordPress and WooCommerce are updated.', 'woocommerce' );
+		}
+
+		if ( $needs_wp ) {
 			return __( 'Automatic update on hold until WordPress is updated.', 'woocommerce' );
 		}
 
-		if ( '' !== self::get_unmet_wc_requirement( $offer ) ) {
+		if ( $needs_wc ) {
 			return __( 'Automatic update on hold until WooCommerce is updated.', 'woocommerce' );
 		}
 

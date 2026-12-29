@@ -3087,9 +3087,10 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 	 * @return array
 	 */
 	public function auto_update_time_offers(): array {
-		$scheduled = 'Automatic update scheduled in 5 hours.';
-		$needs_wp  = 'Automatic update on hold until WordPress is updated.';
-		$needs_wc  = 'Automatic update on hold until WooCommerce is updated.';
+		$scheduled  = 'Automatic update scheduled in 5 hours.';
+		$needs_wp   = 'Automatic update on hold until WordPress is updated.';
+		$needs_wc   = 'Automatic update on hold until WooCommerce is updated.';
+		$needs_both = 'Automatic update on hold until WordPress and WooCommerce are updated.';
 
 		return array(
 			'Woo update needing a newer WordPress'     => array( true, array( 'requires' => '99.0' ), $needs_wp ),
@@ -3100,7 +3101,7 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 					'requires'    => '99.0',
 					'requires_wc' => '99.0',
 				),
-				$needs_wp,
+				$needs_both,
 			),
 			'Woo update the site meets'                => array(
 				true,
