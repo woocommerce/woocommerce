@@ -168,4 +168,264 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 		// Counter stops at 5, not 6.
 		$this->assertSame( 5, (int) get_transient( CacheController::CACHE_ENTRY_COUNT_TRANSIENT ) );
 	}
+
+	/**
+	 * @testdox When the cache cap is reached, new product ID entries are skipped.
+	 */
+	public function test_product_ids_cache_cap_skips_new_entries_when_limit_reached(): void {
+		\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+
+		$cap = static function () {
+			return 1;
+		};
+		add_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
+
+		$query_count = 0;
+		$counter     = static function ( $posts ) use ( &$query_count ) {
+			++$query_count;
+			return $posts;
+		};
+
+		try {
+			$vars_1 = array_filter(
+				( new \WP_Query(
+					array(
+						'post_type' => 'product',
+						'min_price' => 10,
+					)
+				) )->query_vars
+			);
+			$vars_2 = array_filter(
+				( new \WP_Query(
+					array(
+						'post_type' => 'product',
+						'max_price' => 20,
+					)
+				) )->query_vars
+			);
+
+			$count_key = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP ) . 'product_ids_entry_count';
+
+			$this->sut->get_filtered_price( $vars_1 );
+			$this->assertSame( 1, (int) wp_cache_get( $count_key ) );
+
+			$this->sut->get_filtered_price( $vars_2 );
+			$this->assertSame( 1, (int) wp_cache_get( $count_key ) );
+
+			add_filter( 'posts_pre_query', $counter );
+
+			$this->sut->get_stock_status_counts( $vars_1, array( 'instock', 'outofstock', 'onbackorder' ) );
+			$this->assertSame( 0, $query_count );
+
+			$this->sut->get_stock_status_counts( $vars_2, array( 'instock', 'outofstock', 'onbackorder' ) );
+			$this->assertSame( 1, $query_count );
+		} finally {
+			remove_filter( 'posts_pre_query', $counter );
+			remove_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
+			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+		}
+	}
+
+	/**
+	 * @testdox Setting max entries to 0 disables the product IDs cache cap.
+	 */
+	public function test_product_ids_cache_cap_disabled_when_max_entries_is_zero(): void {
+		\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+
+		$cap = static function () {
+			return 0;
+		};
+		add_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
+
+		$query_count = 0;
+		$counter     = static function ( $posts ) use ( &$query_count ) {
+			++$query_count;
+			return $posts;
+		};
+
+		try {
+			$vars_1 = array_filter(
+				( new \WP_Query(
+					array(
+						'post_type' => 'product',
+						'min_price' => 10,
+					)
+				) )->query_vars
+			);
+			$vars_2 = array_filter(
+				( new \WP_Query(
+					array(
+						'post_type' => 'product',
+						'max_price' => 20,
+					)
+				) )->query_vars
+			);
+
+			$count_key = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP ) . 'product_ids_entry_count';
+
+			$this->sut->get_filtered_price( $vars_1 );
+			$this->sut->get_filtered_price( $vars_2 );
+			$this->assertFalse( wp_cache_get( $count_key ) );
+
+			add_filter( 'posts_pre_query', $counter );
+			$this->sut->get_stock_status_counts( $vars_2, array( 'instock', 'outofstock', 'onbackorder' ) );
+			$this->assertSame( 0, $query_count );
+		} finally {
+			remove_filter( 'posts_pre_query', $counter );
+			remove_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
+			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+		}
+	}
+
+	/**
+	 * @testdox Invalidating filter data resets the prefix-scoped product IDs counter.
+	 */
+	public function test_product_ids_cache_invalidation_resets_counter(): void {
+		\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+
+		$cap = static function () {
+			return 1;
+		};
+		add_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
+
+		try {
+			$vars_1 = array_filter(
+				( new \WP_Query(
+					array(
+						'post_type' => 'product',
+						'min_price' => 10,
+					)
+				) )->query_vars
+			);
+			$vars_2 = array_filter(
+				( new \WP_Query(
+					array(
+						'post_type' => 'product',
+						'max_price' => 20,
+					)
+				) )->query_vars
+			);
+
+			$this->sut->get_filtered_price( $vars_1 );
+
+			wc_get_container()->get( CacheController::class )->invalidate_filter_data_cache();
+
+			$new_count_key = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP ) . 'product_ids_entry_count';
+			$this->assertFalse( wp_cache_get( $new_count_key ) );
+
+			$this->sut->get_filtered_price( $vars_2 );
+			$this->assertSame( 1, (int) wp_cache_get( $new_count_key ) );
+		} finally {
+			remove_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
+			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+		}
+	}
+
+	/**
+	 * @testdox Product IDs object cache entries use a one-day expiration.
+	 */
+	public function test_product_ids_cache_uses_day_expiration(): void {
+		\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+
+		$cache_prefix   = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
+		$count_key      = $cache_prefix . 'product_ids_entry_count';
+		$previous_cache = $GLOBALS['wp_object_cache'];
+		$expirations    = array();
+
+		$GLOBALS['wp_object_cache'] = new class( $previous_cache, $expirations ) {
+			/**
+			 * Underlying object cache instance.
+			 *
+			 * @var object
+			 */
+			private $inner;
+
+			/**
+			 * Recorded cache expirations keyed by cache key.
+			 *
+			 * @var array<string, int>
+			 */
+			private $expirations;
+
+			/**
+			 * Constructor.
+			 *
+			 * @param object             $inner       Underlying cache object.
+			 * @param array<string, int> $expirations Recorded expirations reference.
+			 */
+			public function __construct( $inner, &$expirations ) {
+				$this->inner       = $inner;
+				$this->expirations = &$expirations;
+			}
+
+			/**
+			 * Records expiration passed to set().
+			 *
+			 * @param int|string $key    Cache key.
+			 * @param mixed      $data   Cache value.
+			 * @param string     $group  Cache group.
+			 * @param int        $expire Cache TTL.
+			 * @return bool
+			 */
+			public function set( $key, $data, $group = 'default', $expire = 0 ) {
+				$this->expirations[ (string) $key ] = (int) $expire;
+				return $this->inner->set( $key, $data, $group, $expire );
+			}
+
+			/**
+			 * Forwards cache reads with pass-by-reference $found parameter.
+			 *
+			 * @param int|string $key   Cache key.
+			 * @param string     $group Cache group.
+			 * @param bool       $force Whether to force update.
+			 * @param bool|null  $found Whether key was found.
+			 * @return mixed
+			 */
+			public function get( $key, $group = 'default', $force = false, &$found = null ) {
+				return $this->inner->get( $key, $group, $force, $found );
+			}
+
+			/**
+			 * Proxies all other cache methods.
+			 *
+			 * @param string $name Method name.
+			 * @param array  $args Method arguments.
+			 * @return mixed
+			 */
+			public function __call( $name, $args ) {
+				return $this->inner->$name( ...$args );
+			}
+		};
+
+		try {
+			$vars = array_filter(
+				( new \WP_Query(
+					array(
+						'post_type' => 'product',
+						'min_price' => 10,
+					)
+				) )->query_vars
+			);
+
+			$this->sut->get_filtered_price( $vars );
+
+			$this->assertArrayHasKey( $count_key, $expirations );
+			$this->assertSame( DAY_IN_SECONDS, $expirations[ $count_key ] );
+
+			$product_id_keys = array_filter(
+				array_keys( $expirations ),
+				static function ( $key ) use ( $cache_prefix, $count_key ) {
+					return 0 === strpos( $key, $cache_prefix ) && $key !== $count_key;
+				}
+			);
+			$this->assertNotEmpty( $product_id_keys );
+
+			foreach ( $product_id_keys as $key ) {
+				$this->assertSame( DAY_IN_SECONDS, $expirations[ $key ] );
+			}
+		} finally {
+			$GLOBALS['wp_object_cache'] = $previous_cache;
+			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+		}
+	}
 }

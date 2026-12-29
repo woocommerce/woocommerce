@@ -724,4 +724,38 @@ class FilterDataTest extends AbstractProductFiltersTest {
 
 		$this->assertEqualsCanonicalizing( $expected_price_range, $actual_price_range );
 	}
+
+	/**
+	 * @testdox Empty product ID results are served from object cache on subsequent calls.
+	 */
+	public function test_get_cached_product_ids_caches_empty_result(): void {
+		\WC_Cache_Helper::invalidate_cache_group( \Automattic\WooCommerce\Internal\ProductFilters\CacheController::CACHE_GROUP );
+
+		$query_vars = array_filter(
+			( new \WP_Query(
+				array(
+					'post_type' => 'product',
+					's'         => 'nonexistent_filter_product_xyz',
+				)
+			) )->query_vars
+		);
+
+		$query_count = 0;
+		$counter     = static function ( $posts ) use ( &$query_count ) {
+			++$query_count;
+			return $posts;
+		};
+
+		try {
+			$this->sut->get_filtered_price( $query_vars );
+
+			add_filter( 'posts_pre_query', $counter );
+			$this->sut->get_stock_status_counts( $query_vars, array( 'instock', 'outofstock', 'onbackorder' ) );
+
+			$this->assertSame( 0, $query_count );
+		} finally {
+			remove_filter( 'posts_pre_query', $counter );
+			\WC_Cache_Helper::invalidate_cache_group( \Automattic\WooCommerce\Internal\ProductFilters\CacheController::CACHE_GROUP );
+		}
+	}
 }
