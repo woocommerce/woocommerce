@@ -506,6 +506,51 @@
 	}
 
 	/**
+	 * Make a row inert, except its status: screen readers do not announce an inert region.
+	 *
+	 * @param {HTMLElement} container
+	 * @param {boolean} inert
+	 */
+	function toggleInert( container, inert ) {
+		Array.prototype.forEach.call( container.children, function ( child ) {
+			if ( child.querySelector( '.' + STATUS_CLASS ) ) {
+				toggleInert( child, inert );
+			} else if (
+				! child.matches( '.' + STATUS_CLASS ) &&
+				// A theme may have made this part inert itself.
+				( inert ? ! child.hasAttribute( 'inert' ) : child.wcMadeInert )
+			) {
+				child.toggleAttribute( 'inert', inert );
+				child.wcMadeInert = inert;
+			}
+		} );
+	}
+
+	/**
+	 * Stop edits while the reviews are sent, so a saved row shows what was sent.
+	 *
+	 * @param {HTMLFormElement} form
+	 * @param {boolean} paused
+	 */
+	function pauseEditing( form, paused ) {
+		var submit = form.querySelector( '.woocommerce-review-order__submit' );
+		Array.prototype.forEach.call(
+			form.querySelectorAll( '.woocommerce-review-order__item' ),
+			function ( row ) {
+				// Focus would drop to the document otherwise.
+				if (
+					paused &&
+					submit &&
+					row.contains( document.activeElement )
+				) {
+					submit.focus( { preventScroll: true } );
+				}
+				toggleInert( row, paused );
+			}
+		);
+	}
+
+	/**
 	 * Intercept form submit and POST it to admin-ajax.
 	 *
 	 * @param {HTMLFormElement} form
@@ -546,11 +591,14 @@
 				submit.setAttribute( 'aria-disabled', 'true' );
 			}
 
+			var body = new window.FormData( form );
+			pauseEditing( form, true );
+
 			window
 				.fetch( ajaxUrl, {
 					method: 'POST',
 					credentials: 'same-origin',
-					body: new window.FormData( form ),
+					body: body,
 				} )
 				.then( function ( response ) {
 					return response.json().catch( function () {
@@ -558,6 +606,7 @@
 					} );
 				} )
 				.then( function ( payload ) {
+					pauseEditing( form, false );
 					if ( ! payload || ! payload.success || ! payload.data ) {
 						Array.prototype.forEach.call(
 							form.querySelectorAll(
@@ -646,6 +695,7 @@
 					}
 				} )
 				.catch( function () {
+					pauseEditing( form, false );
 					Array.prototype.forEach.call(
 						form.querySelectorAll(
 							'.woocommerce-review-order__item'
