@@ -3972,6 +3972,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			// Reprice both sides of the sale when an existing sale or refund line changes.
 			foreach ( $current as $id => $line ) {
 				if ( isset( $previous[ $id ]['inputs'] ) && $previous[ $id ]['inputs'] !== $line['inputs'] ) {
+					// During a coupon-free addition an extension can price the edited quantity itself.
+					if ( false === ( $this->original_cost_inputs['reapply_coupons'] ?? null )
+						&& isset( $line['inputs']['product_id'] )
+						&& ( $this->original_cost_inputs['calculated'][ $id ]['inputs'] ?? null ) === $line['inputs'] ) {
+						continue;
+					}
 					$this->original_cost_inputs['reprice'] = true;
 					break;
 				}
@@ -4018,8 +4024,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				}
 
 				$original = $this->preserved_cost_inputs['items'][ $item->get_id() ] ?? null;
-				if ( ! $original && empty( $this->preserved_cost_inputs['reapply_coupons'] ) ) {
-					$original = $this->preserved_cost_inputs['calculated'][ $item->get_id() ] ?? null;
+				if ( false === ( $this->preserved_cost_inputs['reapply_coupons'] ?? null ) || ( ! $original && empty( $this->preserved_cost_inputs['reapply_coupons'] ) ) ) {
+					$original = $this->preserved_cost_inputs['calculated'][ $item->get_id() ] ?? $original;
 				}
 				// A late order adjustment can reuse prices already calculated for these inputs, including unsaved products.
 				$inputs  = $this->preserved_cost_inputs['priced'][ $item ] ?? $original['inputs'] ?? null;

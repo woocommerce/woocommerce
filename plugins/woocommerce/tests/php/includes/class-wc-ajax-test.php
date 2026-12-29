@@ -1206,6 +1206,51 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A coupon-free addition retains the extension price only for the quantity it priced.
+	 *
+	 * @testWith [false, 23]
+	 *           [true, 30]
+	 *
+	 * @param bool  $changed  Whether the quantity changed again after the calculation.
+	 * @param float $expected Expected cost of the edited line.
+	 */
+	public function test_editor_changed_quantity_during_addition( bool $changed, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product );
+		$order->calculate_totals();
+		add_action(
+			'woocommerce_ajax_order_items_added',
+			static function ( $items, $current ) use ( $id, $changed ) {
+				$line = $current->get_items()[ $id ];
+				$line->set_quantity( 2 );
+				$adjust = static fn( $cost ) => $cost + 3;
+				add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+				$line->calculate_cogs_value();
+				remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+				if ( $changed ) {
+					$line->set_quantity( 3 );
+				}
+				$line->save();
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( $expected, $updated->get_items()[ $id ]->get_cogs_value() );
+		$this->assertSame( $expected + 10, $updated->get_cogs_total_value() );
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( $expected + 10, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox A bundle can price children before or after attachment without losing their adjustments.
 	 *
 	 * @testWith ["pending"]
