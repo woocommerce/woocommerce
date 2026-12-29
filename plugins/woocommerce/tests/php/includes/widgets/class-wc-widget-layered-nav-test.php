@@ -1,12 +1,18 @@
 <?php
 declare( strict_types = 1 );
 
+namespace Automattic\WooCommerce\Tests\Widgets;
+
+use ReflectionMethod;
+use WC_Unit_Test_Case;
+use WC_Widget_Layered_Nav;
+
 /**
  * Tests for WC_Widget_Layered_Nav queried-term helpers.
  *
  * @package WooCommerce\Tests\Widgets
  */
-class WC_Widget_Layered_Nav_Test extends \WC_Unit_Test_Case {
+class WC_Widget_Layered_Nav_Test extends WC_Unit_Test_Case {
 
 	/**
 	 * The System Under Test.
