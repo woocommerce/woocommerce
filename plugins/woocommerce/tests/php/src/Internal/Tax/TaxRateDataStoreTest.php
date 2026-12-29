@@ -25,7 +25,7 @@ class TaxRateDataStoreTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox get_rate_objects_for_ids() deduplicates mixed int/string IDs, returns a map keyed by int tax_rate_id, and serves subsequent calls from the cache.
+	 * @testdox get_rate_objects_for_ids() deduplicates mixed int/string IDs, returns a map keyed by int tax_rate_id, and serves subsequent calls from the request-level cache.
 	 */
 	public function test_get_rate_objects_for_ids(): void {
 		// Arrange: two GB rates as seen on a cart with standard + reduced VAT.
@@ -65,7 +65,7 @@ class TaxRateDataStoreTest extends \WC_Unit_Test_Case {
 		$this->assertSame( array( '5.0000', '20.0000' ), array_column( $result, 'tax_rate' ) );
 
 		// Verify a third call (full cache hit) returns identical result.
-		$this->assertEquals( $result, $this->sut->get_rate_objects_for_ids( $ids ) );
+		$this->assertSame( $result, $this->sut->get_rate_objects_for_ids( $ids ) );
 	}
 
 	/**
@@ -81,6 +81,7 @@ class TaxRateDataStoreTest extends \WC_Unit_Test_Case {
 				'tax_rate_country' => 'GB',
 				'tax_rate'         => '20.0000',
 				'tax_rate_name'    => 'VAT',
+				'tax_rate_class'   => 'reduced-rate',
 			)
 		);
 		$this->sut->get_rate_objects_for_ids( array( $id ) );
@@ -96,12 +97,16 @@ class TaxRateDataStoreTest extends \WC_Unit_Test_Case {
 	 */
 	public function provide_tax_rate_changes(): array {
 		return array(
-			'updated' => array(
+			'updated'                    => array(
 				static fn( int $id ) => \WC_Tax::_update_tax_rate( $id, array( 'tax_rate' => '5.0000' ) ),
 				'5.0000',
 			),
-			'deleted' => array(
+			'deleted'                    => array(
 				static fn( int $id ) => \WC_Tax::_delete_tax_rate( $id ),
+				null,
+			),
+			'deleted with its tax class' => array(
+				static fn() => \WC_Tax::delete_tax_class_by( 'slug', 'reduced-rate' ),
 				null,
 			),
 		);
