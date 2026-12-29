@@ -48,4 +48,26 @@ class OptionSanitizerTest extends WC_Unit_Test_Case {
 			'non-numeric text' => array( 'invalid', 0 ),
 		);
 	}
+
+	/**
+	 * @testdox Page selections are properly sanitized to a clean page ID, or '' when invalid, with null passed through unchanged.
+	 * @testWith ["123", "123"]
+	 *           ["123-not-a-real-page-id", ""]
+	 *           ["not-a-page", ""]
+	 *           ["", ""]
+	 *           [null, null]
+	 *           [["1", "2"], ""]
+	 *
+	 * @param mixed $value    Submitted value.
+	 * @param mixed $expected Expected sanitized value.
+	 */
+	public function test_sanitizes_page_selections_to_a_page_id( $value, $expected ): void {
+		new OptionSanitizer();
+
+		$cart_page  = apply_filters( 'woocommerce_admin_settings_sanitize_option_woocommerce_cart_page_id', $value );
+		$terms_page = apply_filters( 'woocommerce_admin_settings_sanitize_option_woocommerce_terms_page_id', $value );
+
+		$this->assertSame( $expected, $cart_page, 'The cart page setting should be reduced to a page ID.' );
+		$this->assertSame( $expected, $terms_page, 'The terms page setting should be reduced to a page ID.' );
+	}
 }
