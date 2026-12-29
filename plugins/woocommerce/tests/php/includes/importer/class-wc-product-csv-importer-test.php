@@ -367,7 +367,25 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertSame( array(), $notices, 'Reading the file must not raise a deprecation notice' );
-		$this->assertSame( array(), $sut->get_raw_keys(), 'A blank header line yields no headers' );
+		$this->assertSame( array(), $sut->get_raw_keys(), 'A file with only blank lines has no headers' );
+		$this->assertSame( array(), $sut->get_raw_data(), 'A file with only blank lines has no rows, so the empty-file error is shown' );
+	}
+
+	/**
+	 * @testdox Blank lines before the header row are skipped.
+	 */
+	public function test_read_file_skips_blank_lines_before_headers(): void {
+		$file = get_temp_dir() . 'product-import-' . wp_generate_uuid4() . '.csv';
+		file_put_contents( $file, "\n\r\nSKU,Name\nblank-lines-sku,Blank lines product\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Temporary CSV fixture.
+
+		try {
+			$sut = new WC_Product_CSV_Importer( $file );
+		} finally {
+			wp_delete_file( $file );
+		}
+
+		$this->assertSame( array( 'SKU', 'Name' ), $sut->get_raw_keys(), 'The first non-blank line is the header row' );
+		$this->assertSame( array( array( 'blank-lines-sku', 'Blank lines product' ) ), $sut->get_raw_data(), 'Rows start after the header row' );
 	}
 
 	/**

@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Avoid a PHP deprecation notice when importing a product CSV file that contains only blank lines.
+Skip blank lines before the header row when importing a product CSV file, avoiding a PHP deprecation notice.
