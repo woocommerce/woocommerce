@@ -3247,9 +3247,6 @@ importers:
       '@types/jquery':
         specifier: 3.5.14
         version: 3.5.14
-      '@types/lodash':
-        specifier: 4.14.182
-        version: 4.14.182
       '@types/md5':
         specifier: ^2.3.5
         version: 2.3.6
@@ -8392,9 +8389,6 @@ packages:
 
   '@types/keyv@3.1.4':
     resolution: {integrity: sha512-BQ5aZNSCpj7D6K2ksrRCTmKRLEpnPvWDiLPfoGyhZ++8YtiK9d/3DBKPJgry359X/P1PfruyYwvnvwFjuEiEIg==}
-
-  '@types/lodash@4.14.182':
-    resolution: {integrity: sha512-/THyiqyQAP9AfARo4pF+aCGcyiQ94tX/Is2I7HofNRqoYLgN1PBoOWu2/zTA5zMxzP5EFutMtWtGAFRKUe961Q==}
 
   '@types/lodash@4.17.24':
     resolution: {integrity: sha512-gIW7lQLZbue7lRSWEFql49QJJWThrTFFeIMJdp3eH4tKoxm1OvEPg02rm4wCCSHS0cL3/Fizimb35b7k8atwsQ==}
@@ -24911,8 +24905,6 @@ snapshots:
   '@types/keyv@3.1.4':
     dependencies:
       '@types/node': 24.12.2
-
-  '@types/lodash@4.14.182': {}
 
   '@types/lodash@4.17.24': {}
 
