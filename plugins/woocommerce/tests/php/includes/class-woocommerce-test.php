@@ -305,6 +305,45 @@ class WooCommerce_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should detect a POS Store API request as a Store API request.
+	 * @testWith ["/wp-json/wc/internal/pos/v1/cart", ""]
+	 *           ["/wp-json/wc/internal/pos/v1/cart?context=view", ""]
+	 *           ["/wp-json/WC/Internal/POS/v1/cart", ""]
+	 *           ["/index.php?rest_route=/wc/internal/pos/v1/cart", "/wc/internal/pos/v1/cart"]
+	 *
+	 * @param string $request_uri Request URI.
+	 * @param string $rest_route  The rest_route query argument, or empty for none.
+	 */
+	public function test_is_store_api_request_returns_true_for_pos_routes( string $request_uri, string $rest_route ): void {
+		$_SERVER['REQUEST_URI'] = $request_uri;
+		if ( '' !== $rest_route ) {
+			$_GET['rest_route'] = $rest_route;
+		}
+
+		$this->assertTrue( WC()->is_store_api_request(), 'A wc/internal/pos/ route should be detected as Store API.' );
+	}
+
+	/**
+	 * @testdox Should not detect a POS-like query argument or another POS namespace as a Store API request.
+	 * @testWith ["/some-page/?arg=/wp-json/wc/internal/pos/v1/cart", ""]
+	 *           ["/some-page/?route=/wc/internal/pos/v1/cart", ""]
+	 *           ["/wp-json/wc/pos/v1/catalog", ""]
+	 *           ["/wp-json/wc/v3/orders?search=wc/internal/pos/", ""]
+	 *           ["/index.php?rest_route=/wc/v3/orders&arg=/wc/internal/pos/v1/cart", "/wc/v3/orders"]
+	 *
+	 * @param string $request_uri Request URI.
+	 * @param string $rest_route  The rest_route query argument, or empty for none.
+	 */
+	public function test_is_store_api_request_returns_false_for_pos_look_alikes( string $request_uri, string $rest_route ): void {
+		$_SERVER['REQUEST_URI'] = $request_uri;
+		if ( '' !== $rest_route ) {
+			$_GET['rest_route'] = $rest_route;
+		}
+
+		$this->assertFalse( WC()->is_store_api_request(), 'Only a dispatched wc/internal/pos/ route should be detected as Store API.' );
+	}
+
+	/**
 	 * @testdox Should not detect a Store-API-like value in a query argument as a Store API request.
 	 */
 	public function test_is_store_api_request_returns_false_for_rest_like_query_arg(): void {

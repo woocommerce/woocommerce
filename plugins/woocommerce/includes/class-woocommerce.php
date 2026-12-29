@@ -718,10 +718,10 @@ final class WooCommerce {
 	}
 
 	/**
-	 * Returns true if the request is a store REST API or UCP API request.
+	 * Returns true if the request is a store REST API, UCP API or POS Store API request.
 	 *
-	 * The UCP namespace counts as one: like the Store API it returns data rather than rendered
-	 * pages, so callers can skip the same work — block and template registration, site tracking.
+	 * The UCP and POS (`wc/internal/pos/`) namespaces count as one: like the Store API they return data
+	 * rather than rendered pages, so callers can skip the same work — block and template registration, site tracking.
 	 *
 	 * This is a rendering decision only. StoreApi\Authentication keeps its own, narrower check
 	 * and gives UCP only its rate limiting: its other filters assume a browser client with a nonce,
@@ -734,7 +734,7 @@ final class WooCommerce {
 			return false;
 		}
 
-		$namespaces = array( 'wc/store/', 'wc/ucp/' );
+		$namespaces = array( 'wc/store/', 'wc/ucp/', 'wc/internal/pos/' );
 
 		// Pretty permalinks: the namespace is part of the path, e.g. /wp-json/wc/store/v1/cart. Match the
 		// path only (a leading slash anchors the prefix) so a REST-like query argument such as
