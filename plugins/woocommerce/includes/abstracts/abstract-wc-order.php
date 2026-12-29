@@ -3205,8 +3205,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		 */
 		do_action( 'woocommerce_order_after_calculate_totals', $and_taxes, $this );
 
-		// An after-totals hook can be the first callback to price a line. Never replace a total already set during the edit.
-		if ( $editor && ! empty( $this->original_cost_inputs['line_repriced'] ) && empty( $this->original_cost_inputs['order_cost_set'] ) ) {
+		// Include late line calculations without replacing an explicit order cost or pricing new products twice.
+		if ( $editor && ! empty( $this->original_cost_inputs['line_repriced'] ) && empty( $this->original_cost_inputs['order_cost_set'] ) && empty( $this->original_cost_inputs['failed'] ) ) {
 			$this->rebuild_costs_from_items();
 		}
 		$this->save();
@@ -3833,7 +3833,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		if ( $preserving && ! empty( $this->original_cost_inputs['reprice'] ) && (float) $unfiltered === (float) $cogs_value ) {
 			return (float) $this->get_prop( 'cogs_total_value', 'edit' );
 		}
+		$automatic = $preserving && empty( $this->original_cost_inputs['order_cost_set'] );
 		$this->set_cogs_total_value( $cogs_value );
+		if ( $automatic ) {
+			unset( $this->original_cost_inputs['order_cost_set'] );
+		}
 		if ( null !== $refund_costs && ( ! $preserve || empty( $this->original_cost_inputs['reprice'] ) ) ) {
 			if ( $refund_costs ) {
 				$this->update_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY, $refund_costs );
@@ -3960,8 +3964,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				if ( ! $original && empty( $this->preserved_cost_inputs['reapply_coupons'] ) ) {
 					$original = $this->preserved_cost_inputs['calculated'][ $item->get_id() ] ?? null;
 				}
-				$inputs = $original['inputs'] ?? null;
-				if ( null === $inputs || OrderItemCostInputs::capture( $item, array() ) !== $inputs ) {
+				// A late order adjustment can reuse prices already calculated for these inputs, including unsaved products.
+				$inputs  = $this->preserved_cost_inputs['priced'][ spl_object_id( $item ) ] ?? $original['inputs'] ?? null;
+				$current = null !== $this->preserved_cost_inputs ? OrderItemCostInputs::capture( $item, array() ) : null;
+				if ( null === $current || $current !== $inputs ) {
+					if ( null !== $current ) {
+						$this->original_cost_inputs['priced'][ spl_object_id( $item ) ] = $current;
+					}
 					$calculated = $this->calculate_order_item_cost( $item );
 					if ( ! $calculated && null !== $this->original_cost_inputs && null === $this->preserved_cost_inputs ) {
 						$value += OrderItemCostInputs::recorded_item_cost( $item, ! empty( $this->original_cost_inputs['use_getter'] ) );

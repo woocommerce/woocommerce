@@ -1008,6 +1008,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["latest", 13, 13]
 	 *           ["inclusive", 10, 20]
 	 *           ["addition", 10, 20]
+	 *           ["late", 10, 20]
+	 *           ["late_override", 10, 17]
+	 *           ["late_adjusted", 10, 23]
 	 *
 	 * @param string $when     When the extension prices the line.
 	 * @param float  $expected Expected saved line cost.
@@ -1016,7 +1019,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	public function test_editor_saved_cost_sequence( string $when, float $expected, float $total ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
-		$adding = in_array( $when, array( 'inclusive', 'addition' ), true );
+		$adding = in_array( $when, array( 'inclusive', 'addition', 'late', 'late_override', 'late_adjusted' ), true );
 		if ( 'inclusive' === $when ) {
 			update_option( 'woocommerce_calc_taxes', 'yes' );
 			update_option( 'woocommerce_prices_include_tax', 'yes' );
@@ -1032,6 +1035,17 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$product->set_cogs_value( 10 );
 		$product->save();
 
+		if ( 'late_adjusted' === $when ) {
+			// Only the first calculation receives the temporary adjustment on the new product.
+			$adjust = static function ( $cost, $item ) use ( $item_id, &$adjust ) {
+				if ( $item_id !== $item->get_id() ) {
+					remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+					return $cost + 3;
+				}
+				return $cost;
+			};
+			add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust, 10, 2 );
+		}
 		$price = static function ( $current ) use ( $item_id, $when ) {
 			$item = 'cached' === $when ? $current->get_items()[ $item_id ] : $current->get_item( $item_id );
 			$item->calculate_cogs_value();
@@ -1072,7 +1086,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 						$item->calculate_cogs_value();
 						$item->save();
 						remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
-					} elseif ( 'override' === $when ) {
+					} elseif ( in_array( $when, array( 'override', 'late_override' ), true ) ) {
 						$current->set_cogs_total_value( 17 );
 					}
 				},
