@@ -50,7 +50,7 @@ class SubmissionHandler {
 	private const AUTO_REJECTED_META_KEY = '_wc_auto_rejected';
 
 	/**
-	 * Set by WooCommerce 11.3.2 to 11.4 on reviews a moderator put on hold.
+	 * Set by WooCommerce 11.3.2 to 11.5 on reviews a moderator put on hold.
 	 */
 	private const MODERATOR_HELD_META_KEY = '_wc_moderator_held';
 
@@ -86,6 +86,21 @@ class SubmissionHandler {
 		if ( get_comment_meta( (int) $comment->comment_ID, self::AUTO_REJECTED_META_KEY, true ) ) {
 			delete_comment_meta( (int) $comment->comment_ID, self::AUTO_REJECTED_META_KEY );
 		}
+	}
+
+	/**
+	 * Does nothing. It recorded a moderator's hold, so that editing a review could not undo it.
+	 *
+	 * @since 11.4.0
+	 * @deprecated 11.6.0 A submitted review can no longer be edited.
+	 *
+	 * @param int|string  $new_status New comment status.
+	 * @param int|string  $old_status Old comment status.
+	 * @param \WP_Comment $comment    The comment whose status changed.
+	 */
+	public function record_moderator_hold( $new_status, $old_status, $comment ): void {
+		unset( $new_status, $old_status, $comment );
+		wc_deprecated_function( __METHOD__, '11.6.0' );
 	}
 
 	/**
@@ -507,8 +522,9 @@ class SubmissionHandler {
 	 */
 	private static function result_for_existing_review( \WP_Comment $existing, string $content, int $rating ): array {
 		$comment_id = (int) $existing->comment_ID;
-		// Core changes links on save, so compare both texts in the same filtered form.
-		$stored_content = trim( wp_kses( $existing->comment_content, 'pre_comment_content' ) );
+		// Core changes links and some character codes on save, so compare both texts in the same filtered form.
+		$content        = trim( convert_invalid_entities( $content ) );
+		$stored_content = trim( convert_invalid_entities( wp_kses( $existing->comment_content, 'pre_comment_content' ) ) );
 
 		if ( $content === $stored_content && (int) get_comment_meta( $comment_id, 'rating', true ) === $rating ) {
 			return array(
