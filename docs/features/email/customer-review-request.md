@@ -112,7 +112,7 @@ Refreshing the page or re-clicking the email link re-renders the form for any re
 
 The page renders through `wc_get_template()`, so themes can override any of:
 
-- `templates/order/customer-review-order.php` — the page wrapper. Branches between the form view and the empty-state thank-you view, and pre-computes the per-row decisions consumed by the row template. Guests also get a `reviewer_name` field for the name shown on their reviews; without it, as in an override copied before 11.5.0, the billing name is used. The submit button is printed through `CommentFormHooks::render_submit()`; an override without that call shows no CAPTCHA fields.
+- `templates/order/customer-review-order.php` — the page wrapper. Branches between the form view and the empty-state thank-you view, and pre-computes the per-row decisions consumed by the row template. Guests also get a `reviewer_name` field for the name shown on their reviews; without it, as in an override copied before 11.6.0, the billing name is used. The submit button is printed through `CommentFormHooks::render_submit()`; an override without that call shows no CAPTCHA fields.
 - `templates/order/customer-review-order-row.php` — one form row per item that has no review for this order yet.
 - `templates/order/customer-review-order-reviewed-row.php` — read-only row for an item already reviewed on this order. Receives `rating` and `text`.
 - `templates/order/customer-review-order-empty.php` — thank-you view rendered when no actionable rows remain (every item already reviewed for this order, or every item skipped because its product does not take reviews).

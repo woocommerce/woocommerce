@@ -185,6 +185,8 @@ class UcpDiscoveryTest extends \WC_Unit_Test_Case {
 	 */
 	public function test_serve_status_no_file_when_the_address_cannot_be_served(): void {
 		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+		// Turning UCP on writes the file, so remove it again.
+		self::remove_ucp_file( $this->file );
 		$this->set_permalink_structure( '' );
 		$this->assertSame( 'no_file', UcpDiscovery::serve_status() );
 

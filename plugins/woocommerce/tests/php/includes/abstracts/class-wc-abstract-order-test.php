@@ -3424,4 +3424,32 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 		$this->assertTrue( wc_get_order( $id )->delete( true ), 'Permanently deleting the reloaded order should succeed.' );
 		$this->assertFalse( wc_get_order( $id ), 'The order should no longer exist.' );
 	}
+
+	/**
+	 * @testdox A coupon can be applied by its code without raising a deprecation.
+	 */
+	public function test_apply_coupon_by_code_raises_no_deprecation(): void {
+		WC_Helper_Coupon::create_coupon( 'code-only' );
+		$order = WC_Helper_Order::create_order();
+
+		$deprecations = array();
+		// The test bootstrap hides deprecations, and PHP 8.6 deprecates is_a() with a string unless $allow_string is true.
+		set_error_handler( // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler
+			static function ( int $severity, string $message ) use ( &$deprecations ): bool {
+				unset( $severity ); // Avoid parameter not used PHPCS errors.
+				$deprecations[] = $message;
+				return true;
+			},
+			E_DEPRECATED
+		);
+
+		try {
+			$applied = $order->apply_coupon( 'code-only' );
+		} finally {
+			restore_error_handler();
+		}
+
+		$this->assertTrue( $applied, 'The coupon should apply to the order.' );
+		$this->assertSame( array(), $deprecations, 'Applying a coupon by its code must not raise a deprecation.' );
+	}
 }

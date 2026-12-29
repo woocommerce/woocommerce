@@ -846,7 +846,7 @@ class Endpoint {
 	 * Whether the visitor reviews the order as a guest. That includes a signed-in
 	 * customer who opens the link of an order placed without an account.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param WC_Order $order The order being reviewed.
 	 * @return bool
@@ -1054,7 +1054,7 @@ class Endpoint {
 			'wc-order-review',
 			'wcOrderReview',
 			array(
-				// Template overrides from before 11.5.0 still post to admin-ajax, which no longer handles this action.
+				// Template overrides from before 11.6.0 still post to admin-ajax, which no longer handles this action.
 				'ajax_url'               => WC_AJAX::get_endpoint( SubmissionHandler::ACTION ),
 				'review_rating_required' => wc_review_ratings_enabled() && wc_review_ratings_required() ? 'yes' : 'no',
 				'i18n'                   => array(

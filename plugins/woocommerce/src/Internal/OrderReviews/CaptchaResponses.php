@@ -16,7 +16,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * Plugins check the CAPTCHA for every review, but services accept each code only once.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 final class CaptchaResponses {
@@ -31,7 +31,7 @@ final class CaptchaResponses {
 	/**
 	 * Start reusing approvals.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	public function start(): void {
 		add_filter( 'pre_http_request', array( $this, 'reuse' ), 10, 3 );
@@ -41,7 +41,7 @@ final class CaptchaResponses {
 	/**
 	 * Stop reusing approvals and forget them.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	public function stop(): void {
 		remove_filter( 'pre_http_request', array( $this, 'reuse' ), 10 );
@@ -52,7 +52,7 @@ final class CaptchaResponses {
 	/**
 	 * Answer a repeated check with the approval already received.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param mixed $response False, or a response another callback set.
 	 * @param mixed $args     Request arguments.
@@ -66,7 +66,7 @@ final class CaptchaResponses {
 	/**
 	 * Keep the response when a CAPTCHA service approved the code.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param mixed $response HTTP response.
 	 * @param mixed $args     Request arguments.
@@ -89,7 +89,7 @@ final class CaptchaResponses {
 		 * When it does, the same request gets the same response for the other reviews sent together
 		 * from the Review Order page.
 		 *
-		 * @since 11.5.0
+		 * @since 11.6.0
 		 *
 		 * @param bool   $approved Whether the response approves a CAPTCHA code.
 		 * @param array  $response HTTP response, as `wp_remote_request()` returns it.

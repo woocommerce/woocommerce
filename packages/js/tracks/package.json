@@ -85,11 +85,6 @@
 		"ts-jest": "catalog:tooling",
 		"typescript": "catalog:tooling"
 	},
-	"lint-staged": {
-		"*.(t|j)s?(x)": [
-			"pnpm lint:fix"
-		]
-	},
 	"config": {
 		"ci": {
 			"lint": {

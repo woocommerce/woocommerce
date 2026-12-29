@@ -14,7 +14,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Lets plugins that add fields to the product review form, such as CAPTCHA plugins, add them to the Review Order form too.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 final class CommentFormHooks {
@@ -24,7 +24,7 @@ final class CommentFormHooks {
 	 *
 	 * They run once for the whole form, because plugins print fixed field names and IDs.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param string $button_class Classes of the submit button.
 	 * @param string $label        Text of the submit button.

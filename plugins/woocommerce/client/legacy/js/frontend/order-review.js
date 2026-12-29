@@ -736,7 +736,7 @@
 	 */
 	function initAjaxSubmit( form, validate ) {
 		var ajaxUrl = form.getAttribute( 'data-ajax-url' );
-		// Template overrides from before 11.5.0 carry the admin-ajax URL, which
+		// Template overrides from before 11.6.0 carry the admin-ajax URL, which
 		// no longer handles this form. Any other URL is the theme's own choice.
 		if ( /\/admin-ajax\.php$/.test( ajaxUrl || '' ) ) {
 			ajaxUrl =

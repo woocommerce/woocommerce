@@ -6,11 +6,11 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates
- * @version 11.5.0
+ * @version 11.6.0
  *
  * @var WC_Order $order              Order being reviewed.
  * @var int      $reviewed_count     Number of items reviewed on this order.
- * @var bool     $has_pending_review Whether any of those reviews is awaiting approval. Not passed by copies of customer-review-order.php older than 11.5.0.
+ * @var bool     $has_pending_review Whether any of those reviews is awaiting approval. Not passed by copies of customer-review-order.php older than 11.6.0.
  */
 
 defined( 'ABSPATH' ) || exit;
