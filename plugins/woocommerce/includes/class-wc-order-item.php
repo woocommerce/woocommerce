@@ -107,6 +107,13 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	private $editor_item_costs;
 
 	/**
+	 * Order that supplied this separate item copy during an editor save.
+	 *
+	 * @var \WeakReference<WC_Abstract_Order>|null
+	 */
+	private $copy_source;
+
+	/**
 	 * Inputs used by the last successful calculation, pending save.
 	 *
 	 * @var array|null
@@ -118,11 +125,13 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	 *
 	 * @internal
 	 * @since 11.6.0
-	 * @param ArrayObject $costs Saved calculations for this edit.
+	 * @param ArrayObject            $costs  Saved calculations for this edit.
+	 * @param WC_Abstract_Order|null $source Order that returned this separate copy.
 	 * @phpstan-param ArrayObject<int, array> $costs
 	 */
-	public function track_editor_item_costs( ArrayObject $costs ): void {
+	public function track_editor_item_costs( ArrayObject $costs, ?WC_Abstract_Order $source = null ): void {
 		$this->editor_item_costs = $costs;
+		$this->copy_source       = $source ? \WeakReference::create( $source ) : null;
 	}
 
 	/**
@@ -209,6 +218,11 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 				'inputs' => $this->calculated_cost_inputs,
 				'cost'   => (string) $this->get_cogs_value( 'edit' ),
 			);
+
+			$source = $this->copy_source ? $this->copy_source->get() : null;
+			if ( $source && $this->get_order_id( 'edit' ) === $source->get_id() ) {
+				$source->record_editor_item_cost( $this, $this->editor_item_costs );
+			}
 		}
 		$this->calculated_cost_inputs = null;
 		$this->data                   = array_replace( $this->data, $this->changes );
@@ -628,6 +642,10 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 
 		$this->calculated_cost_inputs = $inputs;
 		$this->set_cogs_value( (float) $value );
+		$order = $this->order ? $this->order->get() : null;
+		if ( $order ) {
+			$order->record_editor_item_cost( $this );
+		}
 		// A recalculated raw amount can equal the previously stored, filtered amount.
 		if ( $this->get_object_read() && ( has_filter( 'woocommerce_order_item_get_cogs_value' ) || has_filter( 'woocommerce_load_order_item_cogs_value' ) ) ) {
 			$this->changes['cogs_value'] = $this->get_cogs_value( 'edit' );

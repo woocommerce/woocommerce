@@ -1502,12 +1502,10 @@ class WC_AJAX {
 		}
 
 		try {
-			// When prices include tax, the discount is taken from the price with tax, so the new items need their tax first.
-			if ( $has_coupons && $order->get_prices_include_tax() ) {
-				$order->calculate_taxes();
-			}
-
 			if ( null === $original_costs ) {
+				if ( $order->get_prices_include_tax() ) {
+					$order->calculate_taxes();
+				}
 				$order->recalculate_coupons();
 				return;
 			}

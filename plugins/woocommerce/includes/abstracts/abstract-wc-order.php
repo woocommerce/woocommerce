@@ -644,11 +644,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 		$this->items_to_delete = array();
 
-		// An addition callback can save the parent after pricing a separate copy of a product.
-		if ( isset( $this->added_item_calculation['calculated'] ) ) {
-			$this->apply_saved_item_costs( $this->added_item_calculation['calculated'] );
-		}
-
 		// Add/save items.
 		foreach ( $this->items as $item_group => $items ) {
 			if ( is_array( $items ) ) {
@@ -1590,10 +1585,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$item = WC_Order_Factory::get_order_item( $item_id );
 			if ( ( $this->added_item_calculation || $this->original_cost_inputs ) && $item instanceof WC_Order_Item_Product && $item->get_order_id( 'edit' ) === $this->get_id() ) {
 				if ( null !== $this->original_cost_inputs ) {
-					$this->original_cost_inputs['copies'] ??= new ArrayObject();
-					$item->track_editor_item_costs( $this->original_cost_inputs['copies'] );
-				} else {
-					$this->track_added_item_cost( $item );
+					$this->original_cost_inputs['calculated'] ??= new ArrayObject();
+				}
+				$costs = $this->original_cost_inputs['calculated'] ?? $this->added_item_calculation['calculated'] ?? null;
+				if ( $costs ) {
+					$item->track_editor_item_costs( $costs, $this );
 				}
 			}
 			return $item;
@@ -3069,6 +3065,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->original_cost_inputs = $original_cost_inputs;
 		try {
 			if ( $reapply_coupons ) {
+				// Tax-inclusive discounts need taxes on the added products before coupons are distributed.
+				if ( $this->get_prices_include_tax() ) {
+					$this->original_cost_inputs['totals_started'] = true;
+					$this->calculate_taxes();
+					unset( $this->original_cost_inputs['totals_started'] );
+				}
 				// Reapplying coupons already calculates and saves totals.
 				$this->recalculate_coupons();
 			} else {
@@ -3190,6 +3192,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$this->calculate_cogs_total_value();
 			} else {
 				$this->rebuild_costs_from_items();
+				unset( $this->original_cost_inputs['line_repriced'] );
 			}
 		}
 
@@ -3202,6 +3205,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		 */
 		do_action( 'woocommerce_order_after_calculate_totals', $and_taxes, $this );
 
+		// An after-totals hook can be the first callback to price a line. Never replace a total already set during the edit.
+		if ( $editor && ! empty( $this->original_cost_inputs['line_repriced'] ) && empty( $this->original_cost_inputs['order_cost_set'] ) ) {
+			$this->rebuild_costs_from_items();
+		}
 		$this->save();
 
 		return $this->get_total();
@@ -3850,17 +3857,33 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Copy costs saved through get_item() into cached products without replacing other edits.
+	 * A cost calculated on the cached item is already current. A separate get_item() copy must be saved first.
 	 *
-	 * @param ArrayObject $calculations Costs saved by editor callbacks.
-	 * @phpstan-param ArrayObject<int, array> $calculations
+	 * @internal
+	 * @since 11.6.0
+	 * @param WC_Order_Item    $line  Repriced line.
+	 * @param ArrayObject|null $costs Calculations for the edit that read a separate copy.
+	 * @phpstan-param ArrayObject<int, array>|null $costs
 	 */
-	private function apply_saved_item_costs( ArrayObject $calculations ): void {
-		foreach ( $calculations as $id => $calculation ) {
-			$item = $this->items['line_items'][ $id ] ?? null;
-			if ( $item && ! isset( $item->get_changes()['cogs_value'] ) && OrderItemCostInputs::capture( $item, array() ) === $calculation['inputs'] ) {
-				$item->set_cogs_value( (float) $calculation['cost'] );
+	public function record_editor_item_cost( WC_Order_Item $line, ?ArrayObject $costs = null ): void {
+		if ( null === $this->original_cost_inputs && null === $this->added_item_calculation ) {
+			return;
+		}
+
+		$id   = $line->get_id();
+		$item = $this->items['line_items'][ $id ] ?? null;
+		if ( ! $item ) {
+			return;
+		}
+		if ( $line !== $item ) {
+			$active = $this->original_cost_inputs['calculated'] ?? $this->added_item_calculation['calculated'] ?? null;
+			if ( $active !== $costs || ! isset( $costs[ $id ]['inputs'] ) || OrderItemCostInputs::capture( $item, array() ) !== $costs[ $id ]['inputs'] ) {
+				return;
 			}
+			$item->set_cogs_value( $line->get_cogs_value( 'edit' ) );
+		}
+		if ( null !== $this->original_cost_inputs ) {
+			$this->original_cost_inputs['line_repriced'] = true;
 		}
 	}
 
@@ -3868,10 +3891,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * Rebuild the order cost, keeping unchanged line costs unless a submitted edit requires repricing.
 	 */
 	private function rebuild_costs_from_items(): void {
-		if ( isset( $this->original_cost_inputs['copies'] ) ) {
-			$this->apply_saved_item_costs( $this->original_cost_inputs['copies'] );
-		}
-
 		// Totals hooks can change submitted configuration after the editor has saved each row.
 		if ( ! empty( $this->original_cost_inputs['submitted'] ) ) {
 			foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $item ) {
@@ -4066,6 +4085,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	public function set_cogs_total_value( float $value ) {
 		if ( $this->has_cogs() && $this->cogs_is_enabled( __METHOD__ ) ) {
 			$this->set_prop( 'cogs_total_value', $value );
+			if ( null !== $this->original_cost_inputs ) {
+				$this->original_cost_inputs['order_cost_set'] = true;
+			}
 		}
 	}
 

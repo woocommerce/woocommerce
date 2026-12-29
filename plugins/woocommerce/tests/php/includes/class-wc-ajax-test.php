@@ -994,6 +994,101 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Saved product costs follow the last calculation on the edited order.
+	 *
+	 * @testWith ["after", 10, 10]
+	 *           ["override", 10, 17]
+	 *           ["cached", 10, 10]
+	 *           ["latest", 13, 13]
+	 *           ["inclusive", 10, 20]
+	 *           ["addition", 10, 20]
+	 *
+	 * @param string $when     When the extension prices the line.
+	 * @param float  $expected Expected saved line cost.
+	 * @param float  $total    Expected order cost.
+	 */
+	public function test_editor_saved_cost_sequence( string $when, float $expected, float $total ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$adding = in_array( $when, array( 'inclusive', 'addition' ), true );
+		if ( 'inclusive' === $when ) {
+			update_option( 'woocommerce_calc_taxes', 'yes' );
+			update_option( 'woocommerce_prices_include_tax', 'yes' );
+		}
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product );
+		$order->calculate_totals();
+		if ( $adding ) {
+			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '1' ) );
+			$this->assertTrue( $order->apply_coupon( 'discount' ) );
+		}
+		$product->set_cogs_value( 10 );
+		$product->save();
+
+		$price = static function ( $current ) use ( $item_id, $when ) {
+			$item = 'cached' === $when ? $current->get_items()[ $item_id ] : $current->get_item( $item_id );
+			$item->calculate_cogs_value();
+			$item->save();
+		};
+		if ( 'inclusive' === $when ) {
+			add_action(
+				'woocommerce_after_order_object_save',
+				static function ( $current ) use ( $price ) {
+					static $called = false;
+					if ( ! $called ) {
+						$called = true;
+						$price( $current );
+					}
+				}
+			);
+		} elseif ( 'addition' === $when ) {
+			add_filter(
+				'woocommerce_calculated_order_item_cogs_value',
+				static function ( $value, $line ) use ( $price, $item_id ) {
+					if ( $line->get_id() !== $item_id ) {
+						$price( $line->get_order() );
+					}
+					return $value;
+				},
+				10,
+				2
+			);
+		} else {
+			add_action(
+				'latest' === $when ? 'woocommerce_order_before_calculate_totals' : 'woocommerce_order_after_calculate_totals',
+				static function ( $taxes, $current ) use ( $price, $item_id, $when ) {
+					$price( $current );
+					if ( 'latest' === $when ) {
+						$adjust = static fn( $cost ) => $cost + 3;
+						add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+						$item   = $current->get_items()[ $item_id ];
+						$item->calculate_cogs_value();
+						$item->save();
+						remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+					} elseif ( 'override' === $when ) {
+						$current->set_cogs_total_value( 17 );
+					}
+				},
+				10,
+				2
+			);
+		}
+
+		if ( $adding ) {
+			$addition = array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			);
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		} else {
+			wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		}
+		$this->assertSame( $total, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( $expected, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+	}
+
+	/**
 	 * @testdox An editor callback can reprice a single product through get_item() without repricing other lines.
 	 *
 	 * @testWith [true]
