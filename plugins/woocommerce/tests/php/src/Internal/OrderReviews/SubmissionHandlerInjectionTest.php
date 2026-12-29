@@ -60,6 +60,8 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	public function setUp(): void {
 		parent::setUp();
 		update_option( 'woocommerce_feature_customer_review_request_enabled', 'yes' );
+		// These tests need published reviews; core's default holds a first-time reviewer.
+		update_option( 'comment_previously_approved', '0' );
 		update_option( 'comment_moderation', '0' );
 		update_option( 'comment_max_links', 0 );
 		update_option( 'moderation_keys', '' );
