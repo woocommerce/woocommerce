@@ -3261,11 +3261,13 @@ class WC_AJAX {
 
 		$refund_ids      = array_map( 'absint', is_array( $_POST['refund_id'] ) ? wp_unslash( $_POST['refund_id'] ) : array( wp_unslash( $_POST['refund_id'] ) ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$affected_orders = array();
+		$explicit_costs  = array();
 		$callback_failed = false;
 		foreach ( $refund_ids as $refund_id ) {
 			$order_id  = 0;
 			$before    = null;
 			$capturing = false;
+			$remember  = null;
 			try {
 				if ( ! $refund_id || 'shop_order_refund' !== OrderUtil::get_order_type( $refund_id ) ) {
 					continue;
@@ -3301,6 +3303,15 @@ class WC_AJAX {
 					}
 					$capturing = false;
 				}
+				// Refund callbacks receive IDs and can save a new calculation on another copy of this order.
+				if ( null !== $before || isset( $affected_orders[ $order_id ] ) ) {
+					$remember = static function ( $saved_order ) use ( $order_id, &$explicit_costs ) {
+						if ( $saved_order instanceof WC_Order && $order_id === $saved_order->get_id() && isset( $saved_order->get_changes()['cogs_total_value'] ) ) {
+							$explicit_costs[ $order_id ] = OrderItemCostInputs::capture_calculation( $saved_order );
+						}
+					};
+					add_action( 'woocommerce_before_order_object_save', $remember, PHP_INT_MAX );
+				}
 				$refund->delete( true );
 				do_action( 'woocommerce_refund_deleted', $refund_id, $order_id );
 			} catch ( Throwable $e ) {
@@ -3316,6 +3327,9 @@ class WC_AJAX {
 				$callback_failed = true;
 				break;
 			} finally {
+				if ( null !== $remember ) {
+					remove_action( 'woocommerce_before_order_object_save', $remember, PHP_INT_MAX );
+				}
 				// The posts data store clears the object's ID even when WordPress vetoes deletion.
 				if ( null !== $before && ! OrderUtil::is_order( $refund_id, array( 'shop_order_refund' ) ) ) {
 					$affected_orders[ $order_id ] = $before;
@@ -3328,6 +3342,9 @@ class WC_AJAX {
 				$order = wc_get_order( $order_id );
 				if ( ! $order instanceof WC_Order ) {
 					$save_failed = true;
+					continue;
+				}
+				if ( isset( $explicit_costs[ $order_id ] ) && OrderItemCostInputs::matches_calculation( $order, $explicit_costs[ $order_id ] ) ) {
 					continue;
 				}
 				if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && ! $order->recalculate_costs_after_item_edit( $original_costs ) ) {

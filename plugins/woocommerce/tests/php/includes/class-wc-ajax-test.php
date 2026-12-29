@@ -962,6 +962,46 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A refund deletion callback can explicitly adjust the remaining order cost.
+	 *
+	 * @testWith [false, 43]
+	 *           [true, 40]
+	 *
+	 * @param bool  $batch    Whether a second deletion follows the adjustment.
+	 * @param float $expected Final order cost.
+	 */
+	public function test_refund_deleted_callback_cost( bool $batch, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$refund = $this->refund_units( $order, $item_id );
+		$ids    = $batch ? array( $refund->get_id(), $this->refund_units( $order, $item_id )->get_id() ) : $refund->get_id();
+		add_action(
+			'woocommerce_refund_deleted',
+			static function ( $refund_id, $order_id ) use ( $refund ) {
+				if ( $refund_id !== $refund->get_id() ) {
+					return;
+				}
+				$current = wc_get_order( $order_id );
+				$adjust  = static fn( $cost ) => $cost + 3;
+				add_filter( 'woocommerce_calculated_order_cogs_value', $adjust );
+				$current->calculate_cogs_total_value();
+				remove_filter( 'woocommerce_calculated_order_cogs_value', $adjust );
+				$current->save();
+			},
+			10,
+			2
+		);
+		$_POST['security']  = wp_create_nonce( 'order-item' );
+		$_POST['refund_id'] = $ids;
+		$this->do_ajax( 'woocommerce_delete_refund' );
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox Deleting a refund restores the sale cost in order units with a paired getter and save filter.
 	 *
 	 * @testWith [true]
