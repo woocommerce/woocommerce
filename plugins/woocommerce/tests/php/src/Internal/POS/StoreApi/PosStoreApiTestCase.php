@@ -1,0 +1,117 @@
+<?php
+declare( strict_types = 1 );
+
+namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi;
+
+use Automattic\WooCommerce\Internal\POS\StoreApi\Context;
+use WC_Unit_Test_Case;
+
+/**
+ * Base for POS Store API tests: a REST server with the web Store API routes, and helpers that stand in
+ * for the HTTP requests of a POS client.
+ */
+abstract class PosStoreApiTestCase extends WC_Unit_Test_Case {
+
+	/**
+	 * The session, customer and cart the harness set up, restored after a route binds its own.
+	 *
+	 * @var array{session: \WC_Session|null, customer: \WC_Customer|null, cart: \WC_Cart|null, loaded: int|null, totals: int|null}
+	 */
+	private array $wc_globals_backup;
+
+	/**
+	 * Set up the REST server.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+
+		Context::register();
+
+		$this->wc_globals_backup = array(
+			'session'  => WC()->session,
+			'customer' => WC()->customer,
+			'cart'     => WC()->cart,
+			'loaded'   => $GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] ?? null,
+			'totals'   => $GLOBALS['wp_actions']['woocommerce_after_calculate_totals'] ?? null,
+		);
+
+		global $wp_rest_server;
+		$wp_rest_server = new \Spy_REST_Server();
+		self::with_rest_route_context(
+			'/wc/store/v1',
+			static function () use ( $wp_rest_server ) {
+				// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Core hook, fired to build the test server.
+				do_action( 'rest_api_init', $wp_rest_server );
+			}
+		);
+	}
+
+	/**
+	 * Put back the WC() singletons and the request state a POS request replaces.
+	 */
+	public function tearDown(): void {
+		global $wp_rest_server;
+		$wp_rest_server = null;
+
+		unset( $_SERVER['HTTP_CART_TOKEN'] );
+
+		WC()->session  = $this->wc_globals_backup['session'];
+		WC()->customer = $this->wc_globals_backup['customer'];
+		WC()->cart     = $this->wc_globals_backup['cart'];
+
+		if ( WC()->cart instanceof \WC_Cart ) {
+			\WC_Cart_Session::set_updates_enabled_for_cart( WC()->cart, true );
+		}
+
+		$this->restore_action_marker( 'woocommerce_load_cart_from_session', $this->wc_globals_backup['loaded'] );
+		$this->restore_action_marker( 'woocommerce_after_calculate_totals', $this->wc_globals_backup['totals'] );
+
+		parent::tearDown();
+	}
+
+	/**
+	 * Do what the end of an HTTP request does to the cart: save the session, then forget everything in memory.
+	 */
+	protected function end_http_request(): void {
+		if ( WC()->session ) {
+			WC()->session->save_data();
+		}
+
+		WC()->session  = null; // @phpstan-ignore assign.propertyType
+		WC()->customer = null; // @phpstan-ignore assign.propertyType
+		WC()->cart     = null; // @phpstan-ignore assign.propertyType
+		$this->restore_action_marker( 'woocommerce_load_cart_from_session', null );
+		$this->restore_action_marker( 'woocommerce_after_calculate_totals', null );
+
+		unset( $_SERVER['HTTP_CART_TOKEN'] );
+	}
+
+	/**
+	 * Send the given token in the `Cart-Token` header of the requests that follow.
+	 *
+	 * @param string $token Token, or an empty string for no header.
+	 */
+	protected function set_request_cart_token( string $token ): void {
+		if ( '' === $token ) {
+			unset( $_SERVER['HTTP_CART_TOKEN'] );
+			return;
+		}
+
+		$_SERVER['HTTP_CART_TOKEN'] = $token;
+	}
+
+	/**
+	 * Set or clear the marker WordPress keeps for an action that has fired.
+	 *
+	 * @param string   $action Action name.
+	 * @param int|null $count  Times it fired, or null for never.
+	 */
+	private function restore_action_marker( string $action, ?int $count ): void {
+		if ( null === $count ) {
+			unset( $GLOBALS['wp_actions'][ $action ] );
+			return;
+		}
+
+		$GLOBALS['wp_actions'][ $action ] = $count; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restores the per-process marker.
+	}
+}
