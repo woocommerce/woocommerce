@@ -50,11 +50,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	private $shares_split_line_taxes = false;
 
 	/**
-	 * Whether the data store returned an unreadable item while loading this order.
+	 * Whether an order item or a refund line used to calculate costs could not be read.
 	 *
+	 * @since 11.6.0
 	 * @var bool
 	 */
-	private $item_read_failed = false;
+	protected $item_read_failed = false;
 
 	/**
 	 * Last explicit calculation on the order receiving added products, while the editor is tracking it.

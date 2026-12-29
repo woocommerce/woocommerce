@@ -1003,6 +1003,49 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A failed refund line read cannot make a callback calculation look complete on retry.
+	 */
+	public function test_refund_callback_missing_line(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$first = $this->refund_units( $order, $item_id );
+		$lines = $this->refund_units( $order, $item_id )->get_items();
+		$id    = reset( $lines )->get_id();
+		$read  = false;
+		add_action(
+			'woocommerce_refund_deleted',
+			static function ( $refund_id, $order_id ) use ( $id, &$read ) {
+				$current = wc_get_order( $order_id );
+				add_filter(
+					'woocommerce_load_order_item_cogs_value',
+					static function ( $cost, $line ) use ( $id, &$read ) {
+						if ( ! $read && $line->get_id() === $id ) {
+							$read = true;
+							throw new Exception( 'Unreadable refund.' );
+						}
+						return $cost;
+					},
+					10,
+					2
+				);
+				$current->calculate_cogs_total_value();
+				$current->save();
+			},
+			10,
+			2
+		);
+		$_POST['security']  = wp_create_nonce( 'order-item' );
+		$_POST['refund_id'] = $first->get_id();
+		$this->do_ajax( 'woocommerce_delete_refund' );
+		$this->assertTrue( $read );
+		$this->assertSame( 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox A refund deletion callback can explicitly adjust the remaining order cost.
 	 *
 	 * @testWith [false, 43]

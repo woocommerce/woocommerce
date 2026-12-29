@@ -2753,8 +2753,12 @@ class WC_Order extends WC_Abstract_Order {
 		$inferred = isset( $history['total'] ) && $history['total'] === (float) $this->get_prop( 'cogs_total_value', 'edit' ) ? OrderItemCostInputs::custom_refund_costs( $history ) : array();
 		foreach ( $refunds as $refund ) {
 			$refund_items = $refund->get_items();
-			if ( $before && $refund->has_item_read_error() ) {
-				throw new WC_Data_Exception( 'woocommerce_unreadable_order_refunds', 'Could not read all refund items while calculating order costs.' );
+			if ( $refund->has_item_read_error() ) {
+				// A deletion callback can calculate on a fresh order before the editor validates its result.
+				$this->item_read_failed = true;
+				if ( $before ) {
+					throw new WC_Data_Exception( 'woocommerce_unreadable_order_refunds', 'Could not read all refund items while calculating order costs.' );
+				}
 			}
 			foreach ( $refund_items as $refund_item ) {
 				if ( ! $refund_item->has_cogs() ) {
