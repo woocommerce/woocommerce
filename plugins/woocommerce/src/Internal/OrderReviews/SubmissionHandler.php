@@ -539,10 +539,6 @@ class SubmissionHandler {
 			return $raw_email;
 		};
 
-		// These reviews are tied to a real purchased line item, so don't hold them
-		// behind the "commenter must already have an approved comment" gate that
-		// core applies to anonymous blog commenters.
-		add_filter( 'pre_option_comment_previously_approved', '__return_zero' );
 		// Variations share the parent product, so identical text on two of them is not a duplicate.
 		add_filter( 'duplicate_comment_id', '__return_zero' );
 		// Keep the sanitized address as-is; core's chain would otherwise encode `&`.
@@ -553,7 +549,6 @@ class SubmissionHandler {
 		try {
 			return wp_new_comment( wp_slash( $comment_data ), true );
 		} finally {
-			remove_filter( 'pre_option_comment_previously_approved', '__return_zero' );
 			remove_filter( 'duplicate_comment_id', '__return_zero' );
 			remove_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
 			remove_filter( 'wp_is_comment_flood', '__return_false', PHP_INT_MAX );

@@ -58,6 +58,10 @@ class CostOfGoodsSoldController implements RegisterHooksInterface {
 			'is_experimental'              => false,
 			'enabled_by_default'           => false,
 			'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
+			'abilities'                    => array(
+				'write'          => true,
+				'lost_while_off' => __( 'Orders placed while this is off have no cost of goods, also after it is turned on.', 'woocommerce' ),
+			),
 		);
 
 		$features_controller->add_feature_definition(

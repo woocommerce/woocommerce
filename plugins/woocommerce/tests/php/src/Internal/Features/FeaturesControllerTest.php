@@ -1141,6 +1141,46 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The action defined by FEATURE_ENABLED_CHANGED_ACTION is fired with the registered ID of a feature with hyphens.
+	 *
+	 * @testWith ["with-hyphens", null]
+	 *           ["with-custom-key", "woocommerce_feature_with_custom_key_enabled"]
+	 *
+	 * @param string      $id         The feature ID.
+	 * @param string|null $option_key The custom option key of the feature, if any.
+	 */
+	public function test_feature_enable_changed_hook_with_hyphenated_id( string $id, ?string $option_key ) {
+		$this->reset_features_list(
+			$this->sut,
+			array(
+				$id => array(
+					'name'                         => 'Feature with hyphens',
+					'is_experimental'              => false,
+					'option_key'                   => $option_key,
+					'default_plugin_compatibility' => 'compatible',
+				),
+			)
+		);
+
+		$changes = array();
+		add_action(
+			FeaturesController::FEATURE_ENABLED_CHANGED_ACTION,
+			function ( $feature_id, $enabled ) use ( &$changes ) {
+				$changes[] = array( $feature_id, $enabled );
+			},
+			10,
+			2
+		);
+
+		// Call the listener directly, because the container's controller also listens and does not know this feature.
+		$option = $this->sut->feature_enable_option_name( $id );
+		$this->sut->process_updated_option( $option, 'no', 'yes' );
+		$this->sut->process_updated_option( $option, 'yes', 'no' );
+
+		$this->assertSame( array( array( $id, true ), array( $id, false ) ), $changes );
+	}
+
+	/**
 	 * Simulates that the code is running inside the 'before_woocommerce_init' action.
 	 */
 	private function simulate_inside_before_woocommerce_init_hook() {

@@ -449,12 +449,13 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should preserve expiry instants when the store uses a non-UTC timezone.
-	 * @testWith ["2030-01-01T12:00:00.123+01:00", 1893495600]
-	 *           ["20300101", 1893452400]
-	 * @param string $expiry Expiry input.
-	 * @param int    $timestamp Expected stored instant.
+	 * @testWith ["2030-01-01T12:00:00.123+01:00", 1893495600, null]
+	 *           ["20300101", 1893452400, "2029-12-31"]
+	 * @param string      $expiry         Expiry input.
+	 * @param int         $timestamp      Expected stored instant.
+	 * @param string|null $last_valid_day Expected last valid day, only for an expiry at midnight.
 	 */
-	public function test_expiry_normalization( string $expiry, int $timestamp ): void {
+	public function test_expiry_normalization( string $expiry, int $timestamp, ?string $last_valid_day ): void {
 		update_option( 'timezone_string', 'Europe/Madrid' );
 		wp_set_current_user( self::$acting_user_id );
 		$class   = \Automattic\WooCommerce\Internal\Abilities\Domain\CouponCreate::class;
@@ -468,6 +469,9 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertNotWPError( $result );
 		$coupon = new \WC_Coupon( $result['coupon']['id'] );
 		$this->assertSame( $timestamp, $coupon->get_date_expires()->getTimestamp() );
+		$this->assertSame( $timestamp, rest_parse_date( $result['coupon']['expiry']['expires_at'] ), 'The expiry should be returned as a date-time.' );
+		$this->assertSame( $last_valid_day, $result['coupon']['expiry']['last_valid_day'] ?? null );
+		$this->assertTrue( rest_validate_value_from_schema( $result, $ability->get_output_schema() ), 'The output should match the declared schema.' );
 	}
 
 	/**
