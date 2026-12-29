@@ -1079,6 +1079,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith ["coupon"]
 	 *           ["converted"]
+	 *           ["converted_save"]
 	 *           ["save"]
 	 *           ["override"]
 	 *           ["nested"]
@@ -1088,7 +1089,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	public function test_editor_addition_price_hooks( string $when ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
-		$converted = 'converted' === $when;
+		$converted = in_array( $when, array( 'converted', 'converted_save' ), true );
 		if ( $converted ) {
 			add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $cost ) => 2 * $cost );
 			add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $cost ) => $cost / 2 );
@@ -1097,7 +1098,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$item_id = $order->add_product( $product );
 		$order->calculate_totals();
-		if ( $converted || in_array( $when, array( 'coupon', 'nested' ), true ) ) {
+		if ( in_array( $when, array( 'coupon', 'nested', 'converted' ), true ) ) {
 			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '1' ) );
 			$this->assertTrue( $order->apply_coupon( 'discount' ) );
 		}
@@ -1105,10 +1106,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$product->save();
 		if ( $converted ) {
 			add_action(
-				'woocommerce_order_after_calculate_totals',
-				static function ( $taxes, $current ) {
-					$lines = $current->get_items();
-					$added = end( $lines );
+				'converted_save' === $when ? 'woocommerce_before_order_object_save' : 'woocommerce_order_after_calculate_totals',
+				static function ( $first, $second ) {
+					$current = $first instanceof WC_Order ? $first : $second;
+					$lines   = $current->get_items();
+					$added   = end( $lines );
 					$added->calculate_cogs_value();
 					$added->save();
 				},

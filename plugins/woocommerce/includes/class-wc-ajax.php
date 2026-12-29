@@ -1476,9 +1476,9 @@ class WC_AJAX {
 			return;
 		}
 
-		if ( null !== $original_costs && $has_coupons ) {
-			// Track prices saved by extension callbacks, including after coupons reprice new products.
-			$original_costs['reapply_coupons'] = true;
+		if ( null !== $original_costs ) {
+			// A callback can save a line during coupon recalculation or the final order save.
+			$original_costs['reapply_coupons'] = $has_coupons;
 			$lines                             = $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) );
 			foreach ( $lines as $line ) {
 				if ( $line instanceof WC_Order_Item && $line->has_cogs() ) {
