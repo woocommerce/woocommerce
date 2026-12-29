@@ -239,7 +239,7 @@
 		hint = document.createElement( 'p' );
 		hint.className = HINT_CLASS;
 		hint.textContent =
-			i18n.submit_hint || 'Add or change a rating or review to submit.';
+			i18n.submit_hint || 'Add or change a review to submit.';
 		parent.appendChild( hint );
 		return hint;
 	}
