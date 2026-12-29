@@ -377,9 +377,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 	$order                  = wc_get_order( $order_id );
 
 	$preserve_cogs = null !== $original_cost_inputs;
-	// Filtered saves check the parent status. Share the order and keep its item list current for callbacks.
-	$primed_types = array();
-	$share_order  = $order instanceof WC_Order && ( has_filter( 'woocommerce_load_order_item_cogs_value' ) || has_filter( 'woocommerce_order_item_get_cogs_value' ) );
+	$filtered_cost = has_filter( 'woocommerce_load_order_item_cogs_value' ) || has_filter( 'woocommerce_order_item_get_cogs_value' );
 
 	// Line items and fees.
 	if ( isset( $items['order_item_id'] ) ) {
@@ -414,11 +412,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 				if ( $changed_stock && ! is_wp_error( $changed_stock ) ) {
 					$qty_change_order_notes[] = $item->get_name() . ' &ndash; ' . $changed_stock['from'] . '&rarr;' . $changed_stock['to'];
 				}
-				$deleted_id = $item->get_id();
 				$item->delete();
-				if ( $share_order && ! $item->get_id() ) {
-					$order->forget_deleted_item( $deleted_id );
-				}
 				continue;
 			}
 
@@ -481,16 +475,11 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 			do_action( 'woocommerce_before_save_order_item', $item );
 			/* phpcs: enable */
 
-			if ( $share_order && $item->get_order_id( 'edit' ) === $order->get_id() ) {
-				// Prime the ID-keyed cache before add_item() can replace it with a filtered, reindexed list.
-				$type = $item->get_type();
-				if ( ! isset( $primed_types[ $type ] ) ) {
-					$order->get_items( $type );
-					$primed_types[ $type ] = true;
-				}
-				$order->add_item( $item );
+			if ( $filtered_cost && $order instanceof WC_Order && $item instanceof WC_Order_Item ) {
+				$item->save_with_editor_order( $order );
+			} else {
+				$item->save();
 			}
-			$item->save();
 
 			// Extensions can save early (clearing pending changes) or transform fields during save.
 			if ( null !== $original_cost_inputs && ( $line_changed || OrderItemCostInputs::capture( $item, $meta_keys ) !== $cost_inputs ) ) {
@@ -516,9 +505,6 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 			'shipping_taxes'        => array(),
 		);
 		$shipping_methods = null;
-		if ( $share_order ) {
-			$order->get_items( OrderItemType::SHIPPING );
-		}
 
 		foreach ( $items['shipping_method_id'] as $item_id ) {
 			$item = WC_Order_Factory::get_order_item( absint( $item_id ) );
@@ -604,10 +590,11 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 				}
 			}
 
-			if ( $share_order && $item->get_order_id( 'edit' ) === $order->get_id() ) {
-				$order->add_item( $item );
+			if ( $filtered_cost && $order instanceof WC_Order && $item instanceof WC_Order_Item ) {
+				$item->save_with_editor_order( $order );
+			} else {
+				$item->save();
 			}
-			$item->save();
 			if ( null !== $original_cost_inputs && ( $line_changed || OrderItemCostInputs::capture( $item, $meta_keys ) !== $cost_inputs ) ) {
 				$preserve_cogs                               = false;
 				$original_cost_inputs['changed'][ $item_id ] = true;

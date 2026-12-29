@@ -1637,19 +1637,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Drop an already deleted editor row from the loaded items without queuing another deletion.
-	 *
-	 * @internal
-	 * @since 11.6.0
-	 * @param int $item_id ID of the deleted item.
-	 */
-	public function forget_deleted_item( int $item_id ): void {
-		foreach ( array_keys( $this->items ) as $group ) {
-			unset( $this->items[ $group ][ $item_id ] );
-		}
-	}
-
-	/**
 	 * Remove item from the order.
 	 *
 	 * @param int|string $item_id Item ID, or the temporary key of an unsaved item, to delete.

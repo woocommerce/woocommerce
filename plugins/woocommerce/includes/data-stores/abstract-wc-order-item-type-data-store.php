@@ -5,7 +5,6 @@
  * @package WooCommerce\DataStores
  */
 
-use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -269,17 +268,8 @@ abstract class Abstract_WC_Order_Item_Type_Data_Store extends WC_Data_Store_WP i
 		}
 
 		$cogs_value = (float) $cogs_value;
-		// An order save can still hold the original copy after an editor hook priced the reloaded line.
-		if ( ! $changed && $original === $cogs_value && $item->has_saved_editor_item_cost() ) {
+		if ( ! $changed && $original === $cogs_value && $item->should_preserve_stored_cost( $original ) ) {
 			return;
-		}
-		// A load or display filter can transform an already recorded cost on every read.
-		if ( ! $changed && $original === $cogs_value && $item->get_order_id()
-			&& ( has_filter( 'woocommerce_load_order_item_cogs_value' ) || $item->get_cogs_value( 'edit' ) !== $original ) ) {
-			$order = $item->get_order();
-			if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) ) {
-				return;
-			}
 		}
 		if ( 0.0 === $cogs_value ) {
 			$this->order_item_data_store->delete_metadata( $item->get_id(), '_cogs_value', '' );

@@ -1412,6 +1412,17 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 				}
 			}
 		);
+		$subtotals = array();
+		if ( 'woocommerce_update_order_item' === $hook ) {
+			add_action(
+				$hook,
+				static function ( $id, $item ) use ( &$subtotals ) {
+					$subtotals[] = (float) $item->get_order()->get_subtotal();
+				},
+				20,
+				2
+			);
+		}
 		wc_save_order_items(
 			$order->get_id(),
 			array(
@@ -1419,6 +1430,9 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 				'order_item_id' => array( $item_id ),
 			)
 		);
+		if ( 'woocommerce_update_order_item' === $hook ) {
+			$this->assertSame( 60.0, $subtotals[0] );
+		}
 		$this->assertEquals( 60, ( new WC_Order( $order->get_id() ) )->get_total() );
 		$this->assertSame( $convert ? 20.0 : 10.0, ( new WC_Order_Item_Product( $added_id ) )->get_cogs_value() );
 		$this->assertSame( $convert ? 100.0 : 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );

@@ -10,6 +10,7 @@
  * @since   3.0.0
  */
 
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
@@ -92,6 +93,13 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	private $order;
 
 	/**
+	 * Parent used only to check the status while saving a filtered cost.
+	 *
+	 * @var WC_Order|null
+	 */
+	private $editor_order;
+
+	/**
 	 * Calculations shared by copies of the same line during an editor save.
 	 *
 	 * @var ArrayObject<int, array>|null
@@ -118,13 +126,41 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	}
 
 	/**
-	 * Check whether an editor hook already saved a calculation for this line.
+	 * Reuse the editor's order for cost checks without changing the parent returned to item callbacks.
 	 *
 	 * @internal
 	 * @since 11.6.0
+	 * @param WC_Order $order Order being edited.
 	 */
-	public function has_saved_editor_item_cost(): bool {
-		return isset( $this->editor_item_costs[ $this->get_id() ] ) && null === $this->calculated_cost_inputs;
+	public function save_with_editor_order( WC_Order $order ): void {
+		$previous           = $this->editor_order;
+		$this->editor_order = $order;
+		try {
+			$this->save();
+		} finally {
+			$this->editor_order = $previous;
+		}
+	}
+
+	/**
+	 * Keep an unchanged cost when another copy saved it or a filter transformed it on read.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param float $value Filtered cost before saving.
+	 */
+	public function should_preserve_stored_cost( float $value ): bool {
+		if ( isset( $this->editor_item_costs[ $this->get_id() ] ) && null === $this->calculated_cost_inputs ) {
+			return true;
+		}
+		if ( ! $this->get_order_id() || ( ! has_filter( 'woocommerce_load_order_item_cogs_value' ) && $this->get_cogs_value( 'edit' ) === $value ) ) {
+			return false;
+		}
+		$order = $this->editor_order;
+		if ( ! $order || $this->get_order_id( 'edit' ) !== $order->get_id() ) {
+			$order = $this->get_order();
+		}
+		return $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED );
 	}
 
 	/**
