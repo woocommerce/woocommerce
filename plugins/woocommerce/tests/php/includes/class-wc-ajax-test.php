@@ -1210,20 +1210,23 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith [false, 23]
 	 *           [true, 30]
+	 *           [false, 23, true]
 	 *
 	 * @param bool  $changed  Whether the quantity changed again after the calculation.
 	 * @param float $expected Expected cost of the edited line.
+	 * @param bool  $another  Whether a second line also needs repricing.
 	 */
-	public function test_editor_changed_quantity_during_addition( bool $changed, float $expected ): void {
+	public function test_editor_changed_quantity_during_addition( bool $changed, float $expected, bool $another = false ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$id      = $order->add_product( $product );
+		$second  = $another ? $order->add_product( $product ) : 0;
 		$order->calculate_totals();
 		add_action(
 			'woocommerce_ajax_order_items_added',
-			static function ( $items, $current ) use ( $id, $changed ) {
+			static function ( $items, $current ) use ( $id, $changed, $second ) {
 				$line = $current->get_items()[ $id ];
 				$line->set_quantity( 2 );
 				$adjust = static fn( $cost ) => $cost + 3;
@@ -1234,6 +1237,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					$line->set_quantity( 3 );
 				}
 				$line->save();
+				if ( $second ) {
+					$other = $current->get_items()[ $second ];
+					$other->set_quantity( 3 );
+					$other->save();
+				}
 			},
 			10,
 			2
@@ -1245,9 +1253,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->add_items_to_order( $order->get_id(), array( $addition ) );
 		$updated = new WC_Order( $order->get_id() );
 		$this->assertSame( $expected, $updated->get_items()[ $id ]->get_cogs_value() );
-		$this->assertSame( $expected + 10, $updated->get_cogs_total_value() );
+		if ( $second ) {
+			$this->assertSame( 30.0, $updated->get_items()[ $second ]->get_cogs_value() );
+		}
+		$total = $expected + 10 + ( $another ? 30 : 0 );
+		$this->assertSame( $total, $updated->get_cogs_total_value() );
 		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
-		$this->assertSame( $expected + 10, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( $total, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
@@ -2229,16 +2241,19 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox A changed refund quantity recalculates its custom deduction on Update.
+	 * @testdox A changed refund quantity recalculates its custom deduction on Update or product addition.
 	 *
 	 * @testWith [8]
 	 *           [14]
 	 *           [8, true]
+	 *           [8, false, true]
 	 *
 	 * @param float $cost Current unit cost.
 	 * @param bool  $fail Whether the new refund calculation fails.
+	 * @param bool  $add  Whether the change happens while adding a product.
 	 */
-	public function test_completed_order_edited_refund_quantity( float $cost, bool $fail = false ): void {
+	public function test_completed_order_edited_refund_quantity( float $cost, bool $fail = false, bool $add = false ): void {
+		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
@@ -2267,7 +2282,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$product->set_cogs_value( $cost );
 		$product->save();
 		add_action(
-			'woocommerce_before_save_order_items',
+			$add ? 'woocommerce_ajax_order_items_added' : 'woocommerce_before_save_order_items',
 			static function () use ( $refund ) {
 				$items = $refund->get_items();
 				$line  = reset( $items );
@@ -2276,9 +2291,17 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			}
 		);
 		for ( $i = 0; $i < 2; ++$i ) {
-			wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+			if ( $add && 0 === $i ) {
+				$addition = array(
+					'id'  => $product->get_id(),
+					'qty' => 1,
+				);
+				$this->add_items_to_order( $order->get_id(), array( $addition ) );
+			} else {
+				wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+			}
 			$updated = new WC_Order( $order->get_id() );
-			$this->assertSame( ( $fail ? 3 : 4 ) * $cost, $updated->get_cogs_total_value() );
+			$this->assertSame( ( $fail ? 3 : 4 ) * $cost + ( $add ? $cost : 0 ), $updated->get_cogs_total_value() );
 			if ( $fail ) {
 				$this->assertFalse( $updated->meta_exists( OrderItemCostInputs::REFUND_COSTS_META_KEY ) );
 			}

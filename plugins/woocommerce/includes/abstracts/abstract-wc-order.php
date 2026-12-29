@@ -3975,10 +3975,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			// Reprice both sides of the sale when an existing sale or refund line changes.
 			foreach ( $current as $id => $line ) {
 				if ( isset( $previous[ $id ]['inputs'] ) && $previous[ $id ]['inputs'] !== $line['inputs'] ) {
-					// During a coupon-free addition an extension can price the edited quantity itself.
+					// During a coupon-free addition, check each sale line against its own last calculation.
 					if ( false === ( $this->original_cost_inputs['reapply_coupons'] ?? null )
-						&& isset( $line['inputs']['product_id'] )
-						&& ( $this->original_cost_inputs['calculated'][ $id ]['inputs'] ?? null ) === $line['inputs'] ) {
+						&& isset( $line['inputs']['product_id'] ) && ! isset( $line['inputs']['sale_id'] ) ) {
 						continue;
 					}
 					$this->original_cost_inputs['reprice'] = true;
