@@ -4,6 +4,8 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi;
 
 use Automattic\WooCommerce\Internal\POS\StoreApi\Policies;
+use Automattic\WooCommerce\Checkout\Helpers\ReserveStock;
+use Automattic\WooCommerce\StoreApi\Utilities\CartController;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
@@ -95,5 +97,116 @@ class PoliciesTest extends PosStoreApiTestCase {
 	public function test_shipping_policy_does_nothing_on_web(): void {
 		$this->assertTrue( Policies::handle_cart_needs_shipping( true ) );
 		$this->assertFalse( Policies::handle_cart_needs_shipping( false ) );
+	}
+
+	/**
+	 * Add a product to the web cart through the web add-item route.
+	 *
+	 * @param \WC_Product $product  Product to add.
+	 * @param int         $quantity Quantity to add.
+	 * @return \WP_REST_Response
+	 */
+	private function add_to_web_cart( \WC_Product $product, int $quantity = 1 ): \WP_REST_Response {
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/add-item' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params(
+			array(
+				'id'       => $product->get_id(),
+				'quantity' => $quantity,
+			)
+		);
+
+		try {
+			return rest_get_server()->dispatch( $request );
+		} finally {
+			$this->end_http_request();
+		}
+	}
+
+	/**
+	 * @testdox Should sell a product on POS that web refuses for its stock: $_dataName.
+	 * @dataProvider provide_products_without_enough_stock
+	 *
+	 * @param array<string, mixed> $props     Product props.
+	 * @param string               $web_error Error code of the web add-item route.
+	 */
+	public function test_pos_sells_products_without_stock( array $props, string $web_error ): void {
+		$product = ( new FixtureData() )->get_simple_product( array_merge( array( 'regular_price' => 10 ), $props ) );
+
+		$web_response = $this->add_to_web_cart( $product, 3 );
+		$this->log_in_as_operator();
+		$pos_response = $this->add_to_pos_cart( $product, 3 );
+
+		$this->assertSame( 400, $web_response->get_status() );
+		$this->assertSame( $web_error, $web_response->get_data()['code'] );
+		$this->assertSame( 201, $pos_response->get_status() );
+		$this->assertSame( 3, $pos_response->get_data()['items'][0]['quantity'] );
+		$this->assertFalse( $pos_response->get_data()['items'][0]['show_backorder_badge'] );
+	}
+
+	/**
+	 * Products the web cart refuses to sell three of.
+	 *
+	 * @return array<string, array{array<string, mixed>, string}>
+	 */
+	public function provide_products_without_enough_stock(): array {
+		return array(
+			'out of stock'       => array( array( 'stock_status' => 'outofstock' ), 'woocommerce_rest_product_out_of_stock' ),
+			'not enough managed' => array(
+				array(
+					'manage_stock'   => true,
+					'stock_quantity' => 1,
+				),
+				'woocommerce_rest_product_partially_out_of_stock',
+			),
+		);
+	}
+
+	/**
+	 * @testdox Should pass checkout's cart validation, hold no stock for the unpaid order, and still reduce stock when it is paid.
+	 */
+	public function test_pos_checkout_stock_steps(): void {
+		$product = ( new FixtureData() )->get_simple_product(
+			array(
+				'regular_price'  => 10,
+				'manage_stock'   => true,
+				'stock_quantity' => 1,
+			)
+		);
+		$this->log_in_as_operator();
+		$token = $this->add_to_pos_cart( $product, 3 )->get_headers()['Cart-Token'];
+		$this->register_probe_route(
+			static function () use ( $product ) {
+				( new CartController() )->validate_cart();
+
+				$order = ( new OrderController() )->create_order_from_cart();
+				( new ReserveStock() )->reserve_stock_for_order( $order );
+				$reserved = ( new ReserveStock() )->get_reserved_stock( $product );
+
+				wc_reduce_stock_levels( $order );
+
+				return array(
+					'reserved' => $reserved,
+					'order_id' => $order->get_id(),
+				);
+			}
+		);
+
+		$response = $this->pos_request( 'POST', '/test-probe', $token );
+
+		$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertSame( 0, $response->get_data()['reserved'] );
+		$this->assertSame( -2, wc_get_product( $product->get_id() )->get_stock_quantity() );
+	}
+
+	/**
+	 * @testdox Should leave the stock filters alone outside a POS request.
+	 */
+	public function test_stock_policy_does_nothing_on_web(): void {
+		$product = ( new FixtureData() )->get_simple_product( array( 'stock_status' => 'outofstock' ) );
+
+		$this->assertFalse( Policies::handle_product_stock_check( false ) );
+		$this->assertFalse( $product->is_in_stock() );
+		$this->assertFalse( $product->backorders_allowed() );
 	}
 }
