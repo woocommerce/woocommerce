@@ -52,9 +52,13 @@ final class Context {
 	 * @since 11.5.0
 	 */
 	public static function is_pos_request(): bool {
-		$count = count( self::$dispatches );
+		if ( true !== end( self::$dispatches ) ) {
+			return false;
+		}
 
-		return $count > 0 && self::$dispatches[ $count - 1 ];
+		self::forget_ended_dispatches();
+
+		return true === end( self::$dispatches );
 	}
 
 	/**
@@ -65,6 +69,8 @@ final class Context {
 	 * @since 11.5.0
 	 */
 	public static function get_outer_dispatch_id(): int {
+		self::forget_ended_dispatches();
+
 		return count( self::$dispatches ) > 0 ? self::$outer_dispatch_count : 0;
 	}
 
@@ -79,6 +85,8 @@ final class Context {
 	 * @return mixed
 	 */
 	public static function handle_rest_request_before_callbacks( $response, $handler, $request ) {
+		self::forget_ended_dispatches( 1 );
+
 		if ( 0 === count( self::$dispatches ) ) {
 			++self::$outer_dispatch_count;
 		}
@@ -100,8 +108,34 @@ final class Context {
 	 * @return mixed
 	 */
 	public static function handle_rest_request_after_callbacks( $response ) {
+		self::forget_ended_dispatches();
 		array_pop( self::$dispatches );
 
 		return $response;
+	}
+
+	/**
+	 * Drop the entries of dispatches that are no longer running.
+	 *
+	 * A dispatch that ends with an uncaught error never reaches its after-callbacks hook, so its entry
+	 * would stay. The call stack tells how many dispatches are really in progress.
+	 *
+	 * @param int $without_entry Dispatches in progress that have no entry yet.
+	 */
+	private static function forget_ended_dispatches( int $without_entry = 0 ): void {
+		if ( array() === self::$dispatches ) {
+			return;
+		}
+
+		$running = 0;
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- Reads the call stack to count the dispatches in progress, not for debugging.
+		foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS ) as $frame ) {
+			// Both hooks this class follows are fired by this method, once per dispatch.
+			if ( 'respond_to_request' === $frame['function'] && is_a( $frame['class'] ?? '', \WP_REST_Server::class, true ) ) {
+				++$running;
+			}
+		}
+
+		self::$dispatches = array_slice( self::$dispatches, 0, max( 0, $running - $without_entry ) );
 	}
 }

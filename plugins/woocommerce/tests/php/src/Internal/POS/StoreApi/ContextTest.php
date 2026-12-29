@@ -91,11 +91,20 @@ class ContextTest extends WC_Unit_Test_Case {
 	public function probe_callback( \WP_REST_Request $request ): \WP_REST_Response {
 		$this->observe( 'callback ' . $request->get_route() );
 
+		if ( 'yes' === $request->get_param( 'throw' ) ) {
+			throw new \Error( 'The handler failed.' );
+		}
+
 		$nested = array_filter( explode( ',', (string) $request->get_param( 'nested' ) ) );
 		if ( $nested ) {
 			$next = new \WP_REST_Request( 'GET', array_shift( $nested ) );
 			$next->set_param( 'nested', implode( ',', $nested ) );
-			rest_get_server()->dispatch( $next );
+			$next->set_param( 'throw', $request->get_param( 'throw_nested' ) );
+			try {
+				rest_get_server()->dispatch( $next );
+			} catch ( \Error $e ) {
+				$this->observe( 'caught ' . $request->get_route() );
+			}
 
 			$this->observe( 'resumed ' . $request->get_route() );
 		}
@@ -200,6 +209,63 @@ class ContextTest extends WC_Unit_Test_Case {
 		$response = $this->dispatch( $route, array( 'deny' => 'yes' ) );
 
 		$this->assertSame( $status, $response->get_status() );
+		$this->assertFalse( Context::is_pos_request() );
+		$this->assertSame( 0, Context::get_outer_dispatch_id() );
+	}
+
+	/**
+	 * @testdox Should be false after a POS handler threw an uncaught error, outside REST and in the web request that follows.
+	 */
+	public function test_is_false_after_a_pos_handler_threw(): void {
+		try {
+			$this->dispatch( self::POS_PROBE, array( 'throw' => 'yes' ) );
+			$this->fail( 'The handler should have thrown.' );
+		} catch ( \Error $e ) {
+			$failed_id = $this->observations[1][2];
+		}
+
+		$this->assertFalse( Context::is_pos_request(), 'Outside a dispatch.' );
+		$this->assertFalse( PointOfSaleUtil::is_pos_request() );
+		$this->assertSame( 0, Context::get_outer_dispatch_id() );
+
+		$this->observations = array();
+		$this->dispatch( self::WEB_PROBE );
+
+		$this->assertSame(
+			array(
+				array( 'permission ' . self::WEB_PROBE, false ),
+				array( 'callback ' . self::WEB_PROBE, false ),
+			),
+			$this->seen()
+		);
+		$this->assertGreaterThan( $failed_id, $this->observations[0][2], 'The next request must not share the id of the failed one.' );
+		$this->assertFalse( Context::is_pos_request() );
+		$this->assertSame( 0, Context::get_outer_dispatch_id() );
+	}
+
+	/**
+	 * @testdox Should describe the outer route again after it caught the error of a nested POS dispatch.
+	 */
+	public function test_is_false_in_a_web_route_that_caught_a_nested_pos_error(): void {
+		$this->dispatch(
+			self::WEB_PROBE,
+			array(
+				'nested'       => self::POS_PROBE,
+				'throw_nested' => 'yes',
+			)
+		);
+
+		$this->assertSame(
+			array(
+				array( 'permission ' . self::WEB_PROBE, false ),
+				array( 'callback ' . self::WEB_PROBE, false ),
+				array( 'permission ' . self::POS_PROBE, true ),
+				array( 'callback ' . self::POS_PROBE, true ),
+				array( 'caught ' . self::WEB_PROBE, false ),
+				array( 'resumed ' . self::WEB_PROBE, false ),
+			),
+			$this->seen()
+		);
 		$this->assertFalse( Context::is_pos_request() );
 		$this->assertSame( 0, Context::get_outer_dispatch_id() );
 	}
