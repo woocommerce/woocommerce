@@ -1170,6 +1170,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["product"]
 	 *           ["copy"]
 	 *           ["saved"]
+	 *           ["assigned"]
 	 *
 	 * @param string $mode How the extension attaches and prices the bundle children.
 	 */
@@ -1199,7 +1200,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					} else {
 						$child = new WC_Order_Item_Product();
 						$child->set_product( $product );
-						if ( 'pending' === $mode && 4 === $price ) {
+						if ( 'assigned' === $mode ) {
+							$current->add_item( $child );
+							$child->save();
+						} elseif ( 'pending' === $mode && 4 === $price ) {
 							$current->add_item( $child );
 						}
 					}
@@ -2642,6 +2646,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["created_zero", 0]
 	 *           ["before", 23]
 	 *           ["bundle", 13]
+	 *           ["bundle_saved", 13]
+	 *           ["bundle_attached", 13]
 	 *           ["order_save", 13]
 	 *           ["order_save_zero", 0]
 	 *           ["unsaved", 10]
@@ -2666,9 +2672,14 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		add_action(
 			0 === strpos( $scenario, 'created' ) ? 'woocommerce_new_order_item' : 'woocommerce_ajax_add_order_item_meta',
 			static function ( $id, $item, $current_order ) use ( $scenario, $product ) {
-				if ( 'bundle' === $scenario ) {
+				if ( 0 === strpos( $scenario, 'bundle' ) ) {
 					$item = new WC_Order_Item_Product();
 					$item->set_product( $product );
+					$item->set_order_id( $current_order->get_id() );
+					if ( 'bundle_attached' === $scenario ) {
+						$item->save();
+						$current_order->add_item( $item );
+					}
 				}
 				if ( 'before' === $scenario ) {
 					$item->set_quantity( 2 );
@@ -2680,7 +2691,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				if ( 'changed' === $scenario ) {
 					$item->set_quantity( 2 );
 				}
-				if ( 'bundle' === $scenario ) {
+				if ( 'bundle_saved' === $scenario ) {
+					$item->save();
+					$current_order->add_item( $item );
+				} elseif ( 'bundle' === $scenario ) {
 					$current_order->add_item( $item );
 					$current_order->save();
 				} elseif ( 'unsaved' !== $scenario ) {
@@ -2702,7 +2716,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$updated = new WC_Order( $order->get_id() );
 		$lines   = $updated->get_items();
 		$this->assertSame( 'inverse' === $scenario ? 13.0 : $expected, end( $lines )->get_cogs_value( 'edit' ) );
-		$this->assertSame( $order->get_cogs_total_value() + $expected + ( 'bundle' === $scenario ? 10 : 0 ), $updated->get_cogs_total_value() );
+		$this->assertSame( $order->get_cogs_total_value() + $expected + ( 0 === strpos( $scenario, 'bundle' ) ? 10 : 0 ), $updated->get_cogs_total_value() );
 	}
 
 	/**

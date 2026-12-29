@@ -132,6 +132,26 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	public function track_editor_item_costs( ArrayObject $costs, ?WC_Abstract_Order $source = null ): void {
 		$this->editor_item_costs = $costs;
 		$this->copy_source       = $source ? \WeakReference::create( $source ) : null;
+		if ( null !== $this->calculated_cost_inputs && ! isset( $this->changes['cogs_value'] ) ) {
+			$this->record_saved_editor_cost();
+		}
+	}
+
+	/**
+	 * Share a saved calculation with other copies of the line in the same edit.
+	 */
+	private function record_saved_editor_cost(): void {
+		if ( null !== $this->editor_item_costs && null !== $this->calculated_cost_inputs && $this->get_id() ) {
+			$this->editor_item_costs[ $this->get_id() ] = array(
+				'inputs' => $this->calculated_cost_inputs,
+				'cost'   => (string) $this->get_cogs_value( 'edit' ),
+			);
+
+			$source = $this->copy_source ? $this->copy_source->get() : null;
+			if ( $source && $this->get_order_id( 'edit' ) === $source->get_id() ) {
+				$source->record_editor_item_cost( $this, $this->editor_item_costs );
+			}
+		}
 	}
 
 	/**
@@ -217,17 +237,7 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	 * @since 3.2.0
 	 */
 	public function apply_changes() {
-		if ( null !== $this->editor_item_costs && null !== $this->calculated_cost_inputs && $this->get_id() ) {
-			$this->editor_item_costs[ $this->get_id() ] = array(
-				'inputs' => $this->calculated_cost_inputs,
-				'cost'   => (string) $this->get_cogs_value( 'edit' ),
-			);
-
-			$source = $this->copy_source ? $this->copy_source->get() : null;
-			if ( $source && $this->get_order_id( 'edit' ) === $source->get_id() ) {
-				$source->record_editor_item_cost( $this, $this->editor_item_costs );
-			}
-		}
+		$this->record_saved_editor_cost();
 		// A standalone bundle child can be saved before add_item() attaches it to the order.
 		if ( $this->order || $this->editor_item_costs ) {
 			$this->calculated_cost_inputs = null;

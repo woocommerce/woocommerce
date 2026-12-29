@@ -1712,7 +1712,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$this->items[ $items_key ] = $this->get_items( $item->get_type() );
 		}
 
-		// Set parent.
+		// A bundle can save its child before attaching it to the order.
+		$this->track_added_item_cost( $item );
 		$item instanceof WC_Order_Item ? $item->set_order( $this ) : $item->set_order_id( $this->get_id() );
 
 		// Append new row with generated temporary ID.
@@ -1738,7 +1739,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				);
 			}
 		} else {
-			$this->track_added_item_cost( $item );
 			$this->items[ $items_key ][ 'new:' . $items_key . $this->temp_item_id_counter++ ] = $item;
 		}
 	}
@@ -3901,18 +3901,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			return;
 		}
 
+		// The same item can acquire an ID before the order replaces its temporary key.
 		$id   = $line->get_id();
-		$item = $this->items[ $this->type_to_group( $line->get_type() ) ][ $id ] ?? null;
-		// Bundles can price a child before attaching it, with or without a database ID.
-		if ( ! $item && null === $costs && ( ! $id || null !== $inputs ) ) {
-			$item = $line;
-		}
-		if ( ! $item ) {
-			return;
-		}
-		if ( $line !== $item ) {
+		$item = $line;
+		if ( null !== $costs ) {
+			$item   = $this->items[ $this->type_to_group( $line->get_type() ) ][ $id ] ?? null;
 			$active = $this->original_cost_inputs['calculated'] ?? $this->added_item_calculation['calculated'] ?? null;
-			if ( $active !== $costs || ! isset( $costs[ $id ]['inputs'] ) || OrderItemCostInputs::capture( $item, array() ) !== $costs[ $id ]['inputs'] ) {
+			if ( ! $item || $active !== $costs || ! isset( $costs[ $id ]['inputs'] ) || OrderItemCostInputs::capture( $item, array() ) !== $costs[ $id ]['inputs'] ) {
 				return;
 			}
 			$item->set_cogs_value( $line->get_cogs_value( 'edit' ) );
@@ -3920,7 +3915,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 		if ( null !== $this->original_cost_inputs ) {
 			if ( ! isset( $this->original_cost_inputs['items'][ $id ] ) ) {
-				$this->original_cost_inputs['priced'][ spl_object_id( $item ) ] = $inputs ?? OrderItemCostInputs::capture( $item, array() );
+				$this->original_cost_inputs['priced']        ??= new SplObjectStorage();
+				$this->original_cost_inputs['priced'][ $item ] = $inputs ?? OrderItemCostInputs::capture( $item, array() );
 			}
 			$this->original_cost_inputs['line_repriced'] = true;
 		}
@@ -4016,11 +4012,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					$original = $this->preserved_cost_inputs['calculated'][ $item->get_id() ] ?? null;
 				}
 				// A late order adjustment can reuse prices already calculated for these inputs, including unsaved products.
-				$inputs  = $this->preserved_cost_inputs['priced'][ spl_object_id( $item ) ] ?? $original['inputs'] ?? null;
+				$inputs  = $this->preserved_cost_inputs['priced'][ $item ] ?? $original['inputs'] ?? null;
 				$current = null !== $this->original_cost_inputs ? OrderItemCostInputs::capture( $item, array() ) : null;
 				if ( null === $current || $current !== $inputs ) {
 					if ( null !== $current ) {
-						$this->original_cost_inputs['priced'][ spl_object_id( $item ) ] = $current;
+						$this->original_cost_inputs['priced']        ??= new SplObjectStorage();
+						$this->original_cost_inputs['priced'][ $item ] = $current;
 					}
 					$calculated = $this->calculate_order_item_cost( $item );
 					if ( ! $calculated && null !== $this->original_cost_inputs && null === $this->preserved_cost_inputs ) {
