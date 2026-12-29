@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi;
 
+use Automattic\WooCommerce\Checkout\Helpers\ReserveStock;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\POS\StoreApi\AbandonedCheckouts;
 use Automattic\WooCommerce\Internal\POS\StoreApi\OperatorSwap;
@@ -71,9 +72,10 @@ class AbandonedCheckoutsTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should cancel and delete an old unpaid order of a POS checkout, give its coupon back and send no email.
+	 * @testdox Should move an old unpaid order of a POS checkout to the trash, give its coupon and stock hold back and send no email.
 	 */
 	public function test_cleanup_removes_an_abandoned_checkout(): void {
+		global $wpdb;
 		$coupon  = ( new FixtureData() )->get_coupon(
 			array(
 				'code'        => 'once',
@@ -81,31 +83,29 @@ class AbandonedCheckoutsTest extends PosStoreApiTestCase {
 				'usage_limit' => 1,
 			)
 		);
-		$product = ( new FixtureData() )->get_simple_product( array( 'regular_price' => 10 ) );
+		$product = ( new FixtureData() )->get_simple_product(
+			array(
+				'regular_price'  => 10,
+				'manage_stock'   => true,
+				'stock_quantity' => 5,
+			)
+		);
 		$this->log_in_as_operator();
-		$token = $this->pos_add_item( $product );
-		$this->pos_request( 'POST', '/cart/apply-coupon', $token, array( 'code' => 'once' ) );
-		$order_id       = $this->pos_checkout( $token )->get_data()['order_id'];
-		$usage_before   = ( new \WC_Coupon( $coupon->get_id() ) )->get_usage_count();
-		$statuses       = array();
-		$emails_enabled = array();
-		add_action(
-			'woocommerce_order_status_changed',
-			static function ( $id, $from, $to ) use ( &$statuses ) {
-				$statuses[] = "$from>$to";
-			},
-			10,
-			3
+		$order_id = $this->check_out_with_coupon( $product, 'once' )->get_data()['order_id'];
+		// A POS order holds no stock by itself; this stands for a hold an extension placed.
+		$wpdb->insert(
+			$wpdb->prefix . 'wc_reserved_stock',
+			array(
+				'order_id'       => $order_id,
+				'product_id'     => $product->get_id(),
+				'stock_quantity' => 1,
+				'timestamp'      => current_time( 'mysql', true ),
+				'expires'        => gmdate( 'Y-m-d H:i:s', time() + DAY_IN_SECONDS ),
+			)
 		);
-		add_filter(
-			'woocommerce_email_enabled_cancelled_order',
-			static function ( $enabled ) use ( &$emails_enabled ) {
-				$emails_enabled[] = $enabled;
-
-				return $enabled;
-			},
-			PHP_INT_MAX
-		);
+		$usage_before    = ( new \WC_Coupon( $coupon->get_id() ) )->get_usage_count();
+		$reserved_before = ( new ReserveStock() )->get_reserved_stock( $product );
+		$refused         = $this->check_out_with_coupon( $product, 'once' );
 		$this->age_order( wc_get_order( $order_id ), DAY_IN_SECONDS );
 		\WC_Emails::init_transactional_emails();
 		// The email classes hook themselves when created; a test that ran earlier may have created them, and its hooks are gone.
@@ -115,11 +115,29 @@ class AbandonedCheckoutsTest extends PosStoreApiTestCase {
 		AbandonedCheckouts::handle_cleanup();
 
 		$this->assertSame( 1, $usage_before, 'The unpaid order must count against the coupon for this test to mean anything.' );
-		$this->assertSame( array( 'pending>cancelled' ), $statuses, 'Extensions must see the cancellation.' );
-		$this->assertSame( array( false ), array_values( array_unique( $emails_enabled ) ), 'The cancelled order email must have been asked for, and refused.' );
+		$this->assertSame( 1, $reserved_before, 'The stock hold must count for this test to mean anything.' );
+		$this->assertSame( array(), wc_get_order( $refused->get_data()['order_id'] )->get_coupon_codes(), 'The coupon must be used up while the unpaid order exists.' );
+		$this->assertSame( OrderStatus::TRASH, wc_get_order( $order_id )->get_status() );
 		$this->assertFalse( tests_retrieve_phpmailer_instance()->get_sent(), 'No email must be sent.' );
 		$this->assertSame( 0, ( new \WC_Coupon( $coupon->get_id() ) )->get_usage_count() );
-		$this->assertFalse( wc_get_order( $order_id ) );
+		$this->assertSame( 0, (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}wc_reserved_stock WHERE order_id = %d", $order_id ) ) );
+		$this->assertSame( 0, ( new ReserveStock() )->get_reserved_stock( $product ) );
+		$again = $this->check_out_with_coupon( $product, 'once' );
+		$this->assertSame( 200, $again->get_status(), 'The coupon must be usable again.' );
+		$this->assertSame( array( 'once' ), wc_get_order( $again->get_data()['order_id'] )->get_coupon_codes() );
+	}
+
+	/**
+	 * Check out a new POS cart holding one product and one coupon.
+	 *
+	 * @param \WC_Product $product Product.
+	 * @param string      $code    Coupon code.
+	 */
+	private function check_out_with_coupon( \WC_Product $product, string $code ): \WP_REST_Response {
+		$token = $this->pos_add_item( $product );
+		$this->pos_request( 'POST', '/cart/apply-coupon', $token, array( 'code' => $code ) );
+
+		return $this->pos_checkout( $token );
 	}
 
 	/**
@@ -167,7 +185,7 @@ class AbandonedCheckoutsTest extends PosStoreApiTestCase {
 
 		AbandonedCheckouts::handle_cleanup();
 
-		$this->assertFalse( wc_get_order( $older->get_id() ) );
+		$this->assert_removed( $older->get_id() );
 		$this->assertInstanceOf( \WC_Order::class, wc_get_order( $younger->get_id() ) );
 	}
 
@@ -182,7 +200,7 @@ class AbandonedCheckoutsTest extends PosStoreApiTestCase {
 
 		AbandonedCheckouts::handle_cleanup();
 
-		$remaining = array_values( array_filter( $order_ids, 'wc_get_order' ) );
+		$remaining = array_values( array_filter( $order_ids, array( $this, 'is_pending' ) ) );
 		$this->assertSame( array( $order_ids[20] ), $remaining );
 		$this->assertTrue( as_has_scheduled_action( AbandonedCheckouts::CLEANUP_HOOK ), 'A full batch must queue the next run.' );
 	}
@@ -204,16 +222,6 @@ class AbandonedCheckoutsTest extends PosStoreApiTestCase {
 			'ids'
 		);
 		$this->assertCount( 1, $scheduled );
-	}
-
-	/**
-	 * @testdox Should leave the cancelled order email of any other cancellation alone.
-	 */
-	public function test_email_is_not_suppressed_for_other_cancellations(): void {
-		$order = $this->create_order();
-
-		$this->assertTrue( AbandonedCheckouts::handle_email_enabled_cancelled_order( true, $order ) );
-		$this->assertTrue( AbandonedCheckouts::handle_email_enabled_cancelled_order( true ) );
 	}
 
 	/**
@@ -253,7 +261,7 @@ class AbandonedCheckoutsTest extends PosStoreApiTestCase {
 		AbandonedCheckouts::handle_cleanup();
 
 		$this->assert_removed( $abandoned->get_id() );
-		$this->assertCount( 20, array_filter( $failing_ids, 'wc_get_order' ) );
+		$this->assertCount( 20, array_filter( $failing_ids, array( $this, 'is_pending' ) ) );
 		$this->assertCount( 20, $this->get_logs_by_level( 'error' ) );
 		$this->assertLogged( 'error', 'The order cannot be removed.', array( 'order_id' => $failing_ids[0] ) );
 		$this->assertFalse( as_has_scheduled_action( AbandonedCheckouts::CLEANUP_HOOK ) );
@@ -343,11 +351,13 @@ class AbandonedCheckoutsTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * Assert the cleanup removed the order.
+	 * Assert the cleanup moved the order to the trash.
 	 *
 	 * @param int $order_id Order id.
 	 */
 	private function assert_removed( int $order_id ): void {
-		$this->assertFalse( wc_get_order( $order_id ) );
+		$order = wc_get_order( $order_id );
+		$this->assertInstanceOf( \WC_Order::class, $order );
+		$this->assertSame( OrderStatus::TRASH, $order->get_status() );
 	}
 }

@@ -15,8 +15,8 @@ defined( 'ABSPATH' ) || exit;
  *
  * The POS checkout route places a pending order before payment, so an abandoned checkout, a lost
  * response or a fallback to another endpoint each leave one. An order the route created that is still
- * pending, was never paid and has not changed for a while is cancelled, which gives back its coupons
- * and stock and tells extensions, and then deleted, so it does not stay in the order list.
+ * pending, was never paid and has not changed for a while is moved to the trash, which gives back
+ * its coupons and takes it out of the order list. It can be restored until the trash is emptied.
  *
  * @since 11.5.0
  * @internal
@@ -31,8 +31,8 @@ final class AbandonedCheckouts {
 	/**
 	 * Seconds an unpaid order is left alone after its last change, unless filtered.
 	 *
-	 * Deleting is final, so this is far longer than any payment at the counter takes, and long enough
-	 * for an order the cashier set aside to be picked up again within the same working day.
+	 * Far longer than any payment at the counter takes, and long enough for an order the cashier set
+	 * aside to be picked up again within the same working day.
 	 */
 	public const DEFAULT_TIMEOUT = 12 * HOUR_IN_SECONDS;
 
@@ -67,13 +67,6 @@ final class AbandonedCheckouts {
 	private const GROUP = 'woocommerce-pos';
 
 	/**
-	 * Id of the order the cleanup is cancelling right now, or 0.
-	 *
-	 * @var int
-	 */
-	private static int $cancelling_order_id = 0;
-
-	/**
 	 * Register the hooks.
 	 *
 	 * @since 11.5.0
@@ -81,7 +74,6 @@ final class AbandonedCheckouts {
 	public static function register(): void {
 		add_action( self::CLEANUP_HOOK, array( self::class, 'handle_cleanup' ) );
 		add_action( 'action_scheduler_ensure_recurring_actions', array( self::class, 'handle_ensure_recurring_actions' ) );
-		add_filter( 'woocommerce_email_enabled_cancelled_order', array( self::class, 'handle_email_enabled_cancelled_order' ), PHP_INT_MAX, 2 );
 
 		if ( defined( 'WC_PLUGIN_BASENAME' ) ) {
 			add_action( 'deactivate_' . WC_PLUGIN_BASENAME, array( self::class, 'handle_plugin_deactivation' ) );
@@ -198,25 +190,6 @@ final class AbandonedCheckouts {
 	}
 
 	/**
-	 * Handle the woocommerce_email_enabled_cancelled_order hook: no "Cancelled order" email for the order being cleaned up.
-	 *
-	 * An abandoned checkout is not a cancellation the merchant needs to hear about, and the order is deleted next.
-	 *
-	 * @internal
-	 *
-	 * @param mixed $enabled Whether the email is enabled.
-	 * @param mixed $order   The order the email is about.
-	 * @return mixed
-	 */
-	public static function handle_email_enabled_cancelled_order( $enabled, $order = null ) {
-		if ( 0 !== self::$cancelling_order_id && $order instanceof \WC_Order && $order->get_id() === self::$cancelling_order_id ) {
-			return false;
-		}
-
-		return $enabled;
-	}
-
-	/**
 	 * Seconds an unpaid order is left alone after its last change.
 	 */
 	private static function get_timeout(): int {
@@ -250,25 +223,23 @@ final class AbandonedCheckouts {
 	}
 
 	/**
-	 * Cancel the order, then delete it for good.
+	 * Move the order to the trash.
 	 *
 	 * @param \WC_Order $order Order to remove.
 	 * @return bool Whether the order was removed. A failure is logged, so that it does not stop the orders after it.
 	 */
 	private static function remove( \WC_Order $order ): bool {
-		$order_id                  = $order->get_id();
-		self::$cancelling_order_id = $order_id;
+		$order_id = $order->get_id();
 
 		try {
-			$cancelled = $order->update_status( OrderStatus::CANCELLED, __( 'Unpaid Point of Sale order cancelled: the checkout was abandoned.', 'woocommerce' ) );
+			// Trashing gives the coupons back but leaves the rows of a stock hold behind.
+			wc_release_stock_for_order( $order );
+			$order->add_order_note( __( 'Unpaid Point of Sale order moved to the trash: the checkout was abandoned.', 'woocommerce' ) );
+			$order->delete( false );
 
-			if ( ! $cancelled || ! $order->has_status( OrderStatus::CANCELLED ) ) {
-				return false;
-			}
+			$trashed = wc_get_order( $order_id );
 
-			$order->delete( true );
-
-			return ! wc_get_order( $order_id ) instanceof \WC_Order;
+			return $trashed instanceof \WC_Order && $trashed->has_status( OrderStatus::TRASH );
 		} catch ( \Throwable $e ) {
 			wc_get_logger()->error(
 				sprintf( 'Could not remove the abandoned Point of Sale checkout order %d: %s', $order_id, $e->getMessage() ),
@@ -279,8 +250,6 @@ final class AbandonedCheckouts {
 			);
 
 			return false;
-		} finally {
-			self::$cancelling_order_id = 0;
 		}
 	}
 }
