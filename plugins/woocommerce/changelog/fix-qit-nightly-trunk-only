@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Publish QIT nightly test packages only from commits in trunk's history; no production change.
+
