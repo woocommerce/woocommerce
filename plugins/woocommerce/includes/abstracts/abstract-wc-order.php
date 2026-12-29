@@ -385,7 +385,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				if ( $before_save['cost'] !== (float) $this->get_prop( 'cogs_total_value', 'edit' ) ) {
 					$this->set_cogs_total_value( $before_save['cost'] );
 				}
-				$this->rebuild_costs_from_items( ! empty( $this->original_cost_inputs['reprice'] ) );
+				$this->rebuild_costs_from_items( true );
 			}
 
 			if ( $this->get_id() ) {
@@ -3949,8 +3949,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$inputs = array();
 		foreach ( $this->items as $group => $lines ) {
 			foreach ( $lines as $key => $item ) {
-				if ( $item instanceof WC_Order_Item_Product || ( $item instanceof WC_Order_Item && $item->has_cogs() ) ) {
-					$inputs[ $group ][ $key ] = OrderItemCostInputs::capture( $item, array() );
+				if ( $item instanceof WC_Order_Item ) {
+					$meta                     = $this->original_cost_inputs['submitted'][ $item->get_id() ]['meta'] ?? array();
+					$inputs[ $group ][ $key ] = OrderItemCostInputs::capture( $item, $meta, true );
 				}
 			}
 		}
@@ -3963,27 +3964,30 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return array{cost: float, items: array}
 	 */
 	private function prepare_editor_costs_for_save(): array {
-		$cost = (float) $this->get_prop( 'cogs_total_value', 'edit' );
+		$cost  = (float) $this->get_prop( 'cogs_total_value', 'edit' );
+		$items = $this->get_editor_item_inputs();
 		$this->rebuild_costs_from_items();
 		unset( $this->original_cost_inputs['line_repriced'] );
 		return array(
 			'cost'  => $cost,
-			'items' => $this->get_editor_item_inputs(),
+			'items' => $items,
 		);
 	}
 
 	/**
 	 * Rebuild the order cost, keeping unchanged line costs unless a submitted edit requires repricing.
 	 *
-	 * @param bool $already_repriced Whether the editor priced all lines before the after-totals hook.
+	 * @param bool $late Whether callbacks changed items after the first cost check.
 	 */
-	private function rebuild_costs_from_items( bool $already_repriced = false ): void {
+	private function rebuild_costs_from_items( bool $late = false ): void {
+		$already_repriced = $late && ! empty( $this->original_cost_inputs['reprice'] );
 		// Totals hooks can change submitted configuration after the editor has saved each row.
 		if ( ! empty( $this->original_cost_inputs['submitted'] ) ) {
 			foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $item ) {
 				$id     = $item->get_id();
 				$before = $this->original_cost_inputs['submitted'][ $id ] ?? null;
-				if ( $before && OrderItemCostInputs::capture( $item, $before['meta'] ?? array() ) !== $before ) {
+				$fields = $before['meta'] ?? array();
+				if ( $fields && ( OrderItemCostInputs::capture( $item, $fields )['meta'] ?? array() ) !== $fields ) {
 					$this->original_cost_inputs['reprice']        = true;
 					$this->original_cost_inputs['changed'][ $id ] = true;
 				}
@@ -4002,9 +4006,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			// Reprice both sides of the sale when an existing sale or refund line changes.
 			foreach ( $current as $id => $line ) {
 				if ( isset( $previous[ $id ]['inputs'] ) && $previous[ $id ]['inputs'] !== $line['inputs'] ) {
-					// During a coupon-free addition, check each sale line against its own last calculation.
-					if ( false === ( $this->original_cost_inputs['reapply_coupons'] ?? null )
-						&& isset( $line['inputs']['product_id'] ) && ! isset( $line['inputs']['sale_id'] ) ) {
+					// Check each sale line against its own last calculation after totals or during a coupon-free addition.
+					if ( ( $late || false === ( $this->original_cost_inputs['reapply_coupons'] ?? null ) ) && ! isset( $line['inputs']['sale_id'] ) ) {
 						continue;
 					}
 					$this->original_cost_inputs['reprice'] = true;

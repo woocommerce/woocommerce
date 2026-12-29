@@ -893,6 +893,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add", 26]
 	 *           ["coupon", 26]
 	 *           ["reprice", 26]
+	 *           ["reprice_method", 26]
 	 *           ["coupon_reprice", 26]
 	 *
 	 * @param string $edit     Editor action.
@@ -937,14 +938,19 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				$this->assertTrue( $order->apply_coupon( 'discount' ) );
 			}
 			if ( false !== strpos( $edit, 'reprice' ) ) {
+				$product->set_cogs_value( 10 );
+				$product->save();
 				$shipping->set_cogs_value( 0 );
 				$shipping->save();
 				$order->set_cogs_total_value( 0 );
 				$order->save();
 				add_action(
 					$coupon ? 'woocommerce_order_before_calculate_totals' : 'woocommerce_ajax_order_items_added',
-					static function ( $unused, $current ) use ( $shipping ) {
+					static function ( $unused, $current ) use ( $shipping, $edit ) {
 						$line = $current->get_shipping_methods()[ $shipping->get_id() ];
+						if ( 'reprice_method' === $edit ) {
+							$line->set_method_id( 'local_pickup' );
+						}
 						$line->calculate_cogs_value();
 						$line->save();
 					},
@@ -1278,6 +1284,39 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$this->assertSame( 20.0, $seen );
 		}
 		$this->assertSame( 'override' === $when ? 17.0 : 20.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Pricing a new product can change the quantity of an earlier product.
+	 */
+	public function test_editor_quantity_change_during_calculation(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product );
+		$order->calculate_totals();
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $cost, $line ) use ( $id ) {
+				if ( $line->get_id() !== $id ) {
+					$other = $line->get_order()->get_item( $id );
+					$other->set_quantity( 2 );
+					$other->save();
+				}
+				return $cost;
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( 20.0, $updated->get_items()[ $id ]->get_cogs_value() );
+		$this->assertSame( 30.0, $updated->get_cogs_total_value() );
 	}
 
 	/**

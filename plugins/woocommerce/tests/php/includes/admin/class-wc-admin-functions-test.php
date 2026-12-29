@@ -926,8 +926,13 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Changing delivery to pickup removes a carrier adjustment without repricing the products.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $late Whether the method changes after totals.
 	 */
-	public function test_completed_order_shipping_method_adjustment(): void {
+	public function test_completed_order_shipping_method_adjustment( bool $late ): void {
 		$this->enable_cogs_feature();
 		$order    = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$product  = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -958,7 +963,18 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		);
 		wc_save_order_items( $order->get_id(), $fields );
 		$this->assertSame( 1, $calls );
-		$fields['shipping_method'][ $id ] = 'local_pickup';
+		if ( $late ) {
+			add_action(
+				'woocommerce_order_after_calculate_totals',
+				static function ( $taxes, $current ) use ( $id ) {
+					$current->get_shipping_methods()[ $id ]->set_method_id( 'local_pickup' );
+				},
+				10,
+				2
+			);
+		} else {
+			$fields['shipping_method'][ $id ] = 'local_pickup';
+		}
 		wc_save_order_items( $order->get_id(), $fields );
 		$this->assertSame( 8.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 		$this->assertSame( 8.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
@@ -1427,9 +1443,54 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Changes to submitted configuration during totals calculation reprice the product.
+	 * @testdox Update respects a final quantity priced by an extension after totals.
 	 */
-	public function test_completed_order_late_configuration_edit(): void {
+	public function test_update_late_quantity_calculation(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product );
+		$order->add_product( $product );
+		$order->calculate_totals();
+		$meta_id = wc_add_order_item_meta( $id, 'Engraving', 'None' );
+		add_action(
+			'woocommerce_order_after_calculate_totals',
+			static function ( $taxes, $current ) use ( $id ) {
+				$line = $current->get_items()[ $id ];
+				$line->set_quantity( 2 );
+				$adjust = static fn( $cost ) => $cost + 3;
+				add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+				$line->calculate_cogs_value();
+				remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+			},
+			10,
+			2
+		);
+		// phpcs:disable WordPress.DB.SlowDBQuery -- These are order editor fields.
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'  => OrderInternalStatus::COMPLETED,
+				'order_item_id' => array( $id ),
+				'meta_key'      => array( $id => array( $meta_id => 'Engraving' ) ),
+				'meta_value'    => array( $id => array( $meta_id => 'None' ) ),
+			)
+		);
+		// phpcs:enable WordPress.DB.SlowDBQuery
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( 23.0, $saved->get_items()[ $id ]->get_cogs_value() );
+		$this->assertSame( 33.0, $saved->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Changes to submitted configuration during totals calculation reprice the product.
+	 *
+	 * @testWith ["woocommerce_order_before_calculate_totals"]
+	 *           ["woocommerce_order_after_calculate_totals"]
+	 *
+	 * @param string $hook When the configuration is changed.
+	 */
+	public function test_completed_order_late_configuration_edit( string $hook ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
@@ -1437,7 +1498,7 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$order->calculate_totals();
 		$meta_id = wc_add_order_item_meta( $item_id, 'Engraving', 'None' );
 		add_action(
-			'woocommerce_order_before_calculate_totals',
+			$hook,
 			static function ( $taxes, $current ) use ( $item_id ) {
 				$current->get_items()[ $item_id ]->update_meta_data( 'Engraving', 'Sam' );
 			},

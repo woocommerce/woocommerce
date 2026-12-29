@@ -237,14 +237,8 @@ final class OrderItemCostInputs {
 				if ( $explicit ) {
 					$line['cost'] = (string) $line['cost'];
 				}
-			} elseif ( $item instanceof WC_Order_Item_Shipping && ! empty( $adjusts ) ) {
-				// A carrier change can affect the order adjustment without repricing the sale.
-				$line = array(
-					'method_id'   => $item->get_method_id( 'edit' ),
-					'instance_id' => $item->get_instance_id( 'edit' ),
-				);
-			} elseif ( $item instanceof WC_Order_Item_Fee && ! empty( $adjusts ) ) {
-				$line = array( 'name' => html_entity_decode( (string) $item->get_name( 'edit' ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+			} elseif ( ! empty( $adjusts ) && ( $item instanceof WC_Order_Item_Shipping || $item instanceof WC_Order_Item_Fee ) ) {
+				$line = self::capture( $item, array(), true );
 			} else {
 				continue;
 			}
@@ -456,24 +450,30 @@ final class OrderItemCostInputs {
 	 * Capture the product details and submitted custom fields before or after save hooks run.
 	 *
 	 * @since 11.6.0
-	 * @param WC_Order_Item $item      Order item.
-	 * @param array         $meta_keys Submitted field names indexed by metadata ID.
+	 * @param WC_Order_Item $item        Order item.
+	 * @param array         $meta_keys   Submitted field names indexed by metadata ID.
+	 * @param bool          $adjustments Include fields used for order adjustments on items without costs.
 	 * @return array
 	 */
-	public static function capture( WC_Order_Item $item, array $meta_keys ): array {
+	public static function capture( WC_Order_Item $item, array $meta_keys, bool $adjustments = false ): array {
 		$inputs = array();
 		if ( $item instanceof WC_Order_Item_Product ) {
 			$inputs             = self::product_ids( $item );
 			$inputs['quantity'] = (string) $item->get_quantity( 'edit' );
-		} elseif ( ( $item instanceof WC_Order_Item_Shipping || $item instanceof WC_Order_Item_Fee ) && $item->has_cogs() ) {
-			$inputs['total'] = (float) $item->get_total( 'edit' );
-			if ( $item instanceof WC_Order_Item_Shipping ) {
+		} elseif ( $item instanceof WC_Order_Item_Shipping || $item instanceof WC_Order_Item_Fee ) {
+			$costed = $item->has_cogs();
+			if ( $costed ) {
+				$inputs['total'] = (float) $item->get_total( 'edit' );
+			}
+			if ( ( $costed || $adjustments ) && $item instanceof WC_Order_Item_Shipping ) {
 				// The editor can supply a default label without changing the shipping method.
 				$inputs['method_id']   = $item->get_method_id( 'edit' );
 				$inputs['instance_id'] = $item->get_instance_id( 'edit' );
-			} else {
-				$inputs['name']      = html_entity_decode( (string) $item->get_name( 'edit' ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
-				$inputs['tax_class'] = $item->get_tax_class( 'edit' );
+			} elseif ( $costed || $adjustments ) {
+				$inputs['name'] = html_entity_decode( (string) $item->get_name( 'edit' ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+				if ( $costed ) {
+					$inputs['tax_class'] = $item->get_tax_class( 'edit' );
+				}
 			}
 		}
 
