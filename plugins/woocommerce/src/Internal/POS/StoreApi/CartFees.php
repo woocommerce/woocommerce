@@ -55,6 +55,27 @@ final class CartFees {
 	}
 
 	/**
+	 * Take the fee stored under an id out of the loaded cart session.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param string $id Id the client generated for the fee.
+	 * @return bool False when the session stores no fee under the id.
+	 */
+	public static function remove_fee( string $id ): bool {
+		$fees = self::get_fees();
+
+		if ( ! isset( $fees[ $id ] ) ) {
+			return false;
+		}
+
+		unset( $fees[ $id ] );
+		WC()->session->set( self::SESSION_KEY, $fees );
+
+		return true;
+	}
+
+	/**
 	 * Everything the loaded cart session stores about its fees, to give back to restore_stored().
 	 *
 	 * @since 11.5.0

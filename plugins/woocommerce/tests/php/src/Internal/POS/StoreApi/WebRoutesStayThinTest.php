@@ -4,6 +4,9 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi;
 
 use Automattic\WooCommerce\StoreApi\Routes\V1\CartAddItem;
+use Automattic\WooCommerce\StoreApi\Routes\V1\CartRemoveCoupon;
+use Automattic\WooCommerce\StoreApi\Routes\V1\CartRemoveItem;
+use Automattic\WooCommerce\StoreApi\Routes\V1\CartUpdateItem;
 use Automattic\WooCommerce\StoreApi\Routes\V1\Checkout;
 
 /**
@@ -51,8 +54,10 @@ class WebRoutesStayThinTest extends \WC_Unit_Test_Case {
 	 * @return array<string, array{class-string, string[]}>
 	 */
 	public function provide_routes(): array {
+		$cart_route_methods = array( 'get_args', 'get_path', 'get_path_regex', 'get_route_post_response' );
+
 		return array(
-			'Checkout'    => array(
+			'Checkout'         => array(
 				Checkout::class,
 				array(
 					'build_draft_route_response',
@@ -68,14 +73,21 @@ class WebRoutesStayThinTest extends \WC_Unit_Test_Case {
 					'update_session_from_request',
 				),
 			),
-			'CartAddItem' => array(
+			'CartAddItem'      => array(
 				CartAddItem::class,
-				array(
-					'get_args',
-					'get_path',
-					'get_path_regex',
-					'get_route_post_response',
-				),
+				$cart_route_methods,
+			),
+			'CartUpdateItem'   => array(
+				CartUpdateItem::class,
+				$cart_route_methods,
+			),
+			'CartRemoveItem'   => array(
+				CartRemoveItem::class,
+				$cart_route_methods,
+			),
+			'CartRemoveCoupon' => array(
+				CartRemoveCoupon::class,
+				$cart_route_methods,
 			),
 		);
 	}

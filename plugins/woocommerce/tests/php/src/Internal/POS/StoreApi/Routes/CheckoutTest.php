@@ -1505,4 +1505,66 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$this->assertSame( 'Ada', $order->get_billing_first_name() );
 		$this->assertSame( 'Grace', get_user_meta( $customer_id, 'billing_first_name', true ) );
 	}
+
+	/**
+	 * @testdox Should place the order of the cart as a sequence of edits left it: items added, a quantity changed, an item, a coupon and a fee removed.
+	 */
+	public function test_order_matches_a_cart_edited_request_by_request(): void {
+		$fixtures = new FixtureData();
+		$other    = $fixtures->get_simple_product( array( 'regular_price' => 4 ) );
+		$fixtures->get_coupon(
+			array(
+				'code'   => 'one-off',
+				'amount' => 1,
+			)
+		);
+		$fee   = array(
+			'name'   => 'Gift wrapping',
+			'amount' => '250',
+		);
+		$added = $this->pos_add_items( array( array( 'id' => $this->product->get_id() ), array( 'id' => $other->get_id() ) ) );
+		$token = $added->get_headers()['Cart-Token'];
+		$keys  = wp_list_pluck( $added->get_data()['items'], 'key' );
+		$edits = array(
+			array(
+				'/cart/update-item',
+				array(
+					'key'      => $keys[0],
+					'quantity' => 3,
+				),
+				'3400',
+			),
+			array( '/cart/remove-item', array( 'key' => $keys[1] ), '3000' ),
+			array( '/cart/apply-coupon', array( 'code' => 'one-off' ), '2900' ),
+			array( '/cart/remove-coupon', array( 'code' => 'one-off' ), '3000' ),
+			array( '/cart/add-fee', array( 'id' => 'fee-1' ) + $fee, '3250' ),
+			array( '/cart/add-fee', array( 'id' => 'fee-2' ) + $fee, '3500' ),
+			array( '/cart/remove-fee', array( 'id' => 'fee-1' ), '3250' ),
+		);
+
+		foreach ( $edits as list( $path, $body, $total ) ) {
+			$response = $this->pos_request( 'POST', $path, $token, $body );
+
+			$this->assertSame( 200, $response->get_status(), $path . ': ' . wp_json_encode( $response->get_data() ) );
+			$this->assertSame( $total, $response->get_data()['totals']->total_price, $path );
+			$this->assertSame( $this->get_response_session_id( $added ), $this->get_response_session_id( $response ), 'Every edit must stay on the cart.' );
+		}
+		$placed = $this->pos_checkout( $token );
+
+		$this->assertSame( 200, $placed->get_status(), (string) wp_json_encode( $placed->get_data() ) );
+		$order = wc_get_order( $placed->get_data()['order_id'] );
+		$items = array_values( $order->get_items() );
+		$fees  = array_values( $order->get_fees() );
+		$this->assertCount( 1, $items );
+		$this->assertSame( $this->product->get_id(), $items[0]->get_product_id() );
+		$this->assertSame( 3, $items[0]->get_quantity() );
+		$this->assertSame( array(), $order->get_coupon_codes() );
+		$this->assertCount( 1, $fees );
+		$this->assertSame( '2.50', wc_format_decimal( $fees[0]->get_total(), 2 ) );
+		$this->assertSame( '32.50', $order->get_total() );
+		$this->assertSame( OrderStatus::PENDING, $order->get_status() );
+		$this->assertSame( (string) $this->operator_id, $order->get_meta( OperatorSwap::ORDER_META_KEY ) );
+		$this->assertSame( array( $order->get_id() ), $this->get_order_ids() );
+		$this->assertSame( $this->operator_id, get_current_user_id() );
+	}
 }

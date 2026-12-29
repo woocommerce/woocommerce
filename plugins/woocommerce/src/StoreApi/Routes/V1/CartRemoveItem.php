@@ -2,7 +2,7 @@
 namespace Automattic\WooCommerce\StoreApi\Routes\V1;
 
 use Automattic\WooCommerce\StoreApi\Utilities\DraftOrderTrait;
-use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
+use Automattic\WooCommerce\StoreApi\Utilities\RemoveCartItemTrait;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 
 /**
@@ -10,6 +10,7 @@ use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
  */
 class CartRemoveItem extends AbstractCartRoute {
 	use DraftOrderTrait;
+	use RemoveCartItemTrait;
 
 	/**
 	 * The route identifier.
@@ -67,44 +68,8 @@ class CartRemoveItem extends AbstractCartRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function get_route_post_response( \WP_REST_Request $request ) {
-		$cart      = $this->cart_controller->get_cart_instance();
-		$cart_item = $this->cart_controller->get_cart_item( $request['key'] );
+		$this->remove_cart_item_from_request( $request );
 
-		if ( empty( $cart_item ) ) {
-			throw new RouteException( 'woocommerce_rest_cart_invalid_key', __( 'Cart item no longer exists or is invalid.', 'woocommerce' ), 409 );
-		}
-
-		$removed = $cart->remove_cart_item( $request['key'] );
-
-		if ( $removed ) {
-			/**
-			 * Fires when a cart item is removed from a user request.
-			 *
-			 * @param string   $cart_item_key Cart item key.
-			 * @param \WC_Cart $cart          Cart object.
-			 *
-			 * @since 10.6.0
-			 */
-			do_action( 'internal_woocommerce_cart_item_removed_from_user_request', $request['key'], $cart );
-		}
-
-		$this->maybe_release_stock();
-
-		return rest_ensure_response( $this->schema->get_item_response( $cart ) );
-	}
-
-	/**
-	 * If there is a draft order, releases stock.
-	 *
-	 * @return void
-	 */
-	protected function maybe_release_stock() {
-		$draft_order_id = $this->get_draft_order_id();
-
-		if ( ! $draft_order_id || ! OrderController::lock_order( $draft_order_id, 0 ) ) {
-			return;
-		}
-
-		wc_release_stock_for_order( $draft_order_id );
+		return rest_ensure_response( $this->schema->get_item_response( $this->cart_controller->get_cart_instance() ) );
 	}
 }
