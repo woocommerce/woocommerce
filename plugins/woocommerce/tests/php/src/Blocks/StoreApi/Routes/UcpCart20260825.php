@@ -38,7 +38,7 @@ class UcpCart20260825 extends UcpCart {
 	 * @testdox A line asserting a unit other than whole items is refused, and one asserting whole items is accepted.
 	 */
 	public function test_quantity_unit_must_count_whole_items(): void {
-		$line                         = $this->line_item( 0, 2 );
+		$line                          = $this->line_item( 0, 2 );
 		$line['item']['quantity_unit'] = array(
 			'unit'         => 'KGM',
 			'scale'        => 2,
