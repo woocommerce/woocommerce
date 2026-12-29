@@ -1109,6 +1109,94 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Reversing a temporary line price restores the recorded order cost, including a manual adjustment.
+	 *
+	 * @testWith [8]
+	 *           [7]
+	 *
+	 * @param float $recorded Order cost before the edit.
+	 */
+	public function test_editor_reversed_line_price( float $recorded ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product );
+		$order->calculate_totals();
+		$order->set_cogs_total_value( $recorded );
+		$order->save();
+
+		$price = static function ( $taxes, $current ) use ( $item_id ) {
+			$current->get_items()[ $item_id ]->calculate_cogs_value();
+		};
+		add_action(
+			'woocommerce_order_before_calculate_totals',
+			static function ( $taxes, $current ) use ( $price ) {
+				$adjust = static fn( $cost ) => $cost + 5;
+				add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+				$price( $taxes, $current );
+				remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+			},
+			10,
+			2
+		);
+		add_action( 'woocommerce_order_after_calculate_totals', $price, 10, 2 );
+
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( 8.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( $recorded, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A second calculation on a new line uses the same historical net cost as the first.
+	 *
+	 * @testWith [true, 46]
+	 *           [false, 18]
+	 *
+	 * @param bool  $refund   Whether the order has a legacy custom refund or an ambiguous loaded cost.
+	 * @param float $expected Net cost after adding the new product.
+	 */
+	public function test_editor_late_addition_cost( bool $refund, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, $refund ? 5 : 1 );
+		$order->calculate_totals();
+		WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '1' ) );
+		$this->assertTrue( $order->apply_coupon( 'discount' ) );
+		if ( $refund ) {
+			$custom = static fn( $value, $item ) => $item->get_quantity() < 0 ? -4 : $value;
+			add_filter( 'woocommerce_calculated_order_item_cogs_value', $custom, 10, 2 );
+			$this->refund_units( $order, $item_id );
+			remove_filter( 'woocommerce_calculated_order_item_cogs_value', $custom );
+			$order = new WC_Order( $order->get_id() );
+			$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+			$order->save();
+			$this->assertSame( 36.0, $order->get_cogs_total_value() );
+		} else {
+			add_filter( 'woocommerce_load_order_item_cogs_value', static fn( $value ) => 2 * $value );
+			add_filter( 'woocommerce_save_order_item_cogs_value', 'floatval' );
+		}
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_action(
+			'woocommerce_order_after_calculate_totals',
+			static function ( $taxes, $current ) {
+				$lines = $current->get_items();
+				end( $lines )->calculate_cogs_value();
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox An editor callback can reprice a single product through get_item() without repricing other lines.
 	 *
 	 * @testWith [true]

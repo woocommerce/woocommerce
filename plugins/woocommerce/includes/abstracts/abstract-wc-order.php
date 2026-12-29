@@ -3191,6 +3191,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			if ( ! $editor || null === $this->original_cost_inputs || ( $completed && ! $this->has_status( OrderStatus::COMPLETED ) ) ) {
 				$this->calculate_cogs_total_value();
 			} else {
+				$cost_before_rebuild = (float) $this->get_prop( 'cogs_total_value', 'edit' );
 				$this->rebuild_costs_from_items();
 				unset( $this->original_cost_inputs['line_repriced'] );
 			}
@@ -3206,7 +3207,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		do_action( 'woocommerce_order_after_calculate_totals', $and_taxes, $this );
 
 		// Include late line calculations without replacing an explicit order cost or pricing new products twice.
-		if ( $editor && ! empty( $this->original_cost_inputs['line_repriced'] ) && empty( $this->original_cost_inputs['order_cost_set'] ) && empty( $this->original_cost_inputs['failed'] ) ) {
+		if ( isset( $cost_before_rebuild ) && ! empty( $this->original_cost_inputs['line_repriced'] ) && empty( $this->original_cost_inputs['order_cost_set'] ) && empty( $this->original_cost_inputs['failed'] ) ) {
+			// The item snapshot and any inferred refund deductions belong to the original net cost.
+			if ( $cost_before_rebuild !== (float) $this->get_prop( 'cogs_total_value', 'edit' ) ) {
+				$this->set_cogs_total_value( $cost_before_rebuild );
+			}
 			$this->rebuild_costs_from_items();
 		}
 		$this->save();
