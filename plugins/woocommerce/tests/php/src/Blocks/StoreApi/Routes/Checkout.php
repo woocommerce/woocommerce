@@ -12,6 +12,7 @@ use Automattic\WooCommerce\StoreApi\Formatters\HtmlFormatter;
 use Automattic\WooCommerce\StoreApi\Formatters\CurrencyFormatter;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\CheckoutSchema;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
+use Automattic\WooCommerce\Tests\Blocks\StoreApi\Mocks\CheckoutRouteWithoutRequiredPaymentMethod;
 use Automattic\WooCommerce\StoreApi\Routes\V1\Checkout as CheckoutRoute;
 use Automattic\WooCommerce\StoreApi\Routes\V1\CheckoutOrder as CheckoutOrderRoute;
 use Automattic\WooCommerce\StoreApi\SchemaController;
@@ -451,6 +452,73 @@ class Checkout extends \WP_Test_REST_TestCase {
 		$response = $this->place_order_with_fallback_addresses( array( 'payment_method' => '' ) );
 
 		$this->assert_refused_before_order_processed( $response, 'woocommerce_rest_checkout_missing_payment_method', $fired );
+	}
+
+	/**
+	 * Replace the checkout route with one whose requirements do not include a payment method.
+	 */
+	private function register_checkout_route_without_required_payment_method(): void {
+		$schema_controller = new SchemaController( $this->mock_extend );
+		$route             = new CheckoutRouteWithoutRequiredPaymentMethod( $schema_controller, $schema_controller->get( 'checkout' ) );
+		register_rest_route( $route->get_namespace(), $route->get_path(), $route->get_args(), true );
+	}
+
+	/**
+	 * @testdox An order is placed as pending with no payment method by a route that does not require one.
+	 */
+	public function test_checkout_without_payment_method_is_placed_when_route_does_not_require_one(): void {
+		$this->register_checkout_route_without_required_payment_method();
+		$fired   = $this->record_checkout_step_hooks();
+		$gateway = new class() extends WC_Gateway_BACS {
+			/**
+			 * Number of payments the gateway was asked to process.
+			 *
+			 * @var int
+			 */
+			public $process_payment_calls = 0;
+
+			/**
+			 * Count the call, then process the payment as BACS does.
+			 *
+			 * @param int $order_id Order ID.
+			 * @return array
+			 */
+			public function process_payment( $order_id ) {
+				++$this->process_payment_calls;
+				return parent::process_payment( $order_id );
+			}
+		};
+		WC()->payment_gateways()->payment_gateways[ WC_Gateway_BACS::ID ] = $gateway;
+
+		$response = $this->place_order_with_fallback_addresses( array( 'payment_method' => '' ) );
+
+		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+		$this->assertSame( self::CHECKOUT_STEP_HOOKS, $fired->getArrayCopy(), 'The checkout hooks should fire as for any other order' );
+		$this->assertSame( 0, $gateway->process_payment_calls, 'The default gateway should not process a payment' );
+		$this->assertSame( '', $response->get_data()['payment_result']['payment_status'], 'No payment was attempted, so there is no payment status' );
+
+		$order = wc_get_order( $response->get_data()['order_id'] );
+		$this->assertSame( OrderStatus::PENDING, $order->get_status() );
+		$this->assertTrue( $order->needs_payment(), 'The order should still be waiting for payment' );
+		$this->assertSame( '', $order->get_payment_method(), 'The order should not keep the default payment method' );
+		$this->assertSame( '', $order->get_payment_method_title() );
+	}
+
+	/**
+	 * @testdox A payment method that is given is used, or refused when it is not available, by a route that does not require one.
+	 */
+	public function test_checkout_given_payment_method_is_used_when_route_does_not_require_one(): void {
+		$this->register_checkout_route_without_required_payment_method();
+
+		add_filter( 'woocommerce_available_payment_gateways', '__return_empty_array' );
+		$refused = $this->place_order_with_fallback_addresses();
+		$this->assertSame( 400, $refused->get_status(), print_r( $refused->get_data(), true ) );
+		$this->assertSame( 'woocommerce_rest_checkout_payment_method_disabled', $refused->get_data()['code'] );
+		remove_filter( 'woocommerce_available_payment_gateways', '__return_empty_array' );
+
+		$placed = $this->place_order_with_fallback_addresses();
+		$this->assertSame( 200, $placed->get_status(), print_r( $placed->get_data(), true ) );
+		$this->assertSame( WC_Gateway_BACS::ID, wc_get_order( $placed->get_data()['order_id'] )->get_payment_method() );
 	}
 
 	/**
