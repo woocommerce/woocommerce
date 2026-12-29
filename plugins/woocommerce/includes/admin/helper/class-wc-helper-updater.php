@@ -48,6 +48,10 @@ class WC_Helper_Updater {
 		add_filter( 'auto_update_plugin', array( __CLASS__, 'skip_auto_update_needing_newer_wc' ), PHP_INT_MAX, 2 );
 		add_filter( 'auto_update_theme', array( __CLASS__, 'skip_auto_update_needing_newer_wc' ), PHP_INT_MAX, 2 );
 		add_filter( 'wp_prepare_themes_for_js', array( __CLASS__, 'add_theme_notice_for_update_needing_newer_wc' ) );
+		add_filter( 'wp_prepare_themes_for_js', array( __CLASS__, 'add_auto_update_on_hold_text_to_themes' ) );
+		add_filter( 'theme_auto_update_setting_template', array( __CLASS__, 'print_auto_update_on_hold_text_in_theme_template' ) );
+		add_filter( 'plugin_auto_update_setting_html', array( __CLASS__, 'show_plugin_auto_update_on_hold' ), 10, 3 );
+		add_filter( 'theme_auto_update_setting_html', array( __CLASS__, 'show_theme_auto_update_on_hold' ), 10, 2 );
 	}
 
 	/**
@@ -520,6 +524,126 @@ class WC_Helper_Updater {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Runs on plugin_auto_update_setting_html, says on the Plugins screen when a WooCommerce.com update is on hold.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param mixed $html        HTML of the plugin's auto-updates cell.
+	 * @param mixed $plugin_file Path to the plugin file, relative to the plugins directory.
+	 * @param mixed $plugin_data Plugin data, merged with its update offer.
+	 * @return mixed The HTML, with the update time replaced when the update is on hold.
+	 */
+	public static function show_plugin_auto_update_on_hold( $html, $plugin_file = '', $plugin_data = array() ) {
+		$text = self::get_auto_update_on_hold_text( $plugin_data );
+		if ( '' === $text || ! self::is_woo_update_offer( (object) array( 'plugin' => $plugin_file ) ) ) {
+			return $html;
+		}
+
+		return self::replace_auto_update_time( $html, $text );
+	}
+
+	/**
+	 * Runs on theme_auto_update_setting_html, says on the network Themes screen when a WooCommerce.com update is on hold.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param mixed $html       HTML of the theme's auto-updates cell.
+	 * @param mixed $stylesheet Directory name of the theme.
+	 * @return mixed The HTML, with the update time replaced when the update is on hold.
+	 */
+	public static function show_theme_auto_update_on_hold( $html, $stylesheet = '' ) {
+		$text = self::get_auto_update_on_hold_text( self::get_woo_update_offer( array( 'theme' => $stylesheet ) ) );
+
+		return '' === $text ? $html : self::replace_auto_update_time( $html, $text );
+	}
+
+	/**
+	 * Runs on wp_prepare_themes_for_js, adds the text print_auto_update_on_hold_text_in_theme_template() shows for a theme.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param mixed $prepared_themes Theme data for the single-site Themes screen, keyed by stylesheet.
+	 * @return mixed The theme data, with the text added to each WooCommerce.com theme whose update is on hold.
+	 */
+	public static function add_auto_update_on_hold_text_to_themes( $prepared_themes ) {
+		if ( ! is_array( $prepared_themes ) ) {
+			return $prepared_themes;
+		}
+
+		foreach ( $prepared_themes as $stylesheet => $theme ) {
+			$text = self::get_auto_update_on_hold_text( self::get_woo_update_offer( array( 'theme' => (string) $stylesheet ) ) );
+			if ( '' !== $text && is_array( $theme ) ) {
+				$prepared_themes[ $stylesheet ]['wcAutoUpdateOnHold'] = $text;
+			}
+		}
+
+		return $prepared_themes;
+	}
+
+	/**
+	 * Runs on theme_auto_update_setting_template, prints a theme's on-hold text instead of the update time when it has one.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param mixed $template JavaScript template the single-site Themes screen uses for every theme.
+	 * @return mixed The template, unchanged when its markup isn't the expected one.
+	 */
+	public static function print_auto_update_on_hold_text_in_theme_template( $template ) {
+		if ( ! is_string( $template ) ) {
+			return $template;
+		}
+
+		return preg_replace(
+			'~(<span class="auto-update-time hidden">\s*<# } #>\s*<br />)(.*?)(</span>)~s',
+			'$1<# if ( data.wcAutoUpdateOnHold ) { #>{{ data.wcAutoUpdateOnHold }}<# } else { #>$2<# } #>$3',
+			$template,
+			1
+		) ?? $template;
+	}
+
+	/**
+	 * Gets the text saying what an automatic update waits for.
+	 *
+	 * @since 11.6.0
+	 * @param mixed $offer The update offer.
+	 * @return string The text, or an empty string when the site meets the update's requirements.
+	 */
+	private static function get_auto_update_on_hold_text( $offer ): string {
+		if ( '' !== self::get_unmet_wp_requirement( $offer ) ) {
+			return __( 'Automatic update on hold until WordPress is updated.', 'woocommerce' );
+		}
+
+		if ( '' !== self::get_unmet_wc_requirement( $offer ) ) {
+			return __( 'Automatic update on hold until WooCommerce is updated.', 'woocommerce' );
+		}
+
+		return '';
+	}
+
+	/**
+	 * Replaces the update time in an auto-updates cell, keeping its element because WordPress shows and hides it with the toggle.
+	 *
+	 * @since 11.6.0
+	 * @param mixed  $html HTML of the cell.
+	 * @param string $text The text to show instead.
+	 * @return mixed The HTML, unchanged when it has no update time.
+	 */
+	private static function replace_auto_update_time( $html, string $text ) {
+		if ( ! is_string( $html ) ) {
+			return $html;
+		}
+
+		return preg_replace_callback(
+			'~(<div class="auto-update-time[^>]*>).*?(</div>)~s',
+			static function ( $matches ) use ( $text ) {
+				return $matches[1] . esc_html( $text ) . $matches[2];
+			},
+			$html,
+			1
+		) ?? $html;
 	}
 
 	/**
@@ -1872,7 +1996,7 @@ class WC_Helper_Updater {
 			return $reply;
 		}
 
-		$requires = self::get_unmet_wp_requirement( self::get_woo_update_offer_being_installed( $hook_extra ) );
+		$requires = self::get_unmet_wp_requirement( self::get_woo_update_offer( $hook_extra ) );
 		if ( '' === $requires ) {
 			return $reply;
 		}
@@ -1881,13 +2005,13 @@ class WC_Helper_Updater {
 	}
 
 	/**
-	 * Gets the stored update offer for the plugin or theme an upgrader is about to download.
+	 * Gets the stored update offer for a WooCommerce.com plugin or theme.
 	 *
 	 * @since 11.5.0
-	 * @param mixed $hook_extra The upgrader's extra arguments, naming the plugin or theme being updated.
+	 * @param mixed $hook_extra The plugin or theme, named the way an upgrader's extra arguments do.
 	 * @return mixed The offer, an object for plugins and an array for themes, or null when there is none or it isn't for a WooCommerce.com extension.
 	 */
-	private static function get_woo_update_offer_being_installed( $hook_extra ) {
+	private static function get_woo_update_offer( $hook_extra ) {
 		if ( ! is_array( $hook_extra ) ) {
 			return null;
 		}
@@ -1930,7 +2054,7 @@ class WC_Helper_Updater {
 			return $reply;
 		}
 
-		$requires = self::get_unmet_wc_requirement( self::get_woo_update_offer_being_installed( $hook_extra ) );
+		$requires = self::get_unmet_wc_requirement( self::get_woo_update_offer( $hook_extra ) );
 		if ( '' === $requires ) {
 			return $reply;
 		}

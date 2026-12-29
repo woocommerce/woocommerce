@@ -3082,6 +3082,125 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Update offers, and the text the auto-updates column should show for each.
+	 *
+	 * @return array
+	 */
+	public function auto_update_time_offers(): array {
+		$scheduled = 'Automatic update scheduled in 5 hours.';
+		$needs_wp  = 'Automatic update on hold until WordPress is updated.';
+		$needs_wc  = 'Automatic update on hold until WooCommerce is updated.';
+
+		return array(
+			'Woo update needing a newer WordPress'     => array( true, array( 'requires' => '99.0' ), $needs_wp ),
+			'Woo update needing a newer WooCommerce'   => array( true, array( 'requires_wc' => '99.0' ), $needs_wc ),
+			'Woo update needing both'                  => array(
+				true,
+				array(
+					'requires'    => '99.0',
+					'requires_wc' => '99.0',
+				),
+				$needs_wp,
+			),
+			'Woo update the site meets'                => array(
+				true,
+				array(
+					'requires'    => '1.0',
+					'requires_wc' => '1.0',
+				),
+				$scheduled,
+			),
+			'Woo update without a requirement'         => array( true, array(), $scheduled ),
+			'another plugin needing a newer WordPress' => array( false, array( 'requires' => '99.0' ), $scheduled ),
+		);
+	}
+
+	/**
+	 * @testdox The Plugins screen says when a WooCommerce.com auto-update is on hold, and keeps the rest of the cell: $_dataName.
+	 * @dataProvider auto_update_time_offers
+	 *
+	 * @param bool   $is_woo   Whether the cell is for the local WooCommerce.com plugin.
+	 * @param array  $offer    Keys the update offer adds to the plugin data.
+	 * @param string $expected Text expected in the cell.
+	 */
+	public function test_plugins_screen_says_when_auto_update_is_on_hold( bool $is_woo, array $offer, string $expected ): void {
+		$woo_plugin  = $this->mock_local_woo_plugin();
+		$plugin_file = $is_woo ? $woo_plugin : 'another-plugin/another-plugin.php';
+		$cell        = '<a href="plugins.php?action=enable-auto-update" class="toggle-auto-update"><span class="label">Enable auto-updates</span></a><div class="auto-update-time hidden">%s</div>';
+
+		$html = apply_filters( 'plugin_auto_update_setting_html', sprintf( $cell, 'Automatic update scheduled in 5 hours.' ), $plugin_file, $offer );
+
+		$this->assertSame( sprintf( $cell, $expected ), $html );
+	}
+
+	/**
+	 * @testdox The network and single-site Themes screens get the on-hold text for a WooCommerce.com theme, and not for another theme.
+	 */
+	public function test_themes_screens_say_when_auto_update_is_on_hold(): void {
+		$stylesheet = $this->mock_local_woo_theme();
+		$offer      = array( 'requires' => '99.0' );
+		$expected   = 'Automatic update on hold until WordPress is updated.';
+		$cell       = '<div class="auto-update-time">%s</div>';
+		$core_cell  = sprintf( $cell, 'Automatic update scheduled in 5 hours.' );
+
+		add_filter(
+			'pre_site_transient_update_themes',
+			static function () use ( $stylesheet, $offer ) {
+				return (object) array(
+					'response' => array(
+						$stylesheet   => $offer,
+						'other-theme' => $offer,
+					),
+				);
+			}
+		);
+
+		$this->assertSame( sprintf( $cell, $expected ), apply_filters( 'theme_auto_update_setting_html', $core_cell, $stylesheet, wp_get_theme( $stylesheet ) ) );
+		$this->assertSame( $core_cell, apply_filters( 'theme_auto_update_setting_html', $core_cell, 'other-theme', wp_get_theme( 'other-theme' ) ) );
+
+		$themes = apply_filters(
+			'wp_prepare_themes_for_js',
+			array(
+				$stylesheet   => array( 'id' => $stylesheet ),
+				'other-theme' => array( 'id' => 'other-theme' ),
+			)
+		);
+
+		$this->assertSame( $expected, $themes[ $stylesheet ]['wcAutoUpdateOnHold'] ?? null );
+		$this->assertArrayNotHasKey( 'wcAutoUpdateOnHold', $themes['other-theme'] );
+	}
+
+	/**
+	 * @testdox The theme details template prints a theme's on-hold text, and WordPress's own text for a theme without one.
+	 */
+	public function test_theme_template_prints_auto_update_on_hold_text(): void {
+		// The function that returns the template can't be loaded without rendering the screen, so this filters its source.
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local WordPress file.
+		$source  = file_get_contents( ABSPATH . 'wp-admin/themes.php' );
+		$message = "' . wp_get_auto_update_message( 'theme' ) . '";
+		$this->assertStringContainsString( "<br />{$message}</span>", $source );
+
+		$this->assertSame(
+			str_replace( $message, "<# if ( data.wcAutoUpdateOnHold ) { #>{{ data.wcAutoUpdateOnHold }}<# } else { #>{$message}<# } #>", $source ),
+			apply_filters( 'theme_auto_update_setting_template', $source )
+		);
+	}
+
+	/**
+	 * @testdox Auto-update markup without the expected element, or that isn't a string, is left alone.
+	 * @testWith ["<p class=\"custom\">Managed by your host.</p>"]
+	 *           [null]
+	 *
+	 * @param mixed $markup Value another callback returned.
+	 */
+	public function test_unexpected_auto_update_markup_is_left_alone( $markup ): void {
+		$plugin_file = $this->mock_local_woo_plugin();
+
+		$this->assertSame( $markup, apply_filters( 'plugin_auto_update_setting_html', $markup, $plugin_file, array( 'requires' => '99.0' ) ) );
+		$this->assertSame( $markup, apply_filters( 'theme_auto_update_setting_template', $markup ) );
+	}
+
+	/**
 	 * @testdox The plugin row doesn't ask for the Update Manager when the update needs a newer WooCommerce.
 	 */
 	public function test_plugin_row_skips_update_manager_message_for_update_needing_newer_wc(): void {
