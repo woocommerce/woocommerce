@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\POS\StoreApi\Routes;
 
+use Automattic\WooCommerce\Internal\POS\StoreApi\IdempotencyKey;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
 
 defined( 'ABSPATH' ) || exit;
@@ -14,6 +15,10 @@ defined( 'ABSPATH' ) || exit;
  * run in order on one cart, each through the REST server, so each gets its own argument validation and
  * permission check. Unlike the Store API batch, the batch stops at the first step that fails: a sale
  * must not reach checkout with a cart that is not the one the cashier built.
+ *
+ * A batch that checks out once can carry an `Idempotency-Key` header, or its checkout step can. A
+ * batch whose key already placed an order runs none of its steps and returns that order as the
+ * response of its checkout step, the only entry of `responses`.
  *
  * @since 11.5.0
  * @internal
@@ -132,6 +137,56 @@ class Batch extends AbstractPosRoute {
 			$steps[] = $step_request;
 		}
 
+		$key = $this->get_idempotency_key( $request, $steps );
+
+		if ( is_wp_error( $key ) ) {
+			return $this->error_to_response( $key );
+		}
+
+		if ( null === $key ) {
+			return $this->run_steps( $steps );
+		}
+
+		if ( ! IdempotencyKey::lock( $key ) ) {
+			return $this->error_to_response( IdempotencyKey::get_key_in_use_error() );
+		}
+
+		try {
+			$fingerprint   = IdempotencyKey::get_batch_fingerprint( (array) $request['requests'] );
+			$checkout_step = $steps[ $this->get_checkout_step_indexes( $steps )[0] ];
+			$checkout_step->set_header( IdempotencyKey::HEADER, $key );
+			$order = IdempotencyKey::find_order( $key );
+
+			if ( null === $order ) {
+				IdempotencyKey::set_batch_fingerprint( $fingerprint );
+
+				return $this->run_steps( $steps );
+			}
+
+			if ( ! hash_equals( (string) $order->get_meta( IdempotencyKey::BATCH_FINGERPRINT_META_KEY ), $fingerprint ) ) {
+				return $this->error_to_response( IdempotencyKey::get_key_reused_error() );
+			}
+
+			// The cart steps would fail on what the first run used up, such as a coupon with one use. With no cart token, checkout answers with the order.
+			$checkout_step->remove_header( 'Cart-Token' );
+			$batch_response = $this->without_request_cart_token( fn() => $this->run_steps( array( $checkout_step ) ) );
+			$batch_response->header( IdempotencyKey::REPLAYED_HEADER, 'true' );
+
+			return $batch_response;
+		} finally {
+			IdempotencyKey::set_batch_fingerprint( null );
+			IdempotencyKey::unlock( $key );
+		}
+	}
+
+	/**
+	 * Run the steps in order, stopping at the first that fails, and return what they answered.
+	 *
+	 * @param \WP_REST_Request[] $steps Requests of the steps.
+	 *
+	 * @phpstan-param array<int, \WP_REST_Request<array<string, mixed>>> $steps
+	 */
+	private function run_steps( array $steps ): \WP_REST_Response {
 		$responses  = array();
 		$cart_token = null;
 
@@ -154,6 +209,66 @@ class Batch extends AbstractPosRoute {
 		}
 
 		return $batch_response;
+	}
+
+	/**
+	 * The idempotency key of the batch: the one in its own header, or the one of its only checkout step.
+	 *
+	 * @param \WP_REST_Request   $request Request of the batch.
+	 * @param \WP_REST_Request[] $steps   Requests of the steps.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @phpstan-param array<int, \WP_REST_Request<array<string, mixed>>> $steps
+	 *
+	 * @return string|\WP_Error|null Null when the batch has no key that covers it: its checkout steps then use their own.
+	 */
+	private function get_idempotency_key( \WP_REST_Request $request, array $steps ) {
+		$batch_key = IdempotencyKey::get_from_request( $request );
+		$indexes   = $this->get_checkout_step_indexes( $steps );
+
+		if ( 1 !== count( $indexes ) ) {
+			return null === $batch_key ? null : new \WP_Error(
+				'woocommerce_pos_idempotency_key_needs_one_checkout',
+				__( 'A batch with an idempotency key must check out exactly once.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$step_key = IdempotencyKey::get_from_request( $steps[ $indexes[0] ] );
+
+		if ( null !== $batch_key && null !== $step_key && $batch_key !== $step_key ) {
+			return new \WP_Error(
+				'woocommerce_pos_idempotency_key_conflict',
+				__( 'The batch and its checkout step carry different idempotency keys. Send one of them, or the same key in both.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$key = $batch_key ?? $step_key;
+
+		return null === $key || IdempotencyKey::is_valid( $key ) ? $key : IdempotencyKey::get_invalid_key_error();
+	}
+
+	/**
+	 * Positions of the steps that place an order.
+	 *
+	 * @param \WP_REST_Request[] $steps Requests of the steps.
+	 *
+	 * @phpstan-param array<int, \WP_REST_Request<array<string, mixed>>> $steps
+	 *
+	 * @return int[]
+	 */
+	private function get_checkout_step_indexes( array $steps ): array {
+		$indexes = array();
+
+		foreach ( $steps as $index => $step_request ) {
+			// The REST server matches routes without regard to case.
+			if ( 'POST' === $step_request->get_method() && 0 === strcasecmp( '/' . self::ROUTE_NAMESPACE . '/checkout', $step_request->get_route() ) ) {
+				$indexes[] = $index;
+			}
+		}
+
+		return $indexes;
 	}
 
 	/**

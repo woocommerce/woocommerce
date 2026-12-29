@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi\Routes;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\POS\StoreApi\IdempotencyKey;
 use Automattic\WooCommerce\Internal\POS\StoreApi\OperatorSwap;
 use Automattic\WooCommerce\Internal\POS\StoreApi\Routes\Batch;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
@@ -14,6 +15,11 @@ use Automattic\WooCommerce\Tests\Internal\POS\StoreApi\PosStoreApiTestCase;
  * Tests for the POS Batch route.
  */
 class BatchTest extends PosStoreApiTestCase {
+
+	/**
+	 * An idempotency key, as a client would generate it.
+	 */
+	private const KEY = '7b1d6d0e-8c53-4c0a-9a43-0f8a2a1c9e11';
 
 	/**
 	 * Id of the operator sending the requests.
@@ -50,10 +56,24 @@ class BatchTest extends PosStoreApiTestCase {
 	 *
 	 * @param array<int, array<string, mixed>> $requests The steps.
 	 * @param string                           $token    Cart token of the batch, or an empty string for none.
+	 * @param string                           $key      Idempotency key of the batch, or an empty string for none.
 	 * @return \WP_REST_Response
 	 */
-	private function pos_batch( array $requests, string $token = '' ): \WP_REST_Response {
-		return $this->pos_request( 'POST', '/batch', $token, array( 'requests' => $requests ) );
+	private function pos_batch( array $requests, string $token = '', string $key = '' ): \WP_REST_Response {
+		return $this->pos_request( 'POST', '/batch', $token, array( 'requests' => $requests ), '' === $key ? array() : array( 'Idempotency-Key' => $key ) );
+	}
+
+	/**
+	 * The steps of a sale, with an idempotency key in the headers of the checkout step.
+	 *
+	 * @param string $key Key of the checkout step.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function sale_steps_with_checkout_key( string $key ): array {
+		$steps                                  = $this->sale_steps();
+		$steps[3]['headers']['Idempotency-Key'] = $key;
+
+		return $steps;
 	}
 
 	/**
@@ -369,7 +389,148 @@ class BatchTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should place a second order when the batch of a finished sale is sent again, as no idempotency key exists.
+	 * @testdox Should run no step and return the order as the only response when a batch is sent again with its idempotency key $_dataName.
+	 * @dataProvider provide_key_places
+	 *
+	 * @param bool $on_batch Whether the batch request carries the key.
+	 * @param bool $on_step  Whether the checkout step carries the key.
+	 */
+	public function test_batch_sent_again_with_its_key_returns_the_order( bool $on_batch, bool $on_step ): void {
+		$steps = $on_step ? $this->sale_steps_with_checkout_key( self::KEY ) : $this->sale_steps();
+
+		$first    = $this->pos_batch( $steps, '', $on_batch ? self::KEY : '' );
+		$sessions = $this->count_sessions();
+		$second   = $this->pos_batch( $steps, '', $on_batch ? self::KEY : '' );
+
+		$this->assertSame( array( 201, 200, 200, 200 ), $this->get_step_statuses( $first ), (string) wp_json_encode( $first->get_data() ) );
+		$this->assertArrayNotHasKey( 'Idempotent-Replayed', $first->get_headers() );
+		$order_id = $first->get_data()['responses'][3]['body']['order_id'];
+		$this->assertSame( self::KEY, wc_get_order( $order_id )->get_meta( IdempotencyKey::ORDER_META_KEY ) );
+		$this->assertSame( 207, $second->get_status() );
+		$this->assertSame( array( 200 ), $this->get_step_statuses( $second ), (string) wp_json_encode( $second->get_data() ) );
+		$this->assertSame( $order_id, $second->get_data()['responses'][0]['body']['order_id'] );
+		$this->assertSame( OrderStatus::PENDING, $second->get_data()['responses'][0]['body']['status'] );
+		$this->assertSame( 'true', $second->get_data()['responses'][0]['headers']['Idempotent-Replayed'] );
+		$this->assertSame( 'true', $second->get_headers()['Idempotent-Replayed'] );
+		$this->assertArrayNotHasKey( 'Cart-Token', $second->get_headers() );
+		$this->assertSame( 1, $this->count_orders() );
+		$this->assertSame( $sessions, $this->count_sessions(), 'The repeat starts no cart.' );
+		$this->assertSame( $this->operator_id, get_current_user_id() );
+	}
+
+	/**
+	 * Where a batch can carry its idempotency key.
+	 *
+	 * @return array<string, array{bool, bool}>
+	 */
+	public function provide_key_places(): array {
+		return array(
+			'in its own header'             => array( true, false ),
+			'in the header of its checkout' => array( false, true ),
+			'in both'                       => array( true, true ),
+		);
+	}
+
+	/**
+	 * @testdox Should return the order when a batch that used up a coupon with one use is sent again with its key, on its token or without one.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $with_token Whether the batches run on a cart token.
+	 */
+	public function test_batch_with_a_single_use_coupon_sent_again_returns_the_order( bool $with_token ): void {
+		( new FixtureData() )->get_coupon(
+			array(
+				'code'        => 'once',
+				'amount'      => 1,
+				'usage_limit' => 1,
+			)
+		);
+		$steps = $this->sale_steps( array( '/cart/apply-coupon' => array( 'code' => 'once' ) ) );
+		$token = $with_token ? (string) $this->pos_request( 'GET', '/cart' )->get_headers()['Cart-Token'] : '';
+
+		$first       = $this->pos_batch( $steps, $token, self::KEY );
+		$without_key = $this->pos_batch( $steps );
+		$second      = $this->pos_batch( $steps, $token, self::KEY );
+
+		$this->assertSame( array( 201, 200, 200, 200 ), $this->get_step_statuses( $first ), (string) wp_json_encode( $first->get_data() ) );
+		$this->assertSame( array( 201, 200, 400 ), $this->get_step_statuses( $without_key ), 'Without the key the repeat stops at the coupon the first order holds.' );
+		$this->assertSame( array( 200 ), $this->get_step_statuses( $second ), (string) wp_json_encode( $second->get_data() ) );
+		$this->assertSame( $first->get_data()['responses'][3]['body']['order_id'], $second->get_data()['responses'][0]['body']['order_id'] );
+		$this->assertSame( 1, $this->count_orders() );
+	}
+
+	/**
+	 * @testdox Should refuse a batch whose steps differ from the ones its key placed an order with, and run none of them.
+	 */
+	public function test_different_batch_with_a_used_key_is_refused(): void {
+		$this->pos_batch( $this->sale_steps(), '', self::KEY );
+		$sessions = $this->count_sessions();
+		$items    = array(
+			'items' => array(
+				array(
+					'id'       => $this->product->get_id(),
+					'quantity' => 2,
+				),
+			),
+		);
+
+		$response = $this->pos_batch( $this->sale_steps( array( '/cart/add-items' => $items ) ), '', self::KEY );
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'woocommerce_pos_idempotency_key_reused', $response->get_data()['code'] );
+		$this->assertSame( 1, $this->count_orders() );
+		$this->assertSame( $sessions, $this->count_sessions() );
+	}
+
+	/**
+	 * @testdox Should treat a batch as the same when only the order of the properties of its steps differs.
+	 */
+	public function test_batch_fingerprint_ignores_property_order(): void {
+		$steps    = $this->sale_steps();
+		$reversed = array_map( 'array_reverse', $steps );
+
+		$this->assertNotSame( wp_json_encode( $steps ), wp_json_encode( $reversed ) );
+		$this->assertSame( IdempotencyKey::get_batch_fingerprint( $steps ), IdempotencyKey::get_batch_fingerprint( $reversed ) );
+		$this->assertNotSame( IdempotencyKey::get_batch_fingerprint( $steps ), IdempotencyKey::get_batch_fingerprint( array_reverse( $steps ) ), 'The order of the steps counts.' );
+	}
+
+	/**
+	 * @testdox Should refuse the batch and run no step when its idempotency key is unusable: $_dataName.
+	 * @dataProvider provide_unusable_keys
+	 *
+	 * @param string      $batch_key Key in the header of the batch, or an empty string for none.
+	 * @param string|null $step_key  Key in the header of the checkout step, or null for none.
+	 * @param bool        $checkout  Whether the batch has its checkout step.
+	 * @param string      $code      Expected error code.
+	 */
+	public function test_batch_refuses_unusable_keys( string $batch_key, ?string $step_key, bool $checkout, string $code ): void {
+		$steps = null === $step_key ? $this->sale_steps() : $this->sale_steps_with_checkout_key( $step_key );
+
+		$response = $this->pos_batch( $checkout ? $steps : array_slice( $steps, 0, 3 ), '', $batch_key );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( $code, $response->get_data()['code'] );
+		$this->assertSame( 0, $this->count_orders() );
+		$this->assertSame( 0, $this->count_sessions() );
+	}
+
+	/**
+	 * Keys a batch cannot use.
+	 *
+	 * @return array<string, array{string, string|null, bool, string}>
+	 */
+	public function provide_unusable_keys(): array {
+		return array(
+			'different keys on the batch and its checkout' => array( self::KEY, 'another-key-0123456789', true, 'woocommerce_pos_idempotency_key_conflict' ),
+			'a batch key that is too short'                => array( 'short', null, true, 'woocommerce_pos_idempotency_key_invalid' ),
+			'a checkout key that is too short'             => array( '', 'short', true, 'woocommerce_pos_idempotency_key_invalid' ),
+			'a batch key without a checkout step'          => array( self::KEY, null, false, 'woocommerce_pos_idempotency_key_needs_one_checkout' ),
+		);
+	}
+
+	/**
+	 * @testdox Should place a second order when the batch of a finished sale is sent again without an idempotency key.
 	 */
 	public function test_batch_sent_again_places_a_second_order(): void {
 		$first  = $this->pos_batch( $this->sale_steps() );

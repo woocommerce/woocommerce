@@ -103,12 +103,15 @@ final class AbandonedCheckouts {
 	/**
 	 * Handle the cleanup action: remove abandoned orders, oldest first, and queue another run when more may be left.
 	 *
+	 * The run also forgets the idempotency keys that are no longer honoured.
+	 *
 	 * @internal
 	 */
 	public static function handle_cleanup(): void {
 		$skipped_ids = array();
 		$removed     = 0;
 		$more        = false;
+		$more_keys   = IdempotencyKey::forget_expired_keys() >= IdempotencyKey::FORGET_BATCH_SIZE;
 
 		for ( $page = 0; $page < self::MAX_PAGES && $removed < self::BATCH_SIZE; $page++ ) {
 			$orders = wc_get_orders( self::get_query_args( $skipped_ids ) );
@@ -137,7 +140,7 @@ final class AbandonedCheckouts {
 		}
 
 		// A run that removed nothing would find the same orders again, so it waits for the next scheduled run.
-		if ( $more && $removed > 0 ) {
+		if ( ( $more && $removed > 0 ) || $more_keys ) {
 			ActionSchedulerUtil::enqueue_async( self::CLEANUP_HOOK, array(), self::GROUP, true );
 		}
 	}

@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi;
 use Automattic\WooCommerce\Checkout\Helpers\ReserveStock;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\POS\StoreApi\AbandonedCheckouts;
+use Automattic\WooCommerce\Internal\POS\StoreApi\IdempotencyKey;
 use Automattic\WooCommerce\Internal\POS\StoreApi\OperatorSwap;
 use Automattic\WooCommerce\RestApi\UnitTests\LoggerSpyTrait;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
@@ -265,6 +266,47 @@ class AbandonedCheckoutsTest extends PosStoreApiTestCase {
 		$this->assertCount( 20, $this->get_logs_by_level( 'error' ) );
 		$this->assertLogged( 'error', 'The order cannot be removed.', array( 'order_id' => $failing_ids[0] ) );
 		$this->assertFalse( as_has_scheduled_action( AbandonedCheckouts::CLEANUP_HOOK ) );
+	}
+
+	/**
+	 * @testdox Should take the idempotency key off orders older than keys are remembered for, paid or in the trash, and leave it on newer ones.
+	 */
+	public function test_cleanup_forgets_expired_idempotency_keys(): void {
+		$orders = array();
+		foreach ( array( 'new', 'old', 'old paid', 'old trashed' ) as $name ) {
+			$order = wc_create_order();
+			$order->update_meta_data( IdempotencyKey::ORDER_META_KEY, 'key-of-the-' . str_replace( ' ', '-', $name ) . '-order' );
+			$order->update_meta_data( IdempotencyKey::CART_FINGERPRINT_META_KEY, 'cart' );
+			$order->update_meta_data( IdempotencyKey::BATCH_FINGERPRINT_META_KEY, 'batch' );
+			if ( 'new' !== $name ) {
+				$order->set_date_created( time() - IdempotencyKey::LIFETIME - HOUR_IN_SECONDS );
+			}
+			if ( 'old paid' === $name ) {
+				$order->set_status( OrderStatus::COMPLETED );
+			}
+			$orders[ $name ] = $order->save();
+			if ( 'old trashed' === $name ) {
+				$order->delete( false );
+			}
+		}
+
+		AbandonedCheckouts::handle_cleanup();
+
+		$keys = array_map(
+			static fn( int $order_id ) => wc_get_order( $order_id )->get_meta( IdempotencyKey::ORDER_META_KEY ) . wc_get_order( $order_id )->get_meta( IdempotencyKey::CART_FINGERPRINT_META_KEY ) . wc_get_order( $order_id )->get_meta( IdempotencyKey::BATCH_FINGERPRINT_META_KEY ),
+			$orders
+		);
+		$this->assertSame(
+			array(
+				'new'         => 'key-of-the-new-ordercartbatch',
+				'old'         => '',
+				'old paid'    => '',
+				'old trashed' => '',
+			),
+			$keys
+		);
+		$this->assertInstanceOf( \WC_Order::class, IdempotencyKey::find_order( 'key-of-the-new-order' ) );
+		$this->assertSame( OrderStatus::COMPLETED, wc_get_order( $orders['old paid'] )->get_status(), 'Only the key is removed.' );
 	}
 
 	/**

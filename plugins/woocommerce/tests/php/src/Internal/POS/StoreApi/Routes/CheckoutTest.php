@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi\Routes;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Orders\PointOfSaleOrderUtil;
+use Automattic\WooCommerce\Internal\POS\StoreApi\IdempotencyKey;
 use Automattic\WooCommerce\Internal\POS\StoreApi\OperatorSwap;
 use Automattic\WooCommerce\Internal\POS\StoreApi\Policies;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
@@ -16,6 +17,11 @@ use Automattic\WooCommerce\Tests\Internal\POS\StoreApi\PosStoreApiTestCase;
  * Tests for the POS Checkout route.
  */
 class CheckoutTest extends PosStoreApiTestCase {
+
+	/**
+	 * An idempotency key, as a client would generate it.
+	 */
+	private const KEY = '7b1d6d0e-8c53-4c0a-9a43-0f8a2a1c9e11';
 
 	/**
 	 * Id of the operator sending the requests.
@@ -879,6 +885,310 @@ class CheckoutTest extends PosStoreApiTestCase {
 
 		$this->assertFalse( Policies::handle_order_needs_payment( false, $order, array( OrderStatus::PENDING ) ) );
 		$this->assertFalse( $order->needs_payment() );
+	}
+
+	/**
+	 * @testdox Should store the idempotency key on the order, and answer a repeat of the request with that order and no second one: $_dataName.
+	 * @dataProvider provide_repeated_requests
+	 *
+	 * @param string|null $repeat_token Cart token of the repeat, or null for the token of the finished sale.
+	 */
+	public function test_repeat_with_the_same_key_returns_the_order( ?string $repeat_token ): void {
+		$token = $this->pos_add_item( $this->product );
+
+		$first  = $this->pos_checkout( $token, array(), self::KEY );
+		$second = $this->pos_checkout( $repeat_token ?? $token, array(), self::KEY );
+
+		$this->assertSame( 200, $first->get_status(), (string) wp_json_encode( $first->get_data() ) );
+		$this->assertArrayNotHasKey( 'Idempotent-Replayed', $first->get_headers() );
+		$order = wc_get_order( $first->get_data()['order_id'] );
+		$this->assertSame( self::KEY, $order->get_meta( IdempotencyKey::ORDER_META_KEY ) );
+		$this->assertSame( 200, $second->get_status(), (string) wp_json_encode( $second->get_data() ) );
+		$this->assertSame( 'true', $second->get_headers()['Idempotent-Replayed'] );
+		$this->assertArrayNotHasKey( 'Cart-Token', $second->get_headers() );
+		$this->assertSame( $first->get_data()['order_id'], $second->get_data()['order_id'] );
+		$this->assertSame( $first->get_data()['order_key'], $second->get_data()['order_key'] );
+		$this->assertSame( OrderStatus::PENDING, $second->get_data()['status'] );
+		$this->assertSame( array( $order->get_id() ), $this->get_order_ids() );
+		$this->assertSame( $this->operator_id, get_current_user_id() );
+	}
+
+	/**
+	 * Repeats of a checkout request.
+	 *
+	 * @return array<string, array{string|null}>
+	 */
+	public function provide_repeated_requests(): array {
+		return array(
+			'with the token of the finished sale'     => array( null ),
+			'without a cart token'                    => array( '' ),
+			'with a token that is no longer accepted' => array( 'not.a.token' ),
+		);
+	}
+
+	/**
+	 * @testdox Should answer with the order, and end the new cart, when the same sale is built again and checked out with the same key.
+	 */
+	public function test_same_cart_built_again_with_the_same_key_returns_the_order(): void {
+		( new FixtureData() )->get_coupon(
+			array(
+				'code'   => 'one-off',
+				'amount' => 1,
+			)
+		);
+		$build_cart  = function (): string {
+			$token = $this->pos_add_item( $this->product );
+			$this->pos_request( 'POST', '/cart/apply-coupon', $token, array( 'code' => 'one-off' ) );
+			$this->pos_request(
+				'POST',
+				'/cart/add-fee',
+				$token,
+				array(
+					'id'     => 'fee-1',
+					'name'   => 'Gift wrapping',
+					'amount' => '250',
+				)
+			);
+
+			return $token;
+		};
+		$first       = $this->pos_checkout( $build_cart(), array(), self::KEY );
+		$again_token = $build_cart();
+
+		$second = $this->pos_checkout( $again_token, array(), self::KEY );
+
+		$this->assertSame( 200, $second->get_status(), (string) wp_json_encode( $second->get_data() ) );
+		$this->assertSame( $first->get_data()['order_id'], $second->get_data()['order_id'] );
+		$this->assertSame( 'true', $second->get_headers()['Idempotent-Replayed'] );
+		$this->assertArrayNotHasKey( 'Cart-Token', $second->get_headers() );
+		$this->assertSame( 0, $this->pos_request( 'GET', '/cart', $again_token )->get_data()['items_count'] );
+		$this->assertSame( '11.50', wc_get_order( $first->get_data()['order_id'] )->get_total() );
+		$this->assertCount( 1, $this->get_order_ids() );
+	}
+
+	/**
+	 * @testdox Should refuse a cart that differs from the one a used key placed an order from only by its $_dataName.
+	 * @testWith ["fee"]
+	 *           ["coupon"]
+	 *
+	 * @param string $difference What the second cart has and the first did not.
+	 */
+	public function test_cart_with_another_fee_or_coupon_is_a_different_cart( string $difference ): void {
+		( new FixtureData() )->get_coupon(
+			array(
+				'code'   => 'nothing-off',
+				'amount' => 0,
+			)
+		);
+		$this->pos_checkout( $this->pos_add_item( $this->product ), array(), self::KEY );
+		$token = $this->pos_add_item( $this->product );
+		if ( 'fee' === $difference ) {
+			$fee = array(
+				'id'     => 'fee-1',
+				'name'   => 'Gift wrapping',
+				'amount' => '250',
+			);
+			$this->pos_request( 'POST', '/cart/add-fee', $token, $fee );
+		} else {
+			$this->pos_request( 'POST', '/cart/apply-coupon', $token, array( 'code' => 'nothing-off' ) );
+		}
+
+		$response = $this->pos_checkout( $token, array(), self::KEY );
+
+		$this->assertSame( 409, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$this->assertSame( 'woocommerce_pos_idempotency_key_reused', $response->get_data()['code'] );
+		$this->assertCount( 1, $this->get_order_ids() );
+	}
+
+	/**
+	 * @testdox Should refuse a different cart sent with a key that already placed an order, and leave that cart alone.
+	 */
+	public function test_different_cart_with_a_used_key_is_refused(): void {
+		$first       = $this->pos_checkout( $this->pos_add_item( $this->product ), array(), self::KEY );
+		$other_token = $this->pos_add_item( $this->product, 2 );
+
+		$second = $this->pos_checkout( $other_token, array(), self::KEY );
+
+		$this->assertSame( 200, $first->get_status(), (string) wp_json_encode( $first->get_data() ) );
+		$this->assertSame( 409, $second->get_status() );
+		$this->assertSame( 'woocommerce_pos_idempotency_key_reused', $second->get_data()['code'] );
+		$this->assertArrayHasKey( 'Cart-Token', $second->get_headers() );
+		$this->assertSame( 2, $this->pos_request( 'GET', '/cart', $other_token )->get_data()['items_count'] );
+		$this->assertCount( 1, $this->get_order_ids() );
+	}
+
+	/**
+	 * @testdox Should refuse a key that is not 16 to 64 letters, digits, hyphens or underscores, and place no order: $_dataName.
+	 * @testWith ["too-short"]
+	 *           ["has spaces in it, and more"]
+	 *           ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+	 *
+	 * @param string $key Key to send.
+	 */
+	public function test_invalid_key_is_refused( string $key ): void {
+		$response = $this->pos_checkout( $this->pos_add_item( $this->product ), array(), $key );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'woocommerce_pos_idempotency_key_invalid', $response->get_data()['code'] );
+		$this->assertSame( array(), $this->get_order_ids() );
+	}
+
+	/**
+	 * @testdox Should answer a repeat with the order in the status it has now: $status.
+	 * @testWith ["processing"]
+	 *           ["cancelled"]
+	 *
+	 * @param string $status Status the order moved to after checkout.
+	 */
+	public function test_repeat_returns_the_order_as_it_is_now( string $status ): void {
+		$first = $this->pos_checkout( $this->pos_add_item( $this->product ), array(), self::KEY );
+		wc_get_order( $first->get_data()['order_id'] )->update_status( $status );
+
+		$second = $this->pos_checkout( '', array(), self::KEY );
+
+		$this->assertSame( 200, $second->get_status(), (string) wp_json_encode( $second->get_data() ) );
+		$this->assertSame( $first->get_data()['order_id'], $second->get_data()['order_id'] );
+		$this->assertSame( $status, $second->get_data()['status'] );
+		$this->assertCount( 1, $this->get_order_ids() );
+	}
+
+	/**
+	 * @testdox Should place a new order for a key whose order is $_dataName.
+	 * @dataProvider provide_orders_that_no_longer_count
+	 *
+	 * @param callable $change Receives the order of the first checkout and makes it stop counting.
+	 */
+	public function test_key_of_an_order_that_no_longer_counts_places_a_new_order( callable $change ): void {
+		$first = $this->pos_checkout( $this->pos_add_item( $this->product ), array(), self::KEY );
+		$change( wc_get_order( $first->get_data()['order_id'] ) );
+
+		$without_cart = $this->pos_checkout( '', array(), self::KEY );
+		$second       = $this->pos_checkout( $this->pos_add_item( $this->product ), array(), self::KEY );
+
+		$this->assertSame( 409, $without_cart->get_status() );
+		$this->assertSame( 'woocommerce_rest_cart_empty', $without_cart->get_data()['code'], 'Without a cart there is nothing to place.' );
+		$this->assertSame( 200, $second->get_status(), (string) wp_json_encode( $second->get_data() ) );
+		$this->assertArrayNotHasKey( 'Idempotent-Replayed', $second->get_headers() );
+		$this->assertNotSame( $first->get_data()['order_id'], $second->get_data()['order_id'] );
+		$this->assertSame( OrderStatus::PENDING, wc_get_order( $second->get_data()['order_id'] )->get_status() );
+	}
+
+	/**
+	 * Ways the order of a key stops counting.
+	 *
+	 * @return array<string, array{callable}>
+	 */
+	public function provide_orders_that_no_longer_count(): array {
+		return array(
+			'in the trash'                     => array(
+				static function ( \WC_Order $order ) {
+					$order->delete( false );
+				},
+			),
+			'older than the keys are kept for' => array(
+				static function ( \WC_Order $order ) {
+					$order->set_date_created( time() - IdempotencyKey::LIFETIME - HOUR_IN_SECONDS );
+					$order->save();
+				},
+			),
+		);
+	}
+
+	/**
+	 * @testdox Should not store the key of a checkout that fails, so the next attempt with it places the order.
+	 */
+	public function test_failed_checkout_does_not_use_up_the_key(): void {
+		$token    = $this->pos_add_item( $this->product );
+		$callback = $this->fail_checkout_after_order_is_placed();
+		$failed   = $this->pos_checkout( $token, array(), self::KEY );
+		remove_action( 'woocommerce_store_api_checkout_order_processed', $callback );
+		$key_after_failure = wc_get_order( $this->get_order_ids()[0] )->get_meta( IdempotencyKey::ORDER_META_KEY );
+
+		$retry = $this->pos_checkout( $token, array(), self::KEY );
+
+		$this->assertSame( 400, $failed->get_status() );
+		$this->assertSame( '', $key_after_failure );
+		$this->assertSame( 200, $retry->get_status(), (string) wp_json_encode( $retry->get_data() ) );
+		$this->assertArrayNotHasKey( 'Idempotent-Replayed', $retry->get_headers() );
+		$this->assertSame( self::KEY, wc_get_order( $retry->get_data()['order_id'] )->get_meta( IdempotencyKey::ORDER_META_KEY ) );
+		$this->assertCount( 1, $this->get_order_ids() );
+	}
+
+	/**
+	 * @testdox Should refuse a request while another request is using the same key, and place no order.
+	 */
+	public function test_key_in_use_by_another_request_is_refused(): void {
+		global $wpdb;
+		$token = $this->pos_add_item( $this->product );
+		// The lock of another request: a row this process does not own, released a minute from now.
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => IdempotencyKey::LOCK_OPTION_PREFIX . md5( self::KEY ),
+				'option_value' => number_format( microtime( true ) + 60, 6, '.', '' ),
+				'autoload'     => 'no',
+			)
+		);
+
+		$response = $this->pos_checkout( $token, array(), self::KEY );
+
+		$wpdb->delete( $wpdb->options, array( 'option_name' => IdempotencyKey::LOCK_OPTION_PREFIX . md5( self::KEY ) ) );
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'woocommerce_pos_idempotency_key_in_use', $response->get_data()['code'] );
+		$this->assertSame( array(), $this->get_order_ids() );
+	}
+
+	/**
+	 * @testdox Should release the key when the request ends, whether it placed an order or not.
+	 */
+	public function test_key_is_released_after_the_request(): void {
+		global $wpdb;
+
+		$this->pos_checkout( '', array(), self::KEY );
+		$this->pos_checkout( $this->pos_add_item( $this->product ), array(), self::KEY );
+		$this->pos_checkout( '', array(), self::KEY );
+
+		$this->assertSame( 0, (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $wpdb->options WHERE option_name LIKE %s", IdempotencyKey::LOCK_OPTION_PREFIX . '%' ) ) );
+	}
+
+	/**
+	 * @testdox Should ignore the idempotency key header on the web checkout route.
+	 */
+	public function test_web_checkout_ignores_the_key(): void {
+		$order_ids = array();
+		foreach ( array( 1, 2 ) as $attempt ) {
+			wp_set_current_user( 0 );
+			wc_load_cart();
+			WC()->cart->add_to_cart( $this->product->get_id() );
+			$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
+			$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+			$request->set_header( 'Idempotency-Key', self::KEY );
+			$request->set_body_params(
+				array(
+					'billing_address' => array(
+						'first_name' => 'Ada',
+						'last_name'  => 'Lovelace',
+						'address_1'  => '1 Main St',
+						'city'       => 'San Francisco',
+						'state'      => 'CA',
+						'postcode'   => '94110',
+						'country'    => 'US',
+						'email'      => 'ada@example.com',
+						'phone'      => '5555555555',
+					),
+					'payment_method'  => 'bacs',
+				)
+			);
+
+			$response = rest_get_server()->dispatch( $request );
+
+			$this->assertSame( 200, $response->get_status(), "Attempt $attempt: " . wp_json_encode( $response->get_data() ) );
+			$this->assertArrayNotHasKey( 'Idempotent-Replayed', $response->get_headers() );
+			$order_ids[] = $response->get_data()['order_id'];
+		}
+
+		$this->assertNotSame( $order_ids[0], $order_ids[1] );
+		$this->assertSame( '', wc_get_order( $order_ids[0] )->get_meta( IdempotencyKey::ORDER_META_KEY ) );
 	}
 
 	/**

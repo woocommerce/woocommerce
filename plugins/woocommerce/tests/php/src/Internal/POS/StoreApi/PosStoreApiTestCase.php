@@ -137,17 +137,19 @@ abstract class PosStoreApiTestCase extends WC_Unit_Test_Case {
 	/**
 	 * Send one POS HTTP request and end it, as a client talking to the store would.
 	 *
-	 * @param string               $method HTTP method.
-	 * @param string               $path   Path under the POS namespace, such as `/cart`.
-	 * @param string               $token  Cart token to send, or an empty string for none.
-	 * @param array<string, mixed> $body   Body parameters.
+	 * @param string                $method  HTTP method.
+	 * @param string                $path    Path under the POS namespace, such as `/cart`.
+	 * @param string                $token   Cart token to send, or an empty string for none.
+	 * @param array<string, mixed>  $body    Body parameters.
+	 * @param array<string, string> $headers Request headers besides the cart token.
 	 * @return \WP_REST_Response
 	 */
-	protected function pos_request( string $method, string $path, string $token = '', array $body = array() ): \WP_REST_Response {
+	protected function pos_request( string $method, string $path, string $token = '', array $body = array(), array $headers = array() ): \WP_REST_Response {
 		$this->set_request_cart_token( $token );
 
 		$request = new \WP_REST_Request( $method, '/wc/internal/pos/v1' . $path );
 		$request->set_body_params( $body );
+		$request->set_headers( $headers );
 
 		try {
 			return rest_get_server()->dispatch( $request );
@@ -192,10 +194,11 @@ abstract class PosStoreApiTestCase extends WC_Unit_Test_Case {
 	 *
 	 * @param string               $token Cart token.
 	 * @param array<string, mixed> $body  Body parameters.
+	 * @param string               $key   Idempotency key to send, or an empty string for none.
 	 * @return \WP_REST_Response
 	 */
-	protected function pos_checkout( string $token, array $body = array() ): \WP_REST_Response {
-		return $this->pos_request( 'POST', '/checkout', $token, $body );
+	protected function pos_checkout( string $token, array $body = array(), string $key = '' ): \WP_REST_Response {
+		return $this->pos_request( 'POST', '/checkout', $token, $body, '' === $key ? array() : array( 'Idempotency-Key' => $key ) );
 	}
 
 	/**

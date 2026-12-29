@@ -9,6 +9,7 @@ use Automattic\WooCommerce\Internal\POS\StoreApi\OperatorSwap;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Routes\V1\AbstractCartRoute;
 use Automattic\WooCommerce\StoreApi\SchemaController;
+use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\AbstractSchema;
 
 defined( 'ABSPATH' ) || exit;
@@ -136,6 +137,30 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	protected function discard_cart_session(): void {
 		$this->session_loader->discard();
 		$this->cart_session = null;
+	}
+
+	/**
+	 * Run a callback as if the request had arrived without a cart token.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @template T
+	 * @param callable(): T $callback The work to do.
+	 * @return T
+	 */
+	protected function without_request_cart_token( callable $callback ) {
+		$token = CartTokenUtils::get_request_cart_token();
+		// phpcs:ignore WooCommerceStoreApi.StoreApi.CartTokenSource.ServerSuperglobal -- Clearing the slot, not reading the token from it.
+		unset( $_SERVER['HTTP_CART_TOKEN'] );
+
+		try {
+			return $callback();
+		} finally {
+			if ( '' !== $token ) {
+				// phpcs:ignore WooCommerceStoreApi.StoreApi.CartTokenSource.ServerSuperglobalWrite -- Restoring the value the request arrived with.
+				$_SERVER['HTTP_CART_TOKEN'] = $token;
+			}
+		}
 	}
 
 	/**
