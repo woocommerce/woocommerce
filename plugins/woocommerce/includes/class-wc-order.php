@@ -2728,23 +2728,8 @@ class WC_Order extends WC_Abstract_Order {
 		$refunds  = $this->get_refunds();
 		$original = $this->preserved_cost_inputs;
 		$before   = $this->get_original_cost_inputs();
-		if ( ! empty( $before['refund_ids'] ) ) {
-			// The posts store can omit an unreadable refund and cache the incomplete list.
-			$missing = array_diff( $before['refund_ids'], array_map( static fn( $refund ) => $refund->get_id(), $refunds ) );
-			if ( $missing ) {
-				$remaining = wc_get_orders(
-					array(
-						'type'   => 'shop_order_refund',
-						'parent' => $this->get_id(),
-						'limit'  => -1,
-						'return' => 'ids',
-					)
-				);
-				if ( ! is_array( $remaining ) || array_intersect( $missing, $remaining ) ) {
-					wp_cache_delete( WC_Cache_Helper::get_cache_prefix( 'orders' ) . 'refund_ids' . $this->get_id(), $this->cache_group );
-					throw new Exception( 'Could not read all refunds while calculating order costs.' );
-				}
-			}
+		if ( $before && ! OrderItemCostInputs::has_all_refunds( $this, $refunds ) ) {
+			throw new Exception( 'Could not read all refunds while calculating order costs.' );
 		}
 		// Existing refunds are already included in the recorded total. Recheck the sale after new item callbacks.
 		if ( ! empty( $original['added_costs'] ) && $original['cost_total'] === (float) $this->get_prop( 'cogs_total_value', 'edit' ) && ! OrderItemCostInputs::has_order_adjustment( $this ) ) {

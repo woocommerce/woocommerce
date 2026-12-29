@@ -5,7 +5,9 @@ namespace Automattic\WooCommerce\Internal\CostOfGoodsSold;
 
 use Automattic\WooCommerce\Enums\OrderItemType;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Abstract_Order;
+use WC_Cache_Helper;
 use WC_Order;
 use WC_Order_Item;
 use WC_Order_Item_Fee;
@@ -28,6 +30,32 @@ final class OrderItemCostInputs {
 	public const REFUND_COSTS_META_KEY = '_cogs_refund_costs';
 
 	/**
+	 * The posts store can omit unreadable refunds and cache a partial list. Check IDs without loading the objects.
+	 *
+	 * @since 11.6.0
+	 * @param WC_Order $order   Order being edited.
+	 * @param array    $refunds Refunds returned by the order.
+	 */
+	public static function has_all_refunds( WC_Order $order, array $refunds ): bool {
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() || ! $order->get_id() ) {
+			return true;
+		}
+		$ids = wc_get_orders(
+			array(
+				'type'   => 'shop_order_refund',
+				'parent' => $order->get_id(),
+				'limit'  => -1,
+				'return' => 'ids',
+			)
+		);
+		if ( is_array( $ids ) && ! array_diff( $ids, array_map( static fn( $refund ) => $refund->get_id(), $refunds ) ) ) {
+			return true;
+		}
+		wp_cache_delete( WC_Cache_Helper::get_cache_prefix( 'orders' ) . 'refund_ids' . $order->get_id(), 'orders' );
+		return false;
+	}
+
+	/**
 	 * Capture the sale before the editor or an extension changes its items or refunds.
 	 *
 	 * @since 11.6.0
@@ -36,15 +64,17 @@ final class OrderItemCostInputs {
 	 */
 	public static function capture_order( WC_Abstract_Order $order ): ?array {
 		$refunds = $order instanceof WC_Order ? $order->get_refunds() : array();
-		$items   = self::capture_items( $order, $refunds );
+		if ( $order instanceof WC_Order && ! self::has_all_refunds( $order, $refunds ) ) {
+			return null;
+		}
+		$items = self::capture_items( $order, $refunds );
 		if ( null === $items ) {
 			return null;
 		}
 		$original = array(
-			'completed'  => $order->has_status( OrderStatus::COMPLETED ),
-			'items'      => $items,
-			'refunds'    => $refunds ? self::capture_refunds( $order, $refunds ) : array(),
-			'refund_ids' => array_map( static fn( $refund ) => $refund->get_id(), $refunds ),
+			'completed' => $order->has_status( OrderStatus::COMPLETED ),
+			'items'     => $items,
+			'refunds'   => $refunds ? self::capture_refunds( $order, $refunds ) : array(),
 		);
 		$getter   = has_filter( 'woocommerce_order_item_get_cogs_value' );
 		if ( ! has_filter( 'woocommerce_save_order_item_cogs_value' ) || ( ! $getter && ! has_filter( 'woocommerce_load_order_item_cogs_value' ) ) ) {

@@ -1755,6 +1755,54 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A refund missing from the first read prevents a partial edit and is visible again after recovery.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $delete Whether to delete another refund instead of adding a product.
+	 */
+	public function test_missing_refund_before_edit( bool $delete ): void {
+		// Keep admin_init from switching order storage after the test creates refunds.
+		delete_option( WC_Install::NEWLY_INSTALLED_OPTION );
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$refund = $this->refund_units( $order, $item_id );
+		$other  = $delete ? $this->refund_units( $order, $item_id ) : null;
+		$added  = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		wp_cache_delete( WC_Cache_Helper::get_cache_prefix( 'orders' ) . 'refund_ids' . $order->get_id(), 'orders' );
+		wc_get_container()->get( \Automattic\WooCommerce\Caches\OrderCache::class )->remove( $refund->get_id() );
+
+		$fail = static fn( $order_class, $type, $id ) => $refund->get_id() === (int) $id ? 'MissingOrderClass' : $order_class;
+		add_filter( 'woocommerce_order_class', $fail, 10, 3 );
+
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		if ( $other ) {
+			$_POST['refund_id'] = $other->get_id();
+			$response           = $this->do_ajax( 'woocommerce_delete_refund' );
+		} else {
+			$_POST['order_id'] = $order->get_id();
+			$_POST['data']     = array(
+				array(
+					'id'  => $added->get_id(),
+					'qty' => 1,
+				),
+			);
+			$response          = $this->do_ajax( 'woocommerce_add_order_item' );
+		}
+		remove_filter( 'woocommerce_order_class', $fail );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( $delete ? 24.0 : 32.0, $updated->get_cogs_total_value() );
+		$this->assertFalse( $response['success'] ?? null );
+		$this->assertCount( $delete ? 2 : 1, $updated->get_refunds() );
+		$this->assertCount( 1, $updated->get_items() );
+	}
+
+	/**
 	 * @testdox A failed refund lookup reports an error and keeps the recorded cost if the remaining refunds cannot be read.
 	 *
 	 * @testWith [true]
