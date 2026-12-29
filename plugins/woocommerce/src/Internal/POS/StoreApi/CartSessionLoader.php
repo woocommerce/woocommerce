@@ -79,6 +79,14 @@ class CartSessionLoader {
 		// would keep. A session already bound to this id (an earlier step of the same batch) stays loaded.
 		$loaded_session = WC()->session;
 		if ( ! $loaded_session instanceof SessionHandler || (string) $loaded_session->get_customer_id() !== $session['session_id'] ) {
+			// Another cart of the same batch: store what its steps changed, or a later step on it would load the cart without it.
+			if ( $loaded_session instanceof SessionHandler ) {
+				if ( WC()->customer instanceof \WC_Customer ) {
+					WC()->customer->save();
+				}
+				$loaded_session->save_data();
+			}
+
 			$this->discard_loaded_cart();
 		}
 
