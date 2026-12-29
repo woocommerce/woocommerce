@@ -402,8 +402,7 @@
 			"dependencies": [
 				"@wordpress/babel-plugin-import-jsx-pragma",
 				"@wordpress/babel-preset-default",
-				"@wordpress/dependency-extraction-webpack-plugin",
-				"@wordpress/postcss-themes"
+				"@wordpress/dependency-extraction-webpack-plugin"
 			],
 			"packages": [
 				"**"
