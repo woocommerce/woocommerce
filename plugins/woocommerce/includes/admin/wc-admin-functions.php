@@ -337,6 +337,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 	// An extension can save changes to other lines before the editor processes the submitted rows.
 	$original_cost_inputs = null;
 	$submitted_inputs     = array();
+	$new_fields           = array();
 	if ( ( $items_only || OrderInternalStatus::COMPLETED === ( $items['order_status'] ?? null ) )
 		&& FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
 		$before    = wc_get_order( $order_id );
@@ -475,6 +476,9 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 						$item->update_meta_data( $meta_key, $meta_value, $meta_id );
 					}
 				}
+				if ( null !== $original_cost_inputs && $line_changed ) {
+					$new_fields[ $item_id ] = array_filter( $item->get_meta_data(), static fn( $field ) => ! $field->id );
+				}
 			}
 
 			// Allow other plugins to change item object before it is saved.
@@ -595,6 +599,9 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 						$item->update_meta_data( $meta_key, $meta_value, $meta_id );
 					}
 				}
+				if ( null !== $original_cost_inputs && $line_changed ) {
+					$new_fields[ $item_id ] = array_filter( $item->get_meta_data(), static fn( $field ) => ! $field->id );
+				}
 			}
 
 			if ( $filtered_cost && $order instanceof WC_Order && $item instanceof WC_Order_Item ) {
@@ -619,6 +626,13 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 	// A callback can prevent loading a saved row after the first read succeeded.
 	if ( null !== $original_cost_inputs && $order instanceof WC_Order ) {
 		$lines = $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) );
+		// New fields acquire their IDs on save. Track the same rows through the totals hooks.
+		foreach ( $new_fields as $id => $fields ) {
+			if ( $fields && isset( $lines[ $id ] ) ) {
+				$keys                    = ( $submitted_inputs[ $id ]['meta'] ?? array() ) + array_column( $fields, 'key', 'id' );
+				$submitted_inputs[ $id ] = OrderItemCostInputs::capture( $lines[ $id ], $keys );
+			}
+		}
 		if ( isset( $original_cost_inputs['calculated'] ) ) {
 			foreach ( $lines as $line ) {
 				if ( $line instanceof WC_Order_Item ) {

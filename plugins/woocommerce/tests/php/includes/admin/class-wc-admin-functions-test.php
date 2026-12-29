@@ -1321,6 +1321,49 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Newly submitted shipping fields can affect order adjustments after totals.
+	 */
+	public function test_new_shipping_field_after_totals(): void {
+		$this->enable_cogs_feature();
+		$product  = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order    = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$shipping = new WC_Order_Item_Shipping();
+		$order->add_item( $shipping );
+		$order->add_product( $product );
+		$order->calculate_totals();
+		$id = $shipping->get_id();
+		add_filter(
+			'woocommerce_calculated_order_cogs_value',
+			static function ( $cost, $current ) use ( $id ) {
+				return 'Yes' === $current->get_shipping_methods()[ $id ]->get_meta( 'Insured' ) ? $cost + 2 : $cost;
+			},
+			10,
+			2
+		);
+		add_action(
+			'woocommerce_order_after_calculate_totals',
+			static function ( $taxes, $current ) use ( $id ) {
+				$current->get_shipping_methods()[ $id ]->update_meta_data( 'Insured', 'Yes' );
+			},
+			10,
+			2
+		);
+		// phpcs:disable WordPress.DB.SlowDBQuery -- These are order editor fields.
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'       => OrderInternalStatus::COMPLETED,
+				'shipping_method_id' => array( $id ),
+				'meta_key'           => array( $id => array( 'new-1' => 'Insured' ) ),
+				'meta_value'         => array( $id => array( 'new-1' => 'No' ) ),
+			)
+		);
+		// phpcs:enable WordPress.DB.SlowDBQuery
+		$this->assertSame( 'Yes', wc_get_order_item_meta( $id, 'Insured', true ) );
+		$this->assertSame( 10.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox An unchanged Update keeps the recorded order adjustment even when an extension changes its rate.
 	 */
 	public function test_update_preserves_recorded_order_adjustment(): void {
@@ -1504,22 +1547,28 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	 *           ["woocommerce_order_before_calculate_totals", true]
 	 *           ["woocommerce_order_after_calculate_totals", true]
 	 *           ["woocommerce_order_after_calculate_totals", false, 2]
+	 *           ["woocommerce_order_after_calculate_totals", false, 1, "added"]
+	 *           ["woocommerce_order_after_calculate_totals", true, 1, "priced"]
 	 *
 	 * @param string $hook     When the configuration is changed.
 	 * @param bool   $copy     Whether a separate copy is saved.
 	 * @param int    $quantity Submitted quantity.
+	 * @param string $field    Whether the field is newly added or already priced.
 	 */
-	public function test_completed_order_late_configuration_edit( string $hook, bool $copy = false, int $quantity = 1 ): void {
+	public function test_completed_order_late_configuration_edit( string $hook, bool $copy = false, int $quantity = 1, string $field = 'existing' ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$item_id = $order->add_product( $product, 1 );
 		$order->calculate_totals();
-		$meta_id = wc_add_order_item_meta( $item_id, 'Engraving', 'None' );
+		$meta_id = 'added' === $field ? 'new-1' : wc_add_order_item_meta( $item_id, 'Engraving', 'None' );
 		add_action(
 			$hook,
-			static function ( $taxes, $current ) use ( $item_id, $copy ) {
+			static function ( $taxes, $current ) use ( $item_id, $copy, $field ) {
 				$line = $copy ? $current->get_item( $item_id ) : $current->get_items()[ $item_id ];
+				if ( 'priced' === $field ) {
+					$line->calculate_cogs_value();
+				}
 				$line->update_meta_data( 'Engraving', 'Sam' );
 				if ( $copy ) {
 					$line->save();

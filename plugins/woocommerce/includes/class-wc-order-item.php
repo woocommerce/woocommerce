@@ -114,6 +114,13 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	private $copy_source;
 
 	/**
+	 * Submitted fields to capture when pricing a separate copy.
+	 *
+	 * @var array
+	 */
+	private $editor_meta_fields = array();
+
+	/**
 	 * Inputs used by the last successful calculation, pending save.
 	 *
 	 * @var array|null
@@ -127,11 +134,13 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	 * @since 11.6.0
 	 * @param ArrayObject            $costs  Saved calculations for this edit.
 	 * @param WC_Abstract_Order|null $source Order that returned this separate copy.
+	 * @param array                  $fields Submitted metadata indexed by ID.
 	 * @phpstan-param ArrayObject<int, array> $costs
 	 */
-	public function track_editor_item_costs( ArrayObject $costs, ?WC_Abstract_Order $source = null ): void {
-		$this->editor_item_costs = $costs;
-		$this->copy_source       = $source ? \WeakReference::create( $source ) : null;
+	public function track_editor_item_costs( ArrayObject $costs, ?WC_Abstract_Order $source = null, array $fields = array() ): void {
+		$this->editor_item_costs  = $costs;
+		$this->editor_meta_fields = $fields;
+		$this->copy_source        = $source ? \WeakReference::create( $source ) : null;
 		if ( null !== $this->calculated_cost_inputs && ! isset( $this->changes['cogs_value'] ) ) {
 			$this->record_saved_editor_cost();
 		}
@@ -677,7 +686,7 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 
 		// A bundle can price a child before attaching it, even if it already has an ID.
 		$track  = null !== $this->editor_item_costs || ! $this->order;
-		$inputs = $track ? OrderItemCostInputs::capture( $this, array() ) : null;
+		$inputs = $track ? OrderItemCostInputs::capture( $this, $this->editor_meta_fields ) : null;
 		$value  = $this->calculate_cogs_value_core();
 
 		/**

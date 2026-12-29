@@ -1612,7 +1612,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				}
 				$costs = $this->original_cost_inputs['calculated'] ?? $this->added_item_calculation['calculated'] ?? null;
 				if ( $costs ) {
-					$item->track_editor_item_costs( $costs, $this );
+					$item->track_editor_item_costs( $costs, $this, $this->original_cost_inputs['submitted'][ $item->get_id() ]['meta'] ?? array() );
 				}
 			}
 			return $item;
@@ -3937,13 +3937,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				return;
 			}
 			$item->sync_saved_cost_inputs( $line, $meta );
-			if ( null === $inputs || OrderItemCostInputs::capture( $item, array() ) !== $inputs ) {
+			if ( null === $inputs || OrderItemCostInputs::capture( $item, $meta ) !== $inputs ) {
 				return;
 			}
 			$item->set_cogs_value( $line->get_cogs_value( 'edit' ) );
 		}
 		if ( null !== $this->original_cost_inputs ) {
-			if ( null === $inputs || $meta ) {
+			if ( null === $costs && ( null === $inputs || $meta ) ) {
 				$inputs = ( $inputs ?? array() ) + OrderItemCostInputs::capture( $line, $meta );
 			}
 			$this->original_cost_inputs['priced']        ??= new SplObjectStorage();
