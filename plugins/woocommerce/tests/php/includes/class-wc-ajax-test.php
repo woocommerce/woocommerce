@@ -1715,6 +1715,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["retry", 53]
 	 *           ["service", 53]
 	 *           ["bundle", 73]
+	 *           ["float_bundle", 73]
 	 *
 	 * @param string $scenario Changes made by the extension.
 	 * @param float  $expected Expected order cost.
@@ -1725,6 +1726,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		if ( in_array( $scenario, array( 'inverse', 'passthrough' ), true ) ) {
 			add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
 			add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => 'inverse' === $scenario ? $value / 2 : $value );
+		}
+		if ( 'float_bundle' === $scenario ) {
+			remove_filter( 'woocommerce_stock_amount', 'intval' );
+			add_filter( 'woocommerce_stock_amount', 'floatval' );
 		}
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
@@ -1743,7 +1748,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					add_filter( 'woocommerce_calculated_order_item_cogs_value', '__return_null' );
 					$current->calculate_totals( false );
 					remove_filter( 'woocommerce_calculated_order_item_cogs_value', '__return_null' );
-				} elseif ( 'bundle' === $scenario ) {
+				} elseif ( 'bundle' === $scenario || 'float_bundle' === $scenario ) {
 					for ( $i = 0; $i < 2; $i++ ) {
 						$line = new WC_Order_Item_Product();
 						$line->set_product( $product );
@@ -1778,6 +1783,58 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$this->add_items_to_order( $order->get_id(), array( $addition ) );
 			$this->assertSame( 123.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 		}
+	}
+
+	/**
+	 * @testdox An explicit item calculation saved in the product addition hook survives the editor cost update.
+	 *
+	 * @testWith ["saved", 13]
+	 *           ["zero", 0]
+	 *           ["unsaved", 10]
+	 *           ["changed", 20]
+	 *           ["inverse", 26]
+	 *           ["passthrough", 26]
+	 *
+	 * @param string $scenario Changes made by the extension.
+	 * @param float  $expected Expected added item cost.
+	 */
+	public function test_saved_line_cost_during_addition( string $scenario, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		if ( in_array( $scenario, array( 'inverse', 'passthrough' ), true ) ) {
+			add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
+			add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => 'inverse' === $scenario ? $value / 2 : $value );
+		}
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( $product, 4 );
+		$order->calculate_totals();
+		add_action(
+			'woocommerce_ajax_add_order_item_meta',
+			static function ( $id, $item ) use ( $scenario ) {
+				$adjust = static fn( $value ) => 'zero' === $scenario ? 0 : $value + 3;
+				add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+				$item->calculate_cogs_value();
+				remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+				if ( 'changed' === $scenario ) {
+					$item->set_quantity( 2 );
+				}
+				if ( 'unsaved' !== $scenario ) {
+					$item->save();
+				}
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$lines   = $updated->get_items();
+		$this->assertSame( 'inverse' === $scenario ? 13.0 : $expected, end( $lines )->get_cogs_value( 'edit' ) );
+		$this->assertSame( $order->get_cogs_total_value() + $expected, $updated->get_cogs_total_value() );
 	}
 
 	/**

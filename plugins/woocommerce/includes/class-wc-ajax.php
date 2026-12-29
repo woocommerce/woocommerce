@@ -1368,7 +1368,7 @@ class WC_AJAX {
 					// The message is shown in a JS alert, not rendered as HTML.
 					throw new Exception( wp_strip_all_tags( html_entity_decode( $message, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401 ) ) );
 				}
-				$item_id                 = $order->add_product(
+				$item_id = $order->add_product(
 					$product,
 					$qty,
 					array(
@@ -1376,7 +1376,19 @@ class WC_AJAX {
 						'tax_location' => $tax_location,
 					)
 				);
-				$item                    = apply_filters( 'woocommerce_ajax_order_item', $order->get_item( $item_id ), $item_id, $order, $product );
+				$item    = $order->get_item( $item_id );
+				$inputs  = null;
+				if ( null !== $original_costs && $item instanceof WC_Order_Item_Product && ! isset( $item->get_data()['cogs_value'] ) ) {
+					$inputs = OrderItemCostInputs::capture( $item, array() );
+				}
+				$item = apply_filters( 'woocommerce_ajax_order_item', $item, $item_id, $order, $product );
+				if ( null !== $inputs && $item instanceof WC_Order_Item_Product && $item_id === $item->get_id() ) {
+					// Only the hook's copy distinguishes a saved zero from a missing cost after the order is reloaded.
+					$original_costs['added'][ $item_id ] = array(
+						'item'   => $item,
+						'inputs' => $inputs,
+					);
+				}
 				$added_items[ $item_id ] = $item;
 				$order_notes[ $item_id ] = $product->get_formatted_name();
 
@@ -1470,6 +1482,7 @@ class WC_AJAX {
 		}
 
 		if ( null !== $original_costs && $has_coupons ) {
+			unset( $original_costs['added'] );
 			// Tax and discount calculations save their results before the cost calculation runs.
 			$order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX ) );
 			if ( $order->has_item_read_error() ) {

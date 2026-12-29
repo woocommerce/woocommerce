@@ -423,7 +423,7 @@ final class OrderItemCostInputs {
 		$inputs = array();
 		if ( $item instanceof WC_Order_Item_Product ) {
 			$inputs             = self::product_ids( $item );
-			$inputs['quantity'] = $item->get_quantity( 'edit' );
+			$inputs['quantity'] = (string) $item->get_quantity( 'edit' );
 		} elseif ( ( $item instanceof WC_Order_Item_Shipping || $item instanceof WC_Order_Item_Fee ) && $item->has_cogs() ) {
 			$inputs['total'] = (float) $item->get_total( 'edit' );
 			if ( $item instanceof WC_Order_Item_Shipping ) {

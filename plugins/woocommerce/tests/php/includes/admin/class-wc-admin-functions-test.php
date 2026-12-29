@@ -1297,6 +1297,7 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	 * @testWith ["woocommerce_before_save_order_items"]
 	 *           ["woocommerce_before_order_object_save"]
 	 *           ["woocommerce_before_save_order_items", true]
+	 *           ["woocommerce_update_order_item", true]
 	 *
 	 * @param string $hook    Hook used to add the line.
 	 * @param bool   $convert Whether the getter and save filter convert costs.
@@ -1319,8 +1320,11 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$added_id = 0;
 		add_action(
 			$hook,
-			static function ( $current_order ) use ( $product, &$added_id ) {
+			static function ( $current_order ) use ( $product, &$added_id, $order, $hook ) {
 				if ( ! $added_id ) {
+					if ( 'woocommerce_update_order_item' === $hook ) {
+						$current_order = $order->get_id();
+					}
 					$current_order = is_int( $current_order ) ? new WC_Order( $current_order ) : $current_order;
 					$added_id      = $current_order->add_product( $product, 1 );
 				}
@@ -1333,6 +1337,7 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 				'order_item_id' => array( $item_id ),
 			)
 		);
+		$this->assertEquals( 60, ( new WC_Order( $order->get_id() ) )->get_total() );
 		$this->assertSame( $convert ? 20.0 : 10.0, ( new WC_Order_Item_Product( $added_id ) )->get_cogs_value() );
 		$this->assertSame( $convert ? 100.0 : 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
