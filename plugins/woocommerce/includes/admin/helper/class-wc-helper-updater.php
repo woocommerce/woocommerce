@@ -48,7 +48,6 @@ class WC_Helper_Updater {
 		add_filter( 'auto_update_plugin', array( __CLASS__, 'skip_auto_update_needing_newer_wc' ), PHP_INT_MAX, 2 );
 		add_filter( 'auto_update_theme', array( __CLASS__, 'skip_auto_update_needing_newer_wc' ), PHP_INT_MAX, 2 );
 		add_filter( 'wp_prepare_themes_for_js', array( __CLASS__, 'add_theme_notice_for_update_needing_newer_wc' ) );
-		add_filter( 'wp_prepare_themes_for_js', array( __CLASS__, 'add_auto_update_on_hold_text_to_themes' ) );
 		add_filter( 'theme_auto_update_setting_template', array( __CLASS__, 'print_auto_update_on_hold_text_in_theme_template' ) );
 		add_filter( 'plugin_auto_update_setting_html', array( __CLASS__, 'show_plugin_auto_update_on_hold' ), 10, 3 );
 		add_filter( 'theme_auto_update_setting_html', array( __CLASS__, 'show_theme_auto_update_on_hold' ), 10, 2 );
@@ -120,11 +119,12 @@ class WC_Helper_Updater {
 	/**
 	 * Runs on wp_prepare_themes_for_js, explains on the Themes screen that a theme update needs a newer WooCommerce.
 	 *
-	 * The package is withheld for these updates, so WordPress only says the update is unavailable.
+	 * The package is withheld for these updates, so WordPress only says the update is unavailable. Also adds the text
+	 * print_auto_update_on_hold_text_in_theme_template() shows, for updates that need a newer WordPress or WooCommerce.
 	 *
 	 * @since 11.5.0
 	 * @param mixed $prepared_themes Theme data for the Themes screen, keyed by stylesheet.
-	 * @return mixed The theme data, with the message added to the update text of each held-back theme.
+	 * @return mixed The theme data, with the texts added to each held-back theme.
 	 */
 	public static function add_theme_notice_for_update_needing_newer_wc( $prepared_themes ) {
 		if ( ! is_array( $prepared_themes ) ) {
@@ -135,9 +135,9 @@ class WC_Helper_Updater {
 		$offers    = is_object( $transient ) && isset( $transient->response ) && is_array( $transient->response ) ? $transient->response : array();
 
 		foreach ( $offers as $stylesheet => $offer ) {
-			$stylesheet = (string) $stylesheet;
-			$requires   = self::get_unmet_wc_requirement( $offer );
-			if ( '' === $requires || ! is_array( $prepared_themes[ $stylesheet ] ?? null ) || ! is_string( $prepared_themes[ $stylesheet ]['update'] ?? null ) ) {
+			$stylesheet   = (string) $stylesheet;
+			$on_hold_text = self::get_auto_update_on_hold_text( $offer );
+			if ( '' === $on_hold_text || ! is_array( $prepared_themes[ $stylesheet ] ?? null ) ) {
 				continue;
 			}
 
@@ -145,7 +145,12 @@ class WC_Helper_Updater {
 				continue;
 			}
 
-			$prepared_themes[ $stylesheet ]['update'] .= '<p>' . self::kses_notice( self::get_wc_requirement_notice( $requires ) ) . '</p>';
+			$prepared_themes[ $stylesheet ]['wcAutoUpdateOnHold'] = $on_hold_text;
+
+			$requires = self::get_unmet_wc_requirement( $offer );
+			if ( '' !== $requires && is_string( $prepared_themes[ $stylesheet ]['update'] ?? null ) ) {
+				$prepared_themes[ $stylesheet ]['update'] .= '<p>' . self::kses_notice( self::get_wc_requirement_notice( $requires ) ) . '</p>';
+			}
 		}
 
 		return $prepared_themes;
@@ -558,29 +563,6 @@ class WC_Helper_Updater {
 		$text = self::get_auto_update_on_hold_text( self::get_woo_update_offer( array( 'theme' => $stylesheet ) ) );
 
 		return '' === $text ? $html : self::replace_auto_update_time( $html, $text );
-	}
-
-	/**
-	 * Runs on wp_prepare_themes_for_js, adds the text print_auto_update_on_hold_text_in_theme_template() shows for a theme.
-	 *
-	 * @internal
-	 * @since 11.6.0
-	 * @param mixed $prepared_themes Theme data for the single-site Themes screen, keyed by stylesheet.
-	 * @return mixed The theme data, with the text added to each WooCommerce.com theme whose update is on hold.
-	 */
-	public static function add_auto_update_on_hold_text_to_themes( $prepared_themes ) {
-		if ( ! is_array( $prepared_themes ) ) {
-			return $prepared_themes;
-		}
-
-		foreach ( $prepared_themes as $stylesheet => $theme ) {
-			$text = self::get_auto_update_on_hold_text( self::get_woo_update_offer( array( 'theme' => (string) $stylesheet ) ) );
-			if ( '' !== $text && is_array( $theme ) ) {
-				$prepared_themes[ $stylesheet ]['wcAutoUpdateOnHold'] = $text;
-			}
-		}
-
-		return $prepared_themes;
 	}
 
 	/**
