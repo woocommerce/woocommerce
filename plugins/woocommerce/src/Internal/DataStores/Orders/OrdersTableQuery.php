@@ -358,7 +358,7 @@ class OrdersTableQuery {
 		if ( is_numeric( $date ) ) {
 			$date      = new \WC_DateTime( "@{$date}", new \DateTimeZone( 'UTC' ) );
 			$precision = 'second';
-		} elseif ( ! is_a( $date, 'WC_DateTime' ) ) {
+		} elseif ( ! $date instanceof \WC_DateTime ) {
 			// For backwards compat (see https://developer.woocommerce.com/docs/features/orders/wc-get-orders/#date)
 			// only YYYY-MM-DD is considered for date values. Timestamps do support second precision.
 			$date      = wc_string_to_datetime( date( 'Y-m-d', strtotime( $date ) ) );
