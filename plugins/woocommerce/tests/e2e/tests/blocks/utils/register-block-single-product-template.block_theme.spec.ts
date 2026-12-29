@@ -46,8 +46,10 @@ test.describe( 'registerProductBlockType registers', () => {
 			await expect( templateOption ).toBeVisible();
 			await templateOption.click();
 
+			// The template also renders Product Title blocks inside the
+			// related products, so match only the template's own title.
 			await expect(
-				await editor.getBlockByName( 'core/post-title' )
+				( await editor.getBlockByName( 'core/post-title' ) ).first()
 			).toBeVisible();
 		} );
 
