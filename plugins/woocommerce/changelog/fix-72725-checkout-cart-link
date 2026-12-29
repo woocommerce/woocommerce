@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Link to the cart from Checkout block errors that ask shoppers to change their cart.
+Link shoppers to the cart when checkout fails because items are unavailable or quantities need adjusting.

@@ -481,7 +481,14 @@ class CartController {
 			return $message;
 		}
 
-		return sprintf( '%s <a href="%s">%s</a>', esc_html( $message ), esc_url( $cart_url ), esc_html__( 'Edit your cart', 'woocommerce' ) );
+		// Notices decode entities before rendering HTML. Keep product names as text.
+		$message = wp_strip_all_tags( wp_specialchars_decode( $message, ENT_QUOTES ) );
+		return sprintf(
+			'%s <a href="%s">%s</a>',
+			esc_html( $message ),
+			esc_url( $cart_url ),
+			esc_html__( 'Edit your cart', 'woocommerce' )
+		);
 	}
 
 	/**

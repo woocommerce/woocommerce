@@ -202,7 +202,7 @@ class CartControllerTests extends \WC_Unit_Test_Case {
 		$controller = new CartController();
 		$code       = 'woocommerce_rest_product_out_of_stock';
 		$query_vars = $wp->query_vars;
-		$cart_id    = wc_get_page_id( 'cart' );
+		$cart_id    = get_option( 'woocommerce_cart_page_id' );
 
 		try {
 			update_option( 'woocommerce_cart_page_id', self::factory()->post->create( array( 'post_type' => 'page' ) ) );
@@ -212,6 +212,25 @@ class CartControllerTests extends \WC_Unit_Test_Case {
 			$wp->query_vars['rest_route'] = '/wc/store/v1/checkout';
 			$this->assertStringContainsString( '<a href="' . esc_url( wc_get_cart_url() ) . '">Edit your cart</a>', $controller->get_cart_errors()->get_error_message( $code ) );
 
+			$second = ( new FixtureData() )->get_simple_product(
+				array(
+					'name'          => 'Cap',
+					'regular_price' => 10,
+				)
+			);
+			$key    = wc()->cart->add_to_cart( $second->get_id(), 1 );
+			$item   = wc()->cart->get_cart_item( $key )['data'];
+			$item->set_name( '<em>Cap</em>' );
+			$item->set_stock_status( ProductStockStatus::OUT_OF_STOCK );
+			$message = $controller->get_cart_errors()->get_error_message( $code );
+			$this->assertSame( 1, substr_count( $message, '<a ' ) );
+			$this->assertStringContainsString( 'Cap', $message );
+			$this->assertStringNotContainsString( '<em>', html_entity_decode( $message ) );
+
+			unset( $wp->query_vars['rest_route'] );
+			$this->assertStringNotContainsString( '<a ', $controller->get_cart_errors()->get_error_message( $code ) );
+
+			$wp->query_vars['rest_route'] = '/wc/store/v1/checkout';
 			update_option( 'woocommerce_cart_page_id', 0 );
 			$this->assertStringNotContainsString( '<a ', $controller->get_cart_errors()->get_error_message( $code ) );
 		} finally {
