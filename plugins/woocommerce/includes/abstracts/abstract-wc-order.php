@@ -2470,7 +2470,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * its own method because it saves looking up order amounts (costs are added up for you).
 	 *
 	 * @param  WC_Product $product Product object.
-	 * @param  int        $qty Quantity to add.
+	 * @param  int|float  $qty Quantity to add.
 	 * @param  array      $args Args for the added product, including an optional tax location for its price.
 	 * @return int
 	 */
