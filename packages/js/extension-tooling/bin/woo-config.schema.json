@@ -436,6 +436,9 @@
 					},
 					"env": {
 						"type": "object",
+						"propertyNames": {
+							"pattern": "^[A-Z][A-Z0-9_]*$"
+						},
 						"additionalProperties": {
 							"type": "string"
 						}

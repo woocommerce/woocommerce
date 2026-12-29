@@ -560,8 +560,8 @@ class SubmissionHandler {
 
 	/**
 	 * Approval status for an edited review, run through the same moderation an insert
-	 * gets: the disallowed-keys list, moderation keywords and link limit, and the
-	 * `pre_comment_approved` filter. `wp_update_comment()` never runs these itself.
+	 * gets, since `wp_update_comment()` never runs it. The one exception: a published
+	 * review skips the "previously approved comment" setting, as it was already approved.
 	 *
 	 * @param \WP_Comment $existing The review being edited.
 	 * @param string      $content  The new content.
@@ -585,13 +585,17 @@ class SubmissionHandler {
 			'user_id'              => get_userdata( (int) $existing->user_id ) ? (int) $existing->user_id : 0,
 		);
 
-		// Verified-purchase reviews are not held behind the "commenter must already
-		// have an approved comment" gate, matching the insert path.
-		add_filter( 'pre_option_comment_previously_approved', '__return_zero' );
+		// Core does not count this review as an approved comment when a guest used an account's email.
+		$is_published = '1' === (string) $existing->comment_approved;
+		if ( $is_published ) {
+			add_filter( 'pre_option_comment_previously_approved', '__return_zero' );
+		}
 		try {
 			$approved = wp_check_comment_data( $comment_data );
 		} finally {
-			remove_filter( 'pre_option_comment_previously_approved', '__return_zero' );
+			if ( $is_published ) {
+				remove_filter( 'pre_option_comment_previously_approved', '__return_zero' );
+			}
 		}
 
 		// A filter may return WP_Error; fall back to holding for moderation.
@@ -614,10 +618,6 @@ class SubmissionHandler {
 			return $raw_email;
 		};
 
-		// These reviews are tied to a real purchased line item, so don't hold them
-		// behind the "commenter must already have an approved comment" gate that
-		// core applies to anonymous blog commenters.
-		add_filter( 'pre_option_comment_previously_approved', '__return_zero' );
 		// Variations share the parent product, so identical text on two of them is not a duplicate.
 		add_filter( 'duplicate_comment_id', '__return_zero' );
 		// Keep the sanitized address as-is; core's chain would otherwise encode `&`.
@@ -628,7 +628,6 @@ class SubmissionHandler {
 		try {
 			return wp_new_comment( wp_slash( $comment_data ), true );
 		} finally {
-			remove_filter( 'pre_option_comment_previously_approved', '__return_zero' );
 			remove_filter( 'duplicate_comment_id', '__return_zero' );
 			remove_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
 			remove_filter( 'wp_is_comment_flood', '__return_false', PHP_INT_MAX );
