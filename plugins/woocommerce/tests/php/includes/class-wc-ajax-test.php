@@ -942,10 +942,15 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$order->add_product( $free );
 		}
 		$order->calculate_totals();
-		$refund  = $this->refund_units( $order, $item_id );
+		$refund = $this->refund_units( $order, $item_id );
+		wp_cache_delete( 'order-items-' . $order->get_id(), 'orders' );
+		foreach ( $order->get_items() as $item ) {
+			wp_cache_delete( $item->get_id(), 'order_item_meta' );
+			wp_cache_delete( WC_Data::generate_meta_cache_key( $item->get_id(), 'order-items' ), 'order-items' );
+		}
 		$queries = array();
 		$count   = static function ( $query ) use ( &$queries ) {
-			if ( false !== strpos( $query, 'woocommerce_order_itemmeta' ) && false !== strpos( $query, '_cogs_value' ) ) {
+			if ( false !== strpos( $query, 'woocommerce_order_itemmeta' ) && 0 === strpos( $query, 'SELECT' ) ) {
 				$queries[] = $query;
 			}
 			return $query;
@@ -957,7 +962,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->do_ajax( 'woocommerce_delete_refund' );
 		remove_filter( 'query', $count );
 		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
-		$this->assertEmpty( $queries, implode( "\n", $queries ) );
+		// Two batch reads for item metadata and, on posts storage, one refund tax aggregate.
+		$this->assertLessThanOrEqual( 3, count( $queries ), implode( "\n", $queries ) );
 	}
 
 	/**

@@ -3287,6 +3287,11 @@ class WC_AJAX {
 					}
 					if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs()
 						&& ( $refund->get_items() || $refund->has_item_read_error() || OrderItemCostInputs::has_order_adjustment( $order ) ) ) {
+						// A single parent lookup does not always prime the metadata for its items.
+						$store = $order->get_data_store();
+						if ( $store instanceof WC_Data_Store && $store->has_callable( 'prime_caches_for_orders' ) ) {
+							$store->prime_caches_for_orders( array( $order_id ), array() );
+						}
 						$before = OrderItemCostInputs::capture_order( $order );
 						if ( null === $before || $refund->has_item_read_error() ) {
 							$callback_failed = true;
