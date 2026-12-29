@@ -647,7 +647,8 @@ class WC_Product_CSV_Exporter extends WC_CSV_Batch_Exporter {
 	 * @return int|string Empty string if value not set
 	 */
 	protected function get_column_value_low_stock_amount( $product ) {
-		return $product->managing_stock() && $product->get_low_stock_amount( 'edit' ) ? $product->get_low_stock_amount( 'edit' ) : '';
+		// Zero is a valid threshold, so only an unset amount is exported as empty.
+		return $product->managing_stock() ? $product->get_low_stock_amount( 'edit' ) : '';
 	}
 
 	/**
