@@ -1164,6 +1164,50 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A bundle can price pending children in the final save without losing their adjustments.
+	 */
+	public function test_editor_late_bundle_cost(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( $product );
+		$order->calculate_totals();
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_action(
+			'woocommerce_before_order_object_save',
+			static function ( $current ) use ( $product ) {
+				if ( 18.0 !== $current->get_cogs_total_value() ) {
+					return;
+				}
+				foreach ( array( 4, 6 ) as $price ) {
+					$child = new WC_Order_Item_Product();
+					$child->set_product( $product );
+					if ( 4 === $price ) {
+						$current->add_item( $child );
+					}
+					$adjust = static fn() => $price;
+					add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+					$child->calculate_cogs_value();
+					remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+					if ( 6 === $price ) {
+						$current->add_item( $child );
+					}
+				}
+			}
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( array( 8.0, 10.0, 4.0, 6.0 ), array_values( array_map( static fn( $line ) => $line->get_cogs_value(), $updated->get_items() ) ) );
+		$this->assertSame( 28.0, $updated->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox Saved product costs follow the last calculation on the edited order.
 	 *
 	 * @testWith ["after", 10, 10]

@@ -338,6 +338,9 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 		// Don't inject the refund object: get_order() declares a WC_Order return type; WC_Order_Refund would violate that contract.
 		if ( $order instanceof \WC_Order ) {
 			$this->order = \WeakReference::create( $order );
+			if ( ! $this->get_id() && null !== $this->calculated_cost_inputs ) {
+				$order->record_editor_item_cost( $this, null, $this->calculated_cost_inputs );
+			}
 		}
 	}
 
@@ -644,7 +647,7 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 		$this->set_cogs_value( (float) $value );
 		$order = $this->order ? $this->order->get() : null;
 		if ( $order ) {
-			$order->record_editor_item_cost( $this );
+			$order->record_editor_item_cost( $this, null, $inputs );
 		}
 		// A recalculated raw amount can equal the previously stored, filtered amount.
 		if ( $this->get_object_read() && ( has_filter( 'woocommerce_order_item_get_cogs_value' ) || has_filter( 'woocommerce_load_order_item_cogs_value' ) ) ) {

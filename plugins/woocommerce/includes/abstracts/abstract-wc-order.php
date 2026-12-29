@@ -3893,14 +3893,21 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @since 11.6.0
 	 * @param WC_Order_Item    $line  Repriced line.
 	 * @param ArrayObject|null $costs Calculations for the edit that read a separate copy.
+	 * @param array|null       $inputs Inputs when a pending line was priced.
 	 * @phpstan-param ArrayObject<int, array>|null $costs
 	 */
-	public function record_editor_item_cost( WC_Order_Item $line, ?ArrayObject $costs = null ): void {
+	public function record_editor_item_cost( WC_Order_Item $line, ?ArrayObject $costs = null, ?array $inputs = null ): void {
 		if ( null === $this->original_cost_inputs && null === $this->added_item_calculation ) {
 			return;
 		}
 
-		$id   = $line->get_id();
+		$id = $line->get_id();
+		// Pending bundle children share ID zero. Only children attached to this order enter the sum.
+		if ( ! $id && null !== $this->original_cost_inputs ) {
+			$this->original_cost_inputs['priced'][ spl_object_id( $line ) ] = $inputs ?? OrderItemCostInputs::capture( $line, array() );
+			$this->original_cost_inputs['line_repriced']                    = true;
+			return;
+		}
 		$item = $this->items[ $this->type_to_group( $line->get_type() ) ][ $id ] ?? null;
 		if ( ! $item ) {
 			return;
