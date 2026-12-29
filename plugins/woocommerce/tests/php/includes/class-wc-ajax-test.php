@@ -2128,6 +2128,40 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A refund read failure during an explicit calculation reports an incomplete editor save.
+	 */
+	public function test_nested_cost_calculation_with_unreadable_refund(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$lines = $this->refund_units( $order, $item_id )->get_items();
+		$id    = reset( $lines )->get_id();
+		add_action(
+			'woocommerce_order_before_calculate_totals',
+			static function ( $and_taxes, $current ) use ( $id ) {
+				add_filter(
+					'woocommerce_load_order_item_cogs_value',
+					static function ( $cost, $line ) use ( $id ) {
+						if ( $line->get_id() === $id ) {
+							throw new Exception( 'Unreadable refund.' );
+						}
+						return $cost;
+					},
+					10,
+					2
+				);
+				$current->calculate_cogs_total_value();
+			},
+			10,
+			2
+		);
+		$this->assertFalse( wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ), true ) );
+		$this->assertSame( 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox The editor reports a deleted new product or a refund that becomes unreadable during cost calculation.
 	 *
 	 * @testWith [false]

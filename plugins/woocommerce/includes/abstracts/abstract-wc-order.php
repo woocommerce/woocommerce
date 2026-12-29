@@ -3750,6 +3750,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 *
 	 * @since 9.5.0
 	 *
+	 * @throws Throwable When the core calculation fails outside an editor save.
 	 * @return float The calculated value.
 	 */
 	public function calculate_cogs_total_value(): float {
@@ -3766,6 +3767,14 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		try {
 			$cogs_value   = $this->calculate_cogs_total_value_core();
 			$refund_costs = $this->calculated_refund_costs;
+		} catch ( Throwable $e ) {
+			if ( null === $this->original_cost_inputs ) {
+				throw $e;
+			}
+			// An extension can request a calculation inside a totals hook, outside the automatic rebuild.
+			$this->original_cost_inputs['failed'] = true;
+			wc_get_logger()->error( 'Could not calculate order costs.', array( 'exception' => $e ) );
+			return (float) $this->get_prop( 'cogs_total_value', 'edit' );
 		} finally {
 			$this->calculated_refund_costs = null;
 			$this->preserved_cost_inputs   = $previous;
