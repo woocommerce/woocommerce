@@ -1906,11 +1906,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *
 	 * @testWith [true, 52]
 	 *           [false, 56]
+	 *           [true, 52, true]
 	 *
 	 * @param bool  $available Whether the refund can be repriced.
 	 * @param float $expected  Expected cost with a recalculated or retained deduction.
+	 * @param bool  $recorded  Whether the original deduction was recorded on the order.
 	 */
-	public function test_editor_late_cost_with_refund( bool $available, float $expected ): void {
+	public function test_editor_late_cost_with_refund( bool $available, float $expected, bool $recorded = false ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
@@ -1922,8 +1924,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->refund_units( $order, $sale );
 		remove_filter( 'woocommerce_calculated_order_item_cogs_value', $custom );
 		$order = new WC_Order( $order->get_id() );
-		$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
-		$order->save();
+		if ( ! $recorded ) {
+			$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+			$order->save();
+		}
 		$this->assertSame( 46.0, $order->get_cogs_total_value() );
 		if ( ! $available ) {
 			add_filter( 'woocommerce_calculated_order_item_cogs_value', static fn( $value, $item ) => $item->get_quantity() < 0 ? null : $value, 10, 2 );

@@ -392,24 +392,14 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				&& ( ! empty( $this->original_cost_inputs['line_repriced'] ) || $before_save['items'] !== $this->get_editor_item_inputs() ) ) {
 				// The item snapshot and any inferred refund deductions belong to the original net cost.
 				if ( $before_save['cost'] !== (float) $this->get_prop( 'cogs_total_value', 'edit' ) ) {
-					$this->set_cogs_total_value( $before_save['cost'] );
+					$this->set_calculated_order_cost( $before_save['cost'] );
 				}
 				$this->rebuild_costs_from_items( true );
 			}
 
-			// A late failure invalidates unsaved costs from all calculation passes before this write.
-			if ( ! empty( $this->original_cost_inputs['failed'] ) ) {
-				if ( isset( $this->original_cost_inputs['prior_total'] ) ) {
-					unset( $this->changes['cogs_total_value'] );
-					$this->changes += $this->original_cost_inputs['prior_total'];
-				}
-				foreach ( $this->original_cost_inputs['line_costs'] ?? array() as list( $line, $cost ) ) {
-					$line->discard_failed_editor_cost( $cost );
-				}
-			} elseif ( isset( $this->original_cost_inputs['refund_costs'] ) ) {
-				$this->apply_refund_costs( $this->original_cost_inputs['refund_costs'] );
+			if ( null !== $this->original_cost_inputs ) {
+				$this->finish_editor_cost_calculation();
 			}
-			unset( $this->original_cost_inputs['line_costs'], $this->original_cost_inputs['prior_total'], $this->original_cost_inputs['refund_costs'] );
 
 			if ( $this->get_id() ) {
 				$this->data_store->update( $this );
@@ -3089,6 +3079,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				wc_get_logger()->error( 'Could not calculate order costs.', array( 'order_id' => $this->get_id() ) );
 			}
 		} finally {
+			$this->finish_editor_cost_calculation();
 			$this->original_cost_inputs = $previous;
 		}
 	}
@@ -3125,6 +3116,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$this->calculate_totals( false );
 			return empty( $this->original_cost_inputs['failed'] );
 		} finally {
+			$this->finish_editor_cost_calculation();
 			$this->original_cost_inputs = $previous;
 		}
 	}
@@ -3213,6 +3205,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 			wc_get_logger()->error( 'Could not rebuild order costs.', array( 'exception' => $e ) );
 		} finally {
+			$this->finish_editor_cost_calculation();
 			$this->original_cost_inputs = $previous;
 		}
 
@@ -3969,13 +3962,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		if ( $preserving && ! empty( $this->original_cost_inputs['reprice'] ) && (float) $unfiltered === (float) $cogs_value ) {
 			return (float) $this->get_prop( 'cogs_total_value', 'edit' );
 		}
-		if ( null !== $this->original_cost_inputs ) {
-			$prior_total = $this->original_cost_inputs['prior_total'] ?? array_intersect_key( $this->changes, array( 'cogs_total_value' => true ) );
-		}
-		$this->set_cogs_total_value( $cogs_value );
-		if ( isset( $prior_total ) ) {
-			$this->original_cost_inputs['prior_total'] = $prior_total;
-		}
+		$this->set_calculated_order_cost( $cogs_value );
 		if ( null !== $refund_costs && ( ! $preserve || empty( $this->original_cost_inputs['reprice'] ) ) ) {
 			if ( null !== $this->original_cost_inputs ) {
 				$this->original_cost_inputs['refund_costs'] = $refund_costs;
@@ -3999,6 +3986,40 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		return $cogs_value;
+	}
+
+	/**
+	 * Keep the first unsaved total through all passes, including a reset before a late calculation.
+	 *
+	 * @param float $value Calculated order cost.
+	 */
+	private function set_calculated_order_cost( float $value ): void {
+		if ( null !== $this->original_cost_inputs ) {
+			$prior_total = $this->original_cost_inputs['prior_total'] ?? array_intersect_key( $this->changes, array( 'cogs_total_value' => true ) );
+		}
+		$this->set_cogs_total_value( $value );
+		if ( isset( $prior_total ) ) {
+			$this->original_cost_inputs['prior_total'] = $prior_total;
+		}
+	}
+
+	/**
+	 * Apply or discard the unsaved costs before a write or when leaving a totals callback.
+	 */
+	private function finish_editor_cost_calculation(): void {
+		// A late failure invalidates unsaved costs from all calculation passes before this write.
+		if ( ! empty( $this->original_cost_inputs['failed'] ) ) {
+			if ( isset( $this->original_cost_inputs['prior_total'] ) ) {
+				unset( $this->changes['cogs_total_value'] );
+				$this->changes += $this->original_cost_inputs['prior_total'];
+			}
+			foreach ( $this->original_cost_inputs['line_costs'] ?? array() as list( $line, $cost ) ) {
+				$line->discard_failed_editor_cost( $cost );
+			}
+		} elseif ( isset( $this->original_cost_inputs['refund_costs'] ) ) {
+			$this->apply_refund_costs( $this->original_cost_inputs['refund_costs'] );
+		}
+		unset( $this->original_cost_inputs['line_costs'], $this->original_cost_inputs['prior_total'], $this->original_cost_inputs['refund_costs'] );
 	}
 
 	/**

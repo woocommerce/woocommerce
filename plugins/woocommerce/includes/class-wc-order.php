@@ -2762,7 +2762,7 @@ class WC_Order extends WC_Abstract_Order {
 			return $value;
 		}
 
-		$recorded = $this->get_meta( OrderItemCostInputs::REFUND_COSTS_META_KEY, true, 'edit' );
+		$recorded = $before['refund_costs'] ?? $this->get_meta( OrderItemCostInputs::REFUND_COSTS_META_KEY, true, 'edit' );
 		$recorded = is_array( $recorded ) ? $recorded : array();
 		$items    = array();
 		$custom   = array();

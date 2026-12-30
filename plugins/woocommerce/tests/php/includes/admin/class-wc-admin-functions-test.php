@@ -791,6 +791,7 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	 *           ["before"]
 	 *           ["after"]
 	 *           ["success_first"]
+	 *           ["late"]
 	 *
 	 * @param string $explicit When the callback asks for an explicit calculation.
 	 */
@@ -801,9 +802,9 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$id      = $order->add_product( $product, 5 );
 		$order->calculate_totals();
 		add_action(
-			in_array( $explicit, array( 'before', 'success_first' ), true ) ? 'woocommerce_order_before_calculate_totals' : 'woocommerce_order_after_calculate_totals',
+			in_array( $explicit, array( 'before', 'success_first', 'late' ), true ) ? 'woocommerce_order_before_calculate_totals' : 'woocommerce_order_after_calculate_totals',
 			static function ( $taxes, $current ) use ( $product, $explicit ) {
-				if ( 'success_first' === $explicit ) {
+				if ( 'success_first' === $explicit || 'late' === $explicit ) {
 					$current->calculate_cogs_total_value();
 				}
 				$line = new WC_Order_Item_Product();
@@ -816,10 +817,21 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 			10,
 			2
 		);
+		if ( 'late' === $explicit ) {
+			add_action(
+				'woocommerce_order_after_calculate_totals',
+				static function ( $taxes, $current ) use ( $id ) {
+					$current->get_items()[ $id ]->calculate_cogs_value();
+					add_filter( 'woocommerce_calculated_order_cogs_value', '__return_null' );
+				},
+				10,
+				2
+			);
+		}
 		add_filter(
 			'woocommerce_calculated_order_item_cogs_value',
-			static function ( $cost, $item ) {
-				if ( ! $item->get_id() ) {
+			static function ( $cost, $item ) use ( $explicit ) {
+				if ( 'late' !== $explicit && ! $item->get_id() ) {
 					throw new Exception( 'Cost unavailable.' );
 				}
 				return $cost;

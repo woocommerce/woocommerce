@@ -2004,6 +2004,38 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A failed calculation after removing the last coupon does not leak into the final REST save.
+	 */
+	public function test_rest_failed_cost_after_coupon_removal(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
+		$order->apply_coupon( 'discount' );
+		$product->set_cogs_value( 12 );
+		$product->save();
+		add_action(
+			'woocommerce_order_removed_coupon',
+			static function ( $coupon, $current ) {
+				add_filter( 'woocommerce_calculated_order_cogs_value', '__return_null' );
+				$current->calculate_cogs_total_value();
+			},
+			10,
+			2
+		);
+		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
+		$request->set_param( 'coupon_lines', array() );
+		$this->assertSame( 200, $this->server->dispatch( $request )->get_status() );
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertEmpty( $saved->get_coupons() );
+		$this->assertEquals( 50, $saved->get_total() );
+		$this->assertSame( 40.0, $saved->get_items()[ $id ]->get_cogs_value() );
+		$this->assertSame( 40.0, $saved->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox An address update does not retry a product addition that stopped after stock was saved.
 	 */
 	public function test_rest_does_not_replay_interrupted_addition(): void {
