@@ -7,7 +7,7 @@
 	"packages/js/e2e-utils-playwright/**/*": "monorepo",
 	"packages/php/{monorepo-plugin,remote-specs-validation}/**/*": "monorepo",
 	"plugins/woocommerce/tests/{Tools,bin,cli,e2e,metrics,performance}/**/*": "monorepo",
-	"packages/js/{block-templates,components,experimental,expression-evaluation,sanitize}/**/*": "kirigami",
+	"packages/js/{block-templates,components,experimental,sanitize}/**/*": "kirigami",
 	"plugins/woocommerce/{.wordpress-org,i18n}/**/*": "developer-advocacy",
 	"plugins/woocommerce-beta-tester/**/*": "kirigami",
 	"plugins/woocommerce/patterns/**/*": "kirigami",
