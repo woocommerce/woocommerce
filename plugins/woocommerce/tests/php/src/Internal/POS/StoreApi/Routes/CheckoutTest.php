@@ -52,9 +52,9 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * Make checkout fail after the order is placed as pending, the way a faulty extension would.
+	 * Make checkout fail after the order is placed as an auto-draft, the way a faulty extension would.
 	 *
-	 * @param string|null $status Status to move the order to before failing, or null to leave it pending.
+	 * @param string|null $status Status to move the order to before failing, or null to leave it an auto-draft.
 	 * @return callable The callback, to remove it again.
 	 */
 	private function fail_checkout_after_order_is_placed( ?string $status = null ): callable {
@@ -104,7 +104,7 @@ class CheckoutTest extends PosStoreApiTestCase {
 			array(
 				'limit'   => 20,
 				'return'  => 'ids',
-				'status'  => array_merge( array_keys( wc_get_order_statuses() ), array( 'wc-checkout-draft' ) ),
+				'status'  => array_merge( array_keys( wc_get_order_statuses() ), array( 'wc-checkout-draft', OrderStatus::AUTO_DRAFT ) ),
 				'orderby' => 'ID',
 				'order'   => 'ASC',
 			)
@@ -112,19 +112,29 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should place a pending POS order for a guest, with the operator in its meta and no payment method.
+	 * @testdox Should place an auto-draft POS order for a guest, with the operator in its meta and no payment method.
 	 */
-	public function test_checkout_places_a_pending_pos_order(): void {
+	public function test_checkout_places_an_auto_draft_pos_order(): void {
+		$new_orders = 0;
+		add_action(
+			'woocommerce_new_order',
+			static function () use ( &$new_orders ) {
+				++$new_orders;
+			}
+		);
+
 		$response = $this->check_out_new_cart( array( 'created_via' => 'checkout' ) );
 
 		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
 		$data  = $response->get_data();
 		$order = wc_get_order( $data['order_id'] );
 		$this->assertInstanceOf( \WC_Order::class, $order );
-		$this->assertSame( OrderStatus::PENDING, $data['status'] );
+		$this->assertSame( OrderStatus::AUTO_DRAFT, $data['status'] );
 		$this->assertSame( '', $data['payment_result']['payment_status'], 'No payment is attempted.' );
-		$this->assertSame( OrderStatus::PENDING, $order->get_status() );
-		$this->assertTrue( $order->needs_payment() );
+		$this->assertSame( OrderStatus::AUTO_DRAFT, $order->get_status() );
+		$this->assertNull( $order->get_date_paid() );
+		$this->assertSame( 0, $new_orders, 'A draft is not announced as a new order.' );
+		$this->assertNotFalse( wp_next_scheduled( 'wp_scheduled_auto_draft_delete' ), 'The cleanup of old auto-drafts must be scheduled.' );
 		$this->assertSame( '', $order->get_payment_method() );
 		$this->assertSame( 'pos-rest-api', $order->get_created_via(), 'The route sets the marker, whatever the client sends.' );
 		$this->assertTrue( PointOfSaleOrderUtil::is_pos_order( $order ) );
@@ -140,17 +150,15 @@ class CheckoutTest extends PosStoreApiTestCase {
 	public function test_order_is_marked_before_its_first_save(): void {
 		$created_via = array();
 		add_action(
-			'woocommerce_new_order',
-			static function ( $order_id, $order ) use ( &$created_via ) {
+			'woocommerce_after_order_object_save',
+			static function ( $order ) use ( &$created_via ) {
 				$created_via[] = $order->get_created_via();
-			},
-			10,
-			2
+			}
 		);
 
 		$this->check_out_new_cart();
 
-		$this->assertSame( array( 'pos-rest-api' ), $created_via );
+		$this->assertSame( array( 'pos-rest-api' ), array_values( array_unique( $created_via ) ) );
 	}
 
 	/**
@@ -352,9 +360,7 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$this->assertSame( 0, (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}wc_reserved_stock" ) );
 		$this->assertSame( $props['stock_quantity'] ?? null, wc_get_product( $product->get_id() )->get_stock_quantity(), 'An unpaid order must not reduce stock.' );
 
-		$order = wc_get_order( $response->get_data()['order_id'] );
-		$order->payment_complete();
-		wc_maybe_reduce_stock_levels( $order->get_id() );
+		wc_get_order( $response->get_data()['order_id'] )->update_status( OrderStatus::COMPLETED );
 
 		$this->assertSame( $stock_when_paid, wc_get_product( $product->get_id() )->get_stock_quantity() );
 	}
@@ -545,18 +551,47 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$this->assertSame( 400, $failed->get_status() );
 		$this->assertArrayHasKey( 'Cart-Token', $failed->get_headers(), 'A failed checkout keeps its session.' );
 		$this->assertCount( 1, $failed_order_ids );
-		$this->assertSame( OrderStatus::PENDING, wc_get_order( $failed_order_ids[0] )->get_status() );
+		$this->assertSame( OrderStatus::AUTO_DRAFT, wc_get_order( $failed_order_ids[0] )->get_status() );
 		$this->assertSame( 200, $retry_unchanged->get_status(), (string) wp_json_encode( $retry_unchanged->get_data() ) );
 		$this->assertSame( $order_ids_before_retries[1], $retry_unchanged->get_data()['order_id'], 'The unchanged cart must get its own order back.' );
 		$this->assertSame( 200, $retry_changed->get_status(), (string) wp_json_encode( $retry_changed->get_data() ) );
 		$this->assertNotContains( $retry_changed->get_data()['order_id'], $order_ids_before_retries, 'The changed cart must get a new order.' );
 		$this->assertSame( '20.00', wc_get_order( $retry_changed->get_data()['order_id'] )->get_total() );
-		$this->assertSame( OrderStatus::PENDING, wc_get_order( $failed_order_ids[0] )->get_status(), 'The order of the first attempt is left unpaid.' );
+		$this->assertSame( OrderStatus::AUTO_DRAFT, wc_get_order( $failed_order_ids[0] )->get_status(), 'The order of the first attempt is left a draft.' );
 		$this->assertCount( 3, $this->get_order_ids() );
 	}
 
 	/**
-	 * Make checkout fail between holding the coupons and placing the order as pending.
+	 * @testdox Should keep a single-use coupon on the order when checkout is sent again after failing with the order placed.
+	 */
+	public function test_checkout_again_after_failure_keeps_a_single_use_coupon(): void {
+		$coupon = $this->create_single_use_coupon();
+		$token  = $this->pos_add_item( $this->product );
+		$this->pos_request( 'POST', '/cart/apply-coupon', $token, array( 'code' => 'once' ) );
+		$callback = $this->fail_checkout_after_order_is_placed();
+		$failed   = $this->pos_checkout( $token );
+		remove_action( 'woocommerce_store_api_checkout_order_processed', $callback );
+		$holds_after_failure = $this->count_coupon_holds( $coupon );
+
+		$retry = $this->pos_checkout( $token );
+		$third = $this->pos_checkout( $token );
+
+		$this->assertSame( 400, $failed->get_status() );
+		$this->assertSame( 0, $holds_after_failure, 'A failed checkout gives the coupon back.' );
+		$this->assertSame( 200, $retry->get_status(), (string) wp_json_encode( $retry->get_data() ) );
+		$this->assertSame( array( $retry->get_data()['order_id'] ), $this->get_order_ids(), 'The retry reuses the order of the failed checkout.' );
+		$order = wc_get_order( $retry->get_data()['order_id'] );
+		$this->assertSame( OrderStatus::AUTO_DRAFT, $order->get_status() );
+		$this->assertSame( array( 'once' ), $order->get_coupon_codes() );
+		$this->assertSame( '9.00', $order->get_total() );
+		$this->assertSame( 0, ( new \WC_Coupon( $coupon->get_id() ) )->get_usage_count(), 'An unpaid order does not count as a use.' );
+		$this->assertSame( 1, $this->count_coupon_holds( $coupon ) );
+		$this->assertSame( 409, $third->get_status() );
+		$this->assertSame( 'woocommerce_rest_cart_empty', $third->get_data()['code'] );
+	}
+
+	/**
+	 * Make checkout fail between holding the coupons and placing the order as an auto-draft.
 	 *
 	 * Leaves a stock hold on the order too, which a POS order never has by itself, to show what the failure releases.
 	 *
@@ -699,7 +734,7 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$this->assertSame( 409, $response->get_status() );
 		$this->assertSame( 'woocommerce_rest_checkout_order_locked', $response->get_data()['code'] );
 		$this->assertArrayHasKey( 'cart', $response->get_data()['data'], 'A conflict returns the cart.' );
-		$this->assertSame( OrderStatus::PENDING, wc_get_order( $order_id )->get_status() );
+		$this->assertSame( OrderStatus::AUTO_DRAFT, wc_get_order( $order_id )->get_status() );
 	}
 
 	/**
@@ -787,13 +822,13 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should leave a sale with nothing to pay pending, unpaid and with its stock untouched until it is completed: $_dataName.
+	 * @testdox Should leave a sale with nothing to pay an unpaid auto-draft with its stock untouched until it is completed: $_dataName.
 	 * @dataProvider provide_zero_total_carts
 	 *
 	 * @param float $price       Price of the product.
 	 * @param bool  $with_coupon Whether a coupon takes the whole price off.
 	 */
-	public function test_zero_total_checkout_stays_pending( float $price, bool $with_coupon ): void {
+	public function test_zero_total_checkout_stays_an_auto_draft( float $price, bool $with_coupon ): void {
 		$product = ( new FixtureData() )->get_simple_product(
 			array(
 				'regular_price'  => $price,
@@ -824,10 +859,10 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$response = $this->pos_checkout( $token, array( 'billing_address' => array( 'email' => 'ada@example.com' ) ) );
 
 		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
-		$this->assertSame( OrderStatus::PENDING, $response->get_data()['status'] );
+		$this->assertSame( OrderStatus::AUTO_DRAFT, $response->get_data()['status'] );
 		$this->assertSame( '', $response->get_data()['payment_result']['payment_status'] );
 		$order = wc_get_order( $response->get_data()['order_id'] );
-		$this->assertSame( OrderStatus::PENDING, $order->get_status() );
+		$this->assertSame( OrderStatus::AUTO_DRAFT, $order->get_status() );
 		$this->assertSame( '0.00', $order->get_total() );
 		$this->assertNull( $order->get_date_paid() );
 		$this->assertSame( '', $order->get_payment_method() );
@@ -835,7 +870,7 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$this->assertSame( 5, wc_get_product( $product->get_id() )->get_stock_quantity() );
 		$this->assertSame( '', (string) $order->get_meta( '_order_stock_reduced' ) );
 
-		$order->payment_complete();
+		$order->update_status( OrderStatus::COMPLETED );
 
 		$this->assertTrue( wc_get_order( $order->get_id() )->is_paid() );
 		$this->assertGreaterThan( 0, $paid );
@@ -917,7 +952,7 @@ class CheckoutTest extends PosStoreApiTestCase {
 
 		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
 		$order = wc_get_order( $response->get_data()['order_id'] );
-		$this->assertSame( OrderStatus::PENDING, $order->get_status() );
+		$this->assertSame( OrderStatus::AUTO_DRAFT, $order->get_status() );
 		$this->assertSame( '', $order->get_payment_method() );
 		$this->assertSame( '', $order->get_billing_email() );
 		$this->assertSame( '', $order->get_billing_address_1() );
@@ -1030,7 +1065,7 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$this->assertSame( $customer_id, $data['customer_id'] );
 		$this->assertSame( (string) $this->operator_id, $order->get_meta( OperatorSwap::ORDER_META_KEY ) );
 		$this->assertSame( 'pos-rest-api', $order->get_created_via() );
-		$this->assertSame( OrderStatus::PENDING, $order->get_status() );
+		$this->assertSame( OrderStatus::AUTO_DRAFT, $order->get_status() );
 		$this->assertSame( array( 0 ), $handler_users, 'The handler must not run as the customer, nor as the operator.' );
 		$this->assertSame( $this->operator_id, get_current_user_id(), 'The operator must be the current user again.' );
 	}
@@ -1305,7 +1340,7 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$this->assertCount( 1, $fees );
 		$this->assertSame( '2.50', wc_format_decimal( $fees[0]->get_total(), 2 ) );
 		$this->assertSame( '32.50', $order->get_total() );
-		$this->assertSame( OrderStatus::PENDING, $order->get_status() );
+		$this->assertSame( OrderStatus::AUTO_DRAFT, $order->get_status() );
 		$this->assertSame( (string) $this->operator_id, $order->get_meta( OperatorSwap::ORDER_META_KEY ) );
 		$this->assertSame( array( $order->get_id() ), $this->get_order_ids() );
 		$this->assertSame( $this->operator_id, get_current_user_id() );

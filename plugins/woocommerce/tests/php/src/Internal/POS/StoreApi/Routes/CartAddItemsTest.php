@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi\Routes;
 
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\POS\StoreApi\CartToken;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
@@ -411,7 +412,7 @@ class CartAddItemsTest extends PosStoreApiTestCase {
 		$response = $this->pos_request( 'POST', '/checkout', $token );
 
 		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
-		$this->assertCount( 1, wc_get_orders( array( 'status' => array_merge( array_keys( wc_get_order_statuses() ), array( 'wc-checkout-draft' ) ) ) ), 'The retried checkout reuses the order of the failed one.' );
+		$this->assertCount( 1, wc_get_orders( array( 'status' => array_merge( array_keys( wc_get_order_statuses() ), array( 'wc-checkout-draft', OrderStatus::AUTO_DRAFT ) ) ) ), 'The retried checkout reuses the order of the failed one.' );
 	}
 
 	/**

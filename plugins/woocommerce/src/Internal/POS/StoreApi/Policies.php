@@ -3,6 +3,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\POS\StoreApi;
 
+use Automattic\WooCommerce\Enums\OrderStatus;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -39,6 +41,7 @@ final class Policies {
 		add_filter( 'woocommerce_order_get_tax_location', array( self::class, 'handle_order_get_tax_location' ), PHP_INT_MAX );
 		add_filter( 'woocommerce_checkout_registration_required', array( self::class, 'handle_checkout_registration' ), PHP_INT_MAX );
 		add_filter( 'woocommerce_checkout_registration_enabled', array( self::class, 'handle_checkout_registration' ), PHP_INT_MAX );
+		add_filter( 'woocommerce_valid_order_statuses_for_payment', array( self::class, 'handle_valid_order_statuses_for_payment' ), PHP_INT_MAX );
 		add_filter( 'woocommerce_order_needs_payment', array( self::class, 'handle_order_needs_payment' ), PHP_INT_MAX, 3 );
 		add_action( 'woocommerce_before_order_object_save', array( self::class, 'handle_before_order_object_save' ) );
 	}
@@ -136,9 +139,28 @@ final class Policies {
 	}
 
 	/**
+	 * Handle the woocommerce_valid_order_statuses_for_payment hook: a POS order placed as an auto-draft still awaits payment.
+	 *
+	 * The shared checkout code takes an order in any other status for one that moved past payment: it would
+	 * keep the coupon holds of a failed checkout and answer a retry with that order instead of placing it again.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $statuses Statuses an order can be paid in.
+	 * @return mixed
+	 */
+	public static function handle_valid_order_statuses_for_payment( $statuses ) {
+		if ( ! Context::is_pos_request() || ! is_array( $statuses ) ) {
+			return $statuses;
+		}
+
+		return array_values( array_unique( array_merge( $statuses, array( OrderStatus::AUTO_DRAFT ) ) ) );
+	}
+
+	/**
 	 * Handle the woocommerce_order_needs_payment hook: a POS order with nothing to pay still waits for the app.
 	 *
-	 * Core takes an order with a zero total for paid as soon as it is placed. A free POS sale is placed pending
+	 * Core takes an order with a zero total for paid as soon as it is placed. A free POS sale is placed as a draft
 	 * like every other one, and the app completes it once the cashier has finished the sale.
 	 *
 	 * @internal

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace Automattic\WooCommerce\StoreApi\Utilities;
 
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\StoreApi\Payments\PaymentResult;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\Checkout\Helpers\ReserveStockException;
@@ -314,7 +315,7 @@ trait ProcessCheckoutTrait {
 
 		// Set initial status to 'pending'; woocommerce_store_api_checkout_order_processed (fired below) can override it.
 		// Custom statuses are preserved when no payment is needed; payment gateway statuses take precedence otherwise.
-		$this->order->update_status( 'pending' );
+		$this->order->update_status( $this->get_placed_order_status() );
 		// Order save-point: 2.
 		$this->validate_order_was_saved();
 		$order = $this->get_order_or_throw();
@@ -375,6 +376,18 @@ trait ProcessCheckoutTrait {
 		);
 
 		return $response;
+	}
+
+	/**
+	 * The status an order is given when it is placed, before the payment step.
+	 *
+	 * Private, so that a class extending a checkout route cannot change the answer. A route that takes payment
+	 * separately uses this trait itself and defines its own method.
+	 *
+	 * @since 11.6.0
+	 */
+	private function get_placed_order_status(): string {
+		return OrderStatus::PENDING;
 	}
 
 	/**

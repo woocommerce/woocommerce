@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\POS\StoreApi\Routes;
 
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\POS\StoreApi\PosOrderController;
 use Automattic\WooCommerce\StoreApi\Exceptions\InvalidCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
@@ -20,8 +21,9 @@ defined( 'ABSPATH' ) || exit;
  *
  * The order goes through the same steps as a web checkout, in the shared ProcessCheckoutTrait, with the
  * same protections around them, in the shared ProtectCheckoutTrait. No payment is taken: the order is
- * left pending and the app pays for it afterwards, with the order id. The cart session ends with a
- * successful checkout.
+ * left an `auto-draft`, as an order the app creates through the REST API is, and the app pays for it
+ * afterwards, with the order id. A draft nobody pays for is deleted by the cleanup of old auto-drafts.
+ * The cart session ends with a successful checkout.
  *
  * The order belongs to a guest unless the request names a `customer_id`. The handler still runs as a guest:
  * the customer is only written on the order, and the customer's account is never changed.
@@ -167,8 +169,20 @@ class Checkout extends AbstractPosRoute {
 
 		$this->cart_controller->empty_cart();
 		$this->discard_cart_session();
+		$this->ensure_auto_draft_cleanup_is_scheduled();
 
 		return $response;
+	}
+
+	/**
+	 * Schedule the daily cleanup of old auto-drafts, which deletes the orders nobody paid for.
+	 *
+	 * WordPress and the order editor only schedule it when a post or an order is started in the admin.
+	 */
+	private function ensure_auto_draft_cleanup_is_scheduled(): void {
+		if ( ! wp_next_scheduled( 'wp_scheduled_auto_draft_delete' ) ) {
+			wp_schedule_event( time(), 'daily', 'wp_scheduled_auto_draft_delete' );
+		}
 	}
 
 	/**
@@ -226,6 +240,17 @@ class Checkout extends AbstractPosRoute {
 	 */
 	private function is_payment_method_required(): bool {
 		return false;
+	}
+
+	/**
+	 * A POS order stays a draft until it is paid for, so it is placed as an auto-draft and not as pending.
+	 *
+	 * Used by the shared checkout code in place of the trait's own method.
+	 *
+	 * @since 11.6.0
+	 */
+	private function get_placed_order_status(): string {
+		return OrderStatus::AUTO_DRAFT;
 	}
 
 	/**

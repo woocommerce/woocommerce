@@ -114,7 +114,7 @@ class BatchTest extends PosStoreApiTestCase {
 				array(
 					'limit'  => 20,
 					'return' => 'ids',
-					'status' => array_merge( array_keys( wc_get_order_statuses() ), array( 'wc-checkout-draft' ) ),
+					'status' => array_merge( array_keys( wc_get_order_statuses() ), array( 'wc-checkout-draft', OrderStatus::AUTO_DRAFT ) ),
 				)
 			)
 		);
@@ -130,7 +130,7 @@ class BatchTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should run a whole sale as one request and leave a pending POS order for a guest.
+	 * @testdox Should run a whole sale as one request and leave an auto-draft POS order for a guest.
 	 */
 	public function test_batch_runs_a_sale(): void {
 		$response = $this->pos_batch( $this->sale_steps() );
@@ -142,7 +142,7 @@ class BatchTest extends PosStoreApiTestCase {
 		$this->assertSame( '1250', $steps[1]['body']['totals']->total_price );
 		$this->assertSame( '1150', $steps[2]['body']['totals']->total_price, 'Each step must return the totals of the cart as it left it.' );
 		$order = wc_get_order( $steps[3]['body']['order_id'] );
-		$this->assertSame( OrderStatus::PENDING, $order->get_status() );
+		$this->assertSame( OrderStatus::AUTO_DRAFT, $order->get_status() );
 		$this->assertSame( 'pos-rest-api', $order->get_created_via() );
 		$this->assertSame( 0, $order->get_customer_id() );
 		$this->assertSame( (string) $this->operator_id, $order->get_meta( OperatorSwap::ORDER_META_KEY ) );
@@ -390,7 +390,7 @@ class BatchTest extends PosStoreApiTestCase {
 		$this->assertSame( '1150', $retried_cart['totals']->total_price );
 		$order = wc_get_order( $retried->get_data()['responses'][3]['body']['order_id'] );
 		$this->assertSame( '11.50', $order->get_total() );
-		$this->assertSame( OrderStatus::PENDING, $order->get_status() );
+		$this->assertSame( OrderStatus::AUTO_DRAFT, $order->get_status() );
 	}
 
 	/**

@@ -3,6 +3,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi;
 
+use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
 use Automattic\WooCommerce\Internal\POS\StoreApi\Policies;
 use Automattic\WooCommerce\Checkout\Helpers\ReserveStock;
 use Automattic\WooCommerce\StoreApi\Utilities\CartController;
@@ -319,5 +321,36 @@ class PoliciesTest extends PosStoreApiTestCase {
 	public function test_guest_checkout_policy_does_nothing_on_web(): void {
 		$this->assertTrue( Policies::handle_checkout_registration( true ) );
 		$this->assertFalse( Policies::handle_checkout_registration( false ) );
+	}
+
+	/**
+	 * @testdox Should take an auto-draft order for one awaiting payment in a POS request, and not anywhere else.
+	 */
+	public function test_auto_draft_order_awaits_payment_in_a_pos_request_only(): void {
+		$order = new \WC_Order();
+		$order->set_status( OrderStatus::AUTO_DRAFT );
+		$order->set_total( '10' );
+		$order->save();
+		$this->log_in_as_operator();
+		$this->register_probe_route(
+			static function () use ( $order ) {
+				return array(
+					'needs_payment'      => $order->needs_payment(),
+					'moved_past_payment' => PaymentRecovery::order_moved_past_payment( $order ),
+				);
+			}
+		);
+
+		$pos = $this->pos_request( 'POST', '/test-probe' )->get_data();
+
+		$this->assertSame(
+			array(
+				'needs_payment'      => true,
+				'moved_past_payment' => false,
+			),
+			$pos
+		);
+		$this->assertFalse( $order->needs_payment(), 'Outside a POS request an auto-draft is not payable.' );
+		$this->assertSame( array( OrderStatus::PENDING ), Policies::handle_valid_order_statuses_for_payment( array( OrderStatus::PENDING ) ) );
 	}
 }
