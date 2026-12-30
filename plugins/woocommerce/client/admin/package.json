@@ -118,7 +118,6 @@
 		"@testing-library/dom": "8.11.3",
 		"@testing-library/jest-dom": "^6.x.x",
 		"@testing-library/react": "^16.x.x",
-		"@testing-library/react-hooks": "7.0.2",
 		"@testing-library/user-event": "13.5.0",
 		"@types/cookie": "^0.4.1",
 		"@types/debug": "catalog:types",
