@@ -47,7 +47,6 @@
 		"@babel/core": "catalog:tooling",
 		"@types/d3-time-format": "^2.3.4",
 		"@types/jest": "catalog:types",
-		"@types/lodash": "catalog:types",
 		"@types/node": "catalog:types",
 		"@woocommerce/eslint-config": "workspace:*",
 		"@woocommerce/internal-build": "workspace:*",
@@ -58,9 +57,6 @@
 		"jest-environment-jsdom": "catalog:tooling",
 		"ts-jest": "catalog:tooling",
 		"typescript": "catalog:tooling"
-	},
-	"peerDependencies": {
-		"lodash": "^4.17.0"
 	},
 	"publishConfig": {
 		"access": "public",

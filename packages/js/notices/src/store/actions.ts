@@ -1,13 +1,15 @@
 /**
  * External dependencies
  */
-import { uniqueId } from 'lodash';
 import type { WPNoticeAction } from '@wordpress/notices/build-types/store/actions';
 
 /**
  * Internal dependencies
  */
 import { DEFAULT_CONTEXT, DEFAULT_STATUS } from './constants';
+
+// Generated ids need the `wc-` prefix: wc-admin merges this store with `core/notices`, which numbers its ids the same way.
+let lastNoticeId = 0;
 
 export type Options = {
 	id: string;
@@ -62,7 +64,7 @@ export function createNotice(
 		speak = true,
 		isDismissible = true,
 		context = DEFAULT_CONTEXT,
-		id = uniqueId( context ),
+		id = `wc-${ context }${ ++lastNoticeId }`,
 		actions = [],
 		type = 'default',
 		__unstableHTML,
