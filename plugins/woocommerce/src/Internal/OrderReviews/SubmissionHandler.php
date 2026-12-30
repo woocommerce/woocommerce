@@ -118,7 +118,7 @@ class SubmissionHandler {
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
 		if ( ! is_string( $nonce ) || ! wp_verify_nonce( $nonce, self::ACTION ) ) {
-			wp_send_json_error( array( 'message' => __( 'Security check failed.', 'woocommerce' ) ), 403 );
+			wp_send_json_error( array( 'message' => __( 'This page has expired. Copy any text you want to keep, then reload the page and try again.', 'woocommerce' ) ), 403 );
 		}
 
 		$order = $order_id ? wc_get_order( $order_id ) : false;
@@ -241,6 +241,7 @@ class SubmissionHandler {
 			// runs them through woocommerce_review_order_eligible_items, which strips them.
 			if ( ! $product_id || ! $order_item_id || ! isset( $item_index[ $order_item_id ] ) ) {
 				$result['error']       = 'invalid_row';
+				$result['message']     = self::not_reviewable_message();
 				$results[ $row_index ] = $result;
 				continue;
 			}
@@ -282,6 +283,7 @@ class SubmissionHandler {
 			$decision = ItemEligibility::decide( $item, $order );
 			if ( ItemEligibility::STATUS_SKIP === $decision['status'] ) {
 				$result['error']       = 'reviews_not_open';
+				$result['message']     = self::not_reviewable_message();
 				$results[ $row_index ] = $result;
 				continue;
 			}
@@ -303,6 +305,7 @@ class SubmissionHandler {
 			// A moderator's spam/trash verdict for this slot is final.
 			if ( self::has_rejected_review( $order, $line_product_id, $line_variation_id ) ) {
 				$result['error']       = 'update_failed';
+				$result['message']     = self::not_reviewable_message();
 				$results[ $row_index ] = $result;
 				continue;
 			}
@@ -336,7 +339,11 @@ class SubmissionHandler {
 				self::find_auto_rejected_review( $order, $line_product_id, $line_variation_id )
 			);
 			if ( ! $comment_id || is_wp_error( $comment_id ) ) {
-				$result['error']       = 'insert_failed';
+				$result['error'] = 'insert_failed';
+				$message         = is_wp_error( $comment_id ) ? self::plain_text( $comment_id->get_error_message() ) : '';
+				if ( '' !== $message ) {
+					$result['message'] = $message;
+				}
 				$results[ $row_index ] = $result;
 				continue;
 			}
@@ -362,6 +369,25 @@ class SubmissionHandler {
 		}//end foreach
 
 		return $results;
+	}
+
+	/**
+	 * Message for a product that takes no review for this order, where trying again cannot help.
+	 *
+	 * @return string
+	 */
+	private static function not_reviewable_message(): string {
+		return __( 'This product can no longer be reviewed for this order.', 'woocommerce' );
+	}
+
+	/**
+	 * Turn an error message from WordPress or a plugin into plain text, as the page prints it as text.
+	 *
+	 * @param mixed $message Error message, possibly with markup.
+	 * @return string
+	 */
+	private static function plain_text( $message ): string {
+		return is_string( $message ) ? trim( html_entity_decode( wp_strip_all_tags( $message ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) : '';
 	}
 
 	/**

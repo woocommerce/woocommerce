@@ -95,11 +95,11 @@ Returns the tokenized review-order URL for a given `WC_Order`. Use this rather t
   Fires after each row's image / rating / review columns, as a sibling of `.woocommerce-review-order__item-row` and immediately before `</li>`. Echo extra fields directly; they render below the row's columns so injected UI doesn't disturb the three-column layout. It does not fire for products already reviewed on this order, which have no form.
 
 - `woocommerce_review_order_submitted` (`WC_Order $order`, `array $results`)  
-  Fires after the form has been processed, even when some rows ended in `error`. `$results` is the per-row outcome map keyed by row index, with `product_id`, `variation_id`, `status` (`ok | pending_moderation | error`), (on success) `comment_id`, and (on failure) `error`. An `already_reviewed` error also carries a customer-facing `message`.
+  Fires after the form has been processed, even when some rows ended in `error`. `$results` is the per-row outcome map keyed by row index, with `product_id`, `variation_id`, `status` (`ok | pending_moderation | error`), (on success) `comment_id`, and (on failure) `error`. An error can also carry a customer-facing `message` in plain text, such as the reason WordPress or a plugin gave for refusing the review. Escape it before printing it as HTML.
 
 ## Post-submit thank-you flow
 
-After a successful AJAX submission the thank-you view is shown in place of the form, re-using the empty-state copy. If any row failed, the form stays visible so the per-row error notes remain readable. Rows that were saved are locked and are not sent again.
+After a successful AJAX submission the thank-you view is shown in place of the form, re-using the empty-state copy. If any row failed, the form stays visible so the per-row error notes remain readable. If the whole request fails, for example because the page expired, the script shows one message above the form and focuses it. Rows that were saved, or that can no longer be reviewed, are locked and are not sent again.
 
 Refreshing the page or re-clicking the email link re-renders the form for any remaining items — server-side routing is unchanged, so there is no URL hop and no server-side flag.
 
