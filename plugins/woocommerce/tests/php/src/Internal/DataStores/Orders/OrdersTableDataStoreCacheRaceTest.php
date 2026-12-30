@@ -198,7 +198,7 @@ class OrdersTableDataStoreCacheRaceTest extends \HposTestCase {
 			$orders_table,
 			function () use ( $cache, $order_id ) {
 				// Another request bumps the version in the shared cache only.
-				$cache->set_in_shared_cache( WPCacheEngine::get_cache_prefix( 'orders_data' ) . 'version_' . $order_id, 'changed-by-another-request', 'orders_data' );
+				$cache->set_in_shared_cache( $this->get_version_key( 'orders_data', $order_id ), 'changed-by-another-request', 'orders_data' );
 			}
 		);
 
@@ -291,7 +291,7 @@ class OrdersTableDataStoreCacheRaceTest extends \HposTestCase {
 			$meta_table,
 			function () use ( $cache, $order_id ) {
 				// Another request bumps the version in the shared cache only.
-				$cache->set_in_shared_cache( WPCacheEngine::get_cache_prefix( 'orders_meta' ) . 'version_' . $order_id, 'changed-by-another-request', 'orders_meta' );
+				$cache->set_in_shared_cache( $this->get_version_key( 'orders_meta', $order_id ), 'changed-by-another-request', 'orders_meta' );
 			}
 		);
 
@@ -321,7 +321,7 @@ class OrdersTableDataStoreCacheRaceTest extends \HposTestCase {
 		$order->save();
 		$order_id = $order->get_id();
 
-		$version_key = WPCacheEngine::get_cache_prefix( 'orders_data' ) . 'version_' . $order_id;
+		$version_key = $this->get_version_key( 'orders_data', $order_id );
 		$before      = wp_cache_get( $version_key, 'orders_data' );
 
 		$order->set_status( 'processing' );
@@ -345,8 +345,86 @@ class OrdersTableDataStoreCacheRaceTest extends \HposTestCase {
 
 		$this->sut->clear_cached_data( array( $order_id ) );
 
-		$this->assertFalse( wp_cache_get( WPCacheEngine::get_cache_prefix( 'orders_data' ) . 'version_' . $order_id, 'orders_data' ), 'No order data version should be written.' );
-		$this->assertFalse( wp_cache_get( WPCacheEngine::get_cache_prefix( 'orders_meta' ) . 'version_' . $order_id, 'orders_meta' ), 'No meta data version should be written.' );
+		$this->assertFalse( wp_cache_get( $this->get_version_key( 'orders_data', $order_id ), 'orders_data' ), 'No order data version should be written.' );
+		$this->assertFalse( wp_cache_get( $this->get_version_key( 'orders_meta', $order_id ), 'orders_meta' ), 'No meta data version should be written.' );
+	}
+
+	/**
+	 * @testdox A read of an order that has no cache version yet drops its entry when a write lands during the read.
+	 */
+	public function test_read_without_prior_version_does_not_cache_outdated_order_data(): void {
+		global $wpdb;
+
+		$order = new \WC_Order();
+		$order->set_status( 'on-hold' );
+		$order->save();
+		$order_id     = $order->get_id();
+		$orders_table = OrdersTableDataStore::get_orders_table_name();
+
+		// Most orders have no version: theirs expired or they were never written while cached.
+		$this->sut->clear_cached_data( array( $order_id ) );
+		wp_cache_delete( $this->get_version_key( 'orders_data', $order_id ), 'orders_data' );
+
+		$this->run_on_next_select(
+			$orders_table,
+			function () use ( $order_id ) {
+				$this->sut->clear_cached_data( array( $order_id ) );
+			}
+		);
+
+		$this->read_order_data( $order_id );
+
+		$wpdb->update( $orders_table, array( 'status' => 'wc-processing' ), array( 'id' => $order_id ) );
+
+		$order_data = $this->read_order_data( $order_id );
+
+		$this->assertSame( 'wc-processing', $order_data[ $order_id ]->status, 'The second read should not return the order data cached by the overlapping read.' );
+	}
+
+	/**
+	 * @testdox Clearing an order's cache changes its version before deleting its entries.
+	 *
+	 * A read that stores its entry between the two must see the new version, or it keeps an outdated entry.
+	 */
+	public function test_clear_cached_data_changes_version_before_deleting_entries(): void {
+		$order = new \WC_Order();
+		$order->save();
+		$order_id = $order->get_id();
+
+		$cache            = $this->use_request_local_object_cache();
+		$data_version_key = $this->get_version_key( 'orders_data', $order_id );
+		$meta_version_key = $this->get_version_key( 'orders_meta', $order_id );
+		$data_entry_key   = WPCacheEngine::get_cache_prefix( 'orders_data' ) . $order_id;
+		$meta_entry_key   = WPCacheEngine::get_cache_prefix( 'orders_meta' ) . $order_id;
+
+		$cache->start_logging();
+		$this->sut->clear_cached_data( array( $order_id ) );
+		$log = $cache->get_log();
+
+		$groups = array(
+			'orders_data' => array( $data_version_key, $data_entry_key ),
+			'orders_meta' => array( $meta_version_key, $meta_entry_key ),
+		);
+		foreach ( $groups as $group => $keys ) {
+			$bump   = array_search( "set $group:{$keys[0]}", $log, true );
+			$delete = array_search( "delete $group:{$keys[1]}", $log, true );
+
+			$this->assertIsInt( $bump, "The $group version should change." );
+			$this->assertIsInt( $delete, "The $group entry should be deleted." );
+			$this->assertLessThan( $delete, $bump, "The $group version should change before the entry is deleted." );
+		}
+	}
+
+	/**
+	 * Get the cache key that holds the cache version of an order in a cache group.
+	 *
+	 * @param string $group    The cache group.
+	 * @param int    $order_id The order ID.
+	 *
+	 * @return string The cache key, with the group prefix.
+	 */
+	private function get_version_key( string $group, int $order_id ): string {
+		return WPCacheEngine::get_cache_prefix( $group ) . 'version_' . $order_id;
 	}
 
 	/**

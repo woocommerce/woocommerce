@@ -21,6 +21,13 @@ class RequestLocalObjectCache extends \WP_Object_Cache {
 	private $local = array();
 
 	/**
+	 * Writes and deletes, in order, as "set group:key" or "delete group:key", while logging is on.
+	 *
+	 * @var string[]|null
+	 */
+	private $log = null;
+
+	/**
 	 * Get a value, from the request-local copy unless $force is true.
 	 *
 	 * @param int|string $key   The key.
@@ -34,7 +41,8 @@ class RequestLocalObjectCache extends \WP_Object_Cache {
 		$group = empty( $group ) ? 'default' : $group;
 		if ( ! $force && isset( $this->local[ $group ] ) && array_key_exists( $key, $this->local[ $group ] ) ) {
 			$found = true;
-			return $this->local[ $group ][ $key ];
+			$value = $this->local[ $group ][ $key ];
+			return is_object( $value ) ? clone $value : $value;
 		}
 
 		$value = parent::get( $key, $group, $force, $found );
@@ -76,6 +84,7 @@ class RequestLocalObjectCache extends \WP_Object_Cache {
 	public function set( $key, $data, $group = 'default', $expire = 0 ) {
 		$group                         = empty( $group ) ? 'default' : $group;
 		$this->local[ $group ][ $key ] = $data;
+		$this->log_operation( 'set', $key, $group );
 
 		return parent::set( $key, $data, $group, $expire );
 	}
@@ -92,8 +101,49 @@ class RequestLocalObjectCache extends \WP_Object_Cache {
 	public function delete( $key, $group = 'default', $deprecated = false ) {
 		$group = empty( $group ) ? 'default' : $group;
 		unset( $this->local[ $group ][ $key ] );
+		$this->log_operation( 'delete', $key, $group );
 
 		return parent::delete( $key, $group, $deprecated );
+	}
+
+	/**
+	 * Start recording writes and deletes.
+	 */
+	public function start_logging(): void {
+		$this->log = array();
+	}
+
+	/**
+	 * Get the writes and deletes recorded since logging started.
+	 *
+	 * @return string[] The operations, in order.
+	 */
+	public function get_log(): array {
+		return $this->log ?? array();
+	}
+
+	/**
+	 * Record a write or delete while logging is on.
+	 *
+	 * @param string     $operation The operation.
+	 * @param int|string $key       The key.
+	 * @param string     $group     The group.
+	 */
+	private function log_operation( string $operation, $key, string $group ): void {
+		if ( null !== $this->log ) {
+			$this->log[] = "$operation $group:$key";
+		}
+	}
+
+	/**
+	 * Clear the shared cache and the request-local copy.
+	 *
+	 * @return true Always returns true.
+	 */
+	public function flush() {
+		$this->local = array();
+
+		return parent::flush();
 	}
 
 	/**

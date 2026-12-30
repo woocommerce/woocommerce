@@ -28,7 +28,7 @@ trait CacheVersionTrait {
 	 * another request.
 	 *
 	 * @param int[] $ids The object IDs.
-	 * @return array The cache versions keyed by the object IDs, null for objects that have none.
+	 * @return array<int|string, string|null> The cache versions keyed by the object IDs, null for objects that have none.
 	 */
 	private function get_cache_versions( array $ids ): array {
 		if ( empty( $ids ) ) {
@@ -55,7 +55,8 @@ trait CacheVersionTrait {
 	 * Give a set of objects a new cache version.
 	 *
 	 * A version only has to outlive the reads running when it changes, so it expires after an hour
-	 * rather than staying in the cache for good. A read that sees no version deletes its entry.
+	 * rather than staying in the cache for good. If the cache evicts a new version before an
+	 * overlapping read checks it again, that read keeps its entry, as it did before versions existed.
 	 *
 	 * @param int[] $ids The object IDs.
 	 * @return void
