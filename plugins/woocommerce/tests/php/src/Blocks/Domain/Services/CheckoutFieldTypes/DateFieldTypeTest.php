@@ -41,9 +41,14 @@ class DateFieldTypeTest extends WP_UnitTestCase {
 	 * @param string $equivalent A date expression resolving to the same day.
 	 */
 	public function test_supported_date_constraint_vocabulary( string $constraint, string $equivalent ) {
-		$form_field = $this->field_type->prepare_form_field( $this->date_field( array( 'min' => $constraint ) ) );
+		// PHP's relative formats roll month and year overflow forward (30 December + 2 months is 2 March),
+		// while durations clamp to the end of the month. The resolver is called directly to pin a mid-month
+		// day where both agree, so the result does not depend on the date the test runs.
+		$resolve = new \ReflectionMethod( $this->field_type, 'resolve_constraint' );
+		$resolve->setAccessible( true );
+		$reference = new \DateTimeImmutable( '2026-08-15', wp_timezone() );
 
-		$this->assertSame( $this->date_relative_to_today( $equivalent ), $form_field['custom_attributes']['min'] );
+		$this->assertSame( $reference->modify( $equivalent )->format( 'Y-m-d' ), $resolve->invoke( $this->field_type, $constraint, $reference ) );
 	}
 
 	/**
