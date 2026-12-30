@@ -454,8 +454,16 @@ class SubmissionHandler {
 			return apply_filters( 'comment_flood_filter', false, $last_attempt_time, $time_new_comment );
 		};
 
-		// Variations share the parent product, so identical text on two of them is not a duplicate.
-		add_filter( 'duplicate_comment_id', '__return_zero' );
+		// Variations of a product in the same order may share text.
+		$comment_meta          = $comment_data['comment_meta'];
+		$allow_other_variation = function ( $duplicate_id ) use ( $comment_meta ) {
+			if ( ! $duplicate_id || (int) get_comment_meta( (int) $duplicate_id, ItemEligibility::ORDER_META_KEY, true ) !== (int) $comment_meta[ ItemEligibility::ORDER_META_KEY ] ) {
+				return $duplicate_id;
+			}
+			$is_other_variation = (int) get_comment_meta( (int) $duplicate_id, ItemEligibility::VARIATION_META_KEY, true ) !== (int) $comment_meta[ ItemEligibility::VARIATION_META_KEY ];
+			return $is_other_variation ? 0 : $duplicate_id;
+		};
+		add_filter( 'duplicate_comment_id', $allow_other_variation );
 		// Keep the sanitized address as-is; core's chain would otherwise encode `&`.
 		add_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
 		add_filter( 'comment_flood_filter', $limit_to_same_row, PHP_INT_MAX, 3 );
@@ -463,7 +471,7 @@ class SubmissionHandler {
 		try {
 			return wp_new_comment( wp_slash( $comment_data ), true );
 		} finally {
-			remove_filter( 'duplicate_comment_id', '__return_zero' );
+			remove_filter( 'duplicate_comment_id', $allow_other_variation );
 			remove_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
 			remove_filter( 'comment_flood_filter', $limit_to_same_row, PHP_INT_MAX );
 		}
