@@ -31,13 +31,6 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	private static $shared_order;
 
 	/**
-	 * $_SERVER as each test found it.
-	 *
-	 * @var array
-	 */
-	private $server;
-
-	/**
 	 * Build the shared order once; the base class restores product terms only after this runs.
 	 */
 	public static function wpSetUpBeforeClass(): void {
@@ -66,7 +59,6 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	 */
 	public function setUp(): void {
 		parent::setUp();
-		$this->server = $_SERVER;
 		update_option( 'woocommerce_feature_customer_review_request_enabled', 'yes' );
 		// These tests need published reviews; core's default holds a first-time reviewer.
 		update_option( 'comment_previously_approved', '0' );
@@ -90,8 +82,7 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		try {
-			$_POST   = array();
-			$_SERVER = $this->server;
+			$_POST = array();
 			ItemEligibility::reset_cache();
 		} finally {
 			parent::tearDown();
