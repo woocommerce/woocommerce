@@ -199,9 +199,6 @@ settings:
 
 catalogs:
   tooling:
-    '@babel/cli':
-      specifier: 7.25.7
-      version: 7.25.7
     '@babel/core':
       specifier: 7.29.7
       version: 7.29.7
@@ -278,9 +275,6 @@ catalogs:
       specifier: ^10.0.0
       version: 10.7.0
     jest:
-      specifier: 30.5.2
-      version: 30.5.2
-    jest-circus:
       specifier: 30.5.2
       version: 30.5.2
     jest-environment-jsdom:
@@ -598,15 +592,9 @@ importers:
       jest:
         specifier: catalog:tooling
         version: 30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3))
-      lint-staged:
-        specifier: 17.6.2
-        version: 17.6.2
       moment:
         specifier: ^2.29.4
         version: 2.31.0
-      node-stream-zip:
-        specifier: ^1.15.0
-        version: 1.15.0
       postcss-loader:
         specifier: catalog:tooling
         version: 4.3.0(cssnano@6.1.2(postcss@8.5.33))(esbuild@0.27.7)(postcss@8.5.33)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
@@ -659,18 +647,12 @@ importers:
       eslint:
         specifier: catalog:tooling
         version: 10.7.0(jiti@2.6.1)(supports-color@10.2.2)
-      jest:
-        specifier: catalog:tooling
-        version: 30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3))
       react:
         specifier: 18.3.x
         version: 18.3.1
       react-dom:
         specifier: 18.3.x
         version: 18.3.1(react@18.3.1)
-      ts-jest:
-        specifier: catalog:tooling
-        version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
       typescript:
         specifier: catalog:tooling
         version: 5.7.3
@@ -873,9 +855,6 @@ importers:
       '@wordpress/babel-preset-default':
         specifier: next
         version: 8.55.1-next.v.202609171837.0(supports-color@10.2.2)
-      '@wordpress/browserslist-config':
-        specifier: catalog:tooling
-        version: 6.55.1-next.v.202609171837.0
       css-loader:
         specifier: catalog:tooling
         version: 6.11.0(cssnano@6.1.2(postcss@8.5.33))(esbuild@0.27.7)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
@@ -1069,9 +1048,6 @@ importers:
       '@woocommerce/tracks':
         specifier: workspace:*
         version: link:../tracks
-      '@wordpress/browserslist-config':
-        specifier: catalog:tooling
-        version: 6.55.1-next.v.202609171837.0
       css-loader:
         specifier: catalog:tooling
         version: 6.11.0(cssnano@6.1.2(postcss@8.5.33))(esbuild@0.27.7)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
@@ -1181,9 +1157,6 @@ importers:
       '@types/jest':
         specifier: catalog:types
         version: 30.0.0
-      '@types/lodash':
-        specifier: catalog:types
-        version: 4.17.24
       '@types/md5':
         specifier: ^2.3.5
         version: 2.3.6
@@ -1297,30 +1270,18 @@ importers:
         specifier: next
         version: 6.56.1-next.v.202609171837.0(cssnano@6.1.2(postcss@8.5.33))(esbuild@0.27.7)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
     devDependencies:
-      '@babel/core':
-        specifier: catalog:tooling
-        version: 7.29.7(supports-color@10.2.2)
       '@woocommerce/eslint-config':
         specifier: workspace:*
         version: link:../../../tools/eslint-config
       eslint:
         specifier: catalog:tooling
         version: 10.7.0(jiti@2.6.1)(supports-color@10.2.2)
-      jest:
-        specifier: catalog:tooling
-        version: 30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3))
-      ts-jest:
-        specifier: catalog:tooling
-        version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.27.7)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
       typescript:
         specifier: catalog:tooling
         version: 5.7.3
       webpack:
         specifier: catalog:tooling
         version: 5.112.2(@swc/core@1.15.24)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.33))(csso@5.0.5)(esbuild@0.27.7)(html-minifier-terser@6.1.0)(postcss@8.5.33)(svgo@3.3.5)(uglify-js@3.19.3)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)
-      webpack-cli:
-        specifier: catalog:tooling
-        version: 5.1.4(cssnano@6.1.2(postcss@8.5.33))(esbuild@0.27.7)(webpack-bundle-analyzer@4.9.1)(webpack-dev-server@6.1.0)(webpack@5.112.2)
 
   packages/js/e2e-utils-playwright:
     dependencies:
@@ -1482,9 +1443,6 @@ importers:
       '@types/jest':
         specifier: catalog:types
         version: 30.0.0
-      '@types/js-cookie':
-        specifier: ^3.0.2
-        version: 3.0.6
       '@types/lodash':
         specifier: catalog:types
         version: 4.17.24
@@ -1515,9 +1473,6 @@ importers:
       '@woocommerce/internal-js-tests':
         specifier: workspace:*
         version: link:../internal-js-tests
-      '@wordpress/browserslist-config':
-        specifier: catalog:tooling
-        version: 6.55.1-next.v.202609171837.0
       eslint:
         specifier: catalog:tooling
         version: 10.7.0(jiti@2.6.1)(supports-color@10.2.2)
@@ -1542,9 +1497,6 @@ importers:
       ts-jest:
         specifier: catalog:tooling
         version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.27.7)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
-      ts-loader:
-        specifier: 9.5.x
-        version: 9.5.7(cssnano@6.1.2(postcss@8.5.33))(esbuild@0.27.7)(typescript@5.7.3)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
       typescript:
         specifier: catalog:tooling
         version: 5.7.3
@@ -1652,9 +1604,6 @@ importers:
       '@woocommerce/internal-js-tests':
         specifier: workspace:*
         version: link:../internal-js-tests
-      '@wordpress/browserslist-config':
-        specifier: catalog:tooling
-        version: 6.55.1-next.v.202609171837.0
       css-loader:
         specifier: catalog:tooling
         version: 6.11.0(cssnano@6.1.2(postcss@8.5.33))(esbuild@0.27.7)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
@@ -2060,9 +2009,6 @@ importers:
         specifier: ^4.17.0
         version: 4.18.1
     devDependencies:
-      '@babel/core':
-        specifier: catalog:tooling
-        version: 7.29.7(supports-color@10.2.2)
       '@types/lodash':
         specifier: catalog:types
         version: 4.17.24
@@ -2075,9 +2021,6 @@ importers:
       eslint:
         specifier: catalog:tooling
         version: 10.7.0(jiti@2.6.1)(supports-color@10.2.2)
-      jest:
-        specifier: catalog:tooling
-        version: 30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3))
       react:
         specifier: 18.3.x
         version: 18.3.1
@@ -2087,9 +2030,6 @@ importers:
       redux:
         specifier: ^4.2.1
         version: 4.2.1
-      ts-jest:
-        specifier: catalog:tooling
-        version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
       typescript:
         specifier: catalog:tooling
         version: 5.7.3
@@ -2191,9 +2131,6 @@ importers:
       '@woocommerce/internal-js-tests':
         specifier: workspace:*
         version: link:../internal-js-tests
-      '@wordpress/browserslist-config':
-        specifier: catalog:tooling
-        version: 6.55.1-next.v.202609171837.0
       css-loader:
         specifier: catalog:tooling
         version: 6.11.0(cssnano@6.1.2(postcss@8.5.33))(esbuild@0.27.7)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
@@ -2474,15 +2411,9 @@ importers:
       '@actions/expressions':
         specifier: 0.3.62
         version: 0.3.62
-      '@babel/cli':
-        specifier: catalog:tooling
-        version: 7.25.7(@babel/core@7.29.7(supports-color@10.2.2))
       '@babel/core':
         specifier: catalog:tooling
         version: 7.29.7(supports-color@10.2.2)
-      '@babel/preset-env':
-        specifier: catalog:tooling
-        version: 7.25.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
       '@faker-js/faker':
         specifier: ^10.6.0
         version: 10.6.0
@@ -2555,9 +2486,6 @@ importers:
       playwright-ctrf-json-reporter:
         specifier: 0.0.27
         version: 0.0.27
-      prettier:
-        specifier: catalog:tooling
-        version: wp-prettier@3.9.6
       rimraf:
         specifier: catalog:tooling
         version: 5.0.5
@@ -2957,16 +2885,10 @@ importers:
       '@automattic/color-studio':
         specifier: ^4.0.0
         version: 4.1.0
-      '@babel/cli':
-        specifier: catalog:tooling
-        version: 7.25.7(@babel/core@7.29.7(supports-color@10.2.2))
       '@babel/core':
         specifier: catalog:tooling
         version: 7.29.7(supports-color@10.2.2)
       '@babel/preset-env':
-        specifier: catalog:tooling
-        version: 7.25.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
-      '@babel/preset-typescript':
         specifier: catalog:tooling
         version: 7.25.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
       '@babel/runtime':
@@ -3050,30 +2972,18 @@ importers:
       '@wordpress/babel-preset-default':
         specifier: next
         version: 8.55.1-next.v.202609171837.0(supports-color@10.2.2)
-      '@wordpress/block-editor':
-        specifier: catalog:wp-min
-        version: 16.0.1(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(date-fns@4.4.0)(esbuild@0.27.7)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))(supports-color@10.2.2)
       '@wordpress/browserslist-config':
         specifier: catalog:tooling
         version: 6.55.1-next.v.202609171837.0
-      '@wordpress/jest-preset-default':
-        specifier: catalog:tooling
-        version: 14.2.0(@babel/core@7.29.7(supports-color@10.2.2))(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(supports-color@10.2.2)
       '@wordpress/postcss-plugins-preset':
         specifier: catalog:tooling
         version: 5.56.0(postcss@8.5.33)
-      '@wordpress/postcss-themes':
-        specifier: next
-        version: 6.55.1-next.v.202609171837.0(postcss@8.5.33)
       '@xstate/inspect':
         specifier: 0.8.0
         version: 0.8.0(@types/ws@8.18.1)(ws@8.23.1)(xstate@4.37.1)
       '@xstate/test':
         specifier: 0.5.1
         version: 0.5.1(xstate@4.37.1)
-      autoprefixer:
-        specifier: ^10.4.16
-        version: 10.5.0(postcss@8.5.33)
       await-exec:
         specifier: ^0.1.2
         version: 0.1.2
@@ -3125,30 +3035,18 @@ importers:
       jest-fixed-jsdom:
         specifier: catalog:tooling
         version: 0.0.10(jest-environment-jsdom@30.5.2(supports-color@10.2.2))
-      md5:
-        specifier: ^2.3.0
-        version: 2.3.0
       mini-css-extract-plugin:
         specifier: catalog:tooling
         version: 2.9.4(cssnano@6.1.2(postcss@8.5.33))(esbuild@0.27.7)(webpack-cli@5.1.4)(webpack-dev-server@5.2.7)(webpack@5.112.2)
       moment:
         specifier: ^2.29.4
         version: 2.31.0
-      node-watch:
-        specifier: ^0.7.4
-        version: 0.7.4
       postcss:
         specifier: catalog:tooling
         version: 8.5.33
       postcss-loader:
         specifier: catalog:tooling
         version: 4.3.0(cssnano@6.1.2(postcss@8.5.33))(esbuild@0.27.7)(postcss@8.5.33)(webpack-cli@5.1.4)(webpack-dev-server@5.2.7)(webpack@5.112.2)
-      prettier:
-        specifier: catalog:tooling
-        version: wp-prettier@3.9.6
-      promptly:
-        specifier: ^3.2.0
-        version: 3.2.0
       prop-types:
         specifier: ^15.8.1
         version: 15.8.1
@@ -3158,12 +3056,6 @@ importers:
       react-refresh:
         specifier: ^0.14.0
         version: 0.14.2
-      readline-sync:
-        specifier: ^1.4.10
-        version: 1.4.10
-      replace:
-        specifier: ^1.2.2
-        version: 1.2.2
       rtlcss:
         specifier: 4.3.x
         version: 4.3.0
@@ -3191,9 +3083,6 @@ importers:
       webpack-cli:
         specifier: catalog:tooling
         version: 5.1.4(cssnano@6.1.2(postcss@8.5.33))(esbuild@0.27.7)(webpack-bundle-analyzer@4.9.1)(webpack-dev-server@5.2.7)(webpack@5.112.2)
-      webpack-fix-style-only-entries:
-        specifier: ^0.6.1
-        version: 0.6.1
 
   plugins/woocommerce/client/blocks:
     dependencies:
@@ -3318,18 +3207,12 @@ importers:
       '@automattic/color-studio':
         specifier: 4.0.0
         version: 4.0.0
-      '@babel/cli':
-        specifier: catalog:tooling
-        version: 7.25.7(@babel/core@7.29.7(supports-color@10.2.2))
       '@babel/core':
         specifier: catalog:tooling
         version: 7.29.7(supports-color@10.2.2)
       '@babel/plugin-syntax-jsx':
         specifier: catalog:tooling
         version: 7.25.7(@babel/core@7.29.7(supports-color@10.2.2))
-      '@babel/preset-react':
-        specifier: catalog:tooling
-        version: 7.25.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
       '@babel/preset-typescript':
         specifier: catalog:tooling
         version: 7.25.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
@@ -3486,9 +3369,6 @@ importers:
       '@wordpress/patterns':
         specifier: catalog:wp-min
         version: 2.51.1(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(date-fns@4.4.0)(esbuild@0.27.7)(postcss@8.5.33)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))(supports-color@10.2.2)
-      '@wordpress/postcss-themes':
-        specifier: next
-        version: 6.55.1-next.v.202609171837.0(postcss@8.5.33)
       '@wordpress/preferences':
         specifier: catalog:wp-min
         version: 4.51.1(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(esbuild@0.27.7)(postcss@8.5.33)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))(supports-color@10.2.2)
@@ -3543,9 +3423,6 @@ importers:
       deep-freeze:
         specifier: 0.0.1
         version: 0.0.1
-      dotenv:
-        specifier: ^16.3.1
-        version: 16.6.1
       eslint:
         specifier: catalog:tooling
         version: 10.7.0(jiti@2.6.1)(supports-color@10.2.2)
@@ -3570,18 +3447,12 @@ importers:
       globals:
         specifier: ^16.5.0
         version: 16.5.0
-      handlebars:
-        specifier: ^4.7.8
-        version: 4.7.10
       ignore-loader:
         specifier: 0.1.x
         version: 0.1.2
       jest:
         specifier: catalog:tooling
         version: 30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3))
-      jest-circus:
-        specifier: catalog:tooling
-        version: 30.5.2(babel-plugin-macros@3.1.0)(supports-color@10.2.2)
       jest-environment-jsdom:
         specifier: catalog:tooling
         version: 30.5.2(supports-color@10.2.2)
@@ -3794,9 +3665,6 @@ importers:
       ts-node:
         specifier: ^10.9.2
         version: 10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)
-      tslib:
-        specifier: ^2.6.2
-        version: 2.8.1
       typescript:
         specifier: catalog:tooling
         version: 5.7.3
@@ -4072,9 +3940,6 @@ importers:
       '@woocommerce/block-library':
         specifier: workspace:*
         version: link:../../plugins/woocommerce/client/blocks
-      '@woocommerce/eslint-plugin':
-        specifier: workspace:*
-        version: link:../../packages/js/eslint-plugin
       '@woocommerce/internal-build':
         specifier: workspace:*
         version: link:../../packages/js/internal-build
@@ -4337,13 +4202,6 @@ packages:
   '@aws/lambda-invoke-store@0.3.0':
     resolution: {integrity: sha512-sl4Bm6yiMNYrZKkqqDFWN0UfnWhlS8ivKxrYl+6t0gCLrqr8y3B2IqZZbFRkfaVVp7C/baApyh71P+LeE1A2sQ==}
     engines: {node: '>=18.0.0'}
-
-  '@babel/cli@7.25.7':
-    resolution: {integrity: sha512-vQw4QjrqjLSuL0Tt3gfVXbxEHOfsCcHN8tKyTclpSMYLq3Bp0BTzWYZfMKBs3PQ+to8q3BnumBIAsMdOqDJ6nw==}
-    engines: {node: '>=6.9.0'}
-    hasBin: true
-    peerDependencies:
-      '@babel/core': ^7.0.0-0
 
   '@babel/code-frame@7.29.7':
     resolution: {integrity: sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw==}
@@ -6160,9 +6018,6 @@ packages:
     peerDependencies:
       '@emnapi/core': ^1.7.1 || ^2.0.0-alpha.4
       '@emnapi/runtime': ^1.7.1 || ^2.0.0-alpha.4
-
-  '@nicolo-ribaudo/chokidar-2@2.1.8-no-fsevents.3':
-    resolution: {integrity: sha512-s88O1aVtXftvp5bCPB7WnmXc5IwOZZ7YPuwNPt+GtOOXpPvad1LfbmjYv+qII7zP6RU2QGnqve27dnLycEnyEQ==}
 
   '@nicolo-ribaudo/eslint-scope-5-internals@5.1.1-v1':
     resolution: {integrity: sha512-54/JRvkLIzzDWshCWfuhadfrfZVPiElY8Fcgmg1HroEly/EDSszzhBAsarCux+D/kOslTRquNzuyGSmUSTTHGg==}
@@ -8369,9 +8224,6 @@ packages:
   '@types/jquery@3.5.33':
     resolution: {integrity: sha512-SeyVJXlCZpEki5F0ghuYe+L+PprQta6nRZqhONt9F13dWBtR/ftoaIbdRQ7cis7womE+X2LKhsDdDtkkDhJS6g==}
 
-  '@types/js-cookie@3.0.6':
-    resolution: {integrity: sha512-wkw9yd1kEXOPnvEeEV1Go1MmxtBJL0RR79aOTAApecWFVu7w0NNXNqhcWgvw2YgZDYadliXkl14pa3WXw5jlCQ==}
-
   '@types/jsdom@21.1.7':
     resolution: {integrity: sha512-yOriVnggzrnQ3a9OKOCxaVuSug3w3/SbOj5i7VwXWZEyUNl3bLF9V3MfxGbZKuwqJOQyRfqXyROBB1CoZLFWzA==}
 
@@ -10139,12 +9991,6 @@ packages:
   '@wordpress/postcss-plugins-preset@6.2.0':
     resolution: {integrity: sha512-nlBXLj6hp9Jp2Jw19P7e4HewOMIhxe2BYBwBDfSCUfiKw+duHj0/kCbmnxJi80Jtq1B7BAnHTFEcuofsCWrEIg==}
     engines: {node: '>=22.13.0'}
-    peerDependencies:
-      postcss: ^8.0.0
-
-  '@wordpress/postcss-themes@6.55.1-next.v.202609171837.0':
-    resolution: {integrity: sha512-O6QHLVYduhKnPIeLynJlj62KfO/yxnST3em2gMcYJ7EErPHjWzoQ3LBRBvQgu41tBdBVMbNWTB+d5quMU7lXxA==}
-    engines: {node: '>=18.12.0', npm: '>=8.19.2'}
     peerDependencies:
       postcss: ^8.0.0
 
@@ -11933,10 +11779,6 @@ packages:
     resolution: {integrity: sha512-NOKm8xhkzAjzFx8B2v5OAHT+u5pRQc2UCa2Vq9jYL/31o2wi9mxBA7LIFs3sV5VSC49z6pEhfbMULvShKj26WA==}
     engines: {node: '>= 6'}
 
-  commander@6.2.1:
-    resolution: {integrity: sha512-U7VdrJFnJgo4xjrHpTzu0yrHPGImdsmD95ZlgYSEajAn2JKzDhDTPG9kBTefmObL2w/ngeZnilk+OV9CG3d7UA==}
-    engines: {node: '>= 6'}
-
   commander@7.2.0:
     resolution: {integrity: sha512-QrWXB+ZQSVPmIWIhtEO9H+gwHaMGYiF5ChvoJ+K9ZGHG/sVsa6yiesAD1GC/x46sET00Xlwo1u49RVVVzvcSkw==}
     engines: {node: '>= 10'}
@@ -12646,10 +12488,6 @@ packages:
 
   dotenv@15.0.1:
     resolution: {integrity: sha512-4OnbwRfzR+xQThp7uq1xpUS9fmgZ//njexOtPjPSbK3yHGrSHSJnaJRsXderSSm2elfvVj+Y5awDC0I8Oy8rkA==}
-    engines: {node: '>=12'}
-
-  dotenv@16.6.1:
-    resolution: {integrity: sha512-uBq4egWHTcTt33a72vpSG0z3HnPuIl6NqYcTrKEg2azoEyl2hpW0zqlxysq2pK9HlDIHyHyakeYaYnSAwd8bow==}
     engines: {node: '>=12'}
 
   dotenv@17.4.2:
@@ -13514,9 +13352,6 @@ packages:
 
   fs-monkey@1.1.0:
     resolution: {integrity: sha512-QMUezzXWII9EV5aTFXW1UBVUO77wYPpjqIF8/AviUCThNeSYZykpoTixUeaNNBwmCev0AMDWMAni+f8Hxb1IFw==}
-
-  fs-readdir-recursive@1.1.0:
-    resolution: {integrity: sha512-GNanXlVr2pf02+sPN40XN8HG+ePaNcvM0q5mZBd668Obwb0yD5GiUbZOFgwn8kGMY6I3mdyDJzieUy3PTYyTRA==}
 
   fs.realpath@1.0.0:
     resolution: {integrity: sha512-OO0pH2lK6a0hZnAdau5ItzHPI6pUlvI7jMVnxUQRtw4owF2wk8lOSabtGDCTP4Ggrg2MbGnWO9X8K1t4+fGMDw==}
@@ -14968,11 +14803,6 @@ packages:
   linkify-it@5.0.2:
     resolution: {integrity: sha512-ONTm2jCMAVZjgQa/Fy1kScXsuOoF5NPTsoFBdE1KVIZ2vAh/r9+Bqo+0jINCBYnavTPQZz38QzFTme79ENoN3Q==}
 
-  lint-staged@17.6.2:
-    resolution: {integrity: sha512-c/JaXaXmleubmKUwwp4OAcq55RV9Z3HTUNdqdqPh2srtmP9Of3bcR6o00GoWDUye+9JhMuoYkhYqAVPIOZKcsw==}
-    engines: {node: '>=22.22.1'}
-    hasBin: true
-
   load-json-file@1.1.0:
     resolution: {integrity: sha512-cy7ZdNRXdablkXYNI049pthVeXFurRyb9+hA/dZzerZ0pGTx42z+y+ssxBaVV2l70t1muq5IdKhn4UtcoGUY9A==}
     engines: {node: '>=0.10.0'}
@@ -15172,10 +15002,6 @@ packages:
 
   magic-string@1.4.5:
     resolution: {integrity: sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w==}
-
-  make-dir@2.1.0:
-    resolution: {integrity: sha512-LS9X+dc8KLxXCb8dni79fLIIUA5VyZoyjSMCwTluaXA0o27cCK0bhXkpgw+sTXVpPy/lSO57ilRixqk0vDmtRA==}
-    engines: {node: '>=6'}
 
   make-dir@3.1.0:
     resolution: {integrity: sha512-g3FeP20LNwhALb/6Cz6Dd4F2ngze0jz7tbzrD2wAV+o9FeNHe4rL+yK2md0J/fiSf1sa1ADhXqi5+oVwOM/eGw==}
@@ -15699,14 +15525,6 @@ packages:
   node-releases@2.0.61:
     resolution: {integrity: sha512-5NUN6QCxNFrS9oEA9RPS+d0AP+ooGBzzovY2JhIpDRHacPvOhHjXjUsUMX9qp4nLHZ+5jVgXB2jj/P4arGOE/g==}
     engines: {node: '>=18'}
-
-  node-stream-zip@1.15.0:
-    resolution: {integrity: sha512-LN4fydt9TqhZhThkZIVQnF9cwjU3qmUH9h78Mx/K7d3VvfRqqwthLwJEUOEL0QPZ0XQmNN7be5Ggit5+4dq3Bw==}
-    engines: {node: '>=0.12.0'}
-
-  node-watch@0.7.4:
-    resolution: {integrity: sha512-RinNxoz4W1cep1b928fuFhvAQ5ag/+1UlMDV7rbyGthBIgsiEouS4kvRayvvboxii4m8eolKOIBo3OjDqbc+uQ==}
-    engines: {node: '>=6'}
 
   nopt@5.0.0:
     resolution: {integrity: sha512-Tbj67rffqceeLpcRXrT7vKAN8CwfPeIBgM7E6iBkmKLV7bEMwpGgYLGv0jACUsECaa/vuxP0IjEont6umdMgtQ==}
@@ -17220,10 +17038,6 @@ packages:
     resolution: {integrity: sha512-Kko+Y5XQ6fM+Ce3dq3m9YGxnacYZYl9cA1wZjaF3Vbry2L3i1qVg8+CAgNPsXRArPMUMCaOR7oa9Nqntc43JKA==}
     engines: {node: '>= 20.19.0'}
 
-  readline-sync@1.4.10:
-    resolution: {integrity: sha512-gNva8/6UAe8QYepIQH/jQ2qn91Qj0B9sYjMBBs3QOB8F2CXcKgLxQaJRP76sWVRQt+QU+8fAkCbCvjjMFu7Ycw==}
-    engines: {node: '>= 0.8.0'}
-
   reakit-system@0.15.2:
     resolution: {integrity: sha512-TvRthEz0DmD0rcJkGamMYx+bATwnGNWJpe/lc8UV2Js8nnPvkaxrHk5fX9cVASFrWbaIyegZHCWUBfxr30bmmA==}
     peerDependencies:
@@ -17882,10 +17696,6 @@ packages:
     resolution: {integrity: sha512-94Bdh3cC2PKrbgSOUqTiGPWVZeSiXfKOVZNJniWoqrWrRkB1CJzBU3NEbiTsPcYy1lDsANA/THzS+9WBiy5nfQ==}
     engines: {node: '>= 10'}
 
-  slash@2.0.0:
-    resolution: {integrity: sha512-ZYKh3Wh2z1PpEXWr0MpSBZ0V6mZHAQfYevttO11c51CaWjGTaadiKZ+wVt1PbMlDV5qhMFslpZCemhwOK7C89A==}
-    engines: {node: '>=6'}
-
   slash@3.0.0:
     resolution: {integrity: sha512-g9Q1haeby36OSStwb4ntCGGGaKsaVSjQ68fBxoQcutl5fS1vuY18H3wSt3jFyFtrkx+Kz0V1G85A4MyAdDMi2Q==}
     engines: {node: '>=8'}
@@ -18043,10 +17853,6 @@ packages:
 
   strict-event-emitter@0.5.1:
     resolution: {integrity: sha512-vMgjE/GGEPEFnhFub6pa4FmJBRBVOLpIII2hvCZ8Kzb7K0hlHo7mQv6xYrBvCL2LtAIBwFUK8wvuJgTVSQ5MFQ==}
-
-  string-argv@0.4.0:
-    resolution: {integrity: sha512-UOtaksJ3SK3KLHba2i9I27fvuZNfBlImDP5wKsCOxCDMRDNxlipCe8rmnUAaDpqlQ93upnA0SzF2pjWhttozSA==}
-    engines: {node: '>=16.20.0'}
 
   string-hash@1.1.3:
     resolution: {integrity: sha512-kJUvRUFK49aub+a7T1nNE66EJbZBMnBgoC1UbCZ5n6bsZKBRga4KgBRTMn/pFkeCZSYtNeSyMxPDM0AXWELk2A==}
@@ -18499,10 +18305,6 @@ packages:
 
   tiny-jsonc@1.0.2:
     resolution: {integrity: sha512-f5QDAfLq6zIVSyCZQZhhyl0QS6MvAyTxgz4X4x3+EoCktNWEYJ6PeoEA97fyb98njpBNNi88ybpD7m+BDFXaCw==}
-
-  tinyexec@1.4.0:
-    resolution: {integrity: sha512-PV6lIcJQh57aFeJDwx16JNHmgFRh5xguzallrDW1qe8nAghYgr5MKz2K5k7wEyV/ygZhdnIAP8+HZSarHPBCsg==}
-    engines: {node: '>=18'}
 
   tinyglobby@0.2.17:
     resolution: {integrity: sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==}
@@ -19120,9 +18922,6 @@ packages:
         optional: true
       webpack-cli:
         optional: true
-
-  webpack-fix-style-only-entries@0.6.1:
-    resolution: {integrity: sha512-wyIhoxS3DD3Fr9JA8hQPA+ZmaWnqPxx12Nv166wcsI/0fbReqyEtiIk2llOFYIg57WVS3XX5cZJxw2ji70R0sA==}
 
   webpack-hot-middleware@2.26.1:
     resolution: {integrity: sha512-khZGfAeJx6I8K9zKohEWWYN6KDlVw2DHownoe+6Vtwj1LP9WFgegXnVMSkZ/dBEBtXFwrkkydsaPFlB7f8wU2A==}
@@ -19930,20 +19729,6 @@ snapshots:
       tslib: 2.8.1
 
   '@aws/lambda-invoke-store@0.3.0': {}
-
-  '@babel/cli@7.25.7(@babel/core@7.29.7(supports-color@10.2.2))':
-    dependencies:
-      '@babel/core': 7.29.7(supports-color@10.2.2)
-      '@jridgewell/trace-mapping': 0.3.31
-      commander: 6.2.1
-      convert-source-map: 2.0.0
-      fs-readdir-recursive: 1.1.0
-      glob: 7.2.3
-      make-dir: 2.1.0
-      slash: 2.0.0
-    optionalDependencies:
-      '@nicolo-ribaudo/chokidar-2': 2.1.8-no-fsevents.3
-      chokidar: 3.6.0
 
   '@babel/code-frame@7.29.7':
     dependencies:
@@ -21985,9 +21770,6 @@ snapshots:
       '@emnapi/core': 1.9.2
       '@emnapi/runtime': 1.9.2
       '@tybys/wasm-util': 0.10.3
-    optional: true
-
-  '@nicolo-ribaudo/chokidar-2@2.1.8-no-fsevents.3':
     optional: true
 
   '@nicolo-ribaudo/eslint-scope-5-internals@5.1.1-v1':
@@ -24710,8 +24492,6 @@ snapshots:
   '@types/jquery@3.5.33':
     dependencies:
       '@types/sizzle': 2.3.10
-
-  '@types/js-cookie@3.0.6': {}
 
   '@types/jsdom@21.1.7':
     dependencies:
@@ -30701,10 +30481,6 @@ snapshots:
       postcss: 8.5.33
       postcss-import: 16.1.1(postcss@8.5.33)
 
-  '@wordpress/postcss-themes@6.55.1-next.v.202609171837.0(postcss@8.5.33)':
-    dependencies:
-      postcss: 8.5.33
-
   '@wordpress/preferences@3.35.0(@emotion/is-prop-valid@1.4.0)(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@10.2.2)':
     dependencies:
       '@babel/runtime': 7.25.7
@@ -34073,8 +33849,6 @@ snapshots:
 
   commander@4.1.1: {}
 
-  commander@6.2.1: {}
-
   commander@7.2.0: {}
 
   commander@8.3.0: {}
@@ -34964,8 +34738,6 @@ snapshots:
   dotenv@10.0.0: {}
 
   dotenv@15.0.1: {}
-
-  dotenv@16.6.1: {}
 
   dotenv@17.4.2: {}
 
@@ -36349,8 +36121,6 @@ snapshots:
       universalify: 0.1.2
 
   fs-monkey@1.1.0: {}
-
-  fs-readdir-recursive@1.1.0: {}
 
   fs.realpath@1.0.0: {}
 
@@ -38277,14 +38047,6 @@ snapshots:
     dependencies:
       uc.micro: 2.1.0
 
-  lint-staged@17.6.2:
-    dependencies:
-      picomatch: 4.0.7
-      string-argv: 0.4.0
-      tinyexec: 1.4.0
-    optionalDependencies:
-      yaml: 2.9.1
-
   load-json-file@1.1.0:
     dependencies:
       graceful-fs: 4.2.11
@@ -38469,11 +38231,6 @@ snapshots:
   magic-string@1.4.5:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
-
-  make-dir@2.1.0:
-    dependencies:
-      pify: 4.0.1
-      semver: 5.7.2
 
   make-dir@3.1.0:
     dependencies:
@@ -39159,10 +38916,6 @@ snapshots:
     optional: true
 
   node-releases@2.0.61: {}
-
-  node-stream-zip@1.15.0: {}
-
-  node-watch@0.7.4: {}
 
   nopt@5.0.0:
     dependencies:
@@ -40906,8 +40659,6 @@ snapshots:
 
   readdirp@5.1.1: {}
 
-  readline-sync@1.4.10: {}
-
   reakit-system@0.15.2(react-dom@18.3.1(react@18.3.1))(react@18.3.1):
     dependencies:
       react: 18.3.1
@@ -41732,8 +41483,6 @@ snapshots:
       mrmime: 2.0.1
       totalist: 3.0.1
 
-  slash@2.0.0: {}
-
   slash@3.0.0: {}
 
   slash@4.0.0: {}
@@ -41943,8 +41692,6 @@ snapshots:
       - react-native-b4a
 
   strict-event-emitter@0.5.1: {}
-
-  string-argv@0.4.0: {}
 
   string-hash@1.1.3: {}
 
@@ -42569,8 +42316,6 @@ snapshots:
 
   tiny-jsonc@1.0.2: {}
 
-  tinyexec@1.4.0: {}
-
   tinyglobby@0.2.17:
     dependencies:
       fdir: 6.5.0(picomatch@4.0.7)
@@ -42693,21 +42438,6 @@ snapshots:
       babel-jest: 30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
       esbuild: 0.28.2
       jest-util: 30.5.1
-
-  ts-loader@9.5.7(cssnano@6.1.2(postcss@8.5.33))(esbuild@0.27.7)(typescript@5.7.3)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2):
-    dependencies:
-      chalk: 4.1.2
-      enhanced-resolve: 5.26.0
-      micromatch: 4.0.8
-      semver: 7.8.5
-      source-map: 0.7.6
-      typescript: 5.7.3
-      webpack: 5.112.2(@swc/core@1.15.24)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.33))(csso@5.0.5)(esbuild@0.27.7)(html-minifier-terser@6.1.0)(postcss@8.5.33)(svgo@3.3.5)(uglify-js@3.19.3)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)
-    transitivePeerDependencies:
-      - cssnano
-      - esbuild
-      - webpack-cli
-      - webpack-dev-server
 
   ts-loader@9.5.7(cssnano@6.1.2(postcss@8.5.33))(esbuild@0.28.2)(typescript@5.7.3)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2):
     dependencies:
@@ -43511,8 +43241,6 @@ snapshots:
       - esbuild
       - supports-color
       - utf-8-validate
-
-  webpack-fix-style-only-entries@0.6.1: {}
 
   webpack-hot-middleware@2.26.1:
     dependencies:

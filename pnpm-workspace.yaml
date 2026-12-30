@@ -66,7 +66,6 @@ catalogs:
 
     # Shared build, lint and test tooling used across workspace packages.
     tooling:
-        '@babel/cli': 7.25.7
         '@babel/core': 7.29.7
         '@babel/plugin-syntax-jsx': 7.25.7
         '@babel/preset-env': 7.25.7
@@ -93,7 +92,6 @@ catalogs:
         css-loader: 6.11.x
         eslint: ^10.0.0
         jest: 30.5.2
-        jest-circus: 30.5.2
         jest-environment-jsdom: 30.5.2
         jest-environment-node: 30.5.2
         jest-fixed-jsdom: ^0.0.10
