@@ -139,7 +139,7 @@ final class OrderWithdrawalController implements RegisterHooksInterface {
 	 * @since 11.5.0
 	 */
 	public function handle_parse_request( $wp ): void {
-		if ( ! $wp instanceof \WP || is_admin() ) {
+		if ( ! $wp instanceof \WP || is_admin() || ! empty( $wp->query_vars['rest_route'] ) ) {
 			return;
 		}
 

@@ -717,6 +717,55 @@ class OrderWithdrawalTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should leave REST routes untouched while rejecting invalid front-end withdrawal requests.
+	 * @dataProvider provide_parse_request_routes
+	 *
+	 * @param string|null $rest_route REST route query variable, if present.
+	 */
+	public function test_controller_parse_request_excludes_rest_routes( ?string $rest_route ): void {
+		$controller     = new OrderWithdrawalController();
+		$wp             = new \WP();
+		$wp->query_vars = array( OrderWithdrawalEndpoint::ENDPOINT_KEY => '123' );
+		if ( null !== $rest_route ) {
+			$wp->query_vars['rest_route'] = $rest_route;
+		}
+
+		$original_query = WC()->query;
+		$query          = $this->createMock( \WC_Query::class );
+		$query->method( 'get_query_vars' )->willReturn( array( OrderWithdrawalEndpoint::ENDPOINT_KEY => OrderWithdrawalEndpoint::ENDPOINT_SLUG ) );
+		WC()->query = $query;
+
+		try {
+			$controller->handle_parse_request( $wp );
+
+			if ( ! empty( $rest_route ) ) {
+				$this->assertArrayNotHasKey( 'error', $wp->query_vars, 'REST requests should not be converted into front-end 404s.' );
+				$this->assertSame( $rest_route, $wp->query_vars['rest_route'], 'The REST route should remain available for dispatch.' );
+				$this->assertSame( '123', $wp->query_vars[ OrderWithdrawalEndpoint::ENDPOINT_KEY ], 'REST request parameters should remain unchanged.' );
+			} else {
+				$this->assertSame( '404', $wp->query_vars['error'] ?? null, 'Invalid front-end withdrawal requests should still be rejected.' );
+			}
+		} finally {
+			WC()->query = $original_query;
+			remove_filter( 'do_redirect_guess_404_permalink', '__return_false' );
+		}
+	}
+
+	/**
+	 * REST and front-end routes for endpoint validation.
+	 *
+	 * @return array<string,array{0:string|null}>
+	 */
+	public function provide_parse_request_routes(): array {
+		return array(
+			'REST index'        => array( '/' ),
+			'REST endpoint'     => array( '/wc/store/v1/products' ),
+			'front-end request' => array( null ),
+			'empty REST route'  => array( '' ),
+		);
+	}
+
+	/**
 	 * @testdox Should keep cleanup hooks but skip endpoint hooks after order withdrawal is disabled.
 	 */
 	public function test_controller_keeps_cleanup_hooks_after_feature_is_disabled(): void {
