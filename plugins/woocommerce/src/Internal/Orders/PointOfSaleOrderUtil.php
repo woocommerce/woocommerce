@@ -16,6 +16,11 @@ use WC_Abstract_Order;
  */
 class PointOfSaleOrderUtil {
 	/**
+	 * The created_via value of orders created by the POS apps.
+	 */
+	public const CREATED_VIA = 'pos-rest-api';
+
+	/**
 	 * Check if the order is a POS (Point of Sale) order.
 	 *
 	 * This method determines if an order was created via the POS REST API
@@ -25,7 +30,7 @@ class PointOfSaleOrderUtil {
 	 * @return bool True if the order is a POS order, false otherwise.
 	 */
 	public static function is_pos_order( WC_Abstract_Order $order ): bool {
-		return 'pos-rest-api' === $order->get_created_via();
+		return self::CREATED_VIA === $order->get_created_via();
 	}
 
 	/**

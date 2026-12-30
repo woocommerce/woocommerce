@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Record which inventory location an order's stock comes from, when multiple inventory locations are enabled.
