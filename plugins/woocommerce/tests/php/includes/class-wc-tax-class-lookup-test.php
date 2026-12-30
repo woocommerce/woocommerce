@@ -1,0 +1,126 @@
+<?php
+/**
+ * Class WC_Tax_Class_Lookup_Test file.
+ *
+ * @package WooCommerce\Tests\Includes
+ */
+
+declare( strict_types=1 );
+
+/**
+ * Tests for looking up and deleting tax classes whose names or slugs are equal as numbers.
+ *
+ * @see https://github.com/woocommerce/woocommerce/issues/71840
+ */
+class WC_Tax_Class_Lookup_Test extends WC_Unit_Test_Case {
+
+	/**
+	 * Set up test.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+
+		WC_Tax::create_tax_class( '001' );
+		WC_Tax::create_tax_class( '1' );
+	}
+
+	/**
+	 * Tear down test.
+	 */
+	public function tearDown(): void {
+		foreach ( array( '001', '1' ) as $slug ) {
+			WC_Tax::delete_tax_class_by( 'slug', $slug );
+		}
+
+		parent::tearDown();
+	}
+
+	/**
+	 * @testdox get_tax_class_by() matches names and slugs exactly, not as numbers.
+	 *
+	 * @testWith ["name"]
+	 *           ["slug"]
+	 *
+	 * @param string $field The field to look up by.
+	 */
+	public function test_get_tax_class_by_matches_exactly( string $field ): void {
+		$tax_class = WC_Tax::get_tax_class_by( $field, '1' );
+
+		$this->assertIsArray( $tax_class );
+		$this->assertSame( '1', $tax_class['slug'] );
+	}
+
+	/**
+	 * @testdox get_tax_class_by() returns false when only a numerically equal class exists.
+	 */
+	public function test_get_tax_class_by_does_not_match_numerically_equal_value(): void {
+		$this->assertFalse( WC_Tax::get_tax_class_by( 'name', '01' ) );
+		$this->assertFalse( WC_Tax::get_tax_class_by( 'slug', '01' ) );
+	}
+
+	/**
+	 * @testdox get_tax_class_by() still finds a class by its ID given as a number or a numeric string.
+	 */
+	public function test_get_tax_class_by_id_accepts_numeric_string(): void {
+		$id = $this->get_tax_class_id( '1' );
+
+		$this->assertSame( '1', WC_Tax::get_tax_class_by( 'id', $id )['slug'] );
+		$this->assertSame( '1', WC_Tax::get_tax_class_by( 'id', (string) $id )['slug'] );
+	}
+
+	/**
+	 * @testdox Deleting a tax class removes its own rates and leaves a numerically equal class and its rates alone.
+	 *
+	 * @testWith ["name"]
+	 *           ["slug"]
+	 *
+	 * @param string $field The field to delete by.
+	 */
+	public function test_delete_tax_class_by_removes_only_its_own_rates( string $field ): void {
+		global $wpdb;
+
+		$rate_001 = $this->insert_rate( '001' );
+		$rate_1   = $this->insert_rate( '1' );
+
+		$this->assertTrue( WC_Tax::delete_tax_class_by( $field, '1' ) );
+
+		$remaining_rates = $wpdb->get_col( "SELECT tax_rate_id FROM {$wpdb->prefix}woocommerce_tax_rates" );
+		$this->assertContains( (string) $rate_001, $remaining_rates, 'The rate of the class named 001 should be kept.' );
+		$this->assertNotContains( (string) $rate_1, $remaining_rates, 'The rate of the deleted class should be removed.' );
+		$this->assertContains( '001', WC_Tax::get_tax_class_slugs(), 'The class named 001 should be kept.' );
+		$this->assertNotContains( '1', WC_Tax::get_tax_class_slugs(), 'The class named 1 should be deleted.' );
+	}
+
+	/**
+	 * Insert a tax rate in a tax class.
+	 *
+	 * @param string $slug The tax class slug.
+	 *
+	 * @return int The tax rate ID.
+	 */
+	private function insert_rate( string $slug ): int {
+		return WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => 'US',
+				'tax_rate'          => '10.0000',
+				'tax_rate_name'     => 'Tax ' . $slug,
+				'tax_rate_priority' => '1',
+				'tax_rate_order'    => '1',
+				'tax_rate_class'    => $slug,
+			)
+		);
+	}
+
+	/**
+	 * Get the ID of a tax class.
+	 *
+	 * @param string $slug The tax class slug.
+	 *
+	 * @return int The tax class ID.
+	 */
+	private function get_tax_class_id( string $slug ): int {
+		global $wpdb;
+
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT tax_rate_class_id FROM {$wpdb->wc_tax_rate_classes} WHERE slug = %s", $slug ) );
+	}
+}

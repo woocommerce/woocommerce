@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Deleting a tax class no longer deletes the tax rates of another class whose name is the same number, such as 1 and 001.

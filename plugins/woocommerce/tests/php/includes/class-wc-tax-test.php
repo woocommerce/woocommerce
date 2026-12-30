@@ -1148,7 +1148,7 @@ class WC_Tax_Test extends WC_Unit_Test_Case {
 		WC_Tax::create_tax_class( '01', 'other' );
 		WC_Tax::create_tax_class( 'Scientific', '1e0' );
 
-		$this->assertSame( 'other', WC_Tax::get_tax_class_by( 'name', '1E0' )['slug'], 'The name lookup matches loosely, which is what this covers.' );
+		$this->assertFalse( WC_Tax::get_tax_class_by( 'name', '1E0' ), 'The name lookup matches exactly, so 1E0 does not reach the class named 01.' );
 		$this->assertSame( '1e0', WC_Tax::resolve_tax_class( '%31E0' ), 'The encoded case variant should still reach its own class.' );
 	}
 
