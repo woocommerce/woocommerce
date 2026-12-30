@@ -255,6 +255,48 @@ class RateLimitsTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should preserve outer checkout options through nested Store API requests and the quota update.
+	 * @testWith ["GET", "/wc/store/v1/cart"]
+	 *           ["POST", "/wc/store/v1/checkout"]
+	 *
+	 * @param string $method Nested request method.
+	 * @param string $route Nested request route.
+	 */
+	public function test_nested_requests_preserve_checkout_options( string $method, string $route ): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+		$this->init_rest_api( '/wc/store/v1/checkout' );
+
+		$nested = false;
+		add_filter(
+			'woocommerce_store_api_rate_limit_id',
+			function ( $id ) use ( &$nested, $method, $route ) {
+				if ( ! $nested ) {
+					$nested = true;
+					rest_do_request( new \WP_REST_Request( $method, $route ) );
+
+					$options = RateLimits::get_options();
+					$this->assertTrue( $options->enabled, 'The outer checkout filter must remain enabled after the nested request.' );
+					$this->assertSame( 3, $options->limit, 'The outer checkout limit must survive nested cleanup.' );
+					$this->assertSame( 60, $options->seconds, 'The outer checkout window must survive nested cleanup.' );
+				}
+				return $id;
+			}
+		);
+
+		$started  = time();
+		$response = rest_do_request( new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' ) );
+		$this->assertTrue( $nested, 'The outer rate limit check must dispatch the nested request.' );
+		$this->assertNotSame( 429, $response->get_status(), 'Two requests should fit within the checkout quota.' );
+
+		$headers = rest_get_server()->sent_headers;
+		$this->assertSame( 3, $headers['RateLimit-Limit'], 'The check must use the checkout limit.' );
+		$this->assertSame( 1, $headers['RateLimit-Remaining'], 'The nested and outer updates must both use the checkout limit.' );
+		$this->assertGreaterThanOrEqual( $started + 60, $headers['RateLimit-Reset'], 'The persisted quota must use the checkout window.' );
+		$this->assertLessThanOrEqual( time() + 60, $headers['RateLimit-Reset'], 'The checkout window must remain sixty seconds.' );
+		$this->assertFalse( RateLimits::get_options()->enabled, 'The outer request must still clean up its own filter.' );
+	}
+
+	/**
 	 * @testdox Should share the checkout quota between direct and batched requests using the effective method.
 	 * @testWith ["/wc/store/v1/checkout"]
 	 *           ["/wc/store/v1/checkout/123"]

@@ -251,7 +251,10 @@ class Authentication {
 			return $result;
 		}
 
-		$options_filter = array( RateLimits::class, 'get_checkout_options' );
+		// A unique callback prevents nested requests from removing an outer request's filter.
+		$options_filter = static function ( $options ) {
+			return RateLimits::get_checkout_options( $options );
+		};
 
 		if ( 'POST' === $request->get_method()
 			&& ( $route instanceof Routes\V1\Checkout || $route instanceof Routes\V1\CheckoutOrder )
