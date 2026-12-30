@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi;
 
 use Automattic\WooCommerce\StoreApi\Routes\V1\CartAddItem;
+use Automattic\WooCommerce\StoreApi\Routes\V1\CartApplyCoupon;
 use Automattic\WooCommerce\StoreApi\Routes\V1\CartRemoveCoupon;
 use Automattic\WooCommerce\StoreApi\Routes\V1\CartRemoveItem;
 use Automattic\WooCommerce\StoreApi\Routes\V1\CartUpdateItem;
@@ -83,6 +84,10 @@ class WebRoutesStayThinTest extends \WC_Unit_Test_Case {
 			),
 			'CartRemoveItem'   => array(
 				CartRemoveItem::class,
+				$cart_route_methods,
+			),
+			'CartApplyCoupon'  => array(
+				CartApplyCoupon::class,
 				$cart_route_methods,
 			),
 			'CartRemoveCoupon' => array(

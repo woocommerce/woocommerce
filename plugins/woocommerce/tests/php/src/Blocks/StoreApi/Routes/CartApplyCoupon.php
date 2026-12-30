@@ -325,6 +325,108 @@ class CartApplyCoupon extends ControllerTestCase {
 	}
 
 	/**
+	 * Send an apply-coupon request.
+	 *
+	 * @param string $code Coupon code to apply.
+	 * @return \WP_REST_Response
+	 */
+	private function apply_coupon( string $code ): \WP_REST_Response {
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/apply-coupon' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params( array( 'code' => $code ) );
+
+		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
+	 * @testdox Should refuse with the "coupons are disabled" error before the code reaches the coupon code filter.
+	 */
+	public function test_disabled_coupons_error_comes_before_the_coupon_code_filter(): void {
+		update_option( 'woocommerce_enable_coupons', 'no' );
+		$filtered_codes = array();
+		add_filter(
+			'woocommerce_coupon_code',
+			static function ( $code ) use ( &$filtered_codes ) {
+				$filtered_codes[] = $code;
+
+				return $code;
+			}
+		);
+
+		$response = $this->apply_coupon( 'never-filtered' );
+
+		$this->assertSame( 404, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_cart_coupon_disabled', $response->get_data()['code'] );
+		$this->assertSame( 'Coupons are disabled.', $response->get_data()['message'] );
+		$this->assertNotContains( 'never-filtered', $filtered_codes, 'The code must not be formatted when coupons are disabled.' );
+	}
+
+	/**
+	 * @testdox Should apply the code the coupon code filter returns and fire the applied-coupon action once with it.
+	 */
+	public function test_applies_the_code_the_coupon_code_filter_returns(): void {
+		add_filter(
+			'woocommerce_coupon_code',
+			function ( $code ) {
+				return 'coupon-alias' === $code ? $this->coupon->get_code() : $code;
+			}
+		);
+		$applied_codes = array();
+		add_action(
+			'woocommerce_applied_coupon',
+			static function ( $code ) use ( &$applied_codes ) {
+				$applied_codes[] = $code;
+			}
+		);
+
+		$response = $this->apply_coupon( 'Coupon-Alias' );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( 'test_coupon' ), wp_list_pluck( $response->get_data()['coupons'], 'code' ) );
+		$this->assertSame( array( 'test_coupon' ), $applied_codes );
+	}
+
+	/**
+	 * @testdox Should answer with the code, message and status of a WC_REST_Exception thrown while the coupon is applied.
+	 */
+	public function test_rest_exception_thrown_while_applying_becomes_the_error_response(): void {
+		add_action(
+			'woocommerce_applied_coupon',
+			static function () {
+				throw new \WC_REST_Exception( 'extension_refused_coupon', 'The extension refused the coupon.', 409 );
+			}
+		);
+
+		$response = $this->apply_coupon( $this->coupon->get_code() );
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'extension_refused_coupon', $response->get_data()['code'] );
+		$this->assertSame( 'The extension refused the coupon.', $response->get_data()['message'] );
+	}
+
+	/**
+	 * @testdox Should answer with the unknown server error when the coupon code filter throws a WC_REST_Exception.
+	 */
+	public function test_rest_exception_thrown_by_the_coupon_code_filter_is_not_translated(): void {
+		add_filter(
+			'woocommerce_coupon_code',
+			static function ( $code ) {
+				if ( 'refused-by-filter' === $code ) {
+					throw new \WC_REST_Exception( 'extension_refused_code', 'The extension refused the code.', 409 );
+				}
+
+				return $code;
+			}
+		);
+
+		$response = $this->apply_coupon( 'refused-by-filter' );
+
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_unknown_server_error', $response->get_data()['code'] );
+		$this->assertSame( 'The extension refused the code.', $response->get_data()['message'] );
+	}
+
+	/**
 	 * Test schema retrieval.
 	 */
 	public function test_get_item_schema() {

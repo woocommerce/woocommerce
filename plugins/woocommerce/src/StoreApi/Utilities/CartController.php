@@ -962,6 +962,7 @@ class CartController {
 	 * refactoring to split notices out from other cart actions.
 	 *
 	 * @throws RouteException Exception if invalid data is detected.
+	 * @phpstan-throws RouteException|\WC_REST_Exception A callback on the coupon hooks fired here can throw the second.
 	 *
 	 * @param string $coupon_code Coupon code.
 	 */

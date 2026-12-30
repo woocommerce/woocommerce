@@ -59827,12 +59827,6 @@ parameters:
 			path: src/StoreApi/Routes/V1/Batch.php
 
 		-
-			message: '#^Dead catch \- WC_REST_Exception is never thrown in the try block\.$#'
-			identifier: catch.neverThrown
-			count: 1
-			path: src/StoreApi/Routes/V1/CartApplyCoupon.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\StoreApi\\Routes\\V1\\CartExtensions\:\:get_route_post_response\(\) should return WP_REST_Response but returns array\.$#'
 			identifier: return.type
 			count: 1

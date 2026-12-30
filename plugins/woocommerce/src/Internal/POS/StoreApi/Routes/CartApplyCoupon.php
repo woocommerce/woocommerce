@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Internal\POS\StoreApi\Routes;
 
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
+use Automattic\WooCommerce\StoreApi\Utilities\ApplyCartCouponTrait;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -14,6 +15,7 @@ defined( 'ABSPATH' ) || exit;
  * @internal
  */
 class CartApplyCoupon extends AbstractPosRoute {
+	use ApplyCartCouponTrait;
 
 	/**
 	 * The route identifier.
@@ -72,16 +74,7 @@ class CartApplyCoupon extends AbstractPosRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function get_route_post_response( \WP_REST_Request $request ) {
-		if ( ! wc_coupons_enabled() ) {
-			throw new RouteException( 'woocommerce_rest_cart_coupon_disabled', esc_html__( 'Coupons are disabled.', 'woocommerce' ), 404 );
-		}
-
-		try {
-			$this->cart_controller->apply_coupon( wc_format_coupon_code( (string) $request['code'] ) );
-		} catch ( \WC_REST_Exception $error ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Already escaped by the code that raised it.
-			throw new RouteException( $error->getErrorCode(), $error->getMessage(), $error->getCode() );
-		}
+		$this->apply_coupon_from_request( $request );
 
 		return rest_ensure_response( $this->schema->get_item_response( $this->cart_controller->get_cart_for_response() ) );
 	}
