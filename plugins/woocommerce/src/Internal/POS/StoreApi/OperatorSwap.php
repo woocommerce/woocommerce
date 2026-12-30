@@ -11,7 +11,7 @@ defined( 'ABSPATH' ) || exit;
  * The session, the cart, the customer and the order are all built from the current user. The operator
  * passes the permission check, then the route does its work as user 0 and the operator is put back.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 final class OperatorSwap {
@@ -31,7 +31,7 @@ final class OperatorSwap {
 	/**
 	 * Run a callback as a guest and put the current user back afterwards, also when it throws.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @template T
 	 * @param callable(): T $callback The work to do as a guest.
@@ -54,7 +54,7 @@ final class OperatorSwap {
 	/**
 	 * The user id of the operator whose request is being handled as a guest, or 0 when there is none.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	public static function get_operator_id(): int {
 		$count = count( self::$operator_ids );

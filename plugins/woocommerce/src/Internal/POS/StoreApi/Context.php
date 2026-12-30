@@ -12,7 +12,7 @@ defined( 'ABSPATH' ) || exit;
  * moment a `wc/internal/pos/` route is matched and the moment its response is ready. Dispatches can
  * nest (the POS batch route dispatches its steps), so the answer always describes the innermost one.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 final class Context {
@@ -39,7 +39,7 @@ final class Context {
 	/**
 	 * Start following REST dispatches.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	public static function register(): void {
 		add_filter( 'rest_request_before_callbacks', array( self::class, 'handle_rest_request_before_callbacks' ), PHP_INT_MIN, 3 );
@@ -49,7 +49,7 @@ final class Context {
 	/**
 	 * Whether a matched POS Store API route is being handled right now.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	public static function is_pos_request(): bool {
 		if ( true !== end( self::$dispatches ) ) {
@@ -66,7 +66,7 @@ final class Context {
 	 *
 	 * Steps of one batch share it, which lets them share state they must not share with another request.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	public static function get_outer_dispatch_id(): int {
 		self::forget_ended_dispatches();

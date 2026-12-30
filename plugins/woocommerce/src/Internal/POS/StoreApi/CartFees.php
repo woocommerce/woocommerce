@@ -11,7 +11,7 @@ defined( 'ABSPATH' ) || exit;
  * WC_Cart forgets its fees between calculations and asks for them again each time, so the session
  * is where they live. A cart without items has no totals in core, so its fees wait for the first item.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 final class CartFees {
@@ -24,7 +24,7 @@ final class CartFees {
 	/**
 	 * Register the hooks.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	public static function register(): void {
 		add_action( 'woocommerce_cart_calculate_fees', array( self::class, 'handle_cart_calculate_fees' ) );
@@ -34,7 +34,7 @@ final class CartFees {
 	/**
 	 * Store a fee in the loaded cart session, replacing the fee stored under the same id.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param string $id        Id the client generated for the fee.
 	 * @param string $name      Name shown for the fee.
@@ -57,7 +57,7 @@ final class CartFees {
 	/**
 	 * Take the fee stored under an id out of the loaded cart session.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param string $id Id the client generated for the fee.
 	 * @return bool False when the session stores no fee under the id.
@@ -78,7 +78,7 @@ final class CartFees {
 	/**
 	 * Everything the loaded cart session stores about its fees, to give back to restore_stored().
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @return mixed
 	 */
@@ -89,7 +89,7 @@ final class CartFees {
 	/**
 	 * Put the fees of the loaded cart session back to what get_stored() returned.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param mixed $stored Value get_stored() returned.
 	 */

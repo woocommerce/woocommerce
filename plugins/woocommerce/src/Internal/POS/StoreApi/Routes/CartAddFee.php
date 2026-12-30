@@ -13,7 +13,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * The client generates the fee id, so sending the same fee again replaces it instead of adding a second one.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 class CartAddFee extends AbstractPosRoute {
@@ -28,6 +28,8 @@ class CartAddFee extends AbstractPosRoute {
 	/**
 	 * Get the path of this REST route.
 	 *
+	 * @since 11.6.0
+	 *
 	 * @return string
 	 */
 	public function get_path() {
@@ -36,6 +38,8 @@ class CartAddFee extends AbstractPosRoute {
 
 	/**
 	 * Get method arguments for this REST route.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @return array<int|string, mixed> An array of endpoints.
 	 */
@@ -82,6 +86,8 @@ class CartAddFee extends AbstractPosRoute {
 
 	/**
 	 * Store the fee in the cart session and return the cart.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @throws RouteException When the name is empty or the tax class does not exist.
 	 *

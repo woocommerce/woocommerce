@@ -15,7 +15,7 @@ trait UpdateCartItemTrait {
 	/**
 	 * Give the cart item the request names the quantity the request carries. A request without a quantity changes nothing.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @throws RouteException On error.
 	 * @param \WP_REST_Request $request Request object.

@@ -10,7 +10,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Applies a coupon to the POS cart: `POST /wc/internal/pos/v1/cart/apply-coupon`.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 class CartApplyCoupon extends AbstractPosRoute {
@@ -25,6 +25,8 @@ class CartApplyCoupon extends AbstractPosRoute {
 	/**
 	 * Get the path of this REST route.
 	 *
+	 * @since 11.6.0
+	 *
 	 * @return string
 	 */
 	public function get_path() {
@@ -33,6 +35,8 @@ class CartApplyCoupon extends AbstractPosRoute {
 
 	/**
 	 * Get method arguments for this REST route.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @return array<int|string, mixed> An array of endpoints.
 	 */
@@ -56,6 +60,8 @@ class CartApplyCoupon extends AbstractPosRoute {
 
 	/**
 	 * Apply the coupon as the web route does and return the cart.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @throws RouteException When coupons are disabled or the coupon cannot be applied.
 	 *

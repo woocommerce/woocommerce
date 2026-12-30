@@ -15,7 +15,7 @@ trait RemoveCartCouponTrait {
 	/**
 	 * Remove the coupon the request names from the cart.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @throws RouteException When coupons are disabled, the code is not a valid coupon, or the coupon is not applied.
 	 * @param \WP_REST_Request $request Request object.

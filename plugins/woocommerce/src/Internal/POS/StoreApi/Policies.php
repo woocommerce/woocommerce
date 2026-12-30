@@ -12,7 +12,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * Every callback returns the value it was given unless a POS Store API route is being handled.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 final class Policies {
@@ -30,7 +30,7 @@ final class Policies {
 	/**
 	 * Register the hooks.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	public static function register(): void {
 		add_filter( 'woocommerce_cart_needs_shipping', array( self::class, 'handle_cart_needs_shipping' ), PHP_INT_MAX );

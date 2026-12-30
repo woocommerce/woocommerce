@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit;
  * differently: the namespace, the permission check, no nonce, the POS cart token and session, and
  * the swap to a guest around the handler.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 abstract class AbstractPosRoute extends AbstractCartRoute {
@@ -61,6 +61,8 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	/**
 	 * Constructor.
 	 *
+	 * @since 11.6.0
+	 *
 	 * @param SchemaController $schema_controller Schema Controller instance.
 	 * @param AbstractSchema   $schema Schema class for this route.
 	 */
@@ -73,7 +75,7 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	/**
 	 * Permission callback of every POS route: the operator must be able to manage WooCommerce.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @return true|\WP_Error
 	 */
@@ -96,7 +98,7 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	 * A route that only dispatches other POS routes, like batch, overrides this without swapping: each
 	 * of its steps swaps on its own, after its own permission check has seen the operator.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param \WP_REST_Request $request Request object.
 	 *
@@ -122,7 +124,7 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	/**
 	 * The user id of the operator who sent the request being handled.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	protected function get_operator_id(): int {
 		return OperatorSwap::get_operator_id();
@@ -131,7 +133,7 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	/**
 	 * Delete the cart session of the request being handled. The response then carries no cart token.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	protected function discard_cart_session(): void {
 		$this->session_loader->discard();
@@ -153,6 +155,8 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	 *
 	 * Unlike the web routes, quantities are not lowered to the stock left: POS decides what stock means.
 	 *
+	 * @since 11.6.0
+	 *
 	 * @param \WP_REST_Request $request Request object.
 	 *
 	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
@@ -169,6 +173,8 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 
 	/**
 	 * Report a refused cart token as what it is, and anything else as the web routes do.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @param \Throwable $error The error that occurred while loading the cart session.
 	 * @return \WP_REST_Response
@@ -189,6 +195,8 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	 * Safe because the cookie session is never read: the cart is reached only through a POS cart
 	 * token, and core REST applies its own cookie nonce rule to cookie-authenticated requests.
 	 *
+	 * @since 11.6.0
+	 *
 	 * @param \WP_REST_Request $request Request object.
 	 *
 	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
@@ -201,6 +209,8 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 
 	/**
 	 * Add the POS response headers. The web routes' nonce and user headers are left out.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @param \WP_REST_Response $response The response object.
 	 * @return \WP_REST_Response
@@ -222,6 +232,8 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	 * The POS cart token of the session loaded for this request.
 	 *
 	 * It keeps the session's expiration, so a token never outlives the session row it names.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @return string|null Null when no session was loaded, as for a refused token.
 	 */

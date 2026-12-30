@@ -10,7 +10,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * Called without a cart token it starts a new, empty cart and returns its token.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 class Cart extends AbstractPosRoute {
@@ -25,6 +25,8 @@ class Cart extends AbstractPosRoute {
 	/**
 	 * Get the path of this REST route.
 	 *
+	 * @since 11.6.0
+	 *
 	 * @return string
 	 */
 	public function get_path() {
@@ -33,6 +35,8 @@ class Cart extends AbstractPosRoute {
 
 	/**
 	 * Get method arguments for this REST route.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @return array<int|string, mixed> An array of endpoints.
 	 */
@@ -52,6 +56,8 @@ class Cart extends AbstractPosRoute {
 
 	/**
 	 * Return the cart in the shared cart schema.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @param \WP_REST_Request $request Request object.
 	 *

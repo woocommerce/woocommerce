@@ -23,7 +23,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Registers the POS Store API: the `wc/internal/pos/v1` routes and the request context they rely on.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 class PosStoreApi implements RegisterHooksInterface {
@@ -49,7 +49,7 @@ class PosStoreApi implements RegisterHooksInterface {
 	/**
 	 * Register the hooks.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	public function register(): void {
 		Context::register();
@@ -72,7 +72,7 @@ class PosStoreApi implements RegisterHooksInterface {
 	/**
 	 * Register the POS routes with the REST server.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	public function register_routes(): void {
 		$schema_controller = StoreApi::container()->get( SchemaController::class );

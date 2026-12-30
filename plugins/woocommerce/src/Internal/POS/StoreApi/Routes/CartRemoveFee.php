@@ -13,7 +13,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * The fee is named by the id the client gave it in the add-fee request.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 class CartRemoveFee extends AbstractPosRoute {
@@ -28,6 +28,8 @@ class CartRemoveFee extends AbstractPosRoute {
 	/**
 	 * Get the path of this REST route.
 	 *
+	 * @since 11.6.0
+	 *
 	 * @return string
 	 */
 	public function get_path() {
@@ -36,6 +38,8 @@ class CartRemoveFee extends AbstractPosRoute {
 
 	/**
 	 * Get method arguments for this REST route.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @return array<int|string, mixed> An array of endpoints.
 	 */
@@ -59,6 +63,8 @@ class CartRemoveFee extends AbstractPosRoute {
 
 	/**
 	 * Take the fee out of the cart session and return the cart.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @throws RouteException When the cart has no fee with the id.
 	 *

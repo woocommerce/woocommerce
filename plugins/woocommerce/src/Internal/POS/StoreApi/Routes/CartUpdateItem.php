@@ -11,7 +11,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Sets the quantity of an item in the POS cart: `POST /wc/internal/pos/v1/cart/update-item`.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 class CartUpdateItem extends AbstractPosRoute {
@@ -27,6 +27,8 @@ class CartUpdateItem extends AbstractPosRoute {
 	/**
 	 * Get the path of this REST route.
 	 *
+	 * @since 11.6.0
+	 *
 	 * @return string
 	 */
 	public function get_path() {
@@ -35,6 +37,8 @@ class CartUpdateItem extends AbstractPosRoute {
 
 	/**
 	 * Get method arguments for this REST route.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @return array<int|string, mixed> An array of endpoints.
 	 */
@@ -63,6 +67,8 @@ class CartUpdateItem extends AbstractPosRoute {
 
 	/**
 	 * Set the quantity as the web route does and return the cart.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @throws RouteException When the cart has no such item or the quantity is not allowed.
 	 *

@@ -16,7 +16,7 @@ defined( 'ABSPATH' ) || exit;
  * Validates the POS token itself, then hands the Store API session handler an internal Store API
  * token for the same session, as the UCP cart routes do. The cookie session is never read.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 class CartSessionLoader {
@@ -47,7 +47,7 @@ class CartSessionLoader {
 	 *
 	 * Call restore() once the request is handled, also when this method throws.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param CartController $cart_controller Cart controller of the route.
 	 * @return array{session_id: string, expiration: int} The loaded session.
@@ -106,7 +106,7 @@ class CartSessionLoader {
 	/**
 	 * Put the request's cart token back the way load() found it.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	public function restore(): void {
 		$token = array_pop( $this->original_tokens );
@@ -134,7 +134,7 @@ class CartSessionLoader {
 	 *
 	 * The next request with the same token finds an empty cart, with no customer, fees or order from this sale.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	public function discard(): void {
 		$session = WC()->session;

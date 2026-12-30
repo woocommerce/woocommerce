@@ -11,7 +11,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Removes a coupon from the POS cart: `POST /wc/internal/pos/v1/cart/remove-coupon`.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 class CartRemoveCoupon extends AbstractPosRoute {
@@ -27,6 +27,8 @@ class CartRemoveCoupon extends AbstractPosRoute {
 	/**
 	 * Get the path of this REST route.
 	 *
+	 * @since 11.6.0
+	 *
 	 * @return string
 	 */
 	public function get_path() {
@@ -35,6 +37,8 @@ class CartRemoveCoupon extends AbstractPosRoute {
 
 	/**
 	 * Get method arguments for this REST route.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @return array<int|string, mixed> An array of endpoints.
 	 */
@@ -58,6 +62,8 @@ class CartRemoveCoupon extends AbstractPosRoute {
 
 	/**
 	 * Remove the coupon as the web route does and return the cart.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @throws RouteException When coupons are disabled, the code is not a valid coupon, or the coupon is not applied.
 	 *

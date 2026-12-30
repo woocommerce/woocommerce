@@ -15,7 +15,7 @@ defined( 'ABSPATH' ) || exit;
  * permission check. Unlike the Store API batch, the batch stops at the first step that fails: a sale
  * must not reach checkout with a cart that is not the one the cashier built.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 class Batch extends AbstractPosRoute {
@@ -42,6 +42,8 @@ class Batch extends AbstractPosRoute {
 	/**
 	 * Get the path of this REST route.
 	 *
+	 * @since 11.6.0
+	 *
 	 * @return string
 	 */
 	public function get_path() {
@@ -50,6 +52,8 @@ class Batch extends AbstractPosRoute {
 
 	/**
 	 * Get method arguments for this REST route.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @return array<int|string, mixed> An array of endpoints.
 	 */
@@ -105,7 +109,7 @@ class Batch extends AbstractPosRoute {
 	 * The batch does none of the work of a POS route itself: no swap to a guest and no cart session.
 	 * Each step does both in its own handler, after its permission check has seen the operator.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param \WP_REST_Request $request Request object.
 	 *

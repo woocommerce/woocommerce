@@ -17,7 +17,7 @@ defined( 'ABSPATH' ) || exit;
  * the cart is left as it was, and totals are calculated once for the whole request. With `replace`
  * the items become the whole cart: what the cart held before, coupons and fees included, is dropped.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 class CartAddItems extends AbstractPosRoute {
@@ -43,6 +43,8 @@ class CartAddItems extends AbstractPosRoute {
 	/**
 	 * Get the path of this REST route.
 	 *
+	 * @since 11.6.0
+	 *
 	 * @return string
 	 */
 	public function get_path() {
@@ -51,6 +53,8 @@ class CartAddItems extends AbstractPosRoute {
 
 	/**
 	 * Get method arguments for this REST route.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @return array<int|string, mixed> An array of endpoints.
 	 */
@@ -112,6 +116,8 @@ class CartAddItems extends AbstractPosRoute {
 
 	/**
 	 * Add the items and return the cart, or leave the cart as it was and report what happened to each item.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @throws RouteException When an item could not be added. Its data lists a result for each item.
 	 * @throws \Throwable When adding an item fails unexpectedly.

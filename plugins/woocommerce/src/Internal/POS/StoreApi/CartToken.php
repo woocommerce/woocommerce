@@ -12,7 +12,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * Signed with its own secret and issuer, so the web Store API refuses it and POS refuses web tokens.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 final class CartToken {
@@ -30,7 +30,7 @@ final class CartToken {
 	/**
 	 * Create a token for a cart session.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param string $session_id Session id, a guest `t_` id.
 	 * @param int    $expiration Unix time the token and its session expire.
@@ -49,7 +49,7 @@ final class CartToken {
 	/**
 	 * Read the session a token names.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param string $token Token from the request.
 	 * @return array{session_id: string, expiration: int}|null Null unless this store issued the token for POS and it has not expired.
@@ -77,7 +77,7 @@ final class CartToken {
 	/**
 	 * Unix time a cart created now expires.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	public static function get_new_expiration(): int {
 		return time() + self::LIFETIME;

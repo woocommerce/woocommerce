@@ -16,7 +16,7 @@ trait RemoveCartItemTrait {
 	/**
 	 * Remove the cart item the request names.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @throws RouteException On error.
 	 * @param \WP_REST_Request $request Request object.

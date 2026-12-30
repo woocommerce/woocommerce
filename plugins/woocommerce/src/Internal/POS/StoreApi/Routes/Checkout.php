@@ -28,7 +28,7 @@ defined( 'ABSPATH' ) || exit;
  * The order belongs to a guest unless the request names a `customer_id`. The handler still runs as a guest:
  * the customer is only written on the order, and the customer's account is never changed.
  *
- * @since 11.5.0
+ * @since 11.6.0
  * @internal
  */
 class Checkout extends AbstractPosRoute {
@@ -72,6 +72,8 @@ class Checkout extends AbstractPosRoute {
 	/**
 	 * Constructor. The order is checked by the POS order controller, which requires less than the web one.
 	 *
+	 * @since 11.6.0
+	 *
 	 * @param SchemaController $schema_controller Schema Controller instance.
 	 * @param AbstractSchema   $schema            Schema class for this route.
 	 */
@@ -85,6 +87,8 @@ class Checkout extends AbstractPosRoute {
 	/**
 	 * Get the path of this REST route.
 	 *
+	 * @since 11.6.0
+	 *
 	 * @return string
 	 */
 	public function get_path() {
@@ -96,6 +100,8 @@ class Checkout extends AbstractPosRoute {
 	 *
 	 * The body of the web checkout route, with the billing address optional, without the parameters for
 	 * taking payment and creating an account, and with the customer the order is for.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @return array<int|string, mixed> An array of endpoints.
 	 */
@@ -141,6 +147,8 @@ class Checkout extends AbstractPosRoute {
 	 * The steps around the shared pipeline are the web checkout route's, from the shared trait and in the
 	 * same order. The errors are turned into responses here, as the web route does, because what a failed
 	 * checkout releases and logs depends on the response.
+	 *
+	 * @since 11.6.0
 	 *
 	 * @param \WP_REST_Request $request Request object.
 	 *
