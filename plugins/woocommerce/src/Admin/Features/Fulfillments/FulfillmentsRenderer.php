@@ -25,6 +25,12 @@ class FulfillmentsRenderer {
 	private const SHIPPING_PROVIDER_FILTER_ARG = 'fulfillment_shipping_provider';
 
 	/**
+	 * Option that turns on the onboarding tour. It is off unless set to 'yes', so that stores
+	 * that already use fulfillments do not get the tour.
+	 */
+	private const TOUR_ENABLED_OPTION = 'woocommerce_fulfillments_tour_enabled';
+
+	/**
 	 * Fulfillments cache, that holds the fulfillments for each order to eliminate
 	 * fetching fulfillment records of an order on each column render.
 	 *
@@ -93,6 +99,7 @@ class FulfillmentsRenderer {
 
 	/**
 	 * Register the user preferences that keep the onboarding tour from showing again, or for a while.
+	 * The tour does not show when they are not registered.
 	 *
 	 * @since 11.6.0
 	 *
@@ -100,7 +107,7 @@ class FulfillmentsRenderer {
 	 * @return array
 	 */
 	public function add_user_data_fields( $user_data_fields ) {
-		if ( ! is_array( $user_data_fields ) ) {
+		if ( ! is_array( $user_data_fields ) || 'yes' !== get_option( self::TOUR_ENABLED_OPTION, 'no' ) ) {
 			return $user_data_fields;
 		}
 

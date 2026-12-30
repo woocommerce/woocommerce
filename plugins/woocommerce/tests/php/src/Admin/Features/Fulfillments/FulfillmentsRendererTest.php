@@ -145,16 +145,28 @@ class FulfillmentsRendererTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should add the tour preferences to the user fields and keep the existing ones.
+	 * @testdox Should add the tour preferences to the user fields only when the tour is turned on.
+	 *
+	 * @testWith [false, ["existing_field"]]
+	 *           ["no", ["existing_field"]]
+	 *           ["yes", ["existing_field", "order_fulfillments_tour_shown", "order_fulfillments_tour_snoozed_until"]]
+	 *
+	 * @param string|false $option   Value of the tour option, or false when it is not set.
+	 * @param string[]     $expected Expected user fields.
 	 */
-	public function test_register_adds_the_tour_preferences_to_the_user_fields(): void {
+	public function test_register_adds_the_tour_preferences_when_the_tour_is_on( $option, array $expected ): void {
+		if ( false === $option ) {
+			delete_option( 'woocommerce_fulfillments_tour_enabled' );
+		} else {
+			update_option( 'woocommerce_fulfillments_tour_enabled', $option );
+		}
 		remove_all_filters( 'woocommerce_admin_get_user_data_fields' );
 		$this->renderer->register();
 
 		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Test code.
 		$fields = apply_filters( 'woocommerce_admin_get_user_data_fields', array( 'existing_field' ) );
 
-		$this->assertSame( array( 'existing_field', 'order_fulfillments_tour_shown', 'order_fulfillments_tour_snoozed_until' ), $fields );
+		$this->assertSame( $expected, $fields );
 	}
 
 	/**

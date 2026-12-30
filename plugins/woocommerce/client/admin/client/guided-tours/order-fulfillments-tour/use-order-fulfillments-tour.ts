@@ -22,7 +22,7 @@ export const useOrderFulfillmentsTour = () => {
 	} = useUserPreferences();
 
 	return {
-		// The value is undefined when fulfillments are off, or when the user could not be loaded.
+		// The value is undefined when fulfillments or the tour are off, or when the user could not be loaded.
 		isPending:
 			! isRequesting &&
 			hasShownTour !== undefined &&

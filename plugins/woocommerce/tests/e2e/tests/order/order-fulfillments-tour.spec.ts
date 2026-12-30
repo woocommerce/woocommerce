@@ -12,14 +12,14 @@ import { logIn } from '../../utils/login';
 import { deleteOption, setOption } from '../../utils/options';
 
 const FEATURE_OPTION = 'woocommerce_feature_fulfillments_enabled';
+const TOUR_OPTION = 'woocommerce_fulfillments_tour_enabled';
 
 const ORDERS_LIST_URL =
 	process.env.DISABLE_HPOS === '1'
 		? /edit\.php\?post_type=shop_order/
 		: /admin\.php\?page=wc-orders/;
 
-// The tour shows once per user, and other specs mark it as seen for the shared
-// admin, so this test runs as its own admin.
+// The tour shows once per user, so this test runs as its own admin.
 const testAsNewAdmin = test.extend< {
 	newAdmin: { username: string; password: string };
 	orderId: number;
@@ -40,8 +40,9 @@ const testAsNewAdmin = test.extend< {
 		} );
 	},
 	orderId: async ( { baseURL, restApi }, use ) => {
-		await setOption( request, baseURL || '', FEATURE_OPTION, 'yes' );
 		try {
+			await setOption( request, baseURL || '', FEATURE_OPTION, 'yes' );
+			await setOption( request, baseURL || '', TOUR_OPTION, 'yes' );
 			const { data: order } = await restApi.post(
 				`${ WC_API_PATH }/orders`,
 				{ status: 'processing' }
@@ -53,6 +54,7 @@ const testAsNewAdmin = test.extend< {
 				force: true,
 			} );
 		} finally {
+			await deleteOption( request, baseURL || '', TOUR_OPTION );
 			await deleteOption( request, baseURL || '', FEATURE_OPTION );
 		}
 	},

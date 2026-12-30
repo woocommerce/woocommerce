@@ -2,11 +2,7 @@
  * External dependencies
  */
 import type { Locator, Page } from '@playwright/test';
-import {
-	ApiClient,
-	WC_API_PATH,
-	WP_API_PATH,
-} from '@woocommerce/e2e-utils-playwright';
+import { ApiClient, WC_API_PATH } from '@woocommerce/e2e-utils-playwright';
 
 /**
  * Internal dependencies
@@ -108,12 +104,6 @@ test.describe(
 
 		test.beforeAll( async ( { baseURL, restApi } ) => {
 			await setOption( request, baseURL || '', FEATURE_OPTION, 'yes' );
-
-			// The onboarding tour blocks clicks on the orders list. Its preference
-			// only exists while the feature is on, so site setup cannot set it.
-			await restApi.post( `${ WP_API_PATH }/users/me`, {
-				woocommerce_meta: { order_fulfillments_tour_shown: 'yes' },
-			} );
 
 			const response = await restApi.post( `${ WC_API_PATH }/products`, {
 				name: `Fulfillments import product ${ Date.now() }`,
