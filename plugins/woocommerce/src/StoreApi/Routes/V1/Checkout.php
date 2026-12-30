@@ -204,6 +204,7 @@ class Checkout extends AbstractCartRoute {
 					} catch ( RouteException $error ) {
 						return $this->get_route_error_response( $error->getErrorCode(), $error->getMessage(), $error->getCode(), $error->getAdditionalData() );
 					} catch ( \Exception $error ) {
+						UnexpectedErrorResponse::log_exception( $error, static::class );
 						return $this->get_route_error_response( 'woocommerce_rest_unknown_server_error', $error->getMessage(), 500 );
 					} catch ( \Throwable $error ) {
 						return UnexpectedErrorResponse::create( $error, static::class );
