@@ -7,6 +7,7 @@ use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\SessionHandler;
 use Automattic\WooCommerce\StoreApi\Utilities\CartController;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
+use Automattic\WooCommerce\StoreApi\Utilities\DiscardLoadedCartSessionTrait;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -20,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
  * @internal
  */
 class CartSessionLoader {
+	use DiscardLoadedCartSessionTrait;
 
 	/**
 	 * The token each load in progress found in the request, innermost last.
@@ -177,7 +179,7 @@ class CartSessionLoader {
 	}
 
 	/**
-	 * Reset to the state a REST request starts from, before anything called wc_load_cart().
+	 * Drop the cart in memory, after stopping it and its customer from writing to the session loaded next.
 	 */
 	private function discard_loaded_cart(): void {
 		// The discarded cart keeps its hooks, so stop it writing its contents into the POS session.
@@ -190,10 +192,6 @@ class CartSessionLoader {
 			remove_action( 'shutdown', array( WC()->customer, 'save' ), 10 );
 		}
 
-		WC()->session  = null; // @phpstan-ignore assign.propertyType (Defaults to null; reset so load_cart() rebuilds it.)
-		WC()->customer = null; // @phpstan-ignore assign.propertyType (Same.)
-		WC()->cart     = null; // @phpstan-ignore assign.propertyType (Same.)
-		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Clears the per-process marker so load_cart() reloads.
-		unset( $GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] );
+		$this->discard_loaded_cart_session();
 	}
 }

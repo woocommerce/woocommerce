@@ -8,6 +8,7 @@ use Automattic\WooCommerce\StoreApi\Routes\V1\AbstractCartRoute as StoreApiCartR
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\SessionHandler;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
+use Automattic\WooCommerce\StoreApi\Utilities\DiscardLoadedCartSessionTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CartMapper;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutMapper;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\IdempotencyClaim;
@@ -24,6 +25,8 @@ use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
  * callers updating the same cart id at once can overwrite each other's lines.
  */
 abstract class AbstractCartRoute extends StoreApiCartRoute {
+	use DiscardLoadedCartSessionTrait;
+
 	/**
 	 * The routes schema.
 	 *
@@ -278,7 +281,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 		// the token handler for this id, so a legitimate request keeps its own loaded cart.
 		$session = WC()->session;
 		if ( ! $session instanceof SessionHandler || (string) $session->get_customer_id() !== $session_id_payload['user_id'] ) {
-			$this->discard_preloaded_cart_session();
+			$this->discard_loaded_cart_session();
 		}
 
 		try {
@@ -314,20 +317,6 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 		}
 
 		$cart->calculate_totals();
-	}
-
-	/**
-	 * Reset to the cart state a REST request starts from, before anything called wc_load_cart().
-	 *
-	 * Clearing the session, cart, customer and the one-time load marker lets load_cart()
-	 * rebuild through the forced token handler, whatever ran earlier in the request.
-	 */
-	private function discard_preloaded_cart_session(): void {
-		WC()->session  = null; // @phpstan-ignore assign.propertyType (Defaults to null; reset so load_cart() rebuilds it.)
-		WC()->customer = null; // @phpstan-ignore assign.propertyType (Same.)
-		WC()->cart     = null; // @phpstan-ignore assign.propertyType (Same.)
-		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Clears the per-process marker so load_cart() reloads.
-		unset( $GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] );
 	}
 
 	/**
