@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
 final class Policies {
 
 	/**
-	 * The `created_via` value of a POS order, which PointOfSaleOrderUtil::is_pos_order() looks for.
+	 * The `created_via` value of a POS order, which PointOfSaleUtil::is_pos_order() looks for.
 	 */
 	public const POS_CREATED_VIA = 'pos-rest-api';
 

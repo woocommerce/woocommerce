@@ -4,13 +4,13 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi\Routes;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Internal\Orders\PointOfSaleOrderUtil;
 use Automattic\WooCommerce\Internal\POS\StoreApi\OperatorSwap;
 use Automattic\WooCommerce\Internal\POS\StoreApi\Policies;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 use Automattic\WooCommerce\Tests\Internal\POS\StoreApi\PosStoreApiTestCase;
+use Automattic\WooCommerce\Utilities\PointOfSaleUtil;
 
 /**
  * Tests for the POS Checkout route.
@@ -137,7 +137,7 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$this->assertNotFalse( wp_next_scheduled( 'wp_scheduled_auto_draft_delete' ), 'The cleanup of old auto-drafts must be scheduled.' );
 		$this->assertSame( '', $order->get_payment_method() );
 		$this->assertSame( 'pos-rest-api', $order->get_created_via(), 'The route sets the marker, whatever the client sends.' );
-		$this->assertTrue( PointOfSaleOrderUtil::is_pos_order( $order ) );
+		$this->assertTrue( PointOfSaleUtil::is_pos_order( $order ) );
 		$this->assertSame( 0, $order->get_customer_id() );
 		$this->assertSame( (string) $this->operator_id, $order->get_meta( OperatorSwap::ORDER_META_KEY ) );
 		$this->assertSame( '10.00', $order->get_total() );
