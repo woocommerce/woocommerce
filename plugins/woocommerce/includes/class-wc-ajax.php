@@ -1838,7 +1838,9 @@ class WC_AJAX {
 
 					// Before deleting the item, adjust any stock values already reduced.
 					if ( $item->is_type( 'line_item' ) ) {
-						$changed_stock = wc_maybe_adjust_line_item_product_stock( $item, 0 );
+						$changed_stock = $item instanceof WC_Order_Item && ( has_filter( 'woocommerce_load_order_item_cogs_value' ) || has_filter( 'woocommerce_order_item_get_cogs_value' ) )
+							? $item->with_editor_order( $order, static fn() => wc_maybe_adjust_line_item_product_stock( $item, 0 ) )
+							: wc_maybe_adjust_line_item_product_stock( $item, 0 );
 
 						if ( $changed_stock && ! is_wp_error( $changed_stock ) ) {
 							/* translators: %1$s: item name %2$s: stock change */

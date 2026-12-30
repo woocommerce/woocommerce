@@ -4345,6 +4345,26 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				break;
 		}
 
+		$response = $this->run_order_item_action( $action );
+
+		$this->assertTrue( $response['success'], 'The order item mutation should succeed.' );
+		$html = $response['data']['notes_html'];
+		$this->assertStringContainsString( 'Compatibility note 11</p>', $html, 'The newest fixture note should be included.' );
+		if ( $paginate ) {
+			$this->assertSame( 10, substr_count( $html, '<li rel=' ), 'An opted-in response should contain one page of notes.' );
+			$this->assertStringNotContainsString( 'Compatibility note 1</p>', $html, 'An opted-in response should omit the oldest note.' );
+		} else {
+			$this->assertStringContainsString( 'Compatibility note 1</p>', $html, 'Legacy requests should receive the oldest note too.' );
+		}
+	}
+
+	/**
+	 * Run an order item request without letting the endpoint catch the AJAX response.
+	 *
+	 * @param string $action Order item action without the WooCommerce prefix.
+	 * @return array Decoded response.
+	 */
+	private function run_order_item_action( string $action ): array {
 		// An Error bypasses endpoint catch blocks, matching wp_die() exiting a real request.
 		$stop_request = new Error( 'AJAX response sent.' );
 		$die_handler  = function () use ( $stop_request ) {
@@ -4365,16 +4385,46 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		}
 		$response             = json_decode( $this->_last_response, true );
 		$this->_last_response = false;
+		return $response;
+	}
 
-		$this->assertTrue( $response['success'], 'The order item mutation should succeed.' );
-		$html = $response['data']['notes_html'];
-		$this->assertStringContainsString( 'Compatibility note 11</p>', $html, 'The newest fixture note should be included.' );
-		if ( $paginate ) {
-			$this->assertSame( 10, substr_count( $html, '<li rel=' ), 'An opted-in response should contain one page of notes.' );
-			$this->assertStringNotContainsString( 'Compatibility note 1</p>', $html, 'An opted-in response should omit the oldest note.' );
-		} else {
-			$this->assertStringContainsString( 'Compatibility note 1</p>', $html, 'Legacy requests should receive the oldest note too.' );
+	/**
+	 * @testdox Filtering costs does not add parent order reads when the editor restores stock for removed lines.
+	 *
+	 * @testWith ["woocommerce_load_order_item_cogs_value"]
+	 *           ["woocommerce_order_item_get_cogs_value"]
+	 *
+	 * @param string $hook Filter transforming line costs.
+	 */
+	public function test_ajax_stock_removal_filtered_cost_parent_reads( string $hook ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 20 );
+		$product->save();
+		$reads = array();
+		foreach ( array( false, true ) as $filtered ) {
+			$order = wc_create_order( array( 'status' => OrderStatus::PROCESSING ) );
+			for ( $i = 0; $i < 3; ++$i ) {
+				$order->add_product( $product );
+			}
+			$order->calculate_totals();
+			wc_reduce_stock_levels( $order );
+			$this->assertSame( 17, wc_get_product( $product->get_id() )->get_stock_quantity() );
+			if ( $filtered ) {
+				add_filter( $hook, static fn( $cost ) => $cost * 2 );
+			}
+			$_POST['order_id']       = $order->get_id();
+			$_POST['security']       = wp_create_nonce( 'order-item' );
+			$_POST['order_item_ids'] = array_keys( $order->get_items() );
+			$before                  = did_filter( 'woocommerce_order_class' );
+			$this->run_order_item_action( 'remove_order_item' );
+			$reads[] = did_filter( 'woocommerce_order_class' ) - $before;
+			$this->assertSame( 20, wc_get_product( $product->get_id() )->get_stock_quantity() );
+			$this->assertEmpty( wc_get_order( $order->get_id() )->get_items() );
 		}
+		$this->assertLessThanOrEqual( $reads[0], $reads[1] );
 	}
 
 	/**
