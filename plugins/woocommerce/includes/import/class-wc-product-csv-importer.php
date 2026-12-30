@@ -1548,7 +1548,8 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 				}
 
 				$field = $mapped_keys[ $id ];
-				$value = self::convert_to_utf8( $value );
+				// Unescape here so every column is covered, including those with a generic or third-party callback.
+				$value = $this->unescape_data( self::convert_to_utf8( $value ) );
 				if ( ! $this->params['update_existing'] || ! isset( self::RELATIONSHIP_FIELDS[ $field ] ) ) {
 					$data[ $field ] = call_user_func( $parse_functions[ $id ], $value );
 					continue;

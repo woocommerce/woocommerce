@@ -1175,7 +1175,7 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 	}
 
 	/**
-	 * The exporter prepends a ' to escape fields that start with =, +, - or @.
+	 * The exporter prepends a ' to escape fields that start with =, +, -, @, a tab or a carriage return.
 	 * Remove the prepended ' character preceding those characters.
 	 *
 	 * @since 3.5.2
@@ -1183,7 +1183,7 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 	 * @return string
 	 */
 	protected function unescape_data( $value ) {
-		$active_content_triggers = array( "'=", "'+", "'-", "'@" );
+		$active_content_triggers = array( "'=", "'+", "'-", "'@", "'\t", "'\r" );
 
 		if ( in_array( mb_substr( $value, 0, 2 ), $active_content_triggers, true ) ) {
 			$value = mb_substr( $value, 1 );
