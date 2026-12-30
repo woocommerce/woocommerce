@@ -845,21 +845,37 @@ class FilterData {
 		// The query is already prepared by WP_Query.
 		$results = $wpdb->get_results( $query->request, ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 
-		if ( ! $results ) {
-			$results = array();
+		if ( ! empty( $wpdb->last_error ) || ! is_array( $results ) ) {
+			return '';
 		}
 
-		$results     = implode( ',', array_column( $results, 'ID' ) );
-		$max_entries = $this->get_max_cache_entries();
-		$count_key   = $cache_prefix . 'product_ids_entry_count';
-		$reserved    = false;
+		$results            = implode( ',', array_column( $results, 'ID' ) );
+		$max_entries        = $this->get_max_cache_entries();
+		$count_key          = $cache_prefix . 'product_ids_entry_count';
+		$window_expires_key = $cache_prefix . 'product_ids_entry_count_expires';
+		$entry_ttl          = DAY_IN_SECONDS;
+		$reserved           = false;
 
 		if ( $max_entries > 0 ) {
 			if ( (int) wp_cache_get( $count_key ) >= $max_entries ) {
 				return $results;
 			}
 
-			wp_cache_add( $count_key, 0, '', DAY_IN_SECONDS );
+			$now = time();
+			if ( wp_cache_add( $window_expires_key, $now + DAY_IN_SECONDS, '', DAY_IN_SECONDS ) ) {
+				$entry_ttl = DAY_IN_SECONDS;
+			} else {
+				$expires_at = (int) wp_cache_get( $window_expires_key );
+				$entry_ttl  = $expires_at - $now;
+
+				if ( $entry_ttl <= 0 ) {
+					return $results;
+				}
+
+				$entry_ttl = min( DAY_IN_SECONDS, $entry_ttl );
+			}
+
+			wp_cache_add( $count_key, 0, '', $entry_ttl );
 			$new_count = wp_cache_incr( $count_key );
 
 			if ( false === $new_count ) {
@@ -874,7 +890,7 @@ class FilterData {
 			$reserved = true;
 		}
 
-		$stored = wp_cache_set( $cache_key, $results, '', DAY_IN_SECONDS );
+		$stored = wp_cache_set( $cache_key, $results, '', $entry_ttl );
 		if ( ! $stored && $reserved ) {
 			wp_cache_decr( $count_key );
 		}

@@ -478,10 +478,11 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 	public function test_product_ids_cache_uses_day_expiration(): void {
 		\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
 
-		$cache_prefix   = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
-		$count_key      = $cache_prefix . 'product_ids_entry_count';
-		$previous_cache = $GLOBALS['wp_object_cache'];
-		$recorded       = array();
+		$cache_prefix       = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
+		$count_key          = $cache_prefix . 'product_ids_entry_count';
+		$window_expires_key = $cache_prefix . 'product_ids_entry_count_expires';
+		$previous_cache     = $GLOBALS['wp_object_cache'];
+		$recorded           = array();
 
 		$GLOBALS['wp_object_cache'] = $this->create_cache_spy( $previous_cache, $recorded );
 
@@ -500,11 +501,13 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 			$expirations = $recorded['expirations'];
 			$this->assertArrayHasKey( $count_key, $expirations );
 			$this->assertSame( DAY_IN_SECONDS, $expirations[ $count_key ] );
+			$this->assertArrayHasKey( $window_expires_key, $expirations );
+			$this->assertSame( DAY_IN_SECONDS, $expirations[ $window_expires_key ] );
 
 			$product_id_keys = array_filter(
 				array_keys( $expirations ),
-				static function ( $key ) use ( $cache_prefix, $count_key ) {
-					return 0 === strpos( $key, $cache_prefix ) && $key !== $count_key;
+				static function ( $key ) use ( $cache_prefix, $count_key, $window_expires_key ) {
+					return 0 === strpos( $key, $cache_prefix ) && $key !== $count_key && $key !== $window_expires_key;
 				}
 			);
 			$this->assertNotEmpty( $product_id_keys );
@@ -513,6 +516,106 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 				$this->assertSame( DAY_IN_SECONDS, $expirations[ $key ] );
 			}
 		} finally {
+			$GLOBALS['wp_object_cache'] = $previous_cache;
+			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+		}
+	}
+
+	/**
+	 * @testdox Product IDs cache entries expire no later than the active counter window.
+	 */
+	public function test_product_ids_cache_entry_ttl_matches_remaining_counter_window(): void {
+		\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+
+		$cache_prefix       = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
+		$count_key          = $cache_prefix . 'product_ids_entry_count';
+		$window_expires_key = $cache_prefix . 'product_ids_entry_count_expires';
+		$previous_cache     = $GLOBALS['wp_object_cache'];
+		$recorded           = array();
+
+		$remaining_ttl = 12 * HOUR_IN_SECONDS;
+		wp_cache_set( $window_expires_key, time() + $remaining_ttl, '', $remaining_ttl );
+		wp_cache_set( $count_key, 1, '', $remaining_ttl );
+
+		$GLOBALS['wp_object_cache'] = $this->create_cache_spy(
+			$previous_cache,
+			$recorded,
+			array(
+				'prefix'    => $cache_prefix,
+				'count_key' => $count_key,
+			)
+		);
+
+		try {
+			$vars = array_filter(
+				( new \WP_Query(
+					array(
+						'post_type' => 'product',
+						'min_price' => 10,
+					)
+				) )->query_vars
+			);
+
+			$this->sut->get_filtered_price( $vars );
+
+			$this->assertNotEmpty( $recorded['published_keys'] );
+			foreach ( $recorded['published_keys'] as $key ) {
+				$this->assertGreaterThan( 0, $recorded['expirations'][ $key ] );
+				$this->assertLessThanOrEqual( $remaining_ttl, $recorded['expirations'][ $key ] );
+			}
+		} finally {
+			$GLOBALS['wp_object_cache'] = $previous_cache;
+			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+		}
+	}
+
+	/**
+	 * @testdox Database errors in the product IDs query are not cached or counted against the cap.
+	 */
+	public function test_product_ids_cache_skips_publish_on_database_error(): void {
+		\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+
+		global $wpdb;
+		$cache_prefix        = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
+		$count_key           = $cache_prefix . 'product_ids_entry_count';
+		$previous_cache      = $GLOBALS['wp_object_cache'];
+		$previous_suppressed = $wpdb->suppress_errors( true );
+		$recorded            = array();
+		$fail_query          = static function () {
+			return 'SELECT nonexistent_column FROM wc_nonexistent_product_ids_table';
+		};
+
+		$GLOBALS['wp_object_cache'] = $this->create_cache_spy(
+			$previous_cache,
+			$recorded,
+			array(
+				'prefix'    => $cache_prefix,
+				'count_key' => $count_key,
+			)
+		);
+
+		try {
+			$vars = array_filter(
+				( new \WP_Query(
+					array(
+						'post_type' => 'product',
+						'min_price' => 10,
+					)
+				) )->query_vars
+			);
+
+			add_filter( 'posts_request', $fail_query );
+			$this->sut->get_filtered_price( $vars );
+			remove_filter( 'posts_request', $fail_query );
+
+			$this->assertEmpty( $recorded['published_keys'] );
+			$this->assertFalse( wp_cache_get( $count_key ) );
+
+			$this->sut->get_filtered_price( $vars );
+			$this->assertNotEmpty( $recorded['published_keys'] );
+		} finally {
+			remove_filter( 'posts_request', $fail_query );
+			$wpdb->suppress_errors( $previous_suppressed );
 			$GLOBALS['wp_object_cache'] = $previous_cache;
 			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
 		}
