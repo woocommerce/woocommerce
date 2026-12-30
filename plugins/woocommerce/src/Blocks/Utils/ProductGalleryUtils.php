@@ -566,8 +566,11 @@ class ProductGalleryUtils {
 			$product_image_ids = array_unique( array_merge( $product_image_ids, $product_gallery_image_ids ) );
 		}
 
-		// If the Product image is not set and there are no gallery images, we need to set it to a placeholder image.
-		if ( ! $featured_image_id && empty( $product_gallery_image_ids ) ) {
+		// Only include existing images, including when falling back to the legacy gallery.
+		$product_image_ids = array_filter( $product_image_ids, 'wp_attachment_is_image' );
+
+		// If no valid product or gallery images remain, use a placeholder image.
+		if ( empty( $product_image_ids ) ) {
 			$product_image_ids[] = '0';
 		}
 

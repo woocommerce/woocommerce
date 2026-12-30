@@ -364,6 +364,70 @@ class ProductGalleryUtilsTest extends \WP_UnitTestCase {
 	}
 
 	/**
+	 * Deleted gallery images must not leave empty slides that hide the selected variation image.
+	 */
+	public function test_get_product_gallery_media_data_ignores_deleted_gallery_images(): void {
+		$product            = \WC_Helper_Product::create_variation_product();
+		$featured_id        = $this->create_image_attachment( 'Featured Image', 'featured.jpg' );
+		$gallery_id         = $this->create_image_attachment( 'Gallery Image', 'gallery.jpg' );
+		$deleted_id         = $this->create_image_attachment( 'Deleted Image', 'deleted.jpg' );
+		$another_deleted_id = $this->create_image_attachment( 'Another Deleted Image', 'another-deleted.jpg' );
+		$variation_image_id = $this->create_image_attachment( 'Variation Image', 'variation.jpg' );
+
+		$product->set_image_id( $featured_id );
+		$product->set_gallery_image_ids( array( $gallery_id, $deleted_id, $another_deleted_id ) );
+		$product->save();
+
+		$variation = wc_get_product( $product->get_children()[0] );
+		$variation->set_image_id( $variation_image_id );
+		$variation->save();
+
+		wp_delete_attachment( $deleted_id, true );
+		wp_delete_attachment( $another_deleted_id, true );
+		$product = wc_get_product( $product->get_id() );
+
+		$this->assertSame(
+			array( $gallery_id, $deleted_id, $another_deleted_id ),
+			$product->get_gallery_image_ids(),
+			'The gallery retains deleted attachment IDs until the product is edited.'
+		);
+		$this->assertSame(
+			array( $featured_id, $gallery_id ),
+			ProductGalleryUtils::get_media_ids( ProductMediaGallery::get_product_media_gallery_items_for_display( $product ) )
+		);
+
+		$media_data = ProductGalleryUtils::get_product_gallery_media_data( $product, 'woocommerce_single' );
+		$this->assertSame( array( $featured_id, $gallery_id, $variation_image_id ), array_column( $media_data, 'id' ) );
+		$this->assertNotContains( '', array_column( $media_data, 'src' ) );
+		$this->assertSame( 3, ProductGalleryUtils::get_product_gallery_media_count( $product ) );
+
+		$variations = ProductGalleryUtils::get_product_variation_gallery_data( $product );
+		$this->assertSame( array( $variation_image_id, $gallery_id ), $variations[ $variation->get_id() ]['image_ids'] );
+	}
+
+	/**
+	 * A product with only deleted gallery images should still render its placeholder.
+	 */
+	public function test_get_product_gallery_media_data_falls_back_to_placeholder_after_deletion(): void {
+		$product    = \WC_Helper_Product::create_simple_product();
+		$deleted_id = $this->create_image_attachment( 'Deleted Image', 'deleted.jpg' );
+
+		$product->set_image_id( 0 );
+		$product->set_gallery_image_ids( array( $deleted_id ) );
+		$product->save();
+		wp_delete_attachment( $deleted_id, true );
+		$product = wc_get_product( $product->get_id() );
+
+		$this->assertSame( array( 0 ), ProductGalleryUtils::get_media_ids( ProductMediaGallery::get_product_media_gallery_items_for_display( $product ) ) );
+		$this->assertSame( array( '0' ), ProductGalleryUtils::get_product_gallery_image_ids( $product ) );
+
+		$media_data = ProductGalleryUtils::get_product_gallery_media_data( $product, 'woocommerce_single' );
+		$this->assertCount( 1, $media_data );
+		$this->assertSame( 0, $media_data[0]['id'] );
+		$this->assertNotEmpty( $media_data[0]['src'] );
+	}
+
+	/**
 	 * Test get_product_gallery_media_data method with composed image and video items.
 	 *
 	 * @testdox Should include positioned video items in product gallery media data.

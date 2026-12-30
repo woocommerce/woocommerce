@@ -120,6 +120,26 @@ class ProductMediaGallery {
 
 		self::prime_attachment_caches( $media_items, true );
 
+		// Deleted image attachments can remain in the product's gallery image IDs.
+		$media_items = array_values(
+			array_filter(
+				$media_items,
+				static function ( $media_item ) {
+					return 'image' !== $media_item['media_type']
+						|| 0 === $media_item['id']
+						|| wp_attachment_is_image( $media_item['id'] );
+				}
+			)
+		);
+
+		if ( empty( $media_items ) ) {
+			$media_items[] = array(
+				'media_type'  => 'image',
+				'source_type' => 'placeholder',
+				'id'          => 0,
+			);
+		}
+
 		return $media_items;
 	}
 
