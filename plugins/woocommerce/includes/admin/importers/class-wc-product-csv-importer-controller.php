@@ -600,19 +600,22 @@ class WC_Product_CSV_Importer_Controller {
 		self::validate_file_path( $this->file );
 
 		$args = array(
+			'validate_columns'   => true,
 			'lines'              => 1,
 			'delimiter'          => $this->delimiter,
 			'character_encoding' => $this->character_encoding,
 		);
 
-		$importer     = self::get_importer( $this->file, $args );
-		$headers      = $importer->get_raw_keys();
-		$mapped_items = $this->auto_map_columns( $headers );
-		$sample       = current( $importer->get_raw_data() );
+		try {
+			$importer = self::get_importer( $this->file, $args );
+			$sample   = current( $importer->get_raw_data() );
+		} catch ( UnexpectedValueException $e ) {
+			$error = $e->getMessage();
+		}
 
 		if ( empty( $sample ) ) {
 			$this->add_error(
-				__( 'The file is empty or using a different encoding than UTF-8, please try again with a new file.', 'woocommerce' ),
+				$error ?? __( 'The file is empty or using a different encoding than UTF-8, please try again with a new file.', 'woocommerce' ),
 				array(
 					array(
 						'url'   => admin_url( 'edit.php?post_type=product&page=product_importer' ),
@@ -625,6 +628,9 @@ class WC_Product_CSV_Importer_Controller {
 			$this->output_errors();
 			return;
 		}
+
+		$headers      = $importer->get_raw_keys();
+		$mapped_items = $this->auto_map_columns( $headers );
 
 		include_once __DIR__ . '/views/html-csv-import-mapping.php';
 	}
