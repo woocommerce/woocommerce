@@ -3263,6 +3263,8 @@ class WC_Helper_Updater_Test extends WC_Unit_Test_Case {
 	 * @testdox Auto-update markup without the expected element, or that isn't a string, is left alone.
 	 * @testWith ["<p class=\"custom\">Managed by your host.</p>"]
 	 *           ["<div class=\"auto-update-time\"> <span>Managed by your host.</span></div>"]
+	 *           ["<span class=\"auto-update-time hidden\"><# } #><br /></span>Managed by your host."]
+	 *           ["<span class=\"auto-update-time hidden\"><# } #><br /> <span>Managed by your host.</span></span>"]
 	 *           [null]
 	 *
 	 * @param mixed $markup Value another callback returned.

@@ -582,7 +582,7 @@ class WC_Helper_Updater {
 		}
 
 		return preg_replace(
-			'~(<span class="auto-update-time hidden">\s*<# } #>\s*<br />)(.*?)(</span>)~s',
+			'~(<span class="auto-update-time hidden">\s*<# } #>\s*<br />\s*)([^<\s][^<]*)(</span>)~',
 			'$1<# if ( data.wcAutoUpdateOnHold ) { #>{{ data.wcAutoUpdateOnHold }}<# } else { #>$2<# } #>$3',
 			$template,
 			1
