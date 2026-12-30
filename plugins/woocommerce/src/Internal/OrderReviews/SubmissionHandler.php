@@ -396,6 +396,7 @@ class SubmissionHandler {
 
 			$submission = array(
 				'comment_post_ID' => $review_post_id,
+				'comment_parent'  => 0,
 				'comment'         => $text,
 				'rating'          => $rating > 0 ? $rating : '',
 			);
