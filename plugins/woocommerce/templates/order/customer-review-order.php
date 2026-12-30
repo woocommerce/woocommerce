@@ -44,6 +44,7 @@ $decisions          = array();
 $has_unreviewed_row = false;
 $has_pending_review = false;
 $skipped_count      = 0;
+$form_product_id    = 0;
 foreach ( $items as $item ) {
 	if ( ! $item instanceof WC_Order_Item_Product ) {
 		continue;
@@ -61,6 +62,7 @@ foreach ( $items as $item ) {
 
 	if ( ! ( $decision['comment'] instanceof WP_Comment ) ) {
 		$has_unreviewed_row = true;
+		$form_product_id    = $product->get_parent_id() ? $product->get_parent_id() : $product->get_id();
 	} elseif ( '0' === $decision['comment']->comment_approved ) {
 		$has_pending_review = true;
 	}
@@ -135,8 +137,10 @@ $meta_tag = wp_is_block_theme() ? 'address' : 'p';
 	<?php endif; ?>
 
 	<?php // Firefox restores fields by position, so a reload could put one product's review on the next. ?>
+	<?php // Plugins find the product review form by this ID and the comment-form class. ?>
 	<form
-		class="woocommerce-review-order__form"
+		id="commentform"
+		class="woocommerce-review-order__form comment-form"
 		method="post"
 		action="<?php echo esc_url( WC_AJAX::get_endpoint( 'woocommerce_submit_order_reviews' ) ); ?>"
 		data-ajax-url="<?php echo esc_url( WC_AJAX::get_endpoint( 'woocommerce_submit_order_reviews' ) ); ?>"
@@ -208,12 +212,14 @@ $meta_tag = wp_is_block_theme() ? 'address' : 'p';
 		<?php endif; ?>
 
 		<div class="woocommerce-review-order__actions">
-			<button
-				type="submit"
-				class="woocommerce-review-order__submit button<?php echo esc_attr( $wp_button_class ); ?>"
-			>
-				<?php esc_html_e( 'Submit reviews', 'woocommerce' ); ?>
-			</button>
+			<?php
+			\Automattic\WooCommerce\Internal\OrderReviews\CommentFormHooks::render_submit(
+				'woocommerce-review-order__submit button' . $wp_button_class,
+				__( 'Submit reviews', 'woocommerce' ),
+				$form_product_id,
+				\Automattic\WooCommerce\Internal\OrderReviews\Endpoint::reviews_as_guest( $order )
+			);
+			?>
 		</div>
 	</form>
 
