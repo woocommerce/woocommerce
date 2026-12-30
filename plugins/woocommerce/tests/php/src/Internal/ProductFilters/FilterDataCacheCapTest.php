@@ -322,17 +322,20 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 	}
 
 	/**
-	 * @testdox Product IDs object cache entries use a one-day expiration.
+	 * Creates a temporary wp_object_cache spy for verifying TTLs and failure handling.
+	 *
+	 * @param object $inner    Underlying object cache instance.
+	 * @param array  $recorded Output bag populated with `expirations` and `published_keys`.
+	 * @param array  $options  Optional flags: `prefix`, `count_key`, `fail_incr`, `fail_entry_set`.
+	 * @return object
 	 */
-	public function test_product_ids_cache_uses_day_expiration(): void {
-		\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+	private function create_cache_spy( $inner, array &$recorded, array $options = array() ) {
+		$recorded = array(
+			'expirations'    => array(),
+			'published_keys' => array(),
+		);
 
-		$cache_prefix   = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
-		$count_key      = $cache_prefix . 'product_ids_entry_count';
-		$previous_cache = $GLOBALS['wp_object_cache'];
-		$expirations    = array();
-
-		$GLOBALS['wp_object_cache'] = new class( $previous_cache, $expirations ) {
+		return new class( $inner, $recorded, $options ) {
 			/**
 			 * Underlying object cache instance.
 			 *
@@ -341,21 +344,54 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 			private $inner;
 
 			/**
-			 * Recorded cache expirations keyed by cache key.
+			 * Output bag populated by spy methods.
 			 *
-			 * @var array<string, int>
+			 * @var array
 			 */
-			private $expirations;
+			private $recorded;
+
+			/**
+			 * Cache key prefix for product ID entries.
+			 *
+			 * @var string
+			 */
+			private $prefix;
+
+			/**
+			 * Counter cache key.
+			 *
+			 * @var string
+			 */
+			private $count_key;
+
+			/**
+			 * Whether to fail incr() calls for count_key.
+			 *
+			 * @var bool
+			 */
+			private $fail_incr;
+
+			/**
+			 * Whether to fail set() calls for product ID entries.
+			 *
+			 * @var bool
+			 */
+			private $fail_entry_set;
 
 			/**
 			 * Constructor.
 			 *
-			 * @param object             $inner       Underlying cache object.
-			 * @param array<string, int> $expirations Recorded expirations reference.
+			 * @param object $inner    Underlying object cache instance.
+			 * @param array  $recorded Output bag reference.
+			 * @param array  $options  Optional spy configuration.
 			 */
-			public function __construct( $inner, &$expirations ) {
-				$this->inner       = $inner;
-				$this->expirations = &$expirations;
+			public function __construct( $inner, array &$recorded, array $options ) {
+				$this->inner          = $inner;
+				$this->recorded       = &$recorded;
+				$this->prefix         = (string) ( $options['prefix'] ?? '' );
+				$this->count_key      = (string) ( $options['count_key'] ?? '' );
+				$this->fail_incr      = ! empty( $options['fail_incr'] );
+				$this->fail_entry_set = ! empty( $options['fail_entry_set'] );
 			}
 
 			/**
@@ -368,12 +404,27 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 			 * @return bool
 			 */
 			public function add( $key, $data, $group = 'default', $expire = 0 ) {
-				$this->expirations[ (string) $key ] = (int) $expire;
+				$this->recorded['expirations'][ (string) $key ] = (int) $expire;
 				return $this->inner->add( $key, $data, $group, $expire );
 			}
 
 			/**
-			 * Records expiration passed to set().
+			 * Optionally fails incr() for the counter key.
+			 *
+			 * @param int|string $key    Cache key.
+			 * @param int        $offset Increment amount.
+			 * @param string     $group  Cache group.
+			 * @return int|false
+			 */
+			public function incr( $key, $offset = 1, $group = 'default' ) {
+				if ( $this->fail_incr && (string) $key === $this->count_key ) {
+					return false;
+				}
+				return $this->inner->incr( $key, $offset, $group );
+			}
+
+			/**
+			 * Records expiration and published keys, optionally failing entry writes.
 			 *
 			 * @param int|string $key    Cache key.
 			 * @param mixed      $data   Cache value.
@@ -382,7 +433,16 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 			 * @return bool
 			 */
 			public function set( $key, $data, $group = 'default', $expire = 0 ) {
-				$this->expirations[ (string) $key ] = (int) $expire;
+				$key_str                                   = (string) $key;
+				$this->recorded['expirations'][ $key_str ] = (int) $expire;
+
+				if ( '' !== $this->prefix && 0 === strpos( $key_str, $this->prefix ) && $key_str !== $this->count_key ) {
+					$this->recorded['published_keys'][] = $key_str;
+					if ( $this->fail_entry_set ) {
+						return false;
+					}
+				}
+
 				return $this->inner->set( $key, $data, $group, $expire );
 			}
 
@@ -410,6 +470,20 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 				return $this->inner->$name( ...$args );
 			}
 		};
+	}
+
+	/**
+	 * @testdox Product IDs object cache entries use a one-day expiration.
+	 */
+	public function test_product_ids_cache_uses_day_expiration(): void {
+		\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+
+		$cache_prefix   = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
+		$count_key      = $cache_prefix . 'product_ids_entry_count';
+		$previous_cache = $GLOBALS['wp_object_cache'];
+		$recorded       = array();
+
+		$GLOBALS['wp_object_cache'] = $this->create_cache_spy( $previous_cache, $recorded );
 
 		try {
 			$vars = array_filter(
@@ -423,6 +497,7 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 
 			$this->sut->get_filtered_price( $vars );
 
+			$expirations = $recorded['expirations'];
 			$this->assertArrayHasKey( $count_key, $expirations );
 			$this->assertSame( DAY_IN_SECONDS, $expirations[ $count_key ] );
 
@@ -457,47 +532,17 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 		$cache_prefix   = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
 		$count_key      = $cache_prefix . 'product_ids_entry_count';
 		$previous_cache = $GLOBALS['wp_object_cache'];
-		$published_keys = array();
+		$recorded       = array();
 
-		$GLOBALS['wp_object_cache'] = new class( $previous_cache, $cache_prefix, $count_key, $published_keys ) {
-			/** @var object */
-			private $inner;
-			/** @var string */
-			private $prefix;
-			/** @var string */
-			private $count_key;
-			/** @var string[] */
-			private $published_keys;
-
-			public function __construct( $inner, string $prefix, string $count_key, array &$published_keys ) {
-				$this->inner          = $inner;
-				$this->prefix         = $prefix;
-				$this->count_key      = $count_key;
-				$this->published_keys = &$published_keys;
-			}
-
-			public function incr( $key, $offset = 1, $group = 'default' ) {
-				if ( (string) $key === $this->count_key ) {
-					return false;
-				}
-				return $this->inner->incr( $key, $offset, $group );
-			}
-
-			public function set( $key, $data, $group = 'default', $expire = 0 ) {
-				if ( 0 === strpos( (string) $key, $this->prefix ) && (string) $key !== $this->count_key ) {
-					$this->published_keys[] = (string) $key;
-				}
-				return $this->inner->set( $key, $data, $group, $expire );
-			}
-
-			public function get( $key, $group = 'default', $force = false, &$found = null ) {
-				return $this->inner->get( $key, $group, $force, $found );
-			}
-
-			public function __call( $name, $args ) {
-				return $this->inner->$name( ...$args );
-			}
-		};
+		$GLOBALS['wp_object_cache'] = $this->create_cache_spy(
+			$previous_cache,
+			$recorded,
+			array(
+				'prefix'    => $cache_prefix,
+				'count_key' => $count_key,
+				'fail_incr' => true,
+			)
+		);
 
 		try {
 			$vars = array_filter(
@@ -510,7 +555,7 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 			);
 
 			$this->sut->get_filtered_price( $vars );
-			$this->assertEmpty( $published_keys );
+			$this->assertEmpty( $recorded['published_keys'] );
 		} finally {
 			$GLOBALS['wp_object_cache'] = $previous_cache;
 			remove_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
@@ -532,36 +577,17 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 		$cache_prefix   = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
 		$count_key      = $cache_prefix . 'product_ids_entry_count';
 		$previous_cache = $GLOBALS['wp_object_cache'];
+		$recorded       = array();
 
-		$GLOBALS['wp_object_cache'] = new class( $previous_cache, $cache_prefix, $count_key ) {
-			/** @var object */
-			private $inner;
-			/** @var string */
-			private $prefix;
-			/** @var string */
-			private $count_key;
-
-			public function __construct( $inner, string $prefix, string $count_key ) {
-				$this->inner     = $inner;
-				$this->prefix    = $prefix;
-				$this->count_key = $count_key;
-			}
-
-			public function set( $key, $data, $group = 'default', $expire = 0 ) {
-				if ( 0 === strpos( (string) $key, $this->prefix ) && (string) $key !== $this->count_key ) {
-					return false;
-				}
-				return $this->inner->set( $key, $data, $group, $expire );
-			}
-
-			public function get( $key, $group = 'default', $force = false, &$found = null ) {
-				return $this->inner->get( $key, $group, $force, $found );
-			}
-
-			public function __call( $name, $args ) {
-				return $this->inner->$name( ...$args );
-			}
-		};
+		$GLOBALS['wp_object_cache'] = $this->create_cache_spy(
+			$previous_cache,
+			$recorded,
+			array(
+				'prefix'         => $cache_prefix,
+				'count_key'      => $count_key,
+				'fail_entry_set' => true,
+			)
+		);
 
 		try {
 			$vars = array_filter(
