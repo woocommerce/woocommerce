@@ -4,6 +4,7 @@ namespace Automattic\WooCommerce\StoreApi;
 
 use Automattic\WooCommerce\StoreApi\Utilities\RateLimits;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
+use Automattic\WooCommerce\StoreApi\Utilities\RouteUtils;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
 /**
@@ -229,7 +230,7 @@ class Authentication {
 	}
 
 	/**
-	 * Rate limit each Store API request, including individual batch requests.
+	 * Rate limit Store API requests, including sub-requests of an outer Store API batch request.
 	 *
 	 * @internal
 	 * @since 11.6.0
@@ -239,7 +240,7 @@ class Authentication {
 	 * @return mixed
 	 */
 	public function handle_rest_request_before_callbacks( $result, $handler, $request ) {
-		if ( ! $request instanceof \WP_REST_Request || 0 !== stripos( $request->get_route(), '/wc/store/' ) || current_user_can( 'edit_posts' ) ) {
+		if ( ! $this->is_request_to_store_api() || ! $request instanceof \WP_REST_Request || ! RouteUtils::is_store_api_route( $request->get_route() ) || current_user_can( 'edit_posts' ) ) {
 			return $result;
 		}
 
@@ -408,7 +409,7 @@ class Authentication {
 		if ( empty( $GLOBALS['wp']->query_vars['rest_route'] ) ) {
 			return false;
 		}
-		return 0 === stripos( $GLOBALS['wp']->query_vars['rest_route'], '/wc/store/' );
+		return RouteUtils::is_store_api_route( $GLOBALS['wp']->query_vars['rest_route'] );
 	}
 
 	/**

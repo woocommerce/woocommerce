@@ -121,6 +121,41 @@ class RateLimitsTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should not rate limit internal Store API calls outside an outer Store API request.
+	 * @testWith [""]
+	 *           ["/wp/v2/posts"]
+	 *
+	 * @param string $outer_route Outer request's REST route, or empty for a page request.
+	 */
+	public function test_internal_store_api_requests_are_not_rate_limited( string $outer_route ): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+		add_filter(
+			'woocommerce_store_api_rate_limit_options',
+			static function () {
+				return array(
+					'enabled' => true,
+					'limit'   => 1,
+					'seconds' => 60,
+				);
+			}
+		);
+		$this->init_rest_api( $outer_route );
+
+		for ( $index = 0; $index < 4; ++$index ) {
+			$response = rest_do_request( new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' ) );
+			$this->assertNotSame( 429, $response->get_status(), 'Internal checkout calls must not be rate limited.' );
+		}
+
+		$this->assertArrayNotHasKey( 'RateLimit-Limit', rest_get_server()->sent_headers, 'Internal calls must not send rate limit headers.' );
+
+		$GLOBALS['wp']->query_vars['rest_route'] = '/wc/store/v1/cart';
+
+		$response = rest_do_request( new \WP_REST_Request( 'GET', '/wc/store/v1/cart' ) );
+		$this->assertNotSame( 429, $response->get_status(), 'Internal calls must not consume the outer request quota.' );
+		$this->assertSame( 0, rest_get_server()->sent_headers['RateLimit-Remaining'], 'An outer Store API request must still consume quota.' );
+	}
+
+	/**
 	 * @testdox UCP requests are rate limited, however the route is cased.
 	 *
 	 * @testWith ["/wc/ucp/v1/catalog/search"]
