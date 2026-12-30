@@ -137,7 +137,10 @@ test.describe(
 			} );
 			try {
 				await page
-					.getByRole( 'button', { name: /Increase quantity/ } )
+					.getByRole( 'button', {
+						name: `Increase quantity of ${ simpleProductName }`,
+						exact: true,
+					} )
 					.click();
 				await expect(
 					page.locator( '.wc-block-cart-item__total' )
@@ -155,7 +158,8 @@ test.describe(
 
 				await page
 					.getByRole( 'button', {
-						name: /Reduce quantity|Decrease quantity/,
+						name: `Reduce quantity of ${ simpleProductName }`,
+						exact: true,
 					} )
 					.click();
 				await expect( discount ).toHaveCount( 0 );
