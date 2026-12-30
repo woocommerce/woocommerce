@@ -1047,6 +1047,8 @@ class WC_Tax {
 	/**
 	 * Get an existing tax class.
 	 *
+	 * Names and slugs must match exactly. An ID must be an integer or a string of digits.
+	 *
 	 * @since 3.7.0
 	 * @param string     $field Field to get by. Valid values are id, name, or slug.
 	 * @param string|int $item Item to get.
@@ -1073,15 +1075,28 @@ class WC_Tax {
 	 * Find the stored row of a tax class by ID, name or slug.
 	 *
 	 * Names and slugs are compared as strings, so '1' does not match a class named or slugged '001'.
-	 * An ID matches as a number, so it can be passed as an integer or a numeric string, but '1.9' does not match 1.
+	 * An ID is a whole number, passed as an integer or a string of digits; leading zeros are ignored,
+	 * and anything else, such as '1.0', '1E0' or ' 1', matches no class.
 	 *
 	 * @param string     $field Field to find by: id, name, or slug.
 	 * @param string|int $item  Value to find.
 	 * @return stdClass|null The tax class row, or null if no class matches.
 	 */
 	private static function find_tax_rate_class( $field, $item ) {
-		if ( ! is_scalar( $item ) ) {
+		if ( is_int( $item ) ) {
+			$item = (string) $item;
+		}
+
+		if ( ! is_string( $item ) ) {
 			return null;
+		}
+
+		if ( 'id' === $field ) {
+			if ( ! ctype_digit( $item ) ) {
+				return null;
+			}
+
+			$item = ltrim( $item, '0' );
 		}
 
 		foreach ( self::get_tax_rate_classes() as $tax_class ) {
@@ -1089,12 +1104,9 @@ class WC_Tax {
 				continue;
 			}
 
-			if ( 'id' === $field ) {
-				// PHP compares two numeric values as numbers: whole IDs as integers, so large IDs keep their precision.
-				if ( is_numeric( $item ) && $tax_class->tax_rate_class_id == $item ) { // phpcs:ignore Universal.Operators.StrictComparisons.LooseEqual
-					return $tax_class;
-				}
-			} elseif ( (string) $tax_class->{$field} === (string) $item ) {
+			$value = 'id' === $field ? ltrim( (string) $tax_class->tax_rate_class_id, '0' ) : (string) $tax_class->{$field};
+
+			if ( $value === $item ) {
 				return $tax_class;
 			}
 		}
@@ -1104,6 +1116,8 @@ class WC_Tax {
 
 	/**
 	 * Delete an existing tax class.
+	 *
+	 * Names and slugs must match exactly. An ID must be an integer or a string of digits.
 	 *
 	 * @since 3.7.0
 	 * @param string     $field Field to delete by. Valid values are id, name, or slug.

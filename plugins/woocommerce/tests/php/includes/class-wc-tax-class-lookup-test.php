@@ -69,10 +69,76 @@ class WC_Tax_Class_Lookup_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox An ID that is not a whole number written in digits matches no tax class.
+	 *
+	 * @testWith ["%dE0"]
+	 *           ["+%d"]
+	 *           [" %d"]
+	 *           ["%d "]
+	 *           ["%d.0"]
+	 *           ["-%d"]
+	 *           [""]
+	 *
+	 * @param string $format sprintf() format applied to the ID.
+	 */
+	public function test_id_that_is_not_digits_matches_no_tax_class( string $format ): void {
+		$id = sprintf( $format, $this->get_tax_class_id( '1' ) );
+
+		$this->assertFalse( WC_Tax::get_tax_class_by( 'id', $id ) );
+		$this->assertWPError( WC_Tax::delete_tax_class_by( 'id', $id ) );
+		$this->assertContains( '1', WC_Tax::get_tax_class_slugs(), 'The class should not be deleted.' );
+	}
+
+	/**
+	 * @testdox An ID with leading zeros still finds its tax class.
+	 */
+	public function test_id_with_leading_zeros_finds_its_tax_class(): void {
+		$this->assertSame( '1', WC_Tax::get_tax_class_by( 'id', '00' . $this->get_tax_class_id( '1' ) )['slug'] );
+	}
+
+	/**
+	 * @testdox Values that are neither strings nor integers match no tax class.
+	 *
+	 * @testWith ["name", true]
+	 *           ["slug", true]
+	 *           ["id", true]
+	 *           ["name", 1.0]
+	 *           ["name", null]
+	 *
+	 * @param string $field The field to look up by.
+	 * @param mixed  $item  The value to look up.
+	 */
+	public function test_value_that_is_not_string_or_int_matches_no_tax_class( string $field, $item ): void {
+		$this->assertFalse( WC_Tax::get_tax_class_by( $field, $item ) );
+	}
+
+	/**
+	 * @testdox Deleting a class by name leaves a class whose name differs only in case, and its rates, alone.
+	 */
+	public function test_delete_by_name_keeps_class_differing_in_case(): void {
+		global $wpdb;
+
+		WC_Tax::create_tax_class( 'Reduced', 'reduced-upper' );
+		WC_Tax::create_tax_class( 'reduced', 'reduced-lower' );
+		$rate_upper = $this->insert_rate( 'reduced-upper' );
+		$rate_lower = $this->insert_rate( 'reduced-lower' );
+
+		$this->assertTrue( WC_Tax::delete_tax_class_by( 'name', 'reduced' ) );
+
+		$slugs           = WC_Tax::get_tax_class_slugs();
+		$remaining_rates = $wpdb->get_col( "SELECT tax_rate_id FROM {$wpdb->prefix}woocommerce_tax_rates" );
+		$this->assertContains( 'reduced-upper', $slugs, 'The class named Reduced should be kept.' );
+		$this->assertNotContains( 'reduced-lower', $slugs, 'The class named reduced should be deleted.' );
+		$this->assertContains( (string) $rate_upper, $remaining_rates, 'The rate of the class named Reduced should be kept.' );
+		$this->assertNotContains( (string) $rate_lower, $remaining_rates, 'The rate of the deleted class should be removed.' );
+	}
+
+	/**
 	 * @testdox Large neighbouring IDs each find their own tax class.
 	 *
-	 * The rows are seeded into the cache rather than the table, because InnoDB does not roll back
-	 * AUTO_INCREMENT, and IDs this large would carry over into every later test.
+	 * Guards against comparing IDs as floats, which cannot tell these two apart. The rows are seeded
+	 * into the cache rather than the table, because InnoDB does not roll back AUTO_INCREMENT, and
+	 * IDs this large would carry over into every later test.
 	 */
 	public function test_large_adjacent_ids_find_their_own_tax_class(): void {
 		$ids  = array(

@@ -1139,10 +1139,10 @@ class WC_Tax_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox resolve_tax_class() does not let a loose name match block a slug it does not own.
+	 * @testdox resolve_tax_class() does not let a numerically equal name block a slug it does not own.
 	 *
-	 * The owner lookup reads an exact name map. Were it to use wp_list_filter(), which compares
-	 * with ==, the name '01' would claim this slug and the encoded spelling would be refused.
+	 * The owner lookup matches names exactly. Compared with ==, the name '01' would claim this slug
+	 * and the encoded spelling would be refused.
 	 */
 	public function test_resolve_tax_class_ignores_a_loose_name_match(): void {
 		WC_Tax::create_tax_class( '01', 'other' );
