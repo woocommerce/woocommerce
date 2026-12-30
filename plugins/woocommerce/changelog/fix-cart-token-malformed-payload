@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix a fatal error when a request has a malformed cart token.
