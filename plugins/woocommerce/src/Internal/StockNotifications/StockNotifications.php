@@ -53,6 +53,7 @@ class StockNotifications implements RegisterHooksInterface {
 		add_action( 'woocommerce_installed', array( $this, 'on_install_or_update' ) );
 		add_action( FeaturesController::FEATURE_ENABLED_CHANGED_ACTION, array( $this, 'on_feature_enabled_changed' ), 10, 2 );
 		add_filter( 'woocommerce_inventory_settings', array( $this, 'add_inventory_settings' ) );
+		wc_get_container()->get( LegacyExtensionSupport::class )->register(); // Remove with LegacyExtensionSupport.
 	}
 
 	/**
@@ -224,7 +225,8 @@ class StockNotifications implements RegisterHooksInterface {
 	 * @return bool
 	 */
 	public static function is_enabled_before_init(): bool {
-		return 'yes' === get_option( self::ENABLE_OPTION_NAME, 'no' ) || self::is_alpha_enabled();
+		return ( 'yes' === get_option( self::ENABLE_OPTION_NAME, 'no' ) || self::is_alpha_enabled() )
+			&& ! LegacyExtensionSupport::is_older_extension_active(); // Remove with LegacyExtensionSupport.
 	}
 
 	/**
