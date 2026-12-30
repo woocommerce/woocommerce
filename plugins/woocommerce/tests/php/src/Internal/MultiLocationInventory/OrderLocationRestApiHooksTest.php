@@ -35,6 +35,14 @@ class OrderLocationRestApiHooksTest extends WC_REST_Unit_Test_Case {
 	private $hpos_state;
 
 	/**
+	 * REST fields registered at setUp, restored in tearDown. The REST server registers more fields while the
+	 * feature is on, such as location_stock on products, and later tests must not see them.
+	 *
+	 * @var array
+	 */
+	private $rest_fields;
+
+	/**
 	 * Create the tables outside the per-test transaction.
 	 */
 	public static function setUpBeforeClass(): void {
@@ -49,7 +57,8 @@ class OrderLocationRestApiHooksTest extends WC_REST_Unit_Test_Case {
 	public function setUp(): void {
 		parent::setUp();
 		add_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
-		$this->hpos_state = OrderUtil::custom_orders_table_usage_is_enabled();
+		$this->hpos_state  = OrderUtil::custom_orders_table_usage_is_enabled();
+		$this->rest_fields = $GLOBALS['wp_rest_additional_fields'] ?? array();
 		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
 		update_option( 'woocommerce_feature_multi_location_inventory_enabled', 'yes' );
 		wc_get_container()->get( PosLocationSeeder::class )->maybe_seed();
@@ -65,7 +74,7 @@ class OrderLocationRestApiHooksTest extends WC_REST_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		try {
-			$this->unregister_field();
+			$GLOBALS['wp_rest_additional_fields'] = $this->rest_fields;
 			$this->toggle_cot_feature_and_usage( $this->hpos_state );
 		} finally {
 			parent::tearDown();
