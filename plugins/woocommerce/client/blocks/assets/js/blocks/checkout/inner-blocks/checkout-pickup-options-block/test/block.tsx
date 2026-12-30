@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { act, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useShippingData, useStoreCart } from '@woocommerce/base-context/hooks';
 
@@ -120,9 +120,7 @@ test( 'changes rate selection locally and informs API about it', async () => {
 	expect( firstRate ).toBeInTheDocument();
 	expect( firstRate ).toBeChecked();
 
-	await act( async () => {
-		await userEvent.click( secondRate );
-	} );
+	await userEvent.click( secondRate );
 
 	expect( secondRate ).toBeChecked();
 	expect( selectShippingRate ).toHaveBeenLastCalledWith(

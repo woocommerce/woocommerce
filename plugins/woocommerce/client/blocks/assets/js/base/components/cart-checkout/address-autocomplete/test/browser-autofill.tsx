@@ -149,9 +149,7 @@ describe( 'Browser autofill vs user typing — WOOPLUG-6341', () => {
 		render( <TestAddressField /> );
 		const input = screen.getByLabelText( 'Address 1' );
 
-		await act( async () => {
-			await userEvent.type( input, '123 Main' );
-		} );
+		await userEvent.type( input, '123 Main' );
 
 		await waitFor(
 			() => {
@@ -224,9 +222,7 @@ describe( 'Browser autofill vs user typing — WOOPLUG-6341', () => {
 		};
 
 		// Type enough to trigger a search (simulates Safari Contacts fill).
-		await act( async () => {
-			await userEvent.type( input, '742 Evergreen' );
-		} );
+		await userEvent.type( input, '742 Evergreen' );
 
 		await waitFor(
 			() => {
@@ -268,10 +264,8 @@ describe( 'Browser autofill vs user typing — WOOPLUG-6341', () => {
 		mockProvider.search.mockClear();
 
 		// Then: user clears and types manually (SHOULD trigger search)
-		await act( async () => {
-			await userEvent.clear( input );
-			await userEvent.type( input, '456 Oak' );
-		} );
+		await userEvent.clear( input );
+		await userEvent.type( input, '456 Oak' );
 
 		await waitFor(
 			() => {

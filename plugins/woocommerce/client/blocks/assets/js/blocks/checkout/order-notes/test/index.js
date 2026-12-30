@@ -34,9 +34,7 @@ describe( 'Checkout order notes', () => {
 			'Add a note to your order'
 		);
 
-		await act( async () => {
-			await user.click( checkbox );
-		} );
+		await user.click( checkbox );
 
 		const textarea = await findByPlaceholderText(
 			container,
@@ -81,9 +79,7 @@ describe( 'Checkout order notes', () => {
 			'Add a note to your order'
 		);
 
-		await act( async () => {
-			await user.click( checkbox );
-		} );
+		await user.click( checkbox );
 
 		// The onChange handler should not have been called because the value is the same as what was stored
 		expect( onChange ).not.toHaveBeenCalled();
@@ -109,9 +105,7 @@ describe( 'Checkout order notes', () => {
 		);
 
 		// Toggle off.
-		await act( async () => {
-			await user.click( checkbox );
-		} );
+		await user.click( checkbox );
 
 		expect( onChange ).toHaveBeenLastCalledWith( '' );
 
@@ -126,9 +120,7 @@ describe( 'Checkout order notes', () => {
 		);
 
 		// Toggle back on.
-		await act( async () => {
-			await user.click( checkbox );
-		} );
+		await user.click( checkbox );
 		expect( onChange ).toHaveBeenLastCalledWith( 'Test message' );
 	} );
 } );

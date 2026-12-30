@@ -16,6 +16,11 @@ const categories: Array< { name: TemplateCategory; label: string } > = [
 	{ name: 'basic', label: 'Basic' },
 ];
 
+// Tabs reports an error for a tab without a panel.
+const panels = categories.map( ( { name } ) => (
+	<Tabs.Panel key={ name } value={ name } />
+) );
+
 describe( 'TemplateCategoriesListSidebar', () => {
 	it( 'renders one tab per category', () => {
 		render(
@@ -23,6 +28,7 @@ describe( 'TemplateCategoriesListSidebar', () => {
 				<TemplateCategoriesListSidebar
 					templateCategories={ categories }
 				/>
+				{ panels }
 			</Tabs.Root>
 		);
 
@@ -44,6 +50,7 @@ describe( 'TemplateCategoriesListSidebar', () => {
 				<TemplateCategoriesListSidebar
 					templateCategories={ categories }
 				/>
+				{ panels }
 			</Tabs.Root>
 		);
 

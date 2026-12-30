@@ -102,9 +102,7 @@ describe( 'Cart block editor integration', () => {
 		);
 
 		// Open the block inserter for Order Summary.
-		await act( async () => {
-			await userEvent.click( orderSummaryAddButton );
-		} );
+		await userEvent.click( orderSummaryAddButton );
 
 		const options = screen.getAllByRole( 'option' );
 		const tableOption = options.find(
@@ -124,9 +122,7 @@ describe( 'Cart block editor integration', () => {
 
 		// Test Filled Cart block - should only have Table option (no block-specific Audio filter).
 		const filledCartBlock = screen.getByLabelText( /Block: Filled Cart/i );
-		await act( async () => {
-			await userEvent.click( filledCartBlock );
-		} );
+		await userEvent.click( filledCartBlock );
 
 		if ( ! filledCartBlock.parentElement ) {
 			throw new Error( 'Filled Cart block parent element not found.' );
@@ -142,9 +138,7 @@ describe( 'Cart block editor integration', () => {
 		);
 
 		// Open the block inserter for Filled Cart.
-		await act( async () => {
-			await userEvent.click( filledCartAddButtons[ 0 ] );
-		} );
+		await userEvent.click( filledCartAddButtons[ 0 ] );
 
 		// Verify Table option is still available (general filter applies to all cart blocks).
 		const filledCartTableOption = screen.getByRole( 'option', {
@@ -234,17 +228,13 @@ describe( 'Cart block editor integration', () => {
 			name: /Select parent block: Cart/i,
 		} );
 
-		await act( async () => {
-			await userEvent.click( selectParentBlockButton );
-		} );
+		await userEvent.click( selectParentBlockButton );
 
 		let switchViewButton = screen.getByRole( 'button', {
 			name: /Switch view/i,
 		} );
 
-		await act( async () => {
-			await userEvent.click( switchViewButton );
-		} );
+		await userEvent.click( switchViewButton );
 
 		expect( switchViewButton ).toHaveAttribute( 'aria-expanded', 'true' );
 
@@ -252,9 +242,7 @@ describe( 'Cart block editor integration', () => {
 			name: /Empty Cart/i,
 		} );
 
-		await act( async () => {
-			await userEvent.click( emptyCartButton );
-		} );
+		await userEvent.click( emptyCartButton );
 
 		expect(
 			screen.getByLabelText( /^Block: Empty Cart$/i )
@@ -266,9 +254,7 @@ describe( 'Cart block editor integration', () => {
 		switchViewButton = screen.getByRole( 'button', {
 			name: /Switch view/i,
 		} );
-		await act( async () => {
-			await userEvent.click( switchViewButton );
-		} );
+		await userEvent.click( switchViewButton );
 
 		expect( switchViewButton ).toHaveAttribute( 'aria-expanded', 'true' );
 
@@ -276,9 +262,7 @@ describe( 'Cart block editor integration', () => {
 			name: /Filled Cart/i,
 		} );
 
-		await act( async () => {
-			await userEvent.click( filledCartButton );
-		} );
+		await userEvent.click( filledCartButton );
 
 		expect( emptyCartBlock ).not.toBeVisible();
 		expect( filledCartBlock ).toBeVisible();

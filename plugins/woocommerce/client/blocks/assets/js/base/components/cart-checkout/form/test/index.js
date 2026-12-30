@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { act, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CheckoutProvider } from '@woocommerce/base-context';
 import { useCheckoutAddress } from '@woocommerce/base-context/hooks';
@@ -131,9 +131,7 @@ describe( 'Form Component', () => {
 			</>
 		);
 
-		await act( async () => {
-			await inputAddress( primaryAddress );
-		} );
+		await inputAddress( primaryAddress );
 
 		expect( screen.getByText( /country:/ ) ).toHaveTextContent(
 			`country: ${ primaryAddress.countryKey }`
@@ -152,25 +150,19 @@ describe( 'Form Component', () => {
 	test( 'input fields update when changing the country', async () => {
 		renderInCheckoutProvider( <WrappedAddressForm type="shipping" /> );
 
-		await act( async () => {
-			await inputAddress( primaryAddress );
-		} );
+		await inputAddress( primaryAddress );
 
 		// Verify correct labels are used.
 		expect( screen.getByLabelText( /City/ ) ).toBeInTheDocument();
 		expect( screen.getByLabelText( /County/ ) ).toBeInTheDocument();
 		expect( screen.getByLabelText( /Postcode/ ) ).toBeInTheDocument();
 
-		await act( async () => {
-			await inputAddress( secondaryAddress );
-		} );
+		await inputAddress( secondaryAddress );
 
 		// Verify state input has been removed.
 		expect( screen.queryByText( stateRegExp ) ).not.toBeInTheDocument();
 
-		await act( async () => {
-			await inputAddress( tertiaryAddress );
-		} );
+		await inputAddress( tertiaryAddress );
 
 		// Verify postal code input label changed.
 		expect( screen.getByLabelText( /Postal code/ ) ).toBeInTheDocument();
@@ -180,14 +172,10 @@ describe( 'Form Component', () => {
 		renderInCheckoutProvider( <WrappedAddressForm type="shipping" /> );
 
 		// First enter an address with no state, but fill the city.
-		await act( async () => {
-			await inputAddress( secondaryAddress );
-		} );
+		await inputAddress( secondaryAddress );
 
 		// Update country to another country without state.
-		await act( async () => {
-			await inputAddress( { countryKey: quaternaryAddress.countryKey } );
-		} );
+		await inputAddress( { countryKey: quaternaryAddress.countryKey } );
 
 		expect( screen.getByLabelText( postalCodeRegExp ).value ).toBe( '' );
 	} );

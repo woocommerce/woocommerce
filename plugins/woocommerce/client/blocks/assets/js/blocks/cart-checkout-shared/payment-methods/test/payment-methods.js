@@ -270,9 +270,7 @@ describe( 'PaymentMethods', () => {
 			expect( savedToken ).toBeNull();
 		} );
 
-		await act( async () => {
-			await user.click( screen.getByText( 'Select new payment' ) );
-		} );
+		await user.click( screen.getByText( 'Select new payment' ) );
 
 		await waitFor( () => {
 			const activePaymentMethod = screen.queryByText(

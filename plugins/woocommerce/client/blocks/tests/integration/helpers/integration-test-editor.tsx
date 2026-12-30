@@ -3,7 +3,7 @@
  */
 import { useState } from '@wordpress/element';
 // eslint-disable-next-line import/named -- React Testing Library re-exports screen from DOM Testing Library.
-import { act, render, screen, type RenderResult } from '@testing-library/react';
+import { render, screen, type RenderResult } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { registerCoreBlocks } from '@wordpress/block-library';
 import '@wordpress/format-library';
@@ -39,7 +39,7 @@ const { ExperimentalBlockCanvas: BlockCanvas } = unlock(
  * @param name The block name.
  */
 export async function selectBlock( name: string | RegExp ) {
-	await act( () => userEvent.click( screen.getByLabelText( name ) ) );
+	await userEvent.click( screen.getByLabelText( name ) );
 }
 
 export function Editor( {

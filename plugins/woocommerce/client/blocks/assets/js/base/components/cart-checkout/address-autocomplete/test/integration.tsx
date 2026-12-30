@@ -217,12 +217,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 		expect(
 			container.querySelectorAll( '.suggestions-list li' ).length
 		).toBe( 0 );
-		await act( async () => {
-			await userEvent.type(
-				screen.getByLabelText( 'Address 1' ),
-				'1234'
-			);
-		} );
+		await userEvent.type( screen.getByLabelText( 'Address 1' ), '1234' );
 
 		await waitFor(
 			() => {
@@ -247,12 +242,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			);
 		};
 		render( <Component /> );
-		await act( async () => {
-			await userEvent.type(
-				screen.getByLabelText( 'Address 1' ),
-				'1234'
-			);
-		} );
+		await userEvent.type( screen.getByLabelText( 'Address 1' ), '1234' );
 
 		await waitFor(
 			() => {
@@ -277,12 +267,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			);
 		};
 		render( <Component /> );
-		await act( async () => {
-			await userEvent.type(
-				screen.getByLabelText( 'Address 1' ),
-				'1234'
-			);
-		} );
+		await userEvent.type( screen.getByLabelText( 'Address 1' ), '1234' );
 		await waitFor(
 			() => {
 				expect(
@@ -293,22 +278,16 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 		);
 		const input = screen.getByLabelText( 'Address 1' );
 		// Press down arrow to select first item.
-		await act( async () => {
-			await userEvent.type( input, '{arrowdown}' );
-		} );
+		await userEvent.type( input, '{arrowdown}' );
 		let firstSuggestion = screen.getByText( '123' );
 		expect( firstSuggestion.closest( 'li' ) ).toHaveClass( 'active' );
 		// Press down arrow to select second item.
-		await act( async () => {
-			await userEvent.type( input, '{arrowdown}' );
-		} );
+		await userEvent.type( input, '{arrowdown}' );
 		const secondSuggestion = screen.getByText( '456' );
 		expect( secondSuggestion.closest( 'li' ) ).toHaveClass( 'active' );
 		expect( firstSuggestion.closest( 'li' ) ).not.toHaveClass( 'active' );
 		// Press up arrow to go back to first item.
-		await act( async () => {
-			await userEvent.type( input, '{arrowup}' );
-		} );
+		await userEvent.type( input, '{arrowup}' );
 		firstSuggestion = screen.getByText( '123' );
 		expect( firstSuggestion.closest( 'li' ) ).toHaveClass( 'active' );
 		expect( secondSuggestion.closest( 'li' ) ).not.toHaveClass( 'active' );
@@ -339,9 +318,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			expect( input ).not.toHaveAttribute( 'aria-activedescendant' );
 
 			// Type to trigger suggestions
-			await act( async () => {
-				await userEvent.type( input, '1234' );
-			} );
+			await userEvent.type( input, '1234' );
 
 			await waitFor(
 				() => {
@@ -387,9 +364,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			const input = screen.getByLabelText( 'Address 1' );
 
 			// Type to trigger suggestions
-			await act( async () => {
-				await userEvent.type( input, '1234' );
-			} );
+			await userEvent.type( input, '1234' );
 
 			await waitFor(
 				() => {
@@ -402,9 +377,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			expect( input ).not.toHaveAttribute( 'aria-activedescendant' );
 
 			// Press down arrow to select first item
-			await act( async () => {
-				await userEvent.type( input, '{arrowdown}' );
-			} );
+			await userEvent.type( input, '{arrowdown}' );
 
 			// Check aria-activedescendant points to first item
 			expect( input ).toHaveAttribute(
@@ -413,9 +386,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			);
 
 			// Press down arrow to select second item
-			await act( async () => {
-				await userEvent.type( input, '{arrowdown}' );
-			} );
+			await userEvent.type( input, '{arrowdown}' );
 
 			// Check aria-activedescendant updates to second item
 			expect( input ).toHaveAttribute(
@@ -424,9 +395,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			);
 
 			// Press up arrow to go back to first item
-			await act( async () => {
-				await userEvent.type( input, '{arrowup}' );
-			} );
+			await userEvent.type( input, '{arrowup}' );
 
 			// Check aria-activedescendant points back to first item
 			expect( input ).toHaveAttribute(
@@ -451,12 +420,10 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			render( <Component /> );
 
 			// Type to trigger suggestions
-			await act( async () => {
-				await userEvent.type(
-					screen.getByLabelText( 'Address 1' ),
-					'1234'
-				);
-			} );
+			await userEvent.type(
+				screen.getByLabelText( 'Address 1' ),
+				'1234'
+			);
 
 			await waitFor(
 				() => {
@@ -479,18 +446,14 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 
 			// Navigate to first option
 			const input = screen.getByLabelText( 'Address 1' );
-			await act( async () => {
-				await userEvent.type( input, '{arrowdown}' );
-			} );
+			await userEvent.type( input, '{arrowdown}' );
 
 			// Check first option is selected
 			expect( options[ 0 ] ).toHaveAttribute( 'aria-selected', 'true' );
 			expect( options[ 1 ] ).toHaveAttribute( 'aria-selected', 'false' );
 
 			// Navigate to second option
-			await act( async () => {
-				await userEvent.type( input, '{arrowdown}' );
-			} );
+			await userEvent.type( input, '{arrowdown}' );
 
 			// Check second option is selected
 			expect( options[ 0 ] ).toHaveAttribute( 'aria-selected', 'false' );
@@ -513,12 +476,10 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			render( <Component /> );
 
 			// Type to trigger suggestions
-			await act( async () => {
-				await userEvent.type(
-					screen.getByLabelText( 'Address 1' ),
-					'1234'
-				);
-			} );
+			await userEvent.type(
+				screen.getByLabelText( 'Address 1' ),
+				'1234'
+			);
 
 			await waitFor(
 				() => {
@@ -553,9 +514,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			const input = screen.getByLabelText( 'Address 1' );
 
 			// Type to trigger suggestions
-			await act( async () => {
-				await userEvent.type( input, '1234' );
-			} );
+			await userEvent.type( input, '1234' );
 
 			await waitFor(
 				() => {
@@ -565,9 +524,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			);
 
 			// Navigate to select an item
-			await act( async () => {
-				await userEvent.type( input, '{arrowdown}' );
-			} );
+			await userEvent.type( input, '{arrowdown}' );
 
 			// Verify ARIA attributes are set
 			expect( input ).toHaveAttribute( 'aria-expanded', 'true' );
@@ -577,9 +534,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			);
 
 			// Press Escape to clear suggestions
-			await act( async () => {
-				await userEvent.type( input, '{Escape}' );
-			} );
+			await userEvent.type( input, '{Escape}' );
 
 			// Check ARIA attributes are cleared
 			expect( input ).toHaveAttribute( 'aria-expanded', 'false' );
@@ -613,9 +568,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			expect( input ).toHaveFocus();
 
 			// Type to trigger suggestions
-			await act( async () => {
-				await userEvent.type( input, '1234' );
-			} );
+			await userEvent.type( input, '1234' );
 
 			await waitFor(
 				() => {
@@ -625,23 +578,17 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			);
 
 			// Navigate with arrow keys
-			await act( async () => {
-				await userEvent.type( input, '{arrowdown}' );
-			} );
+			await userEvent.type( input, '{arrowdown}' );
 
 			// Focus should remain on input
 			expect( input ).toHaveFocus();
 
-			await act( async () => {
-				await userEvent.type( input, '{arrowdown}' );
-			} );
+			await userEvent.type( input, '{arrowdown}' );
 
 			// Focus should still be on input
 			expect( input ).toHaveFocus();
 
-			await act( async () => {
-				await userEvent.type( input, '{arrowup}' );
-			} );
+			await userEvent.type( input, '{arrowup}' );
 
 			// Focus should still be on input
 			expect( input ).toHaveFocus();
@@ -664,9 +611,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			const input = screen.getByLabelText( 'Address 1' );
 
 			// Type to trigger suggestions
-			await act( async () => {
-				await userEvent.type( input, '1234' );
-			} );
+			await userEvent.type( input, '1234' );
 
 			await waitFor(
 				() => {
@@ -676,12 +621,8 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			);
 
 			// Navigate to select an item (to set aria-activedescendant)
-			await act( async () => {
-				await userEvent.type( input, '{arrowdown}' );
-			} );
-			await act( async () => {
-				await userEvent.type( input, '{arrowdown}' );
-			} );
+			await userEvent.type( input, '{arrowdown}' );
+			await userEvent.type( input, '{arrowdown}' );
 
 			// Verify suggestions are visible and ARIA attributes are set
 			expect( screen.getByRole( 'listbox' ) ).toBeInTheDocument();
@@ -702,9 +643,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			expect( options[ 1 ] ).toHaveClass( 'active' );
 
 			// Press Escape to close suggestions
-			await act( async () => {
-				await userEvent.type( input, '{Escape}' );
-			} );
+			await userEvent.type( input, '{Escape}' );
 
 			// Verify suggestions are hidden
 			expect( screen.queryByRole( 'listbox' ) ).not.toBeInTheDocument();
@@ -742,9 +681,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			const input = screen.getByLabelText( 'Address 1' );
 
 			// Test 1: Escape immediately after suggestions appear (no selection)
-			await act( async () => {
-				await userEvent.type( input, '123' );
-			} );
+			await userEvent.type( input, '123' );
 
 			await waitFor(
 				() => {
@@ -753,16 +690,12 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 				{ timeout: 3000 }
 			);
 
-			await act( async () => {
-				await userEvent.type( input, '{Escape}' );
-			} );
+			await userEvent.type( input, '{Escape}' );
 
 			expect( screen.queryByRole( 'listbox' ) ).not.toBeInTheDocument();
 
 			// Test 2: Escape after navigating to first item
-			await act( async () => {
-				await userEvent.type( input, '4' ); // Now "1234"
-			} );
+			await userEvent.type( input, '4' );
 
 			await waitFor(
 				() => {
@@ -771,27 +704,21 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 				{ timeout: 3000 }
 			);
 
-			await act( async () => {
-				await userEvent.type( input, '{arrowdown}' );
-			} );
+			await userEvent.type( input, '{arrowdown}' );
 
 			expect( input ).toHaveAttribute(
 				'aria-activedescendant',
 				'suggestion-item-shipping-0'
 			);
 
-			await act( async () => {
-				await userEvent.type( input, '{Escape}' );
-			} );
+			await userEvent.type( input, '{Escape}' );
 
 			expect( screen.queryByRole( 'listbox' ) ).not.toBeInTheDocument();
 			expect( input ).not.toHaveAttribute( 'aria-activedescendant' );
 
 			// Verify we can still type and get suggestions again after Escape
-			await act( async () => {
-				await userEvent.clear( input );
-				await userEvent.type( input, 'test' );
-			} );
+			await userEvent.clear( input );
+			await userEvent.type( input, 'test' );
 
 			await waitFor(
 				() => {
@@ -843,9 +770,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			const input = screen.getByLabelText( 'Address 1' );
 
 			// Type to trigger suggestions
-			await act( async () => {
-				await userEvent.type( input, '1234' );
-			} );
+			await userEvent.type( input, '1234' );
 
 			await waitFor(
 				() => {
@@ -855,9 +780,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			);
 
 			// Navigate to first suggestion
-			await act( async () => {
-				await userEvent.type( input, '{arrowdown}' );
-			} );
+			await userEvent.type( input, '{arrowdown}' );
 
 			// Verify the suggestion is selected
 			expect( input ).toHaveAttribute(
@@ -866,9 +789,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			);
 
 			// Press Enter to select the address
-			await act( async () => {
-				await userEvent.type( input, '{Enter}' );
-			} );
+			await userEvent.type( input, '{Enter}' );
 
 			// Wait for the async select operation
 			await waitFor(
@@ -942,9 +863,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			const input = screen.getByLabelText( 'Address 1' );
 
 			// Type to trigger suggestions
-			await act( async () => {
-				await userEvent.type( input, 'test' );
-			} );
+			await userEvent.type( input, 'test' );
 
 			await waitFor(
 				() => {
@@ -954,15 +873,11 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			);
 
 			// Navigate to second suggestion
-			await act( async () => {
-				await userEvent.type( input, '{arrowdown}' );
-				await userEvent.type( input, '{arrowdown}' );
-			} );
+			await userEvent.type( input, '{arrowdown}' );
+			await userEvent.type( input, '{arrowdown}' );
 
 			// Press Enter to select the address
-			await act( async () => {
-				await userEvent.type( input, '{Enter}' );
-			} );
+			await userEvent.type( input, '{Enter}' );
 
 			// Wait for the async select operation
 			await waitFor(
@@ -1024,9 +939,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			const input = screen.getByLabelText( 'Address 1' );
 
 			// Type to trigger suggestions
-			await act( async () => {
-				await userEvent.type( input, '1234' );
-			} );
+			await userEvent.type( input, '1234' );
 
 			await waitFor(
 				() => {
@@ -1036,9 +949,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			);
 
 			// Press Enter without selecting any suggestion
-			await act( async () => {
-				await userEvent.type( input, '{Enter}' );
-			} );
+			await userEvent.type( input, '{Enter}' );
 
 			// Wait a moment to ensure no async operations happen
 			await act( async () => {
@@ -1090,12 +1001,10 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			render( <Component /> );
 
 			// Type to trigger suggestions
-			await act( async () => {
-				await userEvent.type(
-					screen.getByLabelText( 'Address 1' ),
-					'1234'
-				);
-			} );
+			await userEvent.type(
+				screen.getByLabelText( 'Address 1' ),
+				'1234'
+			);
 
 			await waitFor(
 				() => {
@@ -1107,9 +1016,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			const options = screen.getAllByRole( 'option' );
 
 			// Click on the second suggestion
-			await act( async () => {
-				await userEvent.click( options[ 1 ] );
-			} );
+			await userEvent.click( options[ 1 ] );
 
 			// Wait for the async select operation
 			await waitFor(
@@ -1177,12 +1084,10 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			render( <Component /> );
 
 			// Type to trigger suggestions
-			await act( async () => {
-				await userEvent.type(
-					screen.getByLabelText( 'Address 1' ),
-					'test'
-				);
-			} );
+			await userEvent.type(
+				screen.getByLabelText( 'Address 1' ),
+				'test'
+			);
 
 			await waitFor(
 				() => {
@@ -1194,9 +1099,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			const options = screen.getAllByRole( 'option' );
 
 			// Click on the first suggestion
-			await act( async () => {
-				await userEvent.click( options[ 0 ] );
-			} );
+			await userEvent.click( options[ 0 ] );
 
 			// Wait for the async select operation
 			await waitFor(
@@ -1257,9 +1160,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			const input = screen.getByLabelText( 'Address 1' );
 
 			// Type to trigger search (which will fail)
-			await act( async () => {
-				await userEvent.type( input, '1234' );
-			} );
+			await userEvent.type( input, '1234' );
 
 			// Wait a bit to ensure the search attempt happens
 			await act( async () => {
@@ -1273,9 +1174,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			).toBe( 0 );
 
 			// Verify the input still works - we can continue typing
-			await act( async () => {
-				await userEvent.type( input, '5678' );
-			} );
+			await userEvent.type( input, '5678' );
 
 			// Verify the value was updated
 			expect( input ).toHaveValue( '12345678' );
@@ -1286,10 +1185,8 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 			expect( input ).not.toHaveAttribute( 'aria-activedescendant' );
 
 			// Clear and type again to ensure it still works
-			await act( async () => {
-				await userEvent.clear( input );
-				await userEvent.type( input, 'test address' );
-			} );
+			await userEvent.clear( input );
+			await userEvent.type( input, 'test address' );
 
 			expect( input ).toHaveValue( 'test address' );
 
@@ -1379,9 +1276,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 				render( <Component /> );
 				const input = screen.getByLabelText( 'Address 1' );
 
-				await act( async () => {
-					await userEvent.type( input, '1234' );
-				} );
+				await userEvent.type( input, '1234' );
 
 				await waitFor(
 					() => {
@@ -1393,17 +1288,11 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 				);
 
 				if ( interactionMethod === 'Enter key' ) {
-					await act( async () => {
-						await userEvent.type( input, '{arrowdown}' );
-					} );
-					await act( async () => {
-						await userEvent.type( input, '{Enter}' );
-					} );
+					await userEvent.type( input, '{arrowdown}' );
+					await userEvent.type( input, '{Enter}' );
 				} else {
 					const options = screen.getAllByRole( 'option' );
-					await act( async () => {
-						await userEvent.click( options[ 0 ] );
-					} );
+					await userEvent.click( options[ 0 ] );
 				}
 
 				await waitFor(
@@ -1477,9 +1366,7 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 				render( <Component /> );
 				const input = screen.getByLabelText( 'Address 1' );
 
-				await act( async () => {
-					await userEvent.type( input, '1234' );
-				} );
+				await userEvent.type( input, '1234' );
 
 				await waitFor(
 					() => {
@@ -1491,17 +1378,11 @@ describe.skip( 'Suggestions - when rendered in AddressAutocomplete component', (
 				);
 
 				if ( interactionMethod === 'Enter key' ) {
-					await act( async () => {
-						await userEvent.type( input, '{arrowdown}' );
-					} );
-					await act( async () => {
-						await userEvent.type( input, '{Enter}' );
-					} );
+					await userEvent.type( input, '{arrowdown}' );
+					await userEvent.type( input, '{Enter}' );
 				} else {
 					const options = screen.getAllByRole( 'option' );
-					await act( async () => {
-						await userEvent.click( options[ 0 ] );
-					} );
+					await userEvent.click( options[ 0 ] );
 				}
 
 				await waitFor(

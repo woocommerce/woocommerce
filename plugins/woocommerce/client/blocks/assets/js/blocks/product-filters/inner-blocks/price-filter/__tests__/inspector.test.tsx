@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { act, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -42,11 +42,9 @@ describe( 'PriceRangesControl', () => {
 		} );
 
 		const user = userEvent.setup();
-		await act( () => user.type( input, '{Backspace}{Backspace}-5' ) );
-		await act( () =>
-			user.click(
-				screen.getByRole( 'spinbutton', { name: 'Range 3 ends at' } )
-			)
+		await user.type( input, '{Backspace}{Backspace}-5' );
+		await user.click(
+			screen.getByRole( 'spinbutton', { name: 'Range 3 ends at' } )
 		);
 
 		// Nothing is saved, box 2 shows its saved price again, and the clicked box keeps focus.
@@ -73,9 +71,7 @@ describe( 'PriceRangesControl', () => {
 		} );
 
 		const user = userEvent.setup();
-		await act( () =>
-			user.type( input, '{Backspace}{Backspace}-5{Enter}' )
-		);
+		await user.type( input, '{Backspace}{Backspace}-5{Enter}' );
 
 		const box = screen.getByRole( 'spinbutton', {
 			name: 'Range 2 ends at',

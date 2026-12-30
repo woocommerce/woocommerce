@@ -207,7 +207,7 @@ describe( 'DateTimePickerControl', () => {
 
 		const input = container.querySelector( 'input' );
 
-		userEvent.click( input! );
+		await userEvent.click( input! );
 
 		await waitFor( () =>
 			expect( screen.getByLabelText( 'Calendar' ) ).toBeInTheDocument()
@@ -218,7 +218,7 @@ describe( 'DateTimePickerControl', () => {
 		const { container } = render( <DateTimePickerControl /> );
 
 		const input = container.querySelector( 'input' );
-		userEvent.click( input! );
+		await userEvent.click( input! );
 		fireEvent.blur( input! );
 
 		await waitFor( () =>
@@ -233,7 +233,7 @@ describe( 'DateTimePickerControl', () => {
 
 		const input = container.querySelector( 'input' );
 
-		userEvent.click( input! );
+		await userEvent.click( input! );
 
 		await waitFor( () => {
 			expect( screen.getByText( 'Time' ) ).toBeInTheDocument();
@@ -248,7 +248,7 @@ describe( 'DateTimePickerControl', () => {
 
 		const input = container.querySelector( 'input' );
 
-		userEvent.click( input! );
+		await userEvent.click( input! );
 		await waitFor( () =>
 			expect(
 				screen.getByLabelText( 'Hours', {
@@ -265,7 +265,7 @@ describe( 'DateTimePickerControl', () => {
 
 		const input = container.querySelector( 'input' );
 
-		userEvent.click( input! );
+		await userEvent.click( input! );
 
 		await waitFor( () => {
 			expect( screen.queryByText( 'Time' ) ).not.toBeInTheDocument();
@@ -281,7 +281,7 @@ describe( 'DateTimePickerControl', () => {
 		);
 
 		const input = container.querySelector( 'input' );
-		userEvent.click( input! );
+		await userEvent.click( input! );
 		fireEvent.blur( input! );
 
 		await waitFor( () =>
@@ -313,10 +313,8 @@ describe( 'DateTimePickerControl', () => {
 		);
 
 		const input = container.querySelector( 'input' );
-		userEvent.type(
-			input!,
-			'{selectall}{backspace}' + newDateTimeInputString
-		);
+		await userEvent.clear( input! );
+		await userEvent.type( input!, newDateTimeInputString );
 
 		await waitFor(
 			() =>
@@ -352,10 +350,8 @@ describe( 'DateTimePickerControl', () => {
 		);
 
 		const input = container.querySelector( 'input' );
-		userEvent.type(
-			input!,
-			'{selectall}{backspace}' + newDateTimeInputString
-		);
+		await userEvent.clear( input! );
+		await userEvent.type( input!, newDateTimeInputString );
 
 		await waitFor(
 			() =>
@@ -391,10 +387,8 @@ describe( 'DateTimePickerControl', () => {
 		);
 
 		const input = container.querySelector( 'input' );
-		userEvent.type(
-			input!,
-			'{selectall}{backspace}' + newDateTimeInputString
-		);
+		await userEvent.clear( input! );
+		await userEvent.type( input!, newDateTimeInputString );
 
 		await waitFor(
 			() =>
@@ -429,10 +423,8 @@ describe( 'DateTimePickerControl', () => {
 		);
 
 		const input = container.querySelector( 'input' );
-		userEvent.type(
-			input!,
-			'{selectall}{backspace}' + newDateTimeInputString
-		);
+		await userEvent.clear( input! );
+		await userEvent.type( input!, newDateTimeInputString );
 
 		await waitFor(
 			() =>
@@ -467,7 +459,8 @@ describe( 'DateTimePickerControl', () => {
 		const input = container.querySelector(
 			'.woocommerce-date-time-picker-control input'
 		);
-		userEvent.type( input!, '{selectall}{backspace}' + invalidDateTime );
+		await userEvent.clear( input! );
+		await userEvent.type( input!, invalidDateTime );
 
 		await waitFor( () =>
 			expect( onChangeHandler ).toHaveBeenLastCalledWith(
@@ -540,10 +533,8 @@ describe( 'DateTimePickerControl', () => {
 		);
 
 		const input = container.querySelector( 'input' );
-		userEvent.type(
-			input!,
-			'{selectall}{backspace}' + newDateTimeInputString
-		);
+		await userEvent.clear( input! );
+		await userEvent.type( input!, newDateTimeInputString );
 
 		// re-render the component; we do this to then test whether our onChange still gets called
 		rerender(
@@ -592,15 +583,9 @@ describe( 'DateTimePickerControl', () => {
 			'.woocommerce-date-time-picker-control input'
 		);
 
-		// This is a workaround to get the test working;
-		// @testing-library/user-event@13.5 userEvent.type does not work with Jest's fake timers
-		// see: https://github.com/testing-library/user-event/issues/565
-		// upgrading to @testing-library/user-event@14 is necessary
-		jest.useRealTimers();
-
-		await userEvent.type( input!, '{selectall}{backspace}abc', {
-			delay: 10,
-		} );
+		const user = userEvent.setup( { delay: 10 } );
+		await user.clear( input! );
+		await user.type( input!, 'abc' );
 
 		await waitFor( () =>
 			expect( onChangeHandler ).toHaveBeenCalledTimes( 1 )
@@ -625,15 +610,9 @@ describe( 'DateTimePickerControl', () => {
 			'.woocommerce-date-time-picker-control input'
 		);
 
-		// This is a workaround to get the test working;
-		// @testing-library/user-event@13.5 userEvent.type does not work with Jest's fake timers
-		// see: https://github.com/testing-library/user-event/issues/565
-		// upgrading to @testing-library/user-event@14 is necessary
-		jest.useRealTimers();
-
-		await userEvent.type( input!, '{selectall}{backspace}' + inputToType, {
-			delay: 100,
-		} );
+		const user = userEvent.setup( { delay: 100 } );
+		await user.clear( input! );
+		await user.type( input!, inputToType );
 
 		await waitFor( () =>
 			expect( onChangeHandler ).toHaveBeenCalledTimes(
@@ -755,10 +734,8 @@ describe( 'DateTimePickerControl', () => {
 		);
 
 		const input = container.querySelector( 'input' );
-		userEvent.type(
-			input!,
-			'{selectall}{backspace}' + newDateTimeInputString
-		);
+		await userEvent.clear( input! );
+		await userEvent.type( input!, newDateTimeInputString );
 
 		await waitFor( () => expect( onChangeHandler ).not.toHaveBeenCalled(), {
 			timeout: 10000,

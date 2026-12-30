@@ -49,7 +49,7 @@ describe( 'Form', () => {
 
 		const submitButton = queryByText( 'Submit' );
 		if ( submitButton ) {
-			userEvent.click( submitButton );
+			await userEvent.click( submitButton );
 		}
 
 		await waitFor( () =>
@@ -84,7 +84,7 @@ describe( 'Form', () => {
 
 		const changeButton = queryByText( 'Change' );
 		if ( changeButton ) {
-			userEvent.click( changeButton );
+			await userEvent.click( changeButton );
 		}
 
 		await waitFor( () =>
@@ -106,7 +106,7 @@ describe( 'Form', () => {
 
 		const submitButton = queryByText( 'Submit' );
 		if ( submitButton ) {
-			userEvent.click( submitButton );
+			await userEvent.click( submitButton );
 		}
 
 		await waitFor( () =>
@@ -135,7 +135,7 @@ describe( 'Form', () => {
 
 		const submitButton = queryByText( 'Submit' );
 		if ( submitButton ) {
-			userEvent.click( submitButton );
+			await userEvent.click( submitButton );
 		}
 
 		await waitFor( () =>
@@ -305,7 +305,7 @@ describe( 'Form', () => {
 		}
 	} );
 
-	it( 'should call onChanges with latest changed values with multiple changes', () => {
+	it( 'should call onChanges with latest changed values with multiple changes', async () => {
 		const mockOnChanges = jest.fn();
 
 		const { queryByText } = render(
@@ -326,7 +326,7 @@ describe( 'Form', () => {
 
 		const submitButton = queryByText( 'Submit' );
 		if ( submitButton ) {
-			userEvent.click( submitButton );
+			await userEvent.click( submitButton );
 		}
 
 		expect( mockOnChanges ).toHaveBeenCalledWith(
@@ -339,7 +339,7 @@ describe( 'Form', () => {
 		);
 	} );
 
-	it( 'should call onChanges with latest hasErrors with multiple changes', () => {
+	it( 'should call onChanges with latest hasErrors with multiple changes', async () => {
 		const mockOnChanges = jest.fn();
 
 		type TestData = {
@@ -374,7 +374,7 @@ describe( 'Form', () => {
 
 		const submitButton = queryByText( 'Submit' );
 		if ( submitButton ) {
-			userEvent.click( submitButton );
+			await userEvent.click( submitButton );
 		}
 
 		expect( mockOnChanges ).toHaveBeenCalledWith(
@@ -425,10 +425,8 @@ describe( 'Form', () => {
 		);
 
 		const input = controlRoot?.querySelector( 'input' );
-		userEvent.type(
-			input!,
-			'{selectall}{backspace}' + newDateTimeInputString
-		);
+		await userEvent.clear( input! );
+		await userEvent.type( input!, newDateTimeInputString );
 		fireEvent.blur( input! );
 
 		await waitFor(
@@ -461,7 +459,7 @@ describe( 'Form', () => {
 
 			const submitButton = queryByText( 'Submit' );
 			if ( submitButton ) {
-				userEvent.click( submitButton );
+				await userEvent.click( submitButton );
 			}
 			expect( queryByText( 'foo: bar' ) ).toBeInTheDocument();
 

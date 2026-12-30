@@ -127,8 +127,8 @@ describe( 'DismissableListHeading', () => {
 
 		await userEvent.click( screen.getByTitle( 'Task List Options' ) );
 
-		expect( () =>
+		await expect(
 			userEvent.click( screen.getByText( 'Hide this' ) )
-		).not.toThrow();
+		).resolves.not.toThrow();
 	} );
 } );

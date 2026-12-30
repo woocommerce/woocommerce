@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React, { useState } from '@wordpress/element';
-import { act, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { InnerBlocks } from '@wordpress/block-editor';
 
@@ -239,13 +239,7 @@ describe( 'Attribute Filter editor ownership', () => {
 			screen.queryByRole( 'button', { name: /apply attribute filter/i } )
 		).not.toBeInTheDocument();
 
-		// The @wordpress/element state update falls outside userEvent's act boundary.
-		// eslint-disable-next-line testing-library/no-unnecessary-act
-		await act( async () => {
-			await user.click(
-				screen.getByRole( 'radio', { name: 'Dropdown' } )
-			);
-		} );
+		await user.click( screen.getByRole( 'radio', { name: 'Dropdown' } ) );
 		expect( setAttributes ).toHaveBeenCalledTimes( 1 );
 		expect( setAttributes ).toHaveBeenCalledWith( {
 			displayStyle: 'dropdown',
@@ -253,15 +247,11 @@ describe( 'Attribute Filter editor ownership', () => {
 		expect( await screen.findByRole( 'combobox' ) ).toBeVisible();
 
 		setAttributes.mockClear();
-		// The @wordpress/element state update falls outside userEvent's act boundary.
-		// eslint-disable-next-line testing-library/no-unnecessary-act
-		await act( async () => {
-			await user.click(
-				screen.getByRole( 'checkbox', {
-					name: "Show 'Apply filters' button",
-				} )
-			);
-		} );
+		await user.click(
+			screen.getByRole( 'checkbox', {
+				name: "Show 'Apply filters' button",
+			} )
+		);
 		expect( setAttributes ).toHaveBeenCalledTimes( 1 );
 		expect( setAttributes ).toHaveBeenCalledWith( {
 			showFilterButton: true,

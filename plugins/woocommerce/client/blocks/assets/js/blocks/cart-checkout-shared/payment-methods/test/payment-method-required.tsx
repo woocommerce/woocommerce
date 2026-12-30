@@ -123,14 +123,11 @@ describe( 'PaymentMethods: asking the shopper to select a payment method', () =>
 		render( <PaymentMethods /> );
 		await waitFor( () => expect( getError() ).toBeDefined() );
 
-		// eslint-disable-next-line testing-library/no-unnecessary-act -- The store updates the click triggers settle after the event, so act() keeps React quiet.
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'radio', {
-					name: ( name ) => name.startsWith( 'bacs' ),
-				} )
-			);
-		} );
+		await userEvent.click(
+			screen.getByRole( 'radio', {
+				name: ( name ) => name.startsWith( 'bacs' ),
+			} )
+		);
 
 		await waitFor( () => expect( getError() ).toBeUndefined() );
 		expect( select( paymentStore ).getActivePaymentMethod() ).toBe(

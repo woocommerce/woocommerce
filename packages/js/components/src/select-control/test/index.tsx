@@ -1,15 +1,20 @@
 /**
  * External dependencies
  */
-import { render, waitFor } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement } from '@wordpress/element';
+import { BACKSPACE, DOWN, ENTER, TAB, UP } from '@wordpress/keycodes';
 
 /**
  * Internal dependencies
  */
 import { SelectControl } from '../index';
 import { Option, Selected } from '../types';
+
+// The component reads `keyCode`, which user-event does not set.
+const pressKey = ( element: HTMLElement, keyCode: number ) =>
+	fireEvent.keyDown( element, { keyCode } );
 
 describe( 'SelectControl', () => {
 	const query = 'lorem';
@@ -19,10 +24,10 @@ describe( 'SelectControl', () => {
 		{ key: '3', label: 'bar', value: { id: '3' } },
 	];
 
-	it( 'returns all elements', () => {
+	it( 'returns all elements', async () => {
 		const { getByRole } = render( <SelectControl options={ options } /> );
 
-		userEvent.click( getByRole( 'combobox' ) );
+		await userEvent.click( getByRole( 'combobox' ) );
 
 		expect(
 			getByRole( 'option', { name: 'lorem 1' } )
@@ -38,7 +43,7 @@ describe( 'SelectControl', () => {
 			<SelectControl isSearchable options={ options } />
 		);
 
-		userEvent.type( getByRole( 'combobox' ), query );
+		await userEvent.type( getByRole( 'combobox' ), query );
 
 		// Wait for the search promise to resolve.
 		await waitFor( () =>
@@ -68,7 +73,7 @@ describe( 'SelectControl', () => {
 			/>
 		);
 
-		userEvent.type( getByRole( 'combobox' ), 'Türkiye' );
+		await userEvent.type( getByRole( 'combobox' ), 'Türkiye' );
 
 		await waitFor( () =>
 			expect(
@@ -92,7 +97,7 @@ describe( 'SelectControl', () => {
 			/>
 		);
 
-		userEvent.type( getByRole( 'combobox' ), 'Turkiye' );
+		await userEvent.type( getByRole( 'combobox' ), 'Turkiye' );
 
 		await waitFor( () =>
 			expect(
@@ -116,7 +121,7 @@ describe( 'SelectControl', () => {
 			/>
 		);
 
-		userEvent.type( getByRole( 'combobox' ), 'Turkiye' );
+		await userEvent.type( getByRole( 'combobox' ), 'Turkiye' );
 
 		await waitFor( () => {
 			expect( queryByRole( 'option', { name: 'Türkiye' } ) ).toBeNull();
@@ -134,7 +139,7 @@ describe( 'SelectControl', () => {
 			/>
 		);
 
-		userEvent.type( getByRole( 'combobox' ), query );
+		await userEvent.type( getByRole( 'combobox' ), query );
 
 		// Wait for the search promise to resolve.
 		await waitFor( () =>
@@ -152,7 +157,7 @@ describe( 'SelectControl', () => {
 			<SelectControl isSearchable options={ options } />
 		);
 
-		userEvent.type( getByRole( 'combobox' ), '    ' + query + ' ' );
+		await userEvent.type( getByRole( 'combobox' ), '    ' + query + ' ' );
 
 		// Wait for the search promise to resolve.
 		await waitFor( () =>
@@ -172,7 +177,7 @@ describe( 'SelectControl', () => {
 			<SelectControl isSearchable options={ options } maxResults={ 1 } />
 		);
 
-		userEvent.type( getByRole( 'combobox' ), query );
+		await userEvent.type( getByRole( 'combobox' ), query );
 
 		// Wait for the search promise to resolve.
 		await waitFor( () =>
@@ -189,7 +194,7 @@ describe( 'SelectControl', () => {
 			<SelectControl isSearchable options={ options } />
 		);
 
-		userEvent.click( getByRole( 'combobox' ) );
+		await userEvent.click( getByRole( 'combobox' ) );
 
 		// Wait for the search promise to resolve.
 		await waitFor( () =>
@@ -202,14 +207,14 @@ describe( 'SelectControl', () => {
 			<SelectControl hideBeforeSearch isSearchable options={ options } />
 		);
 
-		userEvent.click( getByRole( 'combobox' ) );
+		await userEvent.click( getByRole( 'combobox' ) );
 
 		// Wait for the search promise to resolve.
 		await waitFor( () =>
 			expect( queryAllByRole( 'option' ) ).toHaveLength( 0 )
 		);
 
-		userEvent.type( getByRole( 'combobox' ), query );
+		await userEvent.type( getByRole( 'combobox' ), query );
 
 		// Wait for the search promise to resolve.
 		await waitFor( () =>
@@ -229,7 +234,7 @@ describe( 'SelectControl', () => {
 			/>
 		);
 
-		userEvent.type( getByRole( 'combobox' ), query );
+		await userEvent.type( getByRole( 'combobox' ), query );
 
 		// Wait for the search promise to resolve.
 		await waitFor( () =>
@@ -264,7 +269,7 @@ describe( 'SelectControl', () => {
 			/>
 		);
 
-		userEvent.type( getByRole( 'combobox' ), 'test' );
+		await userEvent.type( getByRole( 'combobox' ), 'test' );
 
 		// Wait for the search promise to resolve.
 		await waitFor( () =>
@@ -310,7 +315,7 @@ describe( 'SelectControl', () => {
 				<SelectControl options={ manyOptions } virtualScroll />
 			);
 
-			userEvent.click( getByRole( 'combobox' ) );
+			await userEvent.click( getByRole( 'combobox' ) );
 			await waitFor( () => {
 				expect(
 					getByRole( 'option', { name: 'Option 0' } )
@@ -330,8 +335,8 @@ describe( 'SelectControl', () => {
 				/>
 			);
 
-			userEvent.click( getByRole( 'combobox' ) );
-			userEvent.type( getByRole( 'combobox' ), '99' );
+			await userEvent.click( getByRole( 'combobox' ) );
+			await userEvent.type( getByRole( 'combobox' ), '99' );
 			await waitFor( () => {
 				expect(
 					getByRole( 'option', { name: 'Option 99' } )
@@ -353,7 +358,7 @@ describe( 'SelectControl', () => {
 			);
 
 			getByRole( 'combobox' ).focus();
-			userEvent.click( getByRole( 'combobox' ) );
+			await userEvent.click( getByRole( 'combobox' ) );
 			await waitFor( () => {
 				expect(
 					getByRole( 'option', { name: 'Option 0' } )
@@ -361,11 +366,10 @@ describe( 'SelectControl', () => {
 			} );
 
 			// Navigate and select Option 2
-			userEvent.type(
-				getByRole( 'combobox' ),
-				'{arrowdown}{arrowdown}{arrowdown}'
-			);
-			userEvent.type( getByRole( 'combobox' ), '{enter}' );
+			pressKey( getByRole( 'combobox' ), DOWN );
+			pressKey( getByRole( 'combobox' ), DOWN );
+			pressKey( getByRole( 'combobox' ), DOWN );
+			pressKey( getByRole( 'combobox' ), ENTER );
 
 			expect( onChangeMock ).toHaveBeenCalledWith(
 				[ { key: '2', label: 'Option 2', value: { id: '2' } } ],
@@ -388,8 +392,8 @@ describe( 'SelectControl', () => {
 				/>
 			);
 
-			userEvent.clear( getByRole( 'combobox' ) );
-			userEvent.type( getByRole( 'combobox' ), 'test' );
+			await userEvent.clear( getByRole( 'combobox' ) );
+			await userEvent.type( getByRole( 'combobox' ), 'test' );
 
 			// Wait for the search promise to resolve.
 			await waitFor( () =>
@@ -397,7 +401,7 @@ describe( 'SelectControl', () => {
 					getByRole( 'option', { name: 'bar' } )
 				).toBeInTheDocument()
 			);
-			userEvent.click( getByRole( 'option', { name: 'bar' } ) );
+			await userEvent.click( getByRole( 'option', { name: 'bar' } ) );
 			expect( onChangeMock ).toHaveBeenCalledWith(
 				[ options[ 2 ] ],
 				'test'
@@ -417,8 +421,8 @@ describe( 'SelectControl', () => {
 				/>
 			);
 
-			userEvent.clear( getByRole( 'combobox' ) );
-			userEvent.type( getByRole( 'combobox' ), 'test' );
+			await userEvent.clear( getByRole( 'combobox' ) );
+			await userEvent.type( getByRole( 'combobox' ), 'test' );
 
 			// Wait for the search promise to resolve.
 			await waitFor( () =>
@@ -426,7 +430,7 @@ describe( 'SelectControl', () => {
 					getByRole( 'option', { name: 'bar' } )
 				).toBeInTheDocument()
 			);
-			userEvent.click( getByRole( 'option', { name: 'bar' } ) );
+			await userEvent.click( getByRole( 'option', { name: 'bar' } ) );
 			expect( onChangeMock ).toHaveBeenCalledWith(
 				options[ 2 ].key,
 				'test'
@@ -457,7 +461,7 @@ describe( 'SelectControl', () => {
 				// In browser, the <Button> in <List> component is automatically "selected" when <Control> lost focus.
 				// I was not able to produce the same behaviour with unit test, but a click on the currently
 				// selected option should be sufficient to simulate the logic in this test.
-				userEvent.click( getByRole( 'option', { selected: true } ) );
+				await userEvent.click( getByRole( 'option', { selected: true } ) );
 				expect( onChangeMock ).toHaveBeenCalledTimes( 0 );
 			} );
 
@@ -483,9 +487,9 @@ describe( 'SelectControl', () => {
 					).toBeInTheDocument()
 				);
 
-				userEvent.click( getByRole( 'option', { name: 'bar' } ) );
-				userEvent.clear( getByRole( 'combobox' ) );
-				userEvent.type( getByRole( 'combobox' ), 'bar' );
+				await userEvent.click( getByRole( 'option', { name: 'bar' } ) );
+				await userEvent.clear( getByRole( 'combobox' ) );
+				await userEvent.type( getByRole( 'combobox' ), 'bar' );
 
 				await waitFor( () =>
 					expect(
@@ -510,7 +514,7 @@ describe( 'SelectControl', () => {
 		} );
 
 		describe( 'control onChange', () => {
-			it( 'should return array if selected is array and onChange triggered from control', () => {
+			it( 'should return array if selected is array and onChange triggered from control', async () => {
 				const onChangeMock = jest.fn();
 				const { getByRole } = render(
 					<SelectControl
@@ -523,13 +527,13 @@ describe( 'SelectControl', () => {
 					/>
 				);
 
-				userEvent.clear( getByRole( 'combobox' ) );
-				userEvent.type( getByRole( 'combobox' ), '{backspace}' );
+				await userEvent.clear( getByRole( 'combobox' ) );
+				pressKey( getByRole( 'combobox' ), BACKSPACE );
 
 				expect( onChangeMock ).toHaveBeenCalledWith( [], '' );
 			} );
 
-			it( 'should return string if selected is string and onChange triggered from control', () => {
+			it( 'should return string if selected is string and onChange triggered from control', async () => {
 				const onChangeMock = jest.fn();
 				const { getByRole } = render(
 					<SelectControl
@@ -542,8 +546,8 @@ describe( 'SelectControl', () => {
 					/>
 				);
 
-				userEvent.clear( getByRole( 'combobox' ) );
-				userEvent.type( getByRole( 'combobox' ), '{backspace}' );
+				await userEvent.clear( getByRole( 'combobox' ) );
+				pressKey( getByRole( 'combobox' ), BACKSPACE );
 
 				expect( onChangeMock ).toHaveBeenCalledWith( '', '' );
 			} );
@@ -581,7 +585,7 @@ describe( 'SelectControl', () => {
 				).toBeInTheDocument()
 			);
 
-			userEvent.type( getByRole( 'combobox' ), '{arrowdown}' );
+			pressKey( getByRole( 'combobox' ), DOWN );
 
 			expect(
 				getByRole( 'option', { selected: true } ).textContent
@@ -606,7 +610,7 @@ describe( 'SelectControl', () => {
 				).toBeInTheDocument()
 			);
 
-			userEvent.type( getByRole( 'combobox' ), '{arrowdown}' );
+			pressKey( getByRole( 'combobox' ), DOWN );
 
 			expect(
 				getByRole( 'option', { selected: true } ).textContent
@@ -631,7 +635,7 @@ describe( 'SelectControl', () => {
 				).toBeInTheDocument()
 			);
 
-			userEvent.type( getByRole( 'combobox' ), '{arrowdown}' );
+			pressKey( getByRole( 'combobox' ), DOWN );
 
 			expect(
 				getByRole( 'option', { selected: true } ).textContent
@@ -654,7 +658,7 @@ describe( 'SelectControl', () => {
 				).toBeInTheDocument()
 			);
 
-			userEvent.type( getByRole( 'combobox' ), '{arrowup}' );
+			pressKey( getByRole( 'combobox' ), UP );
 
 			expect(
 				getByRole( 'option', { selected: true } ).textContent
@@ -677,7 +681,7 @@ describe( 'SelectControl', () => {
 				).toBeInTheDocument()
 			);
 
-			userEvent.type( getByRole( 'combobox' ), '{tab}' );
+			pressKey( getByRole( 'combobox' ), TAB );
 
 			expect( queryByRole( 'option', { selected: true } ) ).toBeNull();
 		} );
@@ -701,7 +705,8 @@ describe( 'SelectControl', () => {
 				).toBeInTheDocument()
 			);
 
-			userEvent.type( getByRole( 'combobox' ), '{arrowdown}{enter}' );
+			pressKey( getByRole( 'combobox' ), DOWN );
+			pressKey( getByRole( 'combobox' ), ENTER );
 
 			expect( onChangeMock ).toHaveBeenCalled();
 		} );

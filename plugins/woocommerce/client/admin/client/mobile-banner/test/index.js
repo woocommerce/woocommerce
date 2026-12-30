@@ -10,7 +10,7 @@ jest.mock( '@woocommerce/tracks', () => ( {
 
 jest.mock( '../constants', () => ( {
 	...jest.requireActual( '../constants' ),
-	PLAY_STORE_LINK: '',
+	PLAY_STORE_LINK: '#',
 } ) );
 
 /**

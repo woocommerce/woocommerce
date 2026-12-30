@@ -72,7 +72,7 @@
 	},
 	"devDependencies": {
 		"@babel/core": "catalog:tooling",
-		"@testing-library/react": "^16.x.x",
+		"@testing-library/react": "catalog:tooling",
 		"@types/jest": "catalog:types",
 		"@types/react": "catalog:types",
 		"@types/string-similarity": "4.0.0",

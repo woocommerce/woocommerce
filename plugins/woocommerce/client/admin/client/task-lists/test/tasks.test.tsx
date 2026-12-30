@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { render, act, cleanup, waitFor } from '@testing-library/react';
+import { render, cleanup, waitFor } from '@testing-library/react';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { recordEvent } from '@woocommerce/tracks';
 import userEvent from '@testing-library/user-event';
@@ -170,9 +170,7 @@ describe( 'Task', () => {
 					<TaskLists query={ {} } />
 				</div>
 			);
-			await act( async () => {
-				await userEvent.click( getByText( 'Show things to do next' ) );
-			} );
+			await userEvent.click( getByText( 'Show things to do next' ) );
 			expect( recordEvent ).toHaveBeenCalledWith(
 				'main_tasklist_hide',
 				{}
@@ -199,9 +197,7 @@ describe( 'Task', () => {
 					<TaskLists query={ {} } />
 				</div>
 			);
-			await act( async () => {
-				await userEvent.click( getByText( 'Show things to do next' ) );
-			} );
+			await userEvent.click( getByText( 'Show things to do next' ) );
 			expect( recordEvent ).toHaveBeenCalledWith(
 				'main_tasklist_show',
 				{}

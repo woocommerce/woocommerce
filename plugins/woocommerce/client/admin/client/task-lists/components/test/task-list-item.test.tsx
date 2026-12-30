@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { act, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SlotFillProvider } from '@wordpress/components';
 import { useDispatch } from '@wordpress/data';
@@ -197,9 +197,7 @@ describe( 'TaskListItem', () => {
 				setExpandedTask={ () => {} }
 			/>
 		);
-		await act( async () => {
-			await userEvent.click( getByRole( 'button', { name: 'Dismiss' } ) );
-		} );
+		await userEvent.click( getByRole( 'button', { name: 'Dismiss' } ) );
 		expect( mockDispatch.dismissTask ).toHaveBeenCalledWith( task.id );
 		expect( mockDispatch.createNotice ).toHaveBeenCalled();
 		expect( mockDispatch.createNotice.mock.calls[ 0 ][ 0 ] ).toEqual(
@@ -219,9 +217,7 @@ describe( 'TaskListItem', () => {
 				setExpandedTask={ () => {} }
 			/>
 		);
-		await act( async () => {
-			await userEvent.click( screen.getByText( task.title ) );
-		} );
+		await userEvent.click( screen.getByText( task.title ) );
 
 		expect( recordEvent ).toHaveBeenCalledWith( 'tasklist_click', {
 			context: 'home',
@@ -241,9 +237,7 @@ describe( 'TaskListItem', () => {
 			/>
 		);
 
-		await act( async () => {
-			await userEvent.click( screen.getByText( task.title ) );
-		} );
+		await userEvent.click( screen.getByText( task.title ) );
 
 		expect( trackClick ).toHaveBeenCalledTimes( 1 );
 	} );
@@ -261,9 +255,7 @@ describe( 'TaskListItem', () => {
 			/>
 		);
 
-		await act( async () => {
-			await userEvent.click( screen.getByText( task.title ) );
-		} );
+		await userEvent.click( screen.getByText( task.title ) );
 
 		expect( trackClick ).toHaveBeenCalledTimes( 1 );
 		expect( setExpandedTask ).toHaveBeenCalledWith( task.id );
@@ -355,9 +347,7 @@ describe( 'TaskListItem', () => {
 				setExpandedTask={ () => {} }
 			/>
 		);
-		await act( async () => {
-			await userEvent.click( getByRole( 'button', { name: 'Snooze' } ) );
-		} );
+		await userEvent.click( getByRole( 'button', { name: 'Snooze' } ) );
 		expect( mockDispatch.snoozeTask ).toHaveBeenCalledWith( task.id );
 		expect( mockDispatch.createNotice ).toHaveBeenCalled();
 		expect( mockDispatch.createNotice.mock.calls[ 0 ][ 0 ] ).toEqual(

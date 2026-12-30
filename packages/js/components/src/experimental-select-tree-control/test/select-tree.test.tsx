@@ -113,9 +113,7 @@ describe( 'SelectTree', () => {
 		expect( queryByText( 'Item 1' ) ).toBeInTheDocument();
 
 		expect( queryByText( 'Item 2' ) ).not.toBeInTheDocument();
-		await act( () => {
-			userEvent.click( queryByLabelText( 'Expand' )! );
-		} );
+		await userEvent.click( queryByLabelText( 'Expand' )! );
 		expect( queryByText( 'Item 2' ) ).toBeInTheDocument();
 	} );
 
@@ -169,7 +167,7 @@ describe( 'SelectTree', () => {
 		await act( () => {
 			combobox.focus();
 		} );
-		userEvent.keyboard( '{arrowdown}{enter}' );
+		await userEvent.keyboard( '{ArrowDown}{Enter}' );
 		expect( combobox.value ).toBe( 'Item 1' );
 	} );
 	it( 'correctly selects existing item in single mode by typing and pressing Enter', async () => {
@@ -178,8 +176,8 @@ describe( 'SelectTree', () => {
 		await act( () => {
 			combobox.focus();
 		} );
-		userEvent.keyboard( 'Item 1{enter}' );
-		userEvent.tab();
+		await userEvent.keyboard( 'Item 1{Enter}' );
+		await userEvent.tab();
 		expect( combobox.value ).toBe( 'Item 1' );
 	} );
 	it( 'correctly selects existing item in multiple mode by typing and pressing Enter', async () => {
@@ -190,8 +188,8 @@ describe( 'SelectTree', () => {
 		await act( () => {
 			fireEvent.focus( combobox );
 		} );
-		userEvent.keyboard( 'Item 1' );
-		userEvent.keyboard( '{enter}' );
+		await userEvent.keyboard( 'Item 1' );
+		await userEvent.keyboard( '{Enter}' );
 		expect( combobox.value ).toBe( '' ); // input is cleared
 		expect( getAllByText( 'Item 1' )[ 0 ] ).toBeInTheDocument(); // item is selected (turns into a token)
 	} );

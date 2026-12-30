@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { act, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -96,9 +96,7 @@ describe( 'getValidityMessageForInput', () => {
 			'custom-input'
 		) as HTMLInputElement;
 
-		await act( async () => {
-			await userEvent.type( textInputElement, 'Invalid Value' );
-		} );
+		await userEvent.type( textInputElement, 'Invalid Value' );
 
 		const validityMessage = getValidityMessageForInput(
 			'Test',

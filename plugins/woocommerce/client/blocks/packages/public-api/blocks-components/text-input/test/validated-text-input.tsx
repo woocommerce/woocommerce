@@ -55,9 +55,7 @@ describe( 'ValidatedTextInput', () => {
 
 		const textInputElement = screen.getByLabelText( 'Test Input' );
 
-		await act( async () => {
-			await user.type( textInputElement, 'New value' );
-		} );
+		await user.type( textInputElement, 'New value' );
 
 		expect(
 			select( validationStore ).getValidationError( 'test-input' )
@@ -87,9 +85,7 @@ describe( 'ValidatedTextInput', () => {
 		).not.toBe( undefined );
 		const textInputElement = screen.getByLabelText( 'Test Input' );
 
-		await act( async () => {
-			await userEvent.type( textInputElement, 'New value' );
-		} );
+		await userEvent.type( textInputElement, 'New value' );
 
 		await expect(
 			select( validationStore ).getValidationError( 'textinput-1' )
@@ -204,18 +200,14 @@ describe( 'ValidatedTextInput', () => {
 		render( <TestComponent /> );
 
 		const textInputElement = screen.getByLabelText( 'Test Input' );
-		await act( async () => {
-			await user.type( textInputElement, 'Invalid Value' );
-		} );
+		await user.type( textInputElement, 'Invalid Value' );
 
 		await expect(
 			select( validationStore ).getValidationError( 'test-input' )
 				?.message
 		).toBe( 'Please enter a valid test input' );
-		await act( async () => {
-			await user.clear( textInputElement );
-			await user.type( textInputElement, 'Valid Value' );
-		} );
+		await user.clear( textInputElement );
+		await user.type( textInputElement, 'Valid Value' );
 
 		await expect( textInputElement.value ).toBe( 'Valid Value' );
 		await expect(

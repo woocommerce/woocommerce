@@ -2,7 +2,6 @@
  * External dependencies
  */
 import {
-	act,
 	screen,
 	waitFor,
 	getByLabelText,
@@ -85,9 +84,7 @@ describe( 'Checkout block editor integration', () => {
 		);
 
 		// Open the block inserter for Checkout Totals.
-		await act( async () => {
-			await userEvent.click( orderSummaryAppendButton );
-		} );
+		await userEvent.click( orderSummaryAppendButton );
 
 		const options = screen.getAllByRole( 'option' );
 		const tableOption = options.find(
@@ -105,12 +102,10 @@ describe( 'Checkout block editor integration', () => {
 			expect( audioOption ).toBeInTheDocument();
 		} );
 
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'option', { name: /Table/i } )
-			);
-			await userEvent.click( orderSummaryBlock );
-		} );
+		await userEvent.click(
+			screen.getByRole( 'option', { name: /Table/i } )
+		);
+		await userEvent.click( orderSummaryBlock );
 
 		await selectBlock( 'Block: Contact Information' );
 		const contactInfoBlock = screen.getByLabelText(
@@ -122,9 +117,7 @@ describe( 'Checkout block editor integration', () => {
 		} );
 
 		// Open the block inserter for Order Summary.
-		await act( async () => {
-			await userEvent.click( contactInfoAddButton );
-		} );
+		await userEvent.click( contactInfoAddButton );
 
 		// Verify Table option is still available (general filter applies to all checkout blocks).
 		const contactInformationTableOption = screen.getByRole( 'option', {

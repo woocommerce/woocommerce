@@ -2,7 +2,13 @@
  * External dependencies
  */
 import React from 'react';
-import { act, render, RenderOptions, screen } from '@testing-library/react';
+import {
+	act,
+	fireEvent,
+	render,
+	RenderOptions,
+	screen,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -54,7 +60,7 @@ describe( 'GroupedSelectControl', () => {
 			renderOptions
 		);
 
-	const openMenu = () => userEvent.click( getToggle() );
+	const openMenu = async () => await userEvent.click( getToggle() );
 
 	beforeEach( () => {
 		jest.clearAllMocks();
@@ -350,7 +356,10 @@ describe( 'GroupedSelectControl', () => {
 			</>
 		);
 		await openMenu();
-		await userEvent.tab();
+		// Not `userEvent.tab()`: the field unmounts on keydown, and jsdom does
+		// not remember its position the way browsers do. An unprevented event
+		// means the browser moves focus.
+		expect( fireEvent.keyDown( getSearch(), { key: 'Tab' } ) ).toBe( true );
 
 		expect( screen.queryByRole( 'option' ) ).not.toBeInTheDocument();
 		expect( getToggle() ).not.toHaveFocus();

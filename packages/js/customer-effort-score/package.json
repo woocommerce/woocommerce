@@ -85,8 +85,8 @@
 	},
 	"devDependencies": {
 		"@babel/core": "catalog:tooling",
-		"@testing-library/dom": "^10.4.x",
-		"@testing-library/react": "^16.x.x",
+		"@testing-library/dom": "catalog:tooling",
+		"@testing-library/react": "catalog:tooling",
 		"@types/jest": "catalog:types",
 		"@woocommerce/eslint-config": "workspace:*",
 		"@woocommerce/internal-build": "workspace:*",

@@ -1,9 +1,10 @@
 /**
  * External dependencies
  */
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement } from '@wordpress/element';
+import { ENTER } from '@wordpress/keycodes';
 
 /**
  * Internal dependencies
@@ -141,13 +142,13 @@ describe( 'Experimental List', () => {
 			if ( listItem ) {
 				await userEvent.click( listItem );
 
-				// it doesn't actually matter what key you hit here while handleKeyDown is mocked.
-				await userEvent.type( listItem, '{enter}' );
+				// The handler reads `keyCode`, which user-event does not set.
+				fireEvent.keyDown( listItem, { keyCode: ENTER } );
 			}
 
 			// TODO check that the button role was added.
 			expect( queryByRole( 'button' ) ).toBeInTheDocument();
-			expect( dummyOnClick ).toHaveBeenCalled();
+			expect( dummyOnClick ).toHaveBeenCalledTimes( 2 );
 		} );
 
 		it( 'includes correct ARIA roles and a11y attributes when the item has an action', () => {
