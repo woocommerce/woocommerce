@@ -7,6 +7,7 @@
 
 use Automattic\WooCommerce\Enums\DefaultCustomerAddress;
 use Automattic\WooCommerce\Enums\TaxBasedOn;
+use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 
 defined( 'ABSPATH' ) || exit;
@@ -1120,6 +1121,7 @@ class WC_Tax {
 
 		wp_cache_delete( 'tax-rate-classes', 'taxes' );
 		WC_Cache_Helper::invalidate_cache_group( 'taxes' );
+		wc_get_container()->get( TaxRateDataStore::class )->reset_cache();
 
 		return (bool) $delete;
 	}
@@ -1296,6 +1298,7 @@ class WC_Tax {
 		);
 
 		WC_Cache_Helper::invalidate_cache_group( 'taxes' );
+		wc_get_container()->get( TaxRateDataStore::class )->reset_cache();
 
 		do_action( 'woocommerce_tax_rate_updated', $tax_rate_id, $tax_rate );
 
@@ -1317,6 +1320,7 @@ class WC_Tax {
 		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}woocommerce_tax_rates WHERE tax_rate_id = %d;", $tax_rate_id ) );
 
 		WC_Cache_Helper::invalidate_cache_group( 'taxes' );
+		wc_get_container()->get( TaxRateDataStore::class )->reset_cache();
 
 		do_action( 'woocommerce_tax_rate_deleted', $tax_rate_id );
 	}

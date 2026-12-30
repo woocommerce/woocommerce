@@ -17,7 +17,7 @@ env:
 
 jobs:
   prepare:
-    if: ${{ github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'trunk' && github.event.pull_request.milestone != null }}
+    if: ${{ github.event.pull_request.merged == true && github.event.pull_request.milestone != null }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -28,9 +28,11 @@ jobs:
       should_cherry_pick: ${{ steps.check-cherry-pick.outputs.should_cherry_pick }}
     steps:
       - name: debug
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
           echo "Merged: ${{ github.event.pull_request.merged }}"
-          echo "Base Ref: ${{ github.event.pull_request.base.ref }}"
+          echo "Base Ref: $BASE_REF"
           echo "Milestone: ${{ github.event.pull_request.milestone }}"
 
       # Set basic PR information
