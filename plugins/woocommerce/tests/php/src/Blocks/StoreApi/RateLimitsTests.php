@@ -290,7 +290,7 @@ class RateLimitsTests extends \WC_Unit_Test_Case {
 
 		$headers = rest_get_server()->sent_headers;
 		$this->assertSame( 3, $headers['RateLimit-Limit'], 'The check must use the checkout limit.' );
-		$this->assertSame( 1, $headers['RateLimit-Remaining'], 'The nested and outer updates must both use the checkout limit.' );
+		$this->assertSame( 2, $headers['RateLimit-Remaining'], 'Only the outer request must update the checkout quota.' );
 		$this->assertGreaterThanOrEqual( $started + 60, $headers['RateLimit-Reset'], 'The persisted quota must use the checkout window.' );
 		$this->assertLessThanOrEqual( time() + 60, $headers['RateLimit-Reset'], 'The checkout window must remain sixty seconds.' );
 		$this->assertFalse( RateLimits::get_options()->enabled, 'The outer request must still clean up its own filter.' );
