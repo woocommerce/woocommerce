@@ -16,6 +16,7 @@ class Authentication {
 	public function init() {
 		// Core's /batch/v1 also reaches Store API routes, so this runs for every REST request.
 		add_filter( 'rest_request_before_callbacks', array( $this, 'sanitize_batch_request' ), 10, 3 );
+		add_filter( 'rest_request_before_callbacks', array( $this, 'handle_rest_request_before_callbacks' ), 10, 3 );
 
 		// UCP routes get rate limiting only: the other filters below assume a browser client with a nonce.
 		if ( 0 === stripos( $GLOBALS['wp']->query_vars['rest_route'] ?? '', '/wc/ucp/' ) ) {
@@ -28,7 +29,6 @@ class Authentication {
 			return;
 		}
 		add_filter( 'rest_authentication_errors', array( $this, 'check_authentication' ) );
-		add_filter( 'rest_authentication_errors', array( $this, 'opt_in_checkout_endpoint' ), 9, 1 );
 		add_action( 'set_logged_in_cookie', array( $this, 'set_logged_in_cookie' ) );
 		add_filter( 'rest_pre_serve_request', array( $this, 'send_cors_headers' ), 10, 4 );
 		add_filter( 'rest_allowed_cors_headers', array( $this, 'allowed_cors_headers' ) );
@@ -224,13 +224,46 @@ class Authentication {
 	 * @return \WP_Error|null|bool
 	 */
 	public function check_authentication( $result ) {
-		// Enable Rate Limiting for logged-in users without 'edit posts' capability.
-		if ( ! current_user_can( 'edit_posts' ) ) {
-			$result = $this->apply_rate_limiting( $result );
-		}
-
 		// Pass through errors from other authentication methods used before this one.
 		return ! empty( $result ) ? $result : true;
+	}
+
+	/**
+	 * Rate limit each Store API request, including individual batch requests.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param mixed $result Response to replace the requested version with.
+	 * @param mixed $handler Route handler used for the request.
+	 * @param mixed $request Request used to generate the response.
+	 * @return mixed
+	 */
+	public function handle_rest_request_before_callbacks( $result, $handler, $request ) {
+		if ( ! $request instanceof \WP_REST_Request || 0 !== stripos( $request->get_route(), '/wc/store/' ) || current_user_can( 'edit_posts' ) ) {
+			return $result;
+		}
+
+		$callback = is_array( $handler ) ? ( $handler['callback'] ?? null ) : null;
+		$route    = is_array( $callback ) ? ( $callback[0] ?? null ) : null;
+
+		if ( $route instanceof Routes\V1\Batch ) {
+			return $result;
+		}
+
+		$options_filter = array( RateLimits::class, 'get_checkout_options' );
+
+		if ( 'POST' === $request->get_method()
+			&& ( $route instanceof Routes\V1\Checkout || $route instanceof Routes\V1\CheckoutOrder )
+			&& FeaturesUtil::feature_is_enabled( 'rate_limit_checkout' )
+		) {
+			add_filter( 'woocommerce_store_api_rate_limit_options', $options_filter, 1 );
+		}
+
+		try {
+			return $this->apply_rate_limiting( $result );
+		} finally {
+			remove_filter( 'woocommerce_store_api_rate_limit_options', $options_filter, 1 );
+		}
 	}
 
 	/**
@@ -277,18 +310,14 @@ class Authentication {
 		) {
 			add_filter(
 				'woocommerce_store_api_rate_limit_options',
-				function ( $options ) {
-					$options['enabled'] = true;
-					$options['limit']   = 3;
-					$options['seconds'] = 60;
-					return $options;
-				},
+				array( RateLimits::class, 'get_checkout_options' ),
 				1,
 				1
 			);
 		}
 		return $result;
 	}
+
 	/**
 	 * Applies Rate Limiting to the request, and passes through any errors from other authentication methods used before this one.
 	 *

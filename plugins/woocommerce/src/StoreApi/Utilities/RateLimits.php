@@ -235,6 +235,21 @@ class RateLimits extends WC_Rate_Limiter {
 	}
 
 	/**
+	 * Apply the checkout rate limit defaults.
+	 *
+	 * @since 11.6.0
+	 * @param mixed $options Rate limit options.
+	 * @return array
+	 */
+	public static function get_checkout_options( $options ): array {
+		$options            = is_array( $options ) ? $options : array();
+		$options['enabled'] = true;
+		$options['limit']   = 3;
+		$options['seconds'] = 60;
+		return $options;
+	}
+
+	/**
 	 * Gets a single option through provided name.
 	 *
 	 * @param string $option Option name.
