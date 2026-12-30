@@ -58,12 +58,101 @@ class ComingSoonRequestHandler {
 					return;
 				}
 
+				$this->register_navigation_filters();
 				add_filter( 'template_include', array( $this, 'handle_template_include' ) );
 				add_filter( 'template_include', array( $this, 'remove_other_template_include_callbacks' ), self::CLASSIC_GUARD_PRIORITY );
 				add_filter( 'template_include', array( $this, 'handle_classic_template_include' ), PHP_INT_MAX );
 				add_filter( 'wp_theme_json_data_theme', array( $this, 'experimental_filter_theme_json_theme' ) );
 				add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_styles' ) );
 			}
+		);
+	}
+
+	/**
+	 * Keep automatic store links out of public page lists and headers until launch.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 */
+	public function register_navigation_filters(): void {
+		if ( ! $this->coming_soon_helper->is_store_coming_soon() ) {
+			return;
+		}
+
+		add_filter(
+			'hooked_block_woocommerce/customer-account',
+			function ( $block ) {
+				return $this->is_guest_request() ? null : $block;
+			},
+			20
+		);
+
+		add_filter(
+			'wp_list_pages_excludes',
+			function ( $excluded ) {
+				return is_array( $excluded ) && $this->is_guest_request() ? array_merge( $excluded, $this->get_store_page_ids() ) : $excluded;
+			}
+		);
+
+		// The Page List block calls get_pages() directly, bypassing wp_list_pages_excludes.
+		add_filter(
+			'register_block_type_args',
+			function ( $args, $name ) {
+				if ( 'core/page-list' !== $name || ! is_callable( $args['render_callback'] ?? null ) ) {
+					return $args;
+				}
+
+				$args['render_callback'] = $this->wrap_page_list_renderer( $args['render_callback'] );
+				return $args;
+			},
+			10,
+			2
+		);
+	}
+
+	/**
+	 * Limit the page exclusions to the Page List block's query.
+	 *
+	 * @param callable $render Original block renderer.
+	 */
+	private function wrap_page_list_renderer( callable $render ): callable {
+		return function ( ...$params ) use ( $render ) {
+			if ( ! $this->is_guest_request() ) {
+				return $render( ...$params );
+			}
+
+			$exclude_store_pages = function ( $query ) {
+				if ( is_array( $query ) ) {
+					$query['post__not_in'] = array_merge( (array) ( $query['post__not_in'] ?? array() ), $this->get_store_page_ids() );
+				}
+				return $query;
+			};
+
+			add_filter( 'get_pages_query_args', $exclude_store_pages );
+			try {
+				return $render( ...$params );
+			} finally {
+				remove_filter( 'get_pages_query_args', $exclude_store_pages );
+			}
+		};
+	}
+
+	/**
+	 * Keep editor previews and signed-in navigation unchanged.
+	 */
+	private function is_guest_request(): bool {
+		return ! is_admin() && ! wp_is_serving_rest_request() && ! is_user_logged_in();
+	}
+
+	/**
+	 * Return only configured store pages, ignoring missing page IDs.
+	 *
+	 * @return int[]
+	 */
+	private function get_store_page_ids(): array {
+		return array_filter(
+			array_map( 'wc_get_page_id', array( 'shop', 'cart', 'checkout', 'myaccount' ) ),
+			static fn( $id ) => $id > 0
 		);
 	}
 
