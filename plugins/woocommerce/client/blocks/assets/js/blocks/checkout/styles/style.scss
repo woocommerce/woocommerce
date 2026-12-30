@@ -19,11 +19,31 @@
 		}
 
 		.wc-block-components-radio-control
+			.wc-block-components-radio-control__option {
+			display: flex;
+			align-items: flex-start;
+			gap: calc($gap-smaller + 4px);
+			padding-left: $gap;
+		}
+
+		.wc-block-components-radio-control
+			.wc-block-components-radio-control__option-layout {
+			flex: 1 1 0%;
+			min-width: 0;
+		}
+
+		.wc-block-components-radio-control
 			.wc-block-components-radio-control__input {
-			// Centre the radio on the option's first line, so it stays aligned
-			// regardless of the padding a theme applies to the option.
-			top: 50%;
-			transform: translate(0, -50%);
+			// Keep the radio in flex flow with the label layout so it stays
+			// aligned with the first label line regardless of option height or
+			// theme padding, while keeping position: relative for :checked::before.
+			position: relative;
+			top: auto;
+			left: auto;
+			flex-shrink: 0;
+			transform: none;
+			@include font-small-locked;
+			margin-top: calc(0.7em - 10px);
 		}
 	}
 	.wc-block-checkout__login-prompt {
