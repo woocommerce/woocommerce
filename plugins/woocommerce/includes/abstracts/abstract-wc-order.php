@@ -399,11 +399,17 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 			// A late failure invalidates unsaved costs from all calculation passes before this write.
 			if ( ! empty( $this->original_cost_inputs['failed'] ) ) {
+				if ( isset( $this->original_cost_inputs['prior_total'] ) ) {
+					unset( $this->changes['cogs_total_value'] );
+					$this->changes += $this->original_cost_inputs['prior_total'];
+				}
 				foreach ( $this->original_cost_inputs['line_costs'] ?? array() as list( $line, $cost ) ) {
 					$line->discard_failed_editor_cost( $cost );
 				}
+			} elseif ( isset( $this->original_cost_inputs['refund_costs'] ) ) {
+				$this->apply_refund_costs( $this->original_cost_inputs['refund_costs'] );
 			}
-			unset( $this->original_cost_inputs['line_costs'] );
+			unset( $this->original_cost_inputs['line_costs'], $this->original_cost_inputs['prior_total'], $this->original_cost_inputs['refund_costs'] );
 
 			if ( $this->get_id() ) {
 				$this->data_store->update( $this );
@@ -3963,12 +3969,18 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		if ( $preserving && ! empty( $this->original_cost_inputs['reprice'] ) && (float) $unfiltered === (float) $cogs_value ) {
 			return (float) $this->get_prop( 'cogs_total_value', 'edit' );
 		}
+		if ( null !== $this->original_cost_inputs ) {
+			$prior_total = $this->original_cost_inputs['prior_total'] ?? array_intersect_key( $this->changes, array( 'cogs_total_value' => true ) );
+		}
 		$this->set_cogs_total_value( $cogs_value );
+		if ( isset( $prior_total ) ) {
+			$this->original_cost_inputs['prior_total'] = $prior_total;
+		}
 		if ( null !== $refund_costs && ( ! $preserve || empty( $this->original_cost_inputs['reprice'] ) ) ) {
-			if ( $refund_costs ) {
-				$this->update_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY, $refund_costs );
+			if ( null !== $this->original_cost_inputs ) {
+				$this->original_cost_inputs['refund_costs'] = $refund_costs;
 			} else {
-				$this->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+				$this->apply_refund_costs( $refund_costs );
 			}
 		}
 		if ( $automatic ) {
@@ -3987,6 +3999,19 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		return $cogs_value;
+	}
+
+	/**
+	 * Apply deductions only once the corresponding cost calculation has succeeded.
+	 *
+	 * @param array $costs Custom deductions by refund item ID.
+	 */
+	private function apply_refund_costs( array $costs ): void {
+		if ( $costs ) {
+			$this->update_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY, $costs );
+		} else {
+			$this->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+		}
 	}
 
 	/**
@@ -4030,6 +4055,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$item->set_cogs_value( $line->get_cogs_value( 'edit' ) );
 		}
 		if ( null !== $this->original_cost_inputs ) {
+			if ( null === $costs ) {
+				$this->original_cost_inputs['line_costs'][ spl_object_id( $line ) ] ??= array( $line, $line->get_changes()['cogs_value'] ?? null );
+			}
 			if ( null === $costs && ( null === $inputs || $meta ) ) {
 				$inputs = ( $inputs ?? array() ) + OrderItemCostInputs::capture( $line, $meta );
 			}
@@ -4192,7 +4220,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		foreach ( $deferred as $item ) {
 			$calculation = $this->preserved_cost_inputs['calculated'][ $item->get_id() ] ?? null;
 			// A line that loaded back in its calculated units still needs the getter, even on a zero-cost sale.
-			$use_getter = $calculation && has_filter( 'woocommerce_order_item_get_cogs_value' ) && has_filter( 'woocommerce_save_order_item_cogs_value' )
+			$use_getter = $calculation && OrderItemCostInputs::has_cost_conversion()
 				? $calculation['cost'] === (string) $item->get_cogs_value( 'edit' )
 				: ! empty( $this->original_cost_inputs['use_getter'] );
 			$cost       = OrderItemCostInputs::recorded_item_cost( $item, $use_getter );
@@ -4306,6 +4334,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		if ( $this->has_cogs() && $this->cogs_is_enabled( __METHOD__ ) ) {
 			$this->set_prop( 'cogs_total_value', $value );
 			if ( null !== $this->original_cost_inputs ) {
+				// A direct override supersedes an earlier calculation in the same save.
+				unset( $this->original_cost_inputs['prior_total'] );
 				$this->original_cost_inputs['order_cost_set'] = true;
 			}
 		}

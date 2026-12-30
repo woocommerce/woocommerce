@@ -649,6 +649,49 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * An unsuccessful edit must not replace the refund deduction behind the recorded cost.
+	 */
+	public function test_late_failure_keeps_refund_deduction(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$deduction = 4;
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $cost, $item ) use ( &$deduction ) {
+				return $item->get_quantity() < 0 ? -$deduction : $cost;
+			},
+			10,
+			2
+		);
+		$this->refund_units( $order, $item_id );
+		$order  = new WC_Order( $order->get_id() );
+		$before = $order->get_meta( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+		$this->assertSame( 36.0, $order->get_cogs_total_value() );
+		$this->assertNotEmpty( $before );
+
+		$deduction = 6;
+		add_action(
+			'woocommerce_order_after_calculate_totals',
+			static function ( $taxes, $current ) use ( $product ) {
+				$line = new WC_Order_Item_Product();
+				$line->set_product( $product );
+				$current->add_item( $line );
+				add_filter( 'woocommerce_calculated_order_cogs_value', '__return_null' );
+			},
+			10,
+			2
+		);
+		$this->assertFalse( $order->calculate_totals_for_editor( null, false ) );
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( 36.0, $saved->get_cogs_total_value() );
+		$this->assertSame( $before, $saved->get_meta( OrderItemCostInputs::REFUND_COSTS_META_KEY ) );
+	}
+
+	/**
 	 * @testdox A pending quantity edit keeps the recalculated refund deduction across separate additions.
 	 */
 	public function test_completed_order_pending_edit_with_refund(): void {

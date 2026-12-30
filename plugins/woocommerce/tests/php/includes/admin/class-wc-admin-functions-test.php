@@ -787,24 +787,29 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	/**
 	 * A failed calculation before the order write discards unsaved costs from the entire calculation.
 	 *
-	 * @testWith [false]
-	 *           [true]
+	 * @testWith ["auto"]
+	 *           ["before"]
+	 *           ["after"]
+	 *           ["success_first"]
 	 *
-	 * @param bool $explicit Whether the callback requests an explicit calculation.
+	 * @param string $explicit When the callback asks for an explicit calculation.
 	 */
-	public function test_completed_order_late_cost_failure( bool $explicit ): void {
+	public function test_completed_order_late_cost_failure( string $explicit ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$id      = $order->add_product( $product, 5 );
 		$order->calculate_totals();
 		add_action(
-			$explicit ? 'woocommerce_order_before_calculate_totals' : 'woocommerce_order_after_calculate_totals',
+			in_array( $explicit, array( 'before', 'success_first' ), true ) ? 'woocommerce_order_before_calculate_totals' : 'woocommerce_order_after_calculate_totals',
 			static function ( $taxes, $current ) use ( $product, $explicit ) {
+				if ( 'success_first' === $explicit ) {
+					$current->calculate_cogs_total_value();
+				}
 				$line = new WC_Order_Item_Product();
 				$line->set_product( $product );
 				$current->add_item( $line );
-				if ( $explicit ) {
+				if ( in_array( $explicit, array( 'before', 'after' ), true ) ) {
 					$current->calculate_cogs_total_value();
 				}
 			},
@@ -830,6 +835,32 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$this->assertFalse( wc_save_order_items( $order->get_id(), $fields, true ) );
 		$saved = new WC_Order( $order->get_id() );
 		$this->assertSame( 3, $saved->get_items()[ $id ]->get_quantity() );
+		$this->assertSame( 40.0, $saved->get_items()[ $id ]->get_cogs_value() );
+		$this->assertSame( 40.0, $saved->get_cogs_total_value() );
+	}
+
+	/**
+	 * A cost calculated directly on a cached item is still unsaved if the subsequent total fails.
+	 */
+	public function test_completed_order_direct_line_failure(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$product->set_cogs_value( 12 );
+		$product->save();
+		add_action(
+			'woocommerce_order_after_calculate_totals',
+			static function ( $taxes, $current ) use ( $id ) {
+				$current->get_items()[ $id ]->calculate_cogs_value();
+			},
+			10,
+			2
+		);
+		add_filter( 'woocommerce_calculated_order_cogs_value', '__return_null' );
+		$this->assertFalse( $order->calculate_totals_for_editor() );
+		$saved = new WC_Order( $order->get_id() );
 		$this->assertSame( 40.0, $saved->get_items()[ $id ]->get_cogs_value() );
 		$this->assertSame( 40.0, $saved->get_cogs_total_value() );
 	}

@@ -2035,14 +2035,17 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	/**
 	 * @testdox REST keeps an explicitly calculated converted line cost even on a zero-cost sale.
 	 *
-	 * @testWith [false]
-	 *           [true]
+	 * @testWith [false, false]
+	 *           [true, false]
+	 *           [false, true]
+	 *           [true, true]
 	 *
 	 * @param bool $coupon Whether to apply a coupon after preparing the item.
+	 * @param bool $load   Whether the conversion happens when loading instead of reading the cost.
 	 */
-	public function test_rest_converted_item_cost( bool $coupon ): void {
+	public function test_rest_converted_item_cost( bool $coupon, bool $load ): void {
 		$this->enable_cogs_feature();
-		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $cost ) => 2 * $cost );
+		add_filter( $load ? 'woocommerce_load_order_item_cogs_value' : 'woocommerce_order_item_get_cogs_value', static fn( $cost ) => 2 * $cost );
 		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $cost ) => $cost / 2 );
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 0 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
@@ -2062,8 +2065,8 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 			$request->set_param( 'coupon_lines', array( array( 'code' => 'discount' ) ) );
 		}
 		$this->assertSame( 200, $this->server->dispatch( $request )->get_status() );
-		$this->assertSame( 20.0, ( new WC_Order_Item_Product( $id ) )->get_cogs_value() );
-		$this->assertSame( 20.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( $load ? 10.0 : 20.0, ( new WC_Order_Item_Product( $id ) )->get_cogs_value() );
+		$this->assertSame( $load ? 10.0 : 20.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**

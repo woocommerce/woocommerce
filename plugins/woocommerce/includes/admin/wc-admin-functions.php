@@ -356,7 +356,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 			}
 			return false;
 		}
-		if ( $completed && has_filter( 'woocommerce_order_item_get_cogs_value' ) && has_filter( 'woocommerce_save_order_item_cogs_value' ) ) {
+		if ( $completed && OrderItemCostInputs::has_cost_conversion() ) {
 			$original_cost_inputs['calculated'] = new ArrayObject();
 		}
 		if ( $completed && ! empty( $items['meta_key'] ) ) {

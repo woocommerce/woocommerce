@@ -178,7 +178,7 @@ final class OrderItemCostInputs {
 				}
 			}
 		}
-		if ( has_filter( 'woocommerce_order_item_get_cogs_value' ) && has_filter( 'woocommerce_save_order_item_cogs_value' ) ) {
+		if ( self::has_cost_conversion() ) {
 			$original['calculated'] = new \ArrayObject();
 		}
 		$original['rest'] = true;
@@ -295,6 +295,16 @@ final class OrderItemCostInputs {
 	}
 
 	/**
+	 * A save filter can reverse a conversion made on load or by the getter.
+	 *
+	 * @since 11.6.0
+	 */
+	public static function has_cost_conversion(): bool {
+		return has_filter( 'woocommerce_save_order_item_cogs_value' )
+			&& ( has_filter( 'woocommerce_order_item_get_cogs_value' ) || has_filter( 'woocommerce_load_order_item_cogs_value' ) );
+	}
+
+	/**
 	 * Compare an explicit calculation with the persisted order at the precision used by metadata.
 	 * Include refund amounts even after a temporary order filter has been removed.
 	 *
@@ -342,8 +352,7 @@ final class OrderItemCostInputs {
 		if ( $saved === $items ) {
 			return true;
 		}
-		return null !== $saved && has_filter( 'woocommerce_save_order_item_cogs_value' )
-			&& ( has_filter( 'woocommerce_order_item_get_cogs_value' ) || has_filter( 'woocommerce_load_order_item_cogs_value' ) )
+		return null !== $saved && self::has_cost_conversion()
 			&& self::capture_items( $order, $refunds, true, true ) === $items;
 	}
 
