@@ -3,13 +3,9 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\POS\StoreApi\Routes;
 
-use Automattic\WooCommerce\Internal\POS\StoreApi\CartToken;
-use Automattic\WooCommerce\Internal\POS\StoreApi\IdempotencyKey;
 use Automattic\WooCommerce\Internal\StoreApi\CheckoutRequirements;
 use Automattic\WooCommerce\StoreApi\Exceptions\InvalidCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
-use Automattic\WooCommerce\StoreApi\Payments\PaymentResult;
-use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
 use Automattic\WooCommerce\StoreApi\Utilities\CheckoutTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\ProcessCheckoutTrait;
@@ -28,9 +24,6 @@ defined( 'ABSPATH' ) || exit;
  *
  * The order belongs to a guest unless the request names a `customer_id`. The handler still runs as a guest:
  * the customer is only written on the order, and the customer's account is never changed.
- *
- * A request can carry an `Idempotency-Key` header. The order it places stores the key, and a later
- * request with the same key gets that order back, marked with an `Idempotent-Replayed` header.
  *
  * @since 11.5.0
  * @internal
@@ -65,20 +58,6 @@ class Checkout extends AbstractPosRoute {
 	 * @var \WC_Order|null
 	 */
 	private $order = null; // @phpstan-ignore property.unusedType (ProcessCheckoutTrait assigns the order.)
-
-	/**
-	 * The idempotency key of the request being handled, or null when it has none.
-	 *
-	 * @var string|null
-	 */
-	private ?string $idempotency_key = null;
-
-	/**
-	 * The order an earlier request placed with the key of the request being handled, or null when there is none.
-	 *
-	 * @var \WC_Order|null
-	 */
-	private ?\WC_Order $replayed_order = null;
 
 	/**
 	 * What the request being handled requires of its order. Null until the request's cart has been looked at.
@@ -141,52 +120,6 @@ class Checkout extends AbstractPosRoute {
 	}
 
 	/**
-	 * Get the route response. A request with an idempotency key is answered with the order the key already placed.
-	 *
-	 * The order is looked up before the cart session loads, and returned from the handler, which has the
-	 * cart the request names to compare with it.
-	 *
-	 * @since 11.5.0
-	 *
-	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 *
-	 * @return \WP_REST_Response
-	 */
-	public function get_response( \WP_REST_Request $request ) {
-		$key = IdempotencyKey::get_from_request( $request );
-
-		if ( null === $key ) {
-			return parent::get_response( $request );
-		}
-
-		if ( ! IdempotencyKey::is_valid( $key ) ) {
-			return $this->add_response_headers( $this->error_to_response( IdempotencyKey::get_invalid_key_error() ) );
-		}
-
-		if ( ! IdempotencyKey::lock( $key ) ) {
-			return $this->add_response_headers( $this->error_to_response( IdempotencyKey::get_key_in_use_error() ) );
-		}
-
-		try {
-			$this->idempotency_key = $key;
-			$this->replayed_order  = IdempotencyKey::find_order( $key );
-
-			// A token that is no longer accepted, such as an expired one, must not stand between the client and its order.
-			if ( null !== $this->replayed_order && ! $this->request_names_a_cart() ) {
-				return $this->without_request_cart_token( fn() => parent::get_response( $request ) );
-			}
-
-			return parent::get_response( $request );
-		} finally {
-			$this->idempotency_key = null;
-			$this->replayed_order  = null;
-			IdempotencyKey::unlock( $key );
-		}
-	}
-
-	/**
 	 * Place the order and end the cart session, or leave the session as it is and report what went wrong.
 	 *
 	 * The steps around the shared pipeline are the web checkout route's, from the shared trait and in the
@@ -200,10 +133,6 @@ class Checkout extends AbstractPosRoute {
 	 * @return \WP_REST_Response|\WP_Error
 	 */
 	protected function get_route_post_response( \WP_REST_Request $request ) {
-		if ( null !== $this->replayed_order ) {
-			return $this->get_response_for_cart_of_replayed_order( $request );
-		}
-
 		$this->reset_request_state();
 		$this->set_checkout_requirements_from_cart();
 
@@ -231,84 +160,8 @@ class Checkout extends AbstractPosRoute {
 			return $response;
 		}
 
-		if ( null !== $this->idempotency_key && $this->order instanceof \WC_Order ) {
-			IdempotencyKey::tag_order( $this->order, $this->idempotency_key, IdempotencyKey::get_cart_fingerprint( $this->cart_controller ), $this->order->get_customer_id() );
-		}
-
 		$this->cart_controller->empty_cart();
 		$this->discard_cart_session();
-
-		return $response;
-	}
-
-	/**
-	 * Whether the request carries a POS cart token this store accepts.
-	 */
-	private function request_names_a_cart(): bool {
-		return null !== CartToken::get_session( CartTokenUtils::get_request_cart_token() );
-	}
-
-	/**
-	 * Answer a request whose key already placed an order.
-	 *
-	 * The cart of the finished sale is gone, so its token loads an empty cart, as no token does: a plain
-	 * repeat. A cart that holds the same sale was built again for it, and ends here like the first one
-	 * did. Any other cart, or another customer, is a different sale under a used key, and is refused.
-	 *
-	 * @throws RouteException When the cart or the customer is not the one the order was placed with.
-	 *
-	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 */
-	private function get_response_for_cart_of_replayed_order( \WP_REST_Request $request ): \WP_REST_Response {
-		$order = $this->replayed_order;
-
-		if ( null === $order ) {
-			throw new RouteException( 'woocommerce_rest_checkout_missing_order', esc_html__( 'Unable to create order', 'woocommerce' ), 500 );
-		}
-
-		$cart_is_empty = $this->cart_controller->get_cart_instance()->is_empty();
-		$same_sale     = absint( $request['customer_id'] ) === absint( $order->get_meta( IdempotencyKey::CUSTOMER_META_KEY ) );
-
-		if ( $same_sale && ! $cart_is_empty ) {
-			$this->cart_controller->calculate_totals();
-			$same_sale = hash_equals( (string) $order->get_meta( IdempotencyKey::CART_FINGERPRINT_META_KEY ), IdempotencyKey::get_cart_fingerprint( $this->cart_controller ) );
-		}
-
-		if ( ! $same_sale ) {
-			$error = IdempotencyKey::get_key_reused_error();
-
-			throw new RouteException( esc_html( (string) $error->get_error_code() ), esc_html( $error->get_error_message() ), 409 );
-		}
-
-		if ( ! $cart_is_empty ) {
-			$this->cart_controller->empty_cart();
-		}
-
-		// The response reads the session's customer, so it is built before the session ends.
-		$response = $this->get_replayed_order_response( $request );
-		$this->discard_cart_session();
-
-		return $response;
-	}
-
-	/**
-	 * The checkout response of the order an earlier request placed, as that order is now.
-	 *
-	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 */
-	private function get_replayed_order_response( \WP_REST_Request $request ): \WP_REST_Response {
-		$response = $this->prepare_item_for_response(
-			(object) array(
-				'order'          => $this->replayed_order,
-				'payment_result' => new PaymentResult(),
-			),
-			$request
-		);
-		$response->header( IdempotencyKey::REPLAYED_HEADER, 'true' );
 
 		return $response;
 	}
