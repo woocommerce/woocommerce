@@ -23,7 +23,6 @@
 			display: flex;
 			align-items: flex-start;
 			gap: calc($gap-smaller + 4px);
-			padding-left: $gap;
 		}
 
 		.wc-block-components-radio-control
@@ -215,4 +214,15 @@
 .theme-twentytwenty .wp-block-woocommerce-checkout,
 .theme-twentytwentyone .wp-block-woocommerce-checkout {
 	margin: 0 auto;
+}
+
+// Keep specificity at (0,1,0) so this removes the shared radio-space reservation
+// without overriding theme-defined padding on .wc-block-components-radio-control__option.
+:where(
+	.wp-block-woocommerce-checkout
+		.wc-block-components-shipping-rates-control__package
+		.wc-block-components-radio-control
+)
+	.wc-block-components-radio-control__option {
+	padding-left: $gap;
 }
