@@ -11,6 +11,7 @@ use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStatus;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 
 /**
  * WC_Form_Handler tests.
@@ -340,6 +341,69 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		);
 
 		return $gateway;
+	}
+
+	/**
+	 * @testdox pay_action() leaves an order alone while checkout holds its lock in another request.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_refuses_order_locked_by_another_request(): void {
+		global $wp, $wpdb;
+
+		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		wp_set_current_user( $customer_id );
+		$order    = WC_Helper_Order::create_order( $customer_id );
+		$order_id = $order->get_id();
+
+		// Simulate another request replacing this request's lock so acquisition fails without polling for ten seconds.
+		$order_locks_property = new ReflectionProperty( OrderController::class, 'order_locks' );
+		$order_locks_property->setAccessible( true );
+		$original_order_locks     = $order_locks_property->getValue();
+		$order_locks              = $original_order_locks;
+		$order_locks[ $order_id ] = number_format( microtime( true ) + 60, 6, '.', '' );
+
+		$processed = false;
+		add_action(
+			'woocommerce_before_pay_action',
+			function () use ( &$processed ) {
+				$processed = true;
+			}
+		);
+
+		$ob_level = ob_get_level();
+		try {
+			$order_locks_property->setValue( null, $order_locks );
+
+			$inserted = $wpdb->insert(
+				$wpdb->options,
+				array(
+					'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order_id,
+					'option_value' => number_format( microtime( true ) + 120, 6, '.', '' ),
+					'autoload'     => 'no',
+				),
+				array( '%s', '%s', '%s' )
+			);
+			$this->assertSame( 1, $inserted, 'The competing request lock should be inserted.' );
+
+			$_GET['key']                       = $order->get_order_key();
+			$_POST['woocommerce_pay']          = '1';
+			$_POST['payment_method']           = WC_Gateway_BACS::ID;
+			$_REQUEST['woocommerce-pay-nonce'] = wp_create_nonce( 'woocommerce-pay' );
+			$wp->query_vars['order-pay']       = $order_id;
+
+			WC_Form_Handler::pay_action();
+		} finally {
+			$order_locks_property->setValue( null, $original_order_locks );
+			while ( ob_get_level() > $ob_level ) {
+				ob_end_clean();
+			}
+			unset( $wp->query_vars['order-pay'], $_GET['key'], $_POST['woocommerce_pay'], $_POST['payment_method'], $_REQUEST['woocommerce-pay-nonce'] );
+		}
+
+		$this->assertFalse( $processed, 'pay_action() must not process an order another request has locked.' );
+		$this->assertSame( OrderStatus::PENDING, wc_get_order( $order_id )->get_status(), 'The order status should not change.' );
+		$this->assertSame( array( OrderController::get_order_lock_error_message() ), wp_list_pluck( wc_get_notices( 'error' ), 'notice' ) );
 	}
 
 	/**
