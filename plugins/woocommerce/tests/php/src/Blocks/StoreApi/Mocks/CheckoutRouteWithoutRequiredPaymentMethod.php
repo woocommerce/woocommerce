@@ -3,8 +3,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Mocks;
 
+use Automattic\WooCommerce\Internal\StoreApi\CheckoutRequirements;
 use Automattic\WooCommerce\StoreApi\Routes\V1\Checkout;
-use Automattic\WooCommerce\StoreApi\Utilities\CheckoutRequirements;
 use Automattic\WooCommerce\StoreApi\Utilities\CheckoutTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\DraftOrderTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\ProcessCheckoutTrait;
@@ -41,13 +41,6 @@ class CheckoutRouteWithoutRequiredPaymentMethod extends Checkout {
 	 * What this route requires of an order before it is placed.
 	 */
 	private function get_checkout_requirements(): CheckoutRequirements {
-		return new class() implements CheckoutRequirements {
-			/**
-			 * Whether an order that needs payment can only be placed with a payment method.
-			 */
-			public function is_payment_method_required(): bool {
-				return false;
-			}
-		};
+		return new CheckoutRequirements( false );
 	}
 }
