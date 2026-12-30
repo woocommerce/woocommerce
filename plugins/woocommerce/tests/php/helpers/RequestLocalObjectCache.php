@@ -22,7 +22,8 @@ class RequestLocalObjectCache extends \WP_Object_Cache {
 	private $local = array();
 
 	/**
-	 * Writes and deletes, in order, as "set group:key" or "delete group:key", while logging is on.
+	 * Writes and delete calls, in order, as "set group:key" or "delete group:key", while logging is on.
+	 * A delete is logged even when the key was not cached.
 	 *
 	 * @var string[]|null
 	 */

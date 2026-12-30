@@ -363,7 +363,7 @@ class OrdersTableDataStoreCacheRaceTest extends \HposTestCase {
 
 		// Most orders have no version: theirs expired or they were never written while cached.
 		$this->sut->clear_cached_data( array( $order_id ) );
-		wp_cache_delete( $this->get_version_key( 'orders_data', $order_id ), 'orders_data' );
+		$this->assertTrue( wp_cache_delete( $this->get_version_key( 'orders_data', $order_id ), 'orders_data' ), 'Precondition: the order should have had a cache version.' );
 
 		$this->run_on_next_select(
 			$orders_table,
@@ -393,7 +393,7 @@ class OrdersTableDataStoreCacheRaceTest extends \HposTestCase {
 		$order_id = $order->get_id();
 
 		$this->sut->clear_cached_data( array( $order_id ) );
-		wp_cache_delete( $this->get_version_key( 'orders_data', $order_id ), 'orders_data' );
+		$this->assertTrue( wp_cache_delete( $this->get_version_key( 'orders_data', $order_id ), 'orders_data' ), 'Precondition: the order should have had a cache version.' );
 		$this->read_order_data( $order_id );
 
 		$queries_before = $wpdb->num_queries;
