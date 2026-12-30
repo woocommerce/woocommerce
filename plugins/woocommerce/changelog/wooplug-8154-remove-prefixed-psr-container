@@ -1,0 +1,4 @@
+Significance: minor
+Type: update
+
+Remove the unused bundled PSR container interfaces (`Automattic\WooCommerce\Vendor\Psr\Container`). Extensions that reference them must bundle `psr/container` themselves.
