@@ -4119,15 +4119,16 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			if ( ! $item || $active !== $costs ) {
 				return;
 			}
-			$item->sync_saved_cost_inputs( $line, $meta );
 			$cached  = OrderItemCostInputs::capture( $item, array(), true );
 			$changes = array_intersect_key( $line->get_changes(), $cached );
-			if ( $changes ) {
-				$previous                       = $this->saved_cost_fields[ $id ]['fields'] ?? array();
+			// REST resolves the submitted metadata IDs after preparation and before calculating taxes.
+			if ( $changes || $meta || $this->rest_item_costs || isset( $this->original_cost_inputs['posted_meta'][ $id ] ) ) {
+				$previous                       = $this->saved_cost_fields[ $id ] ?? array();
 				$this->saved_cost_fields[ $id ] = array(
 					'item'   => $item,
+					'copy'   => $line,
 					'cached' => $cached,
-					'fields' => $changes + $previous,
+					'fields' => $changes + ( ( $previous['cached'] ?? null ) === $cached ? $previous['fields'] : array() ),
 				);
 			}
 			if ( null === $inputs || OrderItemCostInputs::capture( $line, $meta ) !== $inputs ) {
@@ -4199,7 +4200,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					unset( $this->saved_cost_fields[ $id ] );
 					continue;
 				}
-				$restore[] = $item->use_saved_cost_fields( $saved['fields'] );
+				$keys      = $this->original_cost_inputs['submitted'][ $id ]['meta'] ?? array();
+				$restore[] = $item->use_saved_cost_fields( $saved['fields'], $saved['copy'], $keys );
 			}
 			$this->calculate_editor_costs( $late );
 		} finally {

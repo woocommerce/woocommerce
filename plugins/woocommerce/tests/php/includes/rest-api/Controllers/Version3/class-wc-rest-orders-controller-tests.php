@@ -1800,6 +1800,8 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	 *           ["v3", "repeated", 70, 100]
 	 *           ["v3", "numeric", 40, 100]
 	 *           ["v3", "callback", 70, 100]
+	 *           ["v3", "copy", 70, 100]
+	 *           ["v3", "prepare_copy", 70, 100]
 	 *           ["v3", "stock", 40, 100]
 	 *           ["v3", "excluded", 40, 120]
 	 *           ["v3", "coupon", 40, 90]
@@ -1834,8 +1836,21 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$request = new WP_REST_Request( 'PUT', '/wc/' . $version . '/orders/' . $order->get_id() );
 		$address = 'shipping' === $edit ? 'shipping' : 'billing';
 		$request->set_param( $address, array( 'city' => 'Toronto' ) );
-		if ( in_array( $edit, array( 'numeric', 'stock', 'callback', 'delete_meta' ), true ) ) {
+		if ( in_array( $edit, array( 'numeric', 'stock', 'callback', 'copy', 'prepare_copy', 'delete_meta' ), true ) ) {
 			$meta_id = wc_add_order_item_meta( $id, 'Batch', '123' );
+			if ( in_array( $edit, array( 'copy', 'prepare_copy' ), true ) ) {
+				$change = static function ( $current ) use ( $id ) {
+					$copy = $current->get_item( $id );
+					$copy->update_meta_data( 'Batch', '456' );
+					$copy->save();
+					return $current;
+				};
+				if ( 'prepare_copy' === $edit ) {
+					add_filter( 'woocommerce_rest_pre_insert_shop_order_object', $change );
+				} else {
+					add_action( 'woocommerce_order_before_calculate_totals', static fn( $taxes, $current ) => $change( $current ), 10, 2 );
+				}
+			}
 			if ( 'callback' === $edit ) {
 				add_action(
 					'woocommerce_order_before_calculate_totals',
@@ -2261,12 +2276,17 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 
 	/**
 	 * @testdox A load filter does not cause v1 to fetch the parent order for each submitted item.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $completed Whether to track historical costs during this edit.
 	 */
-	public function test_rest_legacy_filtered_cost_parent_reads(): void {
+	public function test_rest_legacy_filtered_cost_parent_reads( bool $completed ): void {
 		$this->toggle_cot_feature_and_usage( false );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
-		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order   = wc_create_order( array( 'status' => $completed ? OrderStatus::COMPLETED : OrderStatus::PROCESSING ) );
 		$items   = array();
 		for ( $i = 0; $i < 5; ++$i ) {
 			$items[] = array( 'id' => $order->add_product( $product ) );
@@ -2556,13 +2576,16 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	 *           [true, false, true]
 	 *           [true, false, false, true]
 	 *           [false, false, false, true]
+	 *           [true, false, false, false, true]
+	 *           [false, false, false, false, true]
 	 *
 	 * @param bool $enabled    Whether the store tracks costs.
 	 * @param bool $external   A tax provider saves its own tax row.
 	 * @param bool $unreadable The order loses access to the tax row during calculation.
 	 * @param bool $pickup     A callback saves a separate copy of the shipping line before tax.
+	 * @param bool $exemption  A callback updates a submitted exemption field on a separate copy.
 	 */
-	public function test_rest_tax_change_independent_of_cogs( bool $enabled, bool $external = false, bool $unreadable = false, bool $pickup = false ): void {
+	public function test_rest_tax_change_independent_of_cogs( bool $enabled, bool $external = false, bool $unreadable = false, bool $pickup = false, bool $exemption = false ): void {
 		if ( $enabled ) {
 			$this->enable_cogs_feature();
 		} else {
@@ -2626,6 +2649,29 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 			);
 		}
 		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
+		if ( $exemption ) {
+			$field = array(
+				'id'    => wc_add_order_item_meta( $id, 'Exempt', 'no' ),
+				'key'   => 'Exempt',
+				'value' => 'no',
+			);
+			$line  = array(
+				'id'        => $id,
+				'meta_data' => array( $field ),
+			);
+			$request->set_param( 'line_items', array( $line ) );
+			add_action(
+				'woocommerce_order_before_calculate_taxes',
+				static function ( $args, $current ) use ( $id ) {
+					$copy = $current->get_item( $id );
+					$copy->update_meta_data( 'Exempt', 'yes' );
+					$copy->save();
+				},
+				10,
+				2
+			);
+			add_filter( 'woocommerce_order_item_get_tax_class', static fn( $tax_class, $item ) => 'yes' === $item->get_meta( 'Exempt' ) ? 'zero-rate' : $tax_class, 10, 2 );
+		}
 		if ( $unreadable ) {
 			$skip = static fn( $classname, $type ) => OrderItemType::TAX === $type ? false : $classname;
 			add_action( 'woocommerce_order_before_calculate_taxes', static fn() => add_filter( 'woocommerce_get_order_item_classname', $skip, 10, 2 ) );
@@ -2647,7 +2693,7 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertEquals( 9, array_sum( wp_list_pluck( $saved->get_tax_totals(), 'amount' ) ) );
 		$this->assertEquals( 100, ( new WC_Order_Item_Product( $id ) )->get_total() );
 		if ( $enabled ) {
-			$this->assertSame( 40.0, $saved->get_cogs_total_value() );
+			$this->assertSame( $exemption ? 70.0 : 40.0, $saved->get_cogs_total_value() );
 		}
 	}
 

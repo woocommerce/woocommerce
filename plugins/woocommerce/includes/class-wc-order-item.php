@@ -188,41 +188,36 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	 *
 	 * @internal
 	 * @since 11.6.0
-	 * @param array $fields Product, fee or shipping fields saved by a separate copy.
+	 * @param array         $fields Product, fee or shipping fields saved by a separate copy.
+	 * @param WC_Order_Item $copy   Separate copy saved by an editor callback.
+	 * @param array         $keys   Submitted metadata indexed by ID.
 	 * @return Closure Restore the original fields without running any more filters.
 	 */
-	public function use_saved_cost_fields( array $fields ): Closure {
-		$inputs     = OrderItemCostInputs::capture( $this, array(), true );
-		$previous   = array_intersect_key( $this->data, $inputs, $fields );
+	public function use_saved_cost_fields( array $fields, WC_Order_Item $copy, array $keys ): Closure {
+		$inputs   = OrderItemCostInputs::capture( $this, array(), true );
+		$previous = array_intersect_key( $this->data, $inputs, $fields );
+		$original = array();
+		if ( $keys && $this->meta_data && null !== $copy->meta_data ) {
+			$saved = array_column( $copy->meta_data, null, 'id' );
+			foreach ( $this->meta_data as $key => $meta ) {
+				if ( ! isset( $keys[ $meta->id ] ) || $meta->get_changes() ) {
+					continue;
+				}
+				$original[ $key ] = $meta;
+				if ( isset( $saved[ $meta->id ] ) ) {
+					$this->meta_data[ $key ] = clone $saved[ $meta->id ];
+				} else {
+					unset( $this->meta_data[ $key ] );
+				}
+			}
+		}
 		$this->data = array_intersect_key( $fields, $previous ) + $this->data;
-		return function () use ( $previous ) {
+		return function () use ( $previous, $original ) {
 			$this->data = $previous + $this->data;
+			foreach ( $original as $key => $meta ) {
+				$this->meta_data[ $key ] = $meta;
+			}
 		};
-	}
-
-	/**
-	 * Refresh the saved cost metadata without marking it dirty or replacing pending edits.
-	 *
-	 * @internal
-	 * @since 11.6.0
-	 * @param WC_Order_Item $copy   Separate copy just saved by an editor callback.
-	 * @param array         $fields Submitted metadata indexed by ID.
-	 */
-	public function sync_saved_cost_inputs( WC_Order_Item $copy, array $fields = array() ): void {
-		if ( ! $fields || ! $this->meta_data || null === $copy->meta_data ) {
-			return;
-		}
-		$saved = array_column( $copy->meta_data, null, 'id' );
-		foreach ( $this->meta_data as $key => $meta ) {
-			if ( ! isset( $fields[ $meta->id ] ) || $meta->get_changes() ) {
-				continue;
-			}
-			if ( isset( $saved[ $meta->id ] ) ) {
-				$this->meta_data[ $key ] = clone $saved[ $meta->id ];
-			} else {
-				unset( $this->meta_data[ $key ] );
-			}
-		}
 	}
 
 	/**
