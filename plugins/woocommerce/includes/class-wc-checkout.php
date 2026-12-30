@@ -598,6 +598,12 @@ class WC_Checkout {
 			$order_id       = $order->save();
 			$is_order_saved = true;
 
+			if ( null !== $order->get_last_save_error() ) {
+				throw new Exception( esc_html__( 'Your order could not be saved. Please try again.', 'woocommerce' ) );
+			}
+
+			$is_order_saved = true;
+
 			// This acquires the lock for a new order, or confirms ownership of a resumed order.
 			if ( ! OrderController::lock_order( $order_id ) ) {
 				throw new Exception( esc_html( OrderController::get_order_lock_error_message() ) );
