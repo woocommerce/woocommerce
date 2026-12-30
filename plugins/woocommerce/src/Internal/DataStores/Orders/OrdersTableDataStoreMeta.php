@@ -115,8 +115,10 @@ class OrdersTableDataStoreMeta extends CustomMetaDataStore {
 			return $meta_data;
 		}
 
-		$db_meta_data = parent::get_meta_data_for_object_ids( $object_ids );
-		$this->set_meta_data_for_objects_in_cache( $db_meta_data );
+		// Read the cache versions before the query, so a write that lands during the read is detected.
+		$cache_versions = $this->get_cache_versions( $object_ids );
+		$db_meta_data   = parent::get_meta_data_for_object_ids( $object_ids );
+		$this->set_meta_data_for_objects_in_cache( $db_meta_data, $cache_versions );
 
 		return $db_meta_data + $meta_data;
 	}
@@ -197,13 +199,89 @@ class OrdersTableDataStoreMeta extends CustomMetaDataStore {
 	/**
 	 * Store the raw meta data for a set of objects in cache.
 	 *
-	 * @param \stdClass[][] $meta_data An array, keyed by the object IDs, containing arrays of raw meta data for each object.
+	 * When the cache versions read before the database query are passed, entries whose version
+	 * changed in the meantime are removed again after being stored: the meta data was written while
+	 * it was being read, so the data that was just cached may already be outdated.
+	 *
+	 * @param \stdClass[][] $meta_data      An array, keyed by the object IDs, containing arrays of raw meta data for each object.
+	 * @param array         $cache_versions Cache versions read before the database query, keyed by the object IDs.
 	 *
 	 * @return void
 	 */
-	private function set_meta_data_for_objects_in_cache( array $meta_data ) {
+	private function set_meta_data_for_objects_in_cache( array $meta_data, array $cache_versions = array() ) {
 		$cache_engine = wc_get_container()->get( WPCacheEngine::class );
-		$cache_engine->cache_objects( $meta_data, 0, $this->get_cache_group() );
+		$cache_group  = $this->get_cache_group();
+		$cache_engine->cache_objects( $meta_data, 0, $cache_group );
+
+		if ( empty( $cache_versions ) ) {
+			return;
+		}
+
+		$current_versions = $this->get_cache_versions( array_keys( $meta_data ) );
+		foreach ( $current_versions as $object_id => $version ) {
+			if ( ( $cache_versions[ $object_id ] ?? null ) !== $version ) {
+				$cache_engine->delete_cached_object( $object_id, $cache_group );
+			}
+		}
+	}
+
+	/**
+	 * Get the cache key that holds the cache version of an object's meta data.
+	 *
+	 * @param int $object_id The object ID.
+	 *
+	 * @return string The cache key.
+	 */
+	private function get_cache_version_key( $object_id ): string {
+		return 'version_' . $object_id;
+	}
+
+	/**
+	 * Get the current cache versions of the meta data of a set of objects.
+	 *
+	 * @param int[] $object_ids The object IDs.
+	 *
+	 * @return array The cache versions keyed by the object IDs, null for objects that have none.
+	 */
+	private function get_cache_versions( array $object_ids ): array {
+		if ( empty( $object_ids ) ) {
+			return array();
+		}
+
+		$cache_engine = wc_get_container()->get( WPCacheEngine::class );
+		$keys         = array();
+		foreach ( $object_ids as $object_id ) {
+			$keys[ $object_id ] = $this->get_cache_version_key( $object_id );
+		}
+
+		$versions = $cache_engine->get_cached_objects( array_values( $keys ), $this->get_cache_group() );
+		$result   = array();
+		foreach ( $keys as $object_id => $key ) {
+			$result[ $object_id ] = $versions[ $key ] ?? null;
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Give the meta data of a set of objects a new cache version.
+	 *
+	 * @param int[] $object_ids The object IDs.
+	 *
+	 * @return void
+	 */
+	private function bump_cache_versions( array $object_ids ) {
+		if ( empty( $object_ids ) ) {
+			return;
+		}
+
+		$cache_engine = wc_get_container()->get( WPCacheEngine::class );
+		$versions     = array();
+		foreach ( $object_ids as $object_id ) {
+			$versions[ $this->get_cache_version_key( $object_id ) ] = uniqid( '', true );
+		}
+
+		$cache_engine->cache_objects( $versions, 0, $this->get_cache_group() );
 	}
 
 	/**
@@ -224,6 +302,10 @@ class OrdersTableDataStoreMeta extends CustomMetaDataStore {
 
 		$cache_engine  = wc_get_container()->get( WPCacheEngine::class );
 		$return_values = array();
+
+		// Change the cache version first, so a read that overlaps this write does not keep its entry.
+		$this->bump_cache_versions( $object_ids );
+
 		foreach ( $object_ids as $object_id ) {
 			$return_values[ $object_id ] = $cache_engine->delete_cached_object( $object_id, $this->get_cache_group() );
 		}

@@ -649,6 +649,13 @@ class OrdersTableDataStore extends \Abstract_WC_Order_Data_Store_CPT implements 
 		$cache_group   = $this->get_cache_group();
 		$return_values = array();
 
+		/*
+		 * Change the cache version before deleting the entries. A read that selected the old rows
+		 * before this write and stores them after this delete sees the new version and removes its
+		 * entry again (see set_order_data_in_cache()).
+		 */
+		$this->bump_cache_versions( $order_ids );
+
 		foreach ( $order_ids as $order_id ) {
 			$return_values[ $order_id ] = $cache_engine->delete_cached_object( $order_id, $cache_group );
 		}
@@ -2057,10 +2064,12 @@ WHERE
 		}
 
 		if ( count( $ids ) > 0 ) {
-			$db_order_data = $this->get_order_data_for_ids_from_db( $ids );
-			$order_data    = $db_order_data + $order_data;
+			// Read the cache versions before the query, so a write that lands during the read is detected.
+			$cache_versions = $using_datastore_cache ? $this->get_cache_versions( $ids ) : array();
+			$db_order_data  = $this->get_order_data_for_ids_from_db( $ids );
+			$order_data     = $db_order_data + $order_data;
 			if ( count( $db_order_data ) > 0 && $using_datastore_cache ) {
-				$this->set_order_data_in_cache( $db_order_data );
+				$this->set_order_data_in_cache( $db_order_data, $cache_versions );
 			}
 		}
 
@@ -2213,13 +2222,89 @@ WHERE
 	/**
 	 * Store the raw data for a set of orders in cache.
 	 *
-	 * @param \stdClass[][] $order_data An array of raw order records to set in cache keyed by the order IDs.
+	 * When the cache versions read before the database query are passed, entries whose version
+	 * changed in the meantime are removed again after being stored: the order was written while it
+	 * was being read, so the data that was just cached may already be outdated.
+	 *
+	 * @param \stdClass[][] $order_data     An array of raw order records to set in cache keyed by the order IDs.
+	 * @param array         $cache_versions Cache versions read before the database query, keyed by the order IDs.
 	 *
 	 * @return void
 	 */
-	private function set_order_data_in_cache( array $order_data ) {
+	private function set_order_data_in_cache( array $order_data, array $cache_versions = array() ) {
 		$cache_engine = wc_get_container()->get( WPCacheEngine::class );
-		$cache_engine->cache_objects( $order_data, 0, $this->get_cache_group() );
+		$cache_group  = $this->get_cache_group();
+		$cache_engine->cache_objects( $order_data, 0, $cache_group );
+
+		if ( empty( $cache_versions ) ) {
+			return;
+		}
+
+		$current_versions = $this->get_cache_versions( array_keys( $order_data ) );
+		foreach ( $current_versions as $order_id => $version ) {
+			if ( ( $cache_versions[ $order_id ] ?? null ) !== $version ) {
+				$cache_engine->delete_cached_object( $order_id, $cache_group );
+			}
+		}
+	}
+
+	/**
+	 * Get the cache key that holds the cache version of an order.
+	 *
+	 * @param int $order_id The order ID.
+	 *
+	 * @return string The cache key.
+	 */
+	private function get_cache_version_key( $order_id ): string {
+		return 'version_' . $order_id;
+	}
+
+	/**
+	 * Get the current cache versions of a set of orders.
+	 *
+	 * @param int[] $order_ids The order IDs.
+	 *
+	 * @return array The cache versions keyed by the order IDs, null for orders that have none.
+	 */
+	private function get_cache_versions( array $order_ids ): array {
+		if ( empty( $order_ids ) ) {
+			return array();
+		}
+
+		$cache_engine = wc_get_container()->get( WPCacheEngine::class );
+		$keys         = array();
+		foreach ( $order_ids as $order_id ) {
+			$keys[ $order_id ] = $this->get_cache_version_key( $order_id );
+		}
+
+		$versions = $cache_engine->get_cached_objects( array_values( $keys ), $this->get_cache_group() );
+		$result   = array();
+		foreach ( $keys as $order_id => $key ) {
+			$result[ $order_id ] = $versions[ $key ] ?? null;
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Give a set of orders a new cache version.
+	 *
+	 * @param int[] $order_ids The order IDs.
+	 *
+	 * @return void
+	 */
+	private function bump_cache_versions( array $order_ids ) {
+		if ( empty( $order_ids ) ) {
+			return;
+		}
+
+		$cache_engine = wc_get_container()->get( WPCacheEngine::class );
+		$versions     = array();
+		foreach ( $order_ids as $order_id ) {
+			$versions[ $this->get_cache_version_key( $order_id ) ] = uniqid( '', true );
+		}
+
+		$cache_engine->cache_objects( $versions, 0, $this->get_cache_group() );
 	}
 
 	/**
