@@ -796,7 +796,7 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 			return array();
 		}
 
-		$row_terms  = $this->explode_values( $value );
+		$row_terms  = $this->explode_values( $this->unescape_data( $value ) );
 		$categories = array();
 
 		foreach ( $row_terms as $row_term ) {
@@ -911,7 +911,8 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 			return 0;
 		}
 
-		$term = get_term_by( 'name', $value, 'product_shipping_class' );
+		$value = $this->unescape_data( $value );
+		$term  = get_term_by( 'name', $value, 'product_shipping_class' );
 
 		if ( ! $term || is_wp_error( $term ) ) {
 			$term = (object) wp_insert_term( $value, 'product_shipping_class' );
@@ -1091,14 +1092,14 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 	 * Just skip current field.
 	 *
 	 * By default is applied wc_clean() to all not listed fields
-	 * in self::get_formatting_callback(), use this method to skip any formatting.
+	 * in self::get_formatting_callback(), use this method to only remove the apostrophe added by the exporter.
 	 *
 	 * @param string $value Field value.
 	 *
 	 * @return string
 	 */
 	public function parse_skip_field( $value ) {
-		return $value;
+		return $this->unescape_data( $value );
 	}
 
 	/**
@@ -1127,6 +1128,7 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 	 * @return string
 	 */
 	public function parse_download_file_field( $value ) {
+		$value = $this->unescape_data( $value );
 		// Absolute file paths.
 		if ( 0 === strpos( $value, 'http' ) ) {
 			return esc_url_raw( $value );
@@ -1163,7 +1165,7 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 	 * @return string
 	 */
 	public function parse_description_field( $description ) {
-		$parts = explode( "\\\\n", $description );
+		$parts = explode( "\\\\n", $this->unescape_data( $description ) );
 		foreach ( $parts as $key => $part ) {
 			$parts[ $key ] = str_replace( '\n', "\n", $part );
 		}
@@ -1548,8 +1550,13 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 				}
 
 				$field = $mapped_keys[ $id ];
-				// Unescape here so every column is covered, including those with a generic or third-party callback.
-				$value = $this->unescape_data( self::convert_to_utf8( $value ) );
+				$value = self::convert_to_utf8( $value );
+
+				// The importer's own parsers unescape the value, and doing it twice would remove a real apostrophe.
+				if ( ! is_array( $parse_functions[ $id ] ) || $this !== $parse_functions[ $id ][0] ) {
+					$value = $this->unescape_data( $value );
+				}
+
 				if ( ! $this->params['update_existing'] || ! isset( self::RELATIONSHIP_FIELDS[ $field ] ) ) {
 					$data[ $field ] = call_user_func( $parse_functions[ $id ], $value );
 					continue;

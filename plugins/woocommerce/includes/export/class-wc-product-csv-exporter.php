@@ -123,6 +123,40 @@ class WC_Product_CSV_Exporter extends WC_CSV_Batch_Exporter {
 	}
 
 	/**
+	 * Escape a string to be used in a CSV context.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @param string $data CSV field to escape.
+	 * @return string
+	 */
+	public function escape_data( $data ) {
+		return parent::escape_data( $this->protect_apostrophe( $data ) );
+	}
+
+	/**
+	 * Add one more ' to text that already looks escaped, so the importer restores the original.
+	 *
+	 * @param mixed $data Value to protect.
+	 * @return mixed
+	 */
+	private function protect_apostrophe( $data ) {
+		return is_string( $data ) ? preg_replace( "/^'+[=+\-@\t\r]/", "'$0", $data ) : $data;
+	}
+
+	/**
+	 * Implode SKUs and `id:` references. The importer unescapes each one, but escape_data() only sees the first.
+	 *
+	 * @param string[] $references Product references.
+	 * @return string
+	 */
+	private function implode_product_references( array $references ): string {
+		$first = array_splice( $references, 0, 1 );
+
+		return $this->implode_values( array_merge( $first, array_map( array( $this, 'protect_apostrophe' ), $references ) ) );
+	}
+
+	/**
 	 * Return an array of columns to export.
 	 *
 	 * @since  3.1.0
@@ -511,7 +545,7 @@ class WC_Product_CSV_Exporter extends WC_CSV_Batch_Exporter {
 			}
 		}
 
-		return $this->implode_values( $product_list );
+		return $this->implode_product_references( $product_list );
 	}
 
 	/**
@@ -581,7 +615,7 @@ class WC_Product_CSV_Exporter extends WC_CSV_Batch_Exporter {
 
 			$grouped_products[] = $child->get_sku( 'edit' ) ? $child->get_sku( 'edit' ) : 'id:' . $child_id;
 		}
-		return $this->implode_values( $grouped_products );
+		return $this->implode_product_references( $grouped_products );
 	}
 
 	/**

@@ -3230,48 +3230,105 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should import text the exporter escaped with a leading apostrophe as it was before the export.
+	 * @testdox Should import exported text unchanged, whether the exporter or the merchant added a leading apostrophe.
 	 * @testWith ["=Gift box"]
 	 *           ["+Gift box"]
 	 *           ["-20% Gift box"]
 	 *           ["@Gift box"]
+	 *           ["'Gift box"]
+	 *           ["'=Gift box"]
+	 *           ["''=Gift box"]
 	 *
 	 * @param string $text Text to export and import.
 	 */
-	public function test_import_restores_text_escaped_by_exporter( string $text ): void {
+	public function test_import_restores_exported_text( string $text ): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$columns = array( 'name', 'short_description', 'description', 'button_text', 'sku', 'category_ids', 'tag_ids', 'brand_ids', 'shipping_class_id', 'attributes:name1', 'attributes:value1', 'meta:gift_note' );
 		$cell    = ( new WC_Product_CSV_Exporter() )->format_data( $text );
-		$columns = array( 'name', 'short_description', 'description', 'purchase_note', 'shipping_class_id', 'attributes:name1', 'meta:gift_note' );
-		$csv     = 'type,attributes:value1,' . implode( ',', $columns ) . "\n"
-			. 'simple,Red,' . implode( ',', array_fill( 0, count( $columns ), $cell ) ) . "\n";
+		$csv     = 'type,' . implode( ',', $columns ) . "\nexternal," . implode( ',', array_fill( 0, count( $columns ), $cell ) ) . "\n";
 
 		$data = $this->import_csv_rows( $csv, array(), false );
 
 		$this->assertCount( 1, $data['imported'], 'The product should be imported.' );
-		$product = wc_get_product( $data['imported'][0] );
-		$this->assertSame( $text, $product->get_name( 'edit' ), 'The name should be unchanged.' );
-		$this->assertSame( $text, $product->get_short_description( 'edit' ), 'The short description should be unchanged.' );
-		$this->assertSame( $text, $product->get_description( 'edit' ), 'The description should be unchanged.' );
-		$this->assertSame( $text, $product->get_purchase_note( 'edit' ), 'The purchase note should be unchanged.' );
-		$this->assertSame( $text, get_term( $product->get_shipping_class_id( 'edit' ) )->name, 'The shipping class should be unchanged.' );
-		$this->assertSame( $text, current( $product->get_attributes( 'edit' ) )->get_name(), 'The attribute name should be unchanged.' );
-		$this->assertSame( $text, $product->get_meta( 'gift_note' ), 'The meta value should be unchanged.' );
+		$product    = wc_get_product( $data['imported'][0] );
+		$attribute  = current( $product->get_attributes( 'edit' ) );
+		$term_names = static function ( string $taxonomy ) use ( $product ): string {
+			return implode( ',', wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'names' ) ) );
+		};
+
+		$this->assertSame(
+			array_fill_keys( $columns, $text ),
+			array(
+				'name'              => $product->get_name( 'edit' ),
+				'short_description' => $product->get_short_description( 'edit' ),
+				'description'       => $product->get_description( 'edit' ),
+				'button_text'       => $product->get_button_text( 'edit' ),
+				'sku'               => $product->get_sku( 'edit' ),
+				'category_ids'      => $term_names( 'product_cat' ),
+				'tag_ids'           => $term_names( 'product_tag' ),
+				'brand_ids'         => $term_names( 'product_brand' ),
+				'shipping_class_id' => $term_names( 'product_shipping_class' ),
+				'attributes:name1'  => $attribute->get_name(),
+				'attributes:value1' => implode( ',', $attribute->get_options() ),
+				'meta:gift_note'    => $product->get_meta( 'gift_note' ),
+			),
+			'Every field should be unchanged.'
+		);
 	}
 
 	/**
-	 * @testdox Should only remove a leading apostrophe from a description when the exporter added it.
-	 * @testWith ["\tIndented", "\tIndented"]
-	 *           ["\rNew line", "\nNew line"]
-	 *           ["'Gift' box", "'Gift' box"]
+	 * @testdox Should remove the exporter's apostrophe from purchase notes and from text starting with whitespace.
+	 * @testWith ["=Thank you"]
+	 *           ["\tThank you"]
+	 *           ["\rThank you"]
 	 *
-	 * @param string $text     Text to export and import.
-	 * @param string $expected Saved description, where a carriage return becomes a newline.
+	 * @param string $text Text to export and import.
 	 */
-	public function test_import_restores_description_escaped_by_exporter( string $text, string $expected ): void {
-		$cell = ( new WC_Product_CSV_Exporter() )->format_data( $text );
-		$data = $this->import_csv_rows( "type,name,description\nsimple,Gift box,\"{$cell}\"\n", array(), false );
+	public function test_import_unescapes_purchase_note_and_description( string $text ): void {
+		$cell    = ( new WC_Product_CSV_Exporter() )->format_data( $text );
+		$data    = $this->import_csv_rows( "type,name,purchase_note,description\nsimple,Gift box,\"{$cell}\",\"{$cell}\"\n", array(), false );
+		$product = wc_get_product( $data['imported'][0] );
 
-		$this->assertCount( 1, $data['imported'], 'The product should be imported.' );
-		$this->assertSame( $expected, wc_get_product( $data['imported'][0] )->get_description( 'edit' ), 'The description should not gain or lose an apostrophe.' );
+		$this->assertSame( trim( $text ), trim( $product->get_purchase_note( 'edit' ) ), 'The purchase note should have no apostrophe.' );
+		$this->assertSame( trim( $text ), trim( $product->get_description( 'edit' ) ), 'The description should have no apostrophe.' );
+	}
+
+	/**
+	 * @testdox Should match exported products and their links by SKU when a SKU starts with an apostrophe.
+	 */
+	public function test_import_restores_exported_links_by_sku(): void {
+		$skus = array( 'LINK-72790-A', "'=LINK-72790-B", '-LINK-72790-C' );
+		$ids  = array();
+		foreach ( $skus as $sku ) {
+			$linked = WC_Helper_Product::create_simple_product();
+			$linked->set_sku( $sku );
+			$ids[] = $linked->save();
+		}
+		$group = new WC_Product_Grouped();
+		$group->set_sku( "'=LINK-72790-GROUP" );
+		$group->set_children( $ids );
+		$group->set_upsell_ids( array_reverse( $ids ) );
+		$group->save();
+
+		$exporter = new WC_Product_CSV_Exporter();
+		$exporter->set_product_ids_to_export( array( $group->get_id() ) );
+		$exporter->prepare_data_to_export();
+		$export_rows = new ReflectionMethod( $exporter, 'export_rows' );
+		$export_rows->setAccessible( true );
+		$csv = implode( ',', array_keys( $exporter->get_column_names() ) ) . "\n" . $export_rows->invoke( $exporter );
+
+		$group->set_children( array() );
+		$group->set_upsell_ids( array() );
+		$group->save();
+
+		// An ID from another site makes the row match by SKU.
+		$data    = $this->import_csv_rows( str_replace( "\n{$group->get_id()},", "\n999999,", $csv ), array() );
+		$updated = wc_get_product( $group->get_id() );
+
+		$this->assertSame( array( $group->get_id() ), $data['updated'], 'The row should match the product by SKU.' );
+		$this->assertSame( $ids, $updated->get_children( 'edit' ), 'Every grouped product should be linked again.' );
+		$this->assertSame( array_reverse( $ids ), $updated->get_upsell_ids( 'edit' ), 'Every upsell should be linked again.' );
 	}
 
 	/**
