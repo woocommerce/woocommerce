@@ -91,17 +91,26 @@ class WC_Shortcode_My_Account_Test extends WC_Unit_Test_Case {
 	 *
 	 * @testWith [{"account_first_name": "Typed", "account_last_name": "Shopper", "account_display_name": "Typed Shopper", "account_email": "typed@example.com"}, ["Typed", "Shopper", "Typed Shopper", "typed@example.com"]]
 	 *           [{}, ["Saved", "Customer", "Saved Customer", "saved@example.com"]]
+	 *           [{}, ["Saved", "Customer", "ACME\\Support", "saved@example.com"], {"display_name": "ACME\\Support"}]
+	 *           [{"account_first_name": ""}, ["", "Customer", "Saved Customer", "saved@example.com"]]
 	 *
 	 * @param array    $posted   Submitted account details.
 	 * @param string[] $expected Expected first name, last name, display name and email field values.
+	 * @param array    $saved    Saved user details that override the defaults.
 	 */
-	public function test_edit_account_form_field_values( array $posted, array $expected ): void {
+	public function test_edit_account_form_field_values( array $posted, array $expected, array $saved = array() ): void {
+		// wp_insert_user() unslashes its input, so slash it to save backslashes as given.
 		$user_id = self::factory()->user->create(
-			array(
-				'first_name'   => 'Saved',
-				'last_name'    => 'Customer',
-				'display_name' => 'Saved Customer',
-				'user_email'   => 'saved@example.com',
+			wp_slash(
+				array_merge(
+					array(
+						'first_name'   => 'Saved',
+						'last_name'    => 'Customer',
+						'display_name' => 'Saved Customer',
+						'user_email'   => 'saved@example.com',
+					),
+					$saved
+				)
 			)
 		);
 		wp_set_current_user( $user_id );
