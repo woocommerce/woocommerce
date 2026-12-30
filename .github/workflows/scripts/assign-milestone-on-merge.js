@@ -13,7 +13,8 @@ module.exports = async ({ github, context, core }) => {
     const body = context.payload.pull_request.body || '';
     const owner = context.payload.repository.owner.login;
     const repo = context.payload.repository.name;
-    const baseRef = context.payload.pull_request.base.ref;
+    // Not the PR's own base ref: for stacked PRs that is the parent PR's branch, which is deleted on merge.
+    const baseRef = 'trunk';
 
     core.info(`Repository: ${owner}/${repo}, Base ref: ${baseRef}`);
 

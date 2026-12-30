@@ -26,16 +26,6 @@
 			"isBanned": true
 		},
 		{
-			"label": "block-library pins @types/lodash 4.14.182 until its remaining lodash use is removed",
-			"dependencies": [
-				"@types/lodash"
-			],
-			"packages": [
-				"@woocommerce/block-library"
-			],
-			"isIgnored": true
-		},
-		{
 			"label": "Shared type declarations",
 			"dependencyTypes": [
 				"prod",
