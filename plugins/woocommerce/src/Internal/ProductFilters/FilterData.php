@@ -852,18 +852,31 @@ class FilterData {
 		$results     = implode( ',', array_column( $results, 'ID' ) );
 		$max_entries = $this->get_max_cache_entries();
 		$count_key   = $cache_prefix . 'product_ids_entry_count';
-		$count       = 0;
+		$reserved    = false;
 
 		if ( $max_entries > 0 ) {
-			$count = (int) wp_cache_get( $count_key );
-			if ( $count >= $max_entries ) {
+			if ( (int) wp_cache_get( $count_key ) >= $max_entries ) {
 				return $results;
 			}
+
+			wp_cache_add( $count_key, 0, '', DAY_IN_SECONDS );
+			$new_count = wp_cache_incr( $count_key );
+
+			if ( false === $new_count ) {
+				return $results;
+			}
+
+			if ( $new_count > $max_entries ) {
+				wp_cache_decr( $count_key );
+				return $results;
+			}
+
+			$reserved = true;
 		}
 
 		$stored = wp_cache_set( $cache_key, $results, '', DAY_IN_SECONDS );
-		if ( $stored && $max_entries > 0 ) {
-			wp_cache_set( $count_key, $count + 1, '', DAY_IN_SECONDS );
+		if ( ! $stored && $reserved ) {
+			wp_cache_decr( $count_key );
 		}
 
 		return $results;

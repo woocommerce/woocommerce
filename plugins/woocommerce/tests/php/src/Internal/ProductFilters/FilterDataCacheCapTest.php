@@ -359,6 +359,20 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 			}
 
 			/**
+			 * Records expiration passed to add().
+			 *
+			 * @param int|string $key    Cache key.
+			 * @param mixed      $data   Cache value.
+			 * @param string     $group  Cache group.
+			 * @param int        $expire Cache TTL.
+			 * @return bool
+			 */
+			public function add( $key, $data, $group = 'default', $expire = 0 ) {
+				$this->expirations[ (string) $key ] = (int) $expire;
+				return $this->inner->add( $key, $data, $group, $expire );
+			}
+
+			/**
 			 * Records expiration passed to set().
 			 *
 			 * @param int|string $key    Cache key.
@@ -425,6 +439,145 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 			}
 		} finally {
 			$GLOBALS['wp_object_cache'] = $previous_cache;
+			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+		}
+	}
+
+	/**
+	 * @testdox Product IDs are not cached when reserving capacity fails.
+	 */
+	public function test_product_ids_cache_skips_publish_when_counter_increment_fails(): void {
+		\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+
+		$cap = static function () {
+			return 1;
+		};
+		add_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
+
+		$cache_prefix   = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
+		$count_key      = $cache_prefix . 'product_ids_entry_count';
+		$previous_cache = $GLOBALS['wp_object_cache'];
+		$published_keys = array();
+
+		$GLOBALS['wp_object_cache'] = new class( $previous_cache, $cache_prefix, $count_key, $published_keys ) {
+			/** @var object */
+			private $inner;
+			/** @var string */
+			private $prefix;
+			/** @var string */
+			private $count_key;
+			/** @var string[] */
+			private $published_keys;
+
+			public function __construct( $inner, string $prefix, string $count_key, array &$published_keys ) {
+				$this->inner          = $inner;
+				$this->prefix         = $prefix;
+				$this->count_key      = $count_key;
+				$this->published_keys = &$published_keys;
+			}
+
+			public function incr( $key, $offset = 1, $group = 'default' ) {
+				if ( (string) $key === $this->count_key ) {
+					return false;
+				}
+				return $this->inner->incr( $key, $offset, $group );
+			}
+
+			public function set( $key, $data, $group = 'default', $expire = 0 ) {
+				if ( 0 === strpos( (string) $key, $this->prefix ) && (string) $key !== $this->count_key ) {
+					$this->published_keys[] = (string) $key;
+				}
+				return $this->inner->set( $key, $data, $group, $expire );
+			}
+
+			public function get( $key, $group = 'default', $force = false, &$found = null ) {
+				return $this->inner->get( $key, $group, $force, $found );
+			}
+
+			public function __call( $name, $args ) {
+				return $this->inner->$name( ...$args );
+			}
+		};
+
+		try {
+			$vars = array_filter(
+				( new \WP_Query(
+					array(
+						'post_type' => 'product',
+						'min_price' => 10,
+					)
+				) )->query_vars
+			);
+
+			$this->sut->get_filtered_price( $vars );
+			$this->assertEmpty( $published_keys );
+		} finally {
+			$GLOBALS['wp_object_cache'] = $previous_cache;
+			remove_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
+			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+		}
+	}
+
+	/**
+	 * @testdox Reserved product IDs capacity is released when writing the entry fails.
+	 */
+	public function test_product_ids_cache_releases_reservation_when_entry_write_fails(): void {
+		\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+
+		$cap = static function () {
+			return 1;
+		};
+		add_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
+
+		$cache_prefix   = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
+		$count_key      = $cache_prefix . 'product_ids_entry_count';
+		$previous_cache = $GLOBALS['wp_object_cache'];
+
+		$GLOBALS['wp_object_cache'] = new class( $previous_cache, $cache_prefix, $count_key ) {
+			/** @var object */
+			private $inner;
+			/** @var string */
+			private $prefix;
+			/** @var string */
+			private $count_key;
+
+			public function __construct( $inner, string $prefix, string $count_key ) {
+				$this->inner     = $inner;
+				$this->prefix    = $prefix;
+				$this->count_key = $count_key;
+			}
+
+			public function set( $key, $data, $group = 'default', $expire = 0 ) {
+				if ( 0 === strpos( (string) $key, $this->prefix ) && (string) $key !== $this->count_key ) {
+					return false;
+				}
+				return $this->inner->set( $key, $data, $group, $expire );
+			}
+
+			public function get( $key, $group = 'default', $force = false, &$found = null ) {
+				return $this->inner->get( $key, $group, $force, $found );
+			}
+
+			public function __call( $name, $args ) {
+				return $this->inner->$name( ...$args );
+			}
+		};
+
+		try {
+			$vars = array_filter(
+				( new \WP_Query(
+					array(
+						'post_type' => 'product',
+						'min_price' => 10,
+					)
+				) )->query_vars
+			);
+
+			$this->sut->get_filtered_price( $vars );
+			$this->assertSame( 0, (int) wp_cache_get( $count_key ) );
+		} finally {
+			$GLOBALS['wp_object_cache'] = $previous_cache;
+			remove_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
 			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
 		}
 	}
