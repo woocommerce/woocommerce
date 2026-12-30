@@ -661,8 +661,8 @@ class OrdersTableDataStore extends \Abstract_WC_Order_Data_Store_CPT implements 
 		}
 
 		if ( is_callable( array( $this->data_store_meta, 'clear_cached_data' ) ) ) {
-			$successfully_deleted_cache_order_ids = array_keys( array_filter( $return_values ) );
-			$cache_deletion_results               = $this->data_store_meta->clear_cached_data( $successfully_deleted_cache_order_ids );
+			// Clear the meta data of every order, also when its order data was not in the cache.
+			$cache_deletion_results = $this->data_store_meta->clear_cached_data( $order_ids );
 			foreach ( $cache_deletion_results as $order_id => $meta_cache_was_deleted ) {
 				$return_values[ $order_id ] = $return_values[ $order_id ] && $meta_cache_was_deleted;
 			}
@@ -2271,16 +2271,22 @@ WHERE
 			return array();
 		}
 
-		$cache_engine = wc_get_container()->get( WPCacheEngine::class );
-		$keys         = array();
+		/*
+		 * Read straight from the cache backend ($force = true). Persistent object cache drop-ins
+		 * keep a copy of each value they read for the rest of the request, so a version changed
+		 * by another request would otherwise go unnoticed.
+		 */
+		$cache_group = $this->get_cache_group();
+		$prefix      = WPCacheEngine::get_cache_prefix( $cache_group );
+		$keys        = array();
 		foreach ( $order_ids as $order_id ) {
-			$keys[ $order_id ] = $this->get_cache_version_key( $order_id );
+			$keys[ $order_id ] = $prefix . $this->get_cache_version_key( $order_id );
 		}
 
-		$versions = $cache_engine->get_cached_objects( array_values( $keys ), $this->get_cache_group() );
+		$versions = wp_cache_get_multiple( array_values( $keys ), $cache_group, true );
 		$result   = array();
 		foreach ( $keys as $order_id => $key ) {
-			$result[ $order_id ] = $versions[ $key ] ?? null;
+			$result[ $order_id ] = isset( $versions[ $key ] ) && false !== $versions[ $key ] ? $versions[ $key ] : null;
 		}
 
 		return $result;

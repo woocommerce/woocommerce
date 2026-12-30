@@ -248,16 +248,22 @@ class OrdersTableDataStoreMeta extends CustomMetaDataStore {
 			return array();
 		}
 
-		$cache_engine = wc_get_container()->get( WPCacheEngine::class );
-		$keys         = array();
+		/*
+		 * Read straight from the cache backend ($force = true). Persistent object cache drop-ins
+		 * keep a copy of each value they read for the rest of the request, so a version changed
+		 * by another request would otherwise go unnoticed.
+		 */
+		$cache_group = $this->get_cache_group();
+		$prefix      = WPCacheEngine::get_cache_prefix( $cache_group );
+		$keys        = array();
 		foreach ( $object_ids as $object_id ) {
-			$keys[ $object_id ] = $this->get_cache_version_key( $object_id );
+			$keys[ $object_id ] = $prefix . $this->get_cache_version_key( $object_id );
 		}
 
-		$versions = $cache_engine->get_cached_objects( array_values( $keys ), $this->get_cache_group() );
+		$versions = wp_cache_get_multiple( array_values( $keys ), $cache_group, true );
 		$result   = array();
 		foreach ( $keys as $object_id => $key ) {
-			$result[ $object_id ] = $versions[ $key ] ?? null;
+			$result[ $object_id ] = isset( $versions[ $key ] ) && false !== $versions[ $key ] ? $versions[ $key ] : null;
 		}
 
 		return $result;

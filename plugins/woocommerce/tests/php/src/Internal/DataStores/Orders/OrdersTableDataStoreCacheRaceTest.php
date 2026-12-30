@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\DataStores\Orders;
 
+use Automattic\WooCommerce\Caching\WPCacheEngine;
 use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
 use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStoreMeta;
@@ -63,9 +64,20 @@ class OrdersTableDataStoreCacheRaceTest extends \HposTestCase {
 	}
 
 	/**
+	 * The object cache in place before a test swapped it.
+	 *
+	 * @var \WP_Object_Cache|null
+	 */
+	private $original_object_cache;
+
+	/**
 	 * Tear down test fixtures.
 	 */
 	public function tearDown(): void {
+		if ( null !== $this->original_object_cache ) {
+			$GLOBALS['wp_object_cache']  = $this->original_object_cache; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$this->original_object_cache = null;
+		}
 		$this->toggle_cot_feature_and_usage( $this->cot_state );
 		$this->clean_up_cot_setup();
 		delete_option( CustomOrdersTableController::HPOS_DATASTORE_CACHING_ENABLED_OPTION );
@@ -166,6 +178,61 @@ class OrdersTableDataStoreCacheRaceTest extends \HposTestCase {
 	}
 
 	/**
+	 * @testdox A version changed by another request is detected when the cache keeps a per-request copy of values it read.
+	 */
+	public function test_read_detects_version_changed_by_another_request_with_request_local_cache(): void {
+		global $wpdb;
+
+		$order = new \WC_Order();
+		$order->set_status( 'on-hold' );
+		$order->save();
+		$order_id     = $order->get_id();
+		$orders_table = OrdersTableDataStore::get_orders_table_name();
+
+		$cache = $this->use_request_local_object_cache();
+
+		// Gives the order a cache version, which the read below keeps a request-local copy of.
+		$this->sut->clear_cached_data( array( $order_id ) );
+
+		$this->run_on_next_select(
+			$orders_table,
+			function () use ( $cache, $order_id ) {
+				// Another request bumps the version in the shared cache only.
+				$cache->set_in_shared_cache( WPCacheEngine::get_cache_prefix( 'orders_data' ) . 'version_' . $order_id, 'changed-by-another-request', 'orders_data' );
+			}
+		);
+
+		$this->read_order_data( $order_id );
+
+		$wpdb->update( $orders_table, array( 'status' => 'wc-processing' ), array( 'id' => $order_id ) );
+
+		$order_data = $this->read_order_data( $order_id );
+
+		$this->assertSame( 'wc-processing', $order_data[ $order_id ]->status, 'The version change made by another request should be seen through the request-local copy.' );
+	}
+
+	/**
+	 * @testdox Clearing an order's cache also clears its meta data when the order data was not cached.
+	 */
+	public function test_clear_cached_data_clears_meta_data_when_order_data_is_not_cached(): void {
+		$order = new \WC_Order();
+		$order->update_meta_data( '_payment_confirmed', 'no' );
+		$order->save();
+		$order_id     = $order->get_id();
+		$meta_store   = wc_get_container()->get( OrdersTableDataStoreMeta::class );
+		$cache_engine = wc_get_container()->get( WPCacheEngine::class );
+
+		$this->sut->clear_cached_data( array( $order_id ) );
+		$meta_store->get_meta_data_for_object_ids( array( $order_id ) );
+		$this->assertNotNull( $cache_engine->get_cached_object( (string) $order_id, 'orders_meta' ), 'Precondition: the meta data should be cached.' );
+		$this->assertNull( $cache_engine->get_cached_object( (string) $order_id, 'orders_data' ), 'Precondition: the order data should not be cached.' );
+
+		$this->sut->clear_cached_data( array( $order_id ) );
+
+		$this->assertNull( $cache_engine->get_cached_object( (string) $order_id, 'orders_meta' ), 'The meta data cache entry should be cleared.' );
+	}
+
+	/**
 	 * Read the raw order data through the data store.
 	 *
 	 * @param int $order_id The order ID.
@@ -198,4 +265,124 @@ class OrdersTableDataStoreCacheRaceTest extends \HposTestCase {
 
 		add_filter( 'query', $filter );
 	}
+
+	/**
+	 * Replace the object cache with one that keeps a per-request copy of the values it reads,
+	 * like persistent object cache drop-ins do.
+	 *
+	 * @return RequestLocalObjectCache The cache now in use.
+	 */
+	private function use_request_local_object_cache(): RequestLocalObjectCache {
+		$this->original_object_cache = $GLOBALS['wp_object_cache'];
+		$cache                       = new RequestLocalObjectCache();
+		$GLOBALS['wp_object_cache']  = $cache; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		return $cache;
+	}
 }
+
+/**
+ * Object cache that keeps a copy of each value it reads for the rest of the request, like
+ * persistent object cache drop-ins. A read with $force = true goes to the shared cache.
+ *
+ * phpcs:disable Squiz.Classes.ClassFileName.NoMatch
+ * phpcs:disable SlevomatCodingStandard.Files.TypeNameMatchesFileName.NoMatchBetweenTypeNameAndFileName
+ * phpcs:disable Generic.Files.OneObjectStructurePerFile.MultipleFound
+ */
+class RequestLocalObjectCache extends \WP_Object_Cache {
+
+	/**
+	 * Values read during this request, keyed by group and key.
+	 *
+	 * @var array
+	 */
+	private $local = array();
+
+	/**
+	 * Get a value, from the request-local copy unless $force is true.
+	 *
+	 * @param int|string $key   The key.
+	 * @param string     $group The group.
+	 * @param bool       $force Whether to read from the shared cache.
+	 * @param bool|null  $found Whether the key was found.
+	 *
+	 * @return mixed The value, or false.
+	 */
+	public function get( $key, $group = 'default', $force = false, &$found = null ) {
+		$group = empty( $group ) ? 'default' : $group;
+		if ( ! $force && isset( $this->local[ $group ] ) && array_key_exists( $key, $this->local[ $group ] ) ) {
+			$found = true;
+			return $this->local[ $group ][ $key ];
+		}
+
+		$value = parent::get( $key, $group, $force, $found );
+		if ( $found ) {
+			$this->local[ $group ][ $key ] = $value;
+		}
+
+		return $value;
+	}
+
+	/**
+	 * Get several values.
+	 *
+	 * @param array  $keys  The keys.
+	 * @param string $group The group.
+	 * @param bool   $force Whether to read from the shared cache.
+	 *
+	 * @return array The values keyed by key, false for keys not found.
+	 */
+	public function get_multiple( $keys, $group = 'default', $force = false ) {
+		$values = array();
+		foreach ( $keys as $key ) {
+			$values[ $key ] = $this->get( $key, $group, $force );
+		}
+
+		return $values;
+	}
+
+	/**
+	 * Set a value in the shared cache and the request-local copy.
+	 *
+	 * @param int|string $key    The key.
+	 * @param mixed      $data   The value.
+	 * @param string     $group  The group.
+	 * @param int        $expire Expiration in seconds.
+	 *
+	 * @return bool Whether the value was set.
+	 */
+	public function set( $key, $data, $group = 'default', $expire = 0 ) {
+		$group                         = empty( $group ) ? 'default' : $group;
+		$this->local[ $group ][ $key ] = $data;
+
+		return parent::set( $key, $data, $group, $expire );
+	}
+
+	/**
+	 * Delete a value from the shared cache and the request-local copy.
+	 *
+	 * @param int|string $key        The key.
+	 * @param string     $group      The group.
+	 * @param bool       $deprecated Unused.
+	 *
+	 * @return bool Whether the value was deleted.
+	 */
+	public function delete( $key, $group = 'default', $deprecated = false ) {
+		$group = empty( $group ) ? 'default' : $group;
+		unset( $this->local[ $group ][ $key ] );
+
+		return parent::delete( $key, $group, $deprecated );
+	}
+
+	/**
+	 * Set a value in the shared cache only, as another request would.
+	 *
+	 * @param int|string $key   The key.
+	 * @param mixed      $data  The value.
+	 * @param string     $group The group.
+	 */
+	public function set_in_shared_cache( $key, $data, string $group ): void {
+		parent::set( $key, $data, $group );
+	}
+}
+// phpcs:enable
