@@ -3330,6 +3330,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["unsaved", 10]
 	 *           ["changed", 20]
 	 *           ["inverse", 26]
+	 *           ["order_save_inverse", 26]
 	 *           ["passthrough", 26]
 	 *
 	 * @param string $scenario Changes made by the extension.
@@ -3338,9 +3339,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	public function test_saved_line_cost_during_addition( string $scenario, float $expected ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
-		if ( in_array( $scenario, array( 'inverse', 'passthrough' ), true ) ) {
+		if ( in_array( $scenario, array( 'inverse', 'order_save_inverse', 'passthrough' ), true ) ) {
 			add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
-			add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => 'inverse' === $scenario ? $value / 2 : $value );
+			add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => in_array( $scenario, array( 'inverse', 'order_save_inverse' ), true ) ? $value / 2 : $value );
 		}
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
@@ -3396,7 +3397,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->add_items_to_order( $order->get_id(), array( $addition ) );
 		$updated = new WC_Order( $order->get_id() );
 		$lines   = $updated->get_items();
-		$this->assertSame( 'inverse' === $scenario ? 13.0 : $expected, end( $lines )->get_cogs_value( 'edit' ) );
+		$this->assertSame( in_array( $scenario, array( 'inverse', 'order_save_inverse' ), true ) ? 13.0 : $expected, end( $lines )->get_cogs_value( 'edit' ) );
 		$this->assertSame( $order->get_cogs_total_value() + $expected + ( 0 === strpos( $scenario, 'bundle' ) ? 10 : 0 ), $updated->get_cogs_total_value() );
 	}
 

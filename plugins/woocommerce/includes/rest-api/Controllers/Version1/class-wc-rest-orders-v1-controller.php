@@ -488,6 +488,10 @@ class WC_REST_Orders_V1_Controller extends WC_REST_Posts_Controller {
 		$schema    = $this->get_item_schema();
 		$data_keys = array_keys( array_filter( $schema['properties'], array( $this, 'filter_writable_props' ) ) );
 
+		if ( isset( $this->preparing_order_costs['calculated'] ) ) {
+			$order->track_rest_item_costs( $this->preparing_order_costs['calculated'] );
+		}
+
 		$this->check_new_line_item_products( $request['line_items'] );
 
 		if ( ! is_null( $request['customer_id'] ) && 0 !== $request['customer_id'] ) {

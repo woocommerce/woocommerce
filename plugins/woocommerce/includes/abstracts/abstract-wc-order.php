@@ -73,6 +73,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	private $added_item_calculation = null;
 
 	/**
+	 * Costs saved by extensions before the REST controller starts calculating totals.
+	 *
+	 * @var ArrayObject<int, array>|null
+	 */
+	private $rest_item_costs;
+
+	/**
 	 * Snapshot for the current editor save. The original items and refunds stay fixed.
 	 * 'calculated' follows saved copies by line ID, 'priced' records inputs by object.
 	 * 'preserve_next' is consumed by one automatic pass. Explicit order costs set
@@ -299,6 +306,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->original_cost_inputs   = null;
 		$this->preserved_cost_inputs  = null;
 		$this->added_item_calculation = null;
+		$this->rest_item_costs        = null;
 
 		foreach ( $this->items as $group => $items ) {
 			foreach ( $items as $key => $item ) {
@@ -1617,12 +1625,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	public function get_item( $item_id, $load_from_db = true ) {
 		if ( $load_from_db ) {
 			$item = WC_Order_Factory::get_order_item( $item_id );
-			if ( ( $this->added_item_calculation || $this->original_cost_inputs ) && $item instanceof WC_Order_Item && $item->get_order_id( 'edit' ) === $this->get_id()
+			if ( ( $this->added_item_calculation || $this->original_cost_inputs || $this->rest_item_costs ) && $item instanceof WC_Order_Item && $item->get_order_id( 'edit' ) === $this->get_id()
 				&& ( $item->has_cogs() || $item instanceof WC_Order_Item_Shipping || $item instanceof WC_Order_Item_Fee ) ) {
 				if ( null !== $this->original_cost_inputs ) {
 					$this->original_cost_inputs['calculated'] ??= new ArrayObject();
 				}
-				$costs = $this->original_cost_inputs['calculated'] ?? $this->added_item_calculation['calculated'] ?? null;
+				$costs = $this->tracked_item_costs();
 				if ( $costs ) {
 					$item->track_editor_item_costs( $costs, $this, $this->original_cost_inputs['submitted'][ $item->get_id() ]['meta'] ?? array() );
 				}
@@ -3056,6 +3064,19 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Track converted lines before preparation hooks or the first v1 save can persist them.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param ArrayObject $costs Calculations shared with the REST controller.
+	 * @phpstan-param ArrayObject<int, array> $costs
+	 */
+	public function track_rest_item_costs( ArrayObject $costs ): void {
+		$this->rest_item_costs = $costs;
+		$this->track_loaded_item_costs();
+	}
+
+	/**
 	 * Run the normal REST totals and coupon calculations with the order's recorded costs.
 	 *
 	 * @internal
@@ -3067,6 +3088,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	public function calculate_totals_for_rest( array $original, ?callable $coupons = null ): void {
 		$previous                   = $this->original_cost_inputs;
 		$this->original_cost_inputs = $original;
+		$this->rest_item_costs      = null;
 		try {
 			$this->track_loaded_item_costs();
 			$this->calculate_totals( true );
@@ -3136,10 +3158,19 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Saved line calculations shared by item copies during the current edit.
+	 *
+	 * @return ArrayObject<int, array>|null
+	 */
+	private function tracked_item_costs(): ?ArrayObject {
+		return $this->original_cost_inputs['calculated'] ?? $this->added_item_calculation['calculated'] ?? $this->rest_item_costs;
+	}
+
+	/**
 	 * Request preparation can load items before tracking begins. Leave other groups unloaded.
 	 */
 	private function track_loaded_item_costs(): void {
-		if ( ! isset( $this->original_cost_inputs['calculated'] ) && ! isset( $this->added_item_calculation['calculated'] ) ) {
+		if ( ! $this->tracked_item_costs() ) {
 			return;
 		}
 		foreach ( $this->items as $group ) {
@@ -3155,7 +3186,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @param WC_Order_Item $item Item being added or loaded.
 	 */
 	private function track_added_item_cost( $item ): void {
-		$costs = $this->original_cost_inputs['calculated'] ?? $this->added_item_calculation['calculated'] ?? null;
+		$costs = $this->tracked_item_costs();
 		if ( $costs && $item instanceof WC_Order_Item && $item->has_cogs() ) {
 			$item->track_editor_item_costs( $costs );
 		}
@@ -4059,7 +4090,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @phpstan-param ArrayObject<int, array>|null $costs
 	 */
 	public function record_editor_item_cost( WC_Order_Item $line, ?ArrayObject $costs = null, ?array $inputs = null ): void {
-		if ( null === $this->original_cost_inputs && null === $this->added_item_calculation ) {
+		if ( null === $this->original_cost_inputs && null === $this->added_item_calculation && null === $this->rest_item_costs ) {
 			return;
 		}
 
@@ -4078,7 +4109,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					}
 				}
 			}
-			$active = $this->original_cost_inputs['calculated'] ?? $this->added_item_calculation['calculated'] ?? null;
+			$active = $this->tracked_item_costs();
 			if ( ! $item || $active !== $costs ) {
 				return;
 			}
@@ -4326,7 +4357,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$previous = $before['items'][ $item->get_id() ] ?? null;
 		$current  = isset( $previous['inputs']['sale_id'] ) ? OrderItemCostInputs::refund_inputs( $item ) : OrderItemCostInputs::capture( $item, array() );
 		// A newly added product can already have a saved cost for a different quantity or product.
-		if ( ! $previous && isset( $before['calculated'][ $item->get_id() ] ) ) {
+		if ( ! $previous && isset( $before['calculated'][ $item->get_id() ]['inputs'] ) ) {
 			return $current !== $before['calculated'][ $item->get_id() ]['inputs'];
 		}
 		// Keep the cost of a deleted product or service, but report a failed replacement.

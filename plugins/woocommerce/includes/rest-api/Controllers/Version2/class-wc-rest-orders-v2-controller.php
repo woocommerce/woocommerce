@@ -752,6 +752,10 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 		$schema    = $this->get_item_schema();
 		$data_keys = array_keys( array_filter( $schema['properties'], array( $this, 'filter_writable_props' ) ) );
 
+		if ( isset( $this->preparing_order_costs['calculated'] ) ) {
+			$order->track_rest_item_costs( $this->preparing_order_costs['calculated'] );
+		}
+
 		$this->check_new_line_item_products( $request['line_items'] );
 
 		$item_types = array( 'shipping_lines', 'line_items', 'fee_lines', 'coupon_lines' );
