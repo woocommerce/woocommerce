@@ -95,7 +95,7 @@ class ProductAttributeCreate extends ActionableAbility {
 	protected function change( $subject, array $input ) {
 		$name = sanitize_text_field( $input['name'] );
 		if ( '' === $name ) {
-			return new \WP_Error( 'woocommerce_ability_product_attribute_name_empty', __( 'The attribute name is empty.', 'woocommerce' ), array( 'status' => 400 ) );
+			return new \WP_Error( 'woocommerce_product_attribute_name_empty', __( 'The attribute name is empty.', 'woocommerce' ), array( 'status' => 400 ) );
 		}
 
 		// A slug of only punctuation sanitizes to nothing, and wc_create_attribute() then makes one from the name.

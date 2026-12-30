@@ -45,7 +45,7 @@ trait ProductAbilityTrait {
 	 * The schema is one flat object with the fields of every supported product
 	 * type. The description of `type` lists the fields that each type takes,
 	 * and the ability refuses a field that the type does not take with
-	 * `woocommerce_product_field_unsupported`, naming the fields it takes.
+	 * `woocommerce_ability_field_unsupported`, naming the fields it takes.
 	 *
 	 * @param bool $creating Whether the schema is for product-create.
 	 * @return array
@@ -374,12 +374,12 @@ trait ProductAbilityTrait {
 			'featured'           => array( 'type' => 'boolean' ),
 			'date_on_sale_from'  => array(
 				'type'        => 'string',
-				'description' => __( 'Store time, YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS. Empty removes it.', 'woocommerce' ),
+				'description' => __( 'Store time, YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS, or a date-time with a UTC offset as products-query returns it. Empty removes it.', 'woocommerce' ),
 				'pattern'     => self::get_product_date_input_pattern(),
 			),
 			'date_on_sale_to'    => array(
 				'type'        => 'string',
-				'description' => __( 'Store time, YYYY-MM-DD to end with that day or YYYY-MM-DDTHH:MM:SS. Empty removes it.', 'woocommerce' ),
+				'description' => __( 'Store time, YYYY-MM-DD to end with that day or YYYY-MM-DDTHH:MM:SS, or a date-time with a UTC offset as products-query returns it. Empty removes it.', 'woocommerce' ),
 				'pattern'     => self::get_product_date_input_pattern(),
 			),
 			'tax_status'         => array(
@@ -607,7 +607,7 @@ trait ProductAbilityTrait {
 	 */
 	private static function get_invalid_product_type_error(): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_invalid_product_type',
+			'woocommerce_product_type_invalid',
 			__( 'Invalid product type.', 'woocommerce' ),
 			array( 'status' => 400 )
 		);
@@ -1040,7 +1040,7 @@ trait ProductAbilityTrait {
 		}
 
 		return new \WP_Error(
-			'woocommerce_ability_product_forbidden',
+			'woocommerce_product_forbidden',
 			'delete' === $context ? __( 'You are not allowed to delete this product.', 'woocommerce' ) : __( 'You are not allowed to edit this product.', 'woocommerce' ),
 			array( 'status' => rest_authorization_required_code() )
 		);
@@ -1671,7 +1671,7 @@ trait ProductAbilityTrait {
 		/* translators: Suggested next steps for the caller, usually an agent acting on behalf of the merchant, when omitting a field would change the requested result. */
 		$message .= ' ' . __( 'If you can fulfill the request another way, do so. If you can do only part and the merchant’s conditions allow it, explain what they would need to do and ask whether they want you to do your part. Wait for their agreement.', 'woocommerce' );
 
-		return new \WP_Error( 'woocommerce_product_field_unsupported', $message, array( 'status' => 400 ) );
+		return new \WP_Error( 'woocommerce_ability_field_unsupported', $message, array( 'status' => 400 ) );
 	}
 
 	/**
@@ -1764,7 +1764,7 @@ trait ProductAbilityTrait {
 
 		if ( ! empty( $missing_ids ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_term_not_found',
+				'woocommerce_product_term_not_found',
 				sprintf(
 					/* translators: 1: input field, such as categories. 2: comma-separated term IDs. */
 					__( 'These %1$s do not exist: %2$s.', 'woocommerce' ),
@@ -1796,7 +1796,7 @@ trait ProductAbilityTrait {
 
 		if ( ! empty( $invalid_ids ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_image_invalid',
+				'woocommerce_product_image_invalid',
 				sprintf(
 					/* translators: %s: comma-separated attachment IDs. */
 					__( 'Cannot use these IDs as image attachments: %s.', 'woocommerce' ),
@@ -1810,18 +1810,20 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * A sale date in store time. A date-only end keeps the sale running until the end of that day.
+	 * A sale date in store time, or a timestamp when it has a UTC offset. A date-only end keeps the sale running until the end of that day.
 	 *
 	 * @param string $field Input field.
 	 * @param string $value Date string, or empty to remove the date.
-	 * @return string|\WP_Error
+	 * @return string|int|\WP_Error
 	 */
 	private static function prepare_product_sale_date( string $field, string $value ) {
-		$is_real_date = checkdate( (int) substr( $value, 5, 2 ), (int) substr( $value, 8, 2 ), (int) substr( $value, 0, 4 ) );
+		if ( '' === $value ) {
+			return $value;
+		}
 
-		if ( '' !== $value && ! $is_real_date ) {
+		if ( ! checkdate( (int) substr( $value, 5, 2 ), (int) substr( $value, 8, 2 ), (int) substr( $value, 0, 4 ) ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_date_invalid',
+				'woocommerce_product_date_invalid',
 				__( 'Sale dates must be real dates and times, such as 2030-01-31 or 2030-01-31T18:30:00.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -1829,6 +1831,11 @@ trait ProductAbilityTrait {
 
 		if ( 'date_on_sale_to' === $field && 10 === strlen( $value ) ) {
 			return $value . ' 23:59:59';
+		}
+
+		// WC_Data reads an offset only on a time with seconds, so the offset is resolved here.
+		if ( false !== strpbrk( substr( $value, 10 ), 'Z+-' ) ) {
+			return ( new \DateTimeImmutable( $value ) )->getTimestamp();
 		}
 
 		return $value;
@@ -1840,7 +1847,7 @@ trait ProductAbilityTrait {
 	 * @return string
 	 */
 	private static function get_product_date_input_pattern(): string {
-		return '^(?:[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ](?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?)?)?$';
+		return '^(?:[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ](?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?)?)?$';
 	}
 
 	/**
@@ -1858,7 +1865,7 @@ trait ProductAbilityTrait {
 
 		if ( ! $term instanceof \WP_Term ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_shipping_class_not_found',
+				'woocommerce_product_shipping_class_not_found',
 				sprintf(
 					/* translators: %s: shipping class slug sent in the input. */
 					__( 'Shipping class "%s" not found. Send the slug of an existing shipping class, or an empty string to remove it.', 'woocommerce' ),
@@ -2000,7 +2007,7 @@ trait ProductAbilityTrait {
 	protected static function format_saved_product_for_response( \WC_Product $product ) {
 		$stored = wc_get_product( $product->get_id() );
 		if ( ! $stored instanceof \WC_Product ) {
-			return new \WP_Error( 'woocommerce_ability_product_not_read_back', __( 'The product was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_product_not_read_back', __( 'The product was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
 		return self::format_product_for_response( $stored );

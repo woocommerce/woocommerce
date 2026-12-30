@@ -165,7 +165,7 @@ class ShippingZoneDelete extends ActionableAbility {
 		$subject->delete();
 
 		if ( ! is_wp_error( self::get_zone_or_error( $removed->get_id() ) ) ) {
-			return new \WP_Error( 'woocommerce_ability_shipping_zone_delete_failed', __( 'The shipping zone could not be deleted.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_shipping_zone_delete_failed', __( 'The shipping zone could not be deleted.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
 		return null;

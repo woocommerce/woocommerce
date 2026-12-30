@@ -682,7 +682,7 @@ class WC_Product_CSV_Importer_Controller {
 		$file_name           = isset( $_GET['file-name'] ) ? sanitize_text_field( wp_unslash( $_GET['file-name'] ) ) : '';
 		$errors              = array_filter( (array) get_user_option( 'product_import_error_log' ) );
 
-		include_once __DIR__ . '/views/html-csv-import-done.php';
+		include __DIR__ . '/views/html-csv-import-done.php';
 	}
 
 	/**
@@ -749,6 +749,7 @@ class WC_Product_CSV_Importer_Controller {
 			__( 'Tags', 'woocommerce' )                    => 'tag_ids',
 			__( 'Shipping class', 'woocommerce' )          => 'shipping_class_id',
 			__( 'Images', 'woocommerce' )                  => 'images',
+			__( 'Image alt text', 'woocommerce' )          => 'image_alt_text',
 			__( 'Download limit', 'woocommerce' )          => 'download_limit',
 			__( 'Download expiry days', 'woocommerce' )    => 'download_expiry',
 			__( 'Parent', 'woocommerce' )                  => 'parent_id',
@@ -941,6 +942,7 @@ class WC_Product_CSV_Importer_Controller {
 			'tag_ids_spaces'     => __( 'Tags (space separated)', 'woocommerce' ),
 			'shipping_class_id'  => __( 'Shipping class', 'woocommerce' ),
 			'images'             => __( 'Images', 'woocommerce' ),
+			'image_alt_text'     => __( 'Image alt text', 'woocommerce' ),
 			'parent_id'          => __( 'Parent', 'woocommerce' ),
 			'upsell_ids'         => __( 'Upsells', 'woocommerce' ),
 			'cross_sell_ids'     => __( 'Cross-sells', 'woocommerce' ),

@@ -415,6 +415,32 @@ class PlansControllerTest extends EngineIntegrationTestCase {
 		}
 	}
 
+	public function test_an_over_long_name_is_reported_per_field_on_create_and_update(): void {
+		wp_set_current_user( $this->admin_id );
+		$id   = $this->create_plan( 'Monthly' );
+		$body = array(
+			'extension_slug' => self::EXTENSION_SLUG,
+			'name'           => str_repeat( 'n', 256 ),
+		);
+
+		$responses = array(
+			$this->request( 'PATCH', self::BASE . '/' . $id, $body ),
+			$this->request( 'POST', self::BASE, $body ),
+		);
+
+		foreach ( $responses as $response ) {
+			$data = $this->assert_invalid_param( $response, 'name', 'too_long' );
+			$this->assertSame( array( 'name' => 'name: Must be at most 255 characters.' ), $this->nested( $data, array( 'data', 'params' ) ) );
+			$this->assertSame( array( 'max' => 255 ), $this->nested( $data, array( 'data', 'details', 'name', 'data', 'params' ) ) );
+		}
+	}
+
+	public function test_the_schema_publishes_the_name_length_limit(): void {
+		$schema = ( new PlansController() )->get_public_item_schema();
+
+		$this->assertSame( 255, $this->nested( $schema, array( 'properties', 'name', 'maxLength' ) ) );
+	}
+
 	public function test_empty_error_params_serialize_as_a_json_object(): void {
 		wp_set_current_user( $this->admin_id );
 

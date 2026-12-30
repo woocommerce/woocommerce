@@ -63,7 +63,8 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	}
 
 	/**
-	 * Refuse an unsupported version or a non-JSON payload before the handler reads anything.
+	 * Refuse an unsupported version or a non-JSON payload before the handler reads anything, and warn
+	 * when the amounts of a successful response are not in their currency's minor unit.
 	 *
 	 * @param \WP_REST_Request $request Request object.
 	 *
@@ -72,9 +73,21 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	 * @return \WP_REST_Response
 	 */
 	public function get_response( \WP_REST_Request $request ) {
-		return Utils::refuse_unsupported_version( $request, $this->get_capability() )
-			?? Utils::refuse_non_json_payload( $request, $this->get_capability() )
-			?? parent::get_response( $request );
+		$refusal = Utils::refuse_unsupported_version( $request, $this->get_capability() ) ?? Utils::refuse_non_json_payload( $request, $this->get_capability() );
+		if ( null !== $refusal ) {
+			return $refusal;
+		}
+
+		$response = parent::get_response( $request );
+		$data     = $response->get_data();
+		// Amounts are given in the mapper's currency, in the decimals the Store API formats prices with.
+		$warning = 'success' === ( $data['ucp']['status'] ?? '' ) ? Utils::minor_unit_warning( $this->store_currency(), wc_get_price_decimals() ) : null;
+		if ( null !== $warning ) {
+			$data['messages'][] = $warning;
+			$response->set_data( $data );
+		}
+
+		return $response;
 	}
 
 	/**
@@ -104,6 +117,12 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 
 		$bounds = array();
 
+		// The limit is what the integer cast below can hold; from 2026-08-25 an amount is also capped at 2^53 - 1.
+		$limit = (float) PHP_INT_MAX;
+		if ( strcmp( Utils::negotiated_version(), '2026-08-25' ) >= 0 ) {
+			$limit = min( $limit, 9007199254740992.0 );
+		}
+
 		foreach ( array( 'min', 'max' ) as $bound ) {
 			if ( ! isset( $filters['price'][ $bound ] ) ) {
 				continue;
@@ -112,7 +131,7 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 			$value = $filters['price'][ $bound ];
 
 			// A fractional or out-of-range bound would be changed by the integer cast below.
-			if ( ! is_numeric( $value ) || (float) $value < 0 || (float) $value >= PHP_INT_MAX || floor( (float) $value ) !== (float) $value ) {
+			if ( ! is_numeric( $value ) || (float) $value < 0 || (float) $value >= $limit || floor( (float) $value ) !== (float) $value ) {
 				return $this->ucp_error(
 					'VALIDATION_ERROR',
 					sprintf(

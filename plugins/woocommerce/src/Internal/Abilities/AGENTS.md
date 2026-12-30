@@ -20,7 +20,8 @@ Use the same check as the matching REST route, usually one of the `wc_rest_check
 
 - Write through the `WC_Data` objects and WooCommerce functions that REST uses, so the `woocommerce_new_*`, `woocommerce_update_*` and status change actions fire. Do not write post meta, options or tables directly when an object or function owns the data.
 - Fire the hooks and apply the filters REST does, under the same conditions and with the same arguments. For example, fire a status change hook only when the status changes, and apply `woocommerce_*_object_trashable` before a delete.
-- Build a write ability on `ActionableAbility`, add its resource as a subclass of `Resources/AbstractResource` if it has none yet, and let `save()` write the object. `ActionableAbility` then runs the fields, validators and after-save callbacks that extensions register.
+- Build a write ability on `ActionableAbility` when its object has a resource, and let `save()` write the object. `ActionableAbility` then runs the fields, validators and after-save callbacks that extensions register.
+- When the object has no resource yet, add one as a subclass of `Resources/AbstractResource` only if the object can store extension fields, an extension needs to validate the write or react to it and no hook covers that, or a delete also removes objects of another resource. Otherwise extend `AbstractDomainAbility`, as `TaxRateDelete` does. A resource can be added later, but its `ExtensibleAbilitiesResource` constant cannot be removed.
 
 ## Trust the input schema
 
@@ -49,11 +50,14 @@ Core ability output types are never nullable. Omit an unavailable field instead 
 
 Some existing abilities do not follow these rules yet. Follow them in new code, but change an existing ability's error codes, input or annotations only when the task asks for it, because clients may depend on them.
 
-- Name error codes `woocommerce_ability_<resource>_<reason>`, also for not-found errors.
-- Return a 4xx status when the caller can fix the input or work around the failure. Return 500 only when the store failed. When a WordPress function refuses the input, return its message under an ability error code.
-- Accept in a write every value the matching query returns, in the same format, so an agent can send back what it read.
+- Name the error code after what failed:
+    - `woocommerce_<resource>_<reason>` for a failure of the resource itself, such as `woocommerce_product_not_found` or `woocommerce_order_trash_not_supported`. REST or CLI can return the same code when the check moves below the ability. This also applies to resources that are not in `ExtensibleAbilitiesResource`, such as tax rates and payment gateways.
+    - `woocommerce_ability_<reason>` for an error about the ability's own input or run, such as `woocommerce_ability_filters_with_id` or `woocommerce_ability_after_complete_failed`. Leave the resource out, because the caller knows which ability it called.
+    - Use one code for the same failure, even when several abilities or checks return it.
+- Return a 4xx status when the caller can fix the input or work around the failure. Return 500 only when the store failed. When a WordPress or WooCommerce function refuses the input, return its message under a code that follows the naming rule above, such as `woocommerce_tax_class_exists` for `tax_class_exists` from `WC_Tax`. Leave the function's own code as it is, because extensions may match on it.
+- Accept in a write every value the matching query returns, in the same format, so an agent can send back what it read. `AbilitySchemaContractTest` checks this for every registered ability, along with the `include` rule below, the output types and the annotations: run `pnpm test:php:env -- --filter AbilitySchemaContractTest` after you change a schema.
 - Give every list a `maxItems` and every free-text string a `maxLength`, and state the limit in the field description. Use the limit that similar fields in other abilities use.
-- Give a query that returns a list `include` and a `total`, and paging when the list can grow large. An empty `include` means no filter.
+- Give a query that returns a list `include` and a `total`, and paging when the list can grow large. An omitted `include` means no filter, and an empty one is refused.
 
 ## Set the annotations by what a call changes
 

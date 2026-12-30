@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Warn AI agents that an extension may already have returned the money of a failed refund, so they do not refund it twice.

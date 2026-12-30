@@ -86,7 +86,8 @@ final class AfterSaveContext {
 
 	/**
 	 * Every saved object of the callback's own resource, the primary object first unless the call
-	 * deleted it. It is empty when the call only deleted or trashed objects of the resource.
+	 * deleted it. They have the values that the save calculated, such as an order total. It is empty when the call
+	 * only deleted or trashed objects of the resource.
 	 *
 	 * @return object[]
 	 */

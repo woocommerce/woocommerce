@@ -6,6 +6,8 @@ const { parseArgs } = require( 'node:util' );
 const yaml = require( 'js-yaml' );
 const picomatch = require( 'picomatch' );
 
+const reader = path.join( __dirname, '../bin/woo-config.sh' );
+const jobRunner = path.join( __dirname, '../bin/local-ci-job.sh' );
 const stubs = 'tools/php-stubs';
 const phpStanVersion = '8.4';
 const typosVersion = '1.51.1';
@@ -74,6 +76,19 @@ async function changedCategories( baseRef ) {
 		frontend: matcher( 'frontend', true ),
 		docs: matcher( 'docs', true ),
 		workflows: matcher( 'workflows' ),
+		// Match qit-prepare.sh changed in the shared PR workflows.
+		qit: picomatch(
+			[
+				'tests/{qit,e2e,fixtures,_support,_data,upgrade}/**',
+				'tests/integration/fixtures.php',
+				'bin/hooks/e2e-prepare.sh',
+				'bin/configure_wp_env.sh',
+				'.wp-env.test.json',
+				'package.json',
+				'pnpm-lock.yaml',
+			],
+			{ dot: true }
+		),
 	} );
 	const changed = Object.fromEntries(
 		matchers.map( ( [ category, matchPath ] ) => [
@@ -116,6 +131,69 @@ async function changedCategories( baseRef ) {
 	return changed;
 }
 
+async function previousWordPress() {
+	// Match plugin-phpunit.yml. Actions still requires the exact resolved label.
+	try {
+		const response = await fetch(
+			'https://api.wordpress.org/core/stable-check/1.0/',
+			{
+				signal: AbortSignal.timeout( 5000 ),
+			}
+		);
+		if ( ! response.ok ) {
+			return '';
+		}
+		const releases = await response.json();
+		const versions = Object.keys( releases ).filter( ( v ) =>
+			/^\d+\.\d+(?:\.\d+)?$/.test( v )
+		);
+		const latest = versions.filter( ( v ) => releases[ v ] === 'latest' );
+		if ( latest.length !== 1 ) {
+			return '';
+		}
+		const [ major, minor ] = latest[ 0 ].split( '.' ).map( Number );
+		const series = minor ? `${ major }.${ minor - 1 }` : `${ major - 1 }.9`;
+		return (
+			versions
+				.filter( ( v ) => v === series || v.startsWith( series + '.' ) )
+				.sort( ( a, b ) =>
+					a.localeCompare( b, 'en', { numeric: true } )
+				)
+				.at( -1 ) ?? ''
+		);
+	} catch {
+		// If the API is unreachable, leave just these legs to Actions.
+		return '';
+	}
+}
+
+async function unitLegs( legs ) {
+	const previous = legs.some( ( leg ) => leg.wp === 'previous' )
+		? await previousWordPress()
+		: '';
+	// Use the PR defaults regardless of the developer's shell.
+	const matrix = execFileSync( 'bash', [ reader, '--phpunit-matrix' ], {
+		encoding: 'utf8',
+		env: {
+			...process.env,
+			SUITE: 'unit',
+			SCHEDULED: 'false',
+			REQUESTED_WP: '',
+			REQUESTED_WC: '',
+			REQUESTED_PHP: '',
+			PREVIOUS_WP: previous,
+		},
+	} );
+	return JSON.parse( matrix ).filter(
+		( leg ) =>
+			leg.wp &&
+			leg.wc &&
+			! leg.coverage &&
+			leg.provision === 'install' &&
+			Object.keys( leg.pluginVersions ).length === 0
+	);
+}
+
 async function plan( args ) {
 	const { values } = parseArgs( {
 		args,
@@ -129,14 +207,14 @@ async function plan( args ) {
 	verifyBase( baseRef );
 	verifyBase( baseSHA );
 
-	const { php, frontend, docs, workflows } =
+	const { php, frontend, docs, workflows, qit } =
 		await changedCategories( baseRef );
 	if ( workflows ) {
 		return [];
 	}
 
-	const { slug, capabilities, phpLint } = JSON.parse(
-		output( 'bash', [ path.join( __dirname, '../bin/woo-config.sh' ) ] )
+	const { slug, capabilities, phpLint, mainFile, phpunit } = JSON.parse(
+		output( 'bash', [ reader ] )
 	);
 	const jobs = [];
 	const add = ( name, type, { phpVersion, ...options } = {} ) =>
@@ -171,6 +249,21 @@ async function plan( args ) {
 				phpVersion: phpStanVersion,
 			} );
 		}
+		if (
+			capabilities.phpunit &&
+			fs.existsSync( mainFile ) &&
+			fs.existsSync( 'bin/install.sh' )
+		) {
+			for ( const leg of await unitLegs( phpunit.legs ) ) {
+				add( `PHP / ${ leg.label }`, 'phpunit', {
+					phpVersion: leg.php,
+					leg,
+				} );
+			}
+		}
+	}
+	if ( qit && capabilities.qit && fs.existsSync( 'tests/qit/build.cjs' ) ) {
+		add( 'QIT package / check', 'qit-package', { slug } );
 	}
 	const jsTests = frontend && capabilities.jsTests;
 	const coverageFree =
@@ -207,7 +300,12 @@ function execute( program, args, overrides = {} ) {
 
 function prepare( args ) {
 	const [ type, phpVersion ] = args;
-	const needsPHP = [ 'php-lint', 'php-isolated', 'phpstan' ].includes( type );
+	const needsPHP = [
+		'php-lint',
+		'php-isolated',
+		'phpstan',
+		'phpunit',
+	].includes( type );
 	const checkOnly = type === 'js' && args[ 1 ] === '--check-only';
 	if (
 		args.length !== ( needsPHP || checkOnly ? 2 : 1 ) ||
@@ -267,6 +365,10 @@ function prepare( args ) {
 			execute( 'composer', install );
 			break;
 		}
+		case 'phpunit':
+			execute( 'bash', [ jobRunner, type, '--check' ] );
+			break;
+		case 'qit-package':
 		case 'js': {
 			const node = fs
 				.readFileSync( '.nvmrc', 'utf8' )
@@ -290,7 +392,9 @@ function prepare( args ) {
 			}
 			checkVersion( 'Node.js', process.versions.node, node );
 			checkVersion( 'pnpm', output( 'pnpm', [ '--version' ] ), pnpm );
-			if ( ! checkOnly ) {
+			if ( type === 'qit-package' ) {
+				execute( 'bash', [ jobRunner, type, '--check' ] );
+			} else if ( ! checkOnly ) {
 				execute( 'pnpm', [
 					'install',
 					'--frozen-lockfile',
@@ -311,14 +415,45 @@ function prepare( args ) {
 	}
 }
 
+function qitCheckerCommit() {
+	const refs = new Set();
+	for ( const file of fs.globSync( '.github/workflows/*.{yml,yaml}' ) ) {
+		const jobs = yaml.load( fs.readFileSync( file, 'utf8' ) )?.jobs ?? {};
+		for ( const job of Object.values( jobs ) ) {
+			const ref =
+				/^woocommerce\/\.github\/\.github\/workflows\/plugin-pr-ci(?:-private-deps)?\.yml@(.+)$/.exec(
+					job?.uses
+				)?.[ 1 ];
+			if ( ref ) {
+				refs.add( ref );
+			}
+		}
+	}
+	const [ sha ] = refs;
+	if ( refs.size !== 1 || ! /^[0-9a-f]{40}$/.test( sha ) ) {
+		throw new Error(
+			'Expected one pinned woocommerce/.github PR workflow commit in .github/workflows.'
+		);
+	}
+	return sha;
+}
+
 function run( args ) {
 	if ( args.length !== 1 ) {
 		throw new Error(
 			'Usage: woo-extension-tooling local-ci-run <planned command>'
 		);
 	}
-	const { type, baseSHA, frontend, docs, jsTests } = JSON.parse( args[ 0 ] );
+	const { type, baseSHA, frontend, docs, jsTests, leg, slug } = JSON.parse(
+		args[ 0 ]
+	);
 	switch ( type ) {
+		case 'qit-package':
+			execute( 'bash', [ jobRunner, type, slug, qitCheckerCommit() ] );
+			break;
+		case 'phpunit':
+			execute( 'bash', [ jobRunner, type, JSON.stringify( leg ) ] );
+			break;
 		case 'php-lint': {
 			if ( ! baseSHA ) {
 				throw new Error(

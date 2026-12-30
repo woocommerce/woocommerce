@@ -165,7 +165,6 @@ const coreModules = [
 	'@wordpress/wordcount',
 	'@woocommerce/blocks-test-utils',
 	'babel-jest',
-	'dotenv',
 	'lodash/kebabCase',
 	'lodash',
 	'react',

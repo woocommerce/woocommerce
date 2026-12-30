@@ -168,7 +168,7 @@ trait AddressInputTrait {
 	 * @return \WP_Error
 	 */
 	private static function address_error( string $resource_name, string $type, string $field, string $message ): \WP_Error {
-		return new \WP_Error( "woocommerce_ability_{$resource_name}_{$type}_{$field}_invalid", $message, array( 'status' => 400 ) );
+		return new \WP_Error( "woocommerce_{$resource_name}_{$type}_{$field}_invalid", $message, array( 'status' => 400 ) );
 	}
 
 	/**
