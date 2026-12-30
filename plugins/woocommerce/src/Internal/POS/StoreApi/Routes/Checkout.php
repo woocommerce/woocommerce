@@ -63,6 +63,13 @@ class Checkout extends AbstractPosRoute {
 	private $order = null; // @phpstan-ignore property.unusedType (ProcessCheckoutTrait assigns the order.)
 
 	/**
+	 * The order controller of this route, which also puts the customer of the request on the order.
+	 *
+	 * @var PosOrderController
+	 */
+	private PosOrderController $pos_order_controller;
+
+	/**
 	 * Constructor. The order is checked by the POS order controller, which requires less than the web one.
 	 *
 	 * @param SchemaController $schema_controller Schema Controller instance.
@@ -71,7 +78,8 @@ class Checkout extends AbstractPosRoute {
 	public function __construct( SchemaController $schema_controller, AbstractSchema $schema ) {
 		parent::__construct( $schema_controller, $schema );
 
-		$this->order_controller = new PosOrderController();
+		$this->pos_order_controller = new PosOrderController();
+		$this->order_controller     = $this->pos_order_controller;
 	}
 
 	/**
@@ -146,6 +154,7 @@ class Checkout extends AbstractPosRoute {
 		try {
 			$this->throw_if_payment_requested( $request );
 			$this->throw_if_customer_unknown( $request );
+			$this->pos_order_controller->set_customer_id( absint( $request['customer_id'] ) );
 			$this->lock_order_or_throw( absint( $this->get_draft_order_id() ) );
 			$this->throw_if_persisted_session_changed();
 
@@ -254,10 +263,11 @@ class Checkout extends AbstractPosRoute {
 	}
 
 	/**
-	 * Put the customer the request names on the order. Used by the shared checkout code in place of the trait's own step.
+	 * Give the order the saved billing details of its customer. Used by the shared checkout code in place of the trait's own step.
 	 *
 	 * The web step creates an account when the store asks for one and copies the order's addresses to the
-	 * customer's account. A POS sale does neither: the cashier's entries are for this order only.
+	 * customer's account. A POS sale does neither: the cashier's entries are for this order only. The customer
+	 * itself is on the order from the start, put there by the POS order controller.
 	 *
 	 * @param \WP_REST_Request $request Request object.
 	 *
@@ -265,10 +275,7 @@ class Checkout extends AbstractPosRoute {
 	 */
 	private function process_customer( \WP_REST_Request $request ): void {
 		$order       = $this->get_order_or_throw();
-		$customer_id = absint( $request['customer_id'] );
-
-		// The shared code gave the order the current user, a guest. A reused order may carry the customer of an earlier attempt.
-		$order->set_customer_id( $customer_id );
+		$customer_id = $order->get_customer_id();
 
 		if ( $customer_id > 0 ) {
 			$this->fill_billing_from_customer( $order, new \WC_Customer( $customer_id ), $request );

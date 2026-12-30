@@ -9,7 +9,7 @@ use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * The order checks of the POS checkout route, where they differ from the web ones. For that route only.
+ * The order checks of the POS checkout route, where they differ from the web ones, and the customer of its order. For that route only.
  *
  * The address override would also apply to the parent's methods for an existing order, which POS does not call.
  *
@@ -17,6 +17,41 @@ defined( 'ABSPATH' ) || exit;
  * @internal
  */
 final class PosOrderController extends OrderController {
+
+	/**
+	 * User ID of the customer the order being placed is for. 0 for a guest.
+	 *
+	 * @var int
+	 */
+	private int $customer_id = 0;
+
+	/**
+	 * Name the customer of the order this request places. The route calls it on every request, before the order is created.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @param int $customer_id User ID of the customer, 0 for a guest.
+	 */
+	public function set_customer_id( int $customer_id ): void {
+		$this->customer_id = $customer_id;
+	}
+
+	/**
+	 * Updates the order from the cart, then gives it the customer of the request in place of the current user.
+	 *
+	 * The handler runs as a guest, so the parent leaves the order without a customer. It is set here so that
+	 * the checkout hooks, which fire right after, get the order with its customer.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @param \WC_Order $order         The order object to update.
+	 * @param boolean   $update_totals Whether to update totals or not.
+	 */
+	public function update_order_from_cart( \WC_Order $order, $update_totals = true ): void {
+		parent::update_order_from_cart( $order, $update_totals );
+
+		$order->set_customer_id( $this->customer_id );
+	}
 
 	/**
 	 * Validates the billing email, which may be missing unless the order has a downloadable product.

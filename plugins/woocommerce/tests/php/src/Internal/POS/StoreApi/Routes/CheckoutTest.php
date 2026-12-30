@@ -1071,6 +1071,61 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
+	 * @testdox Should show the customer of the request to extensions on the $hook hook.
+	 * @testWith ["woocommerce_store_api_checkout_order_created"]
+	 *           ["woocommerce_store_api_checkout_update_order_meta"]
+	 *           ["woocommerce_store_api_checkout_update_order_from_request"]
+	 *
+	 * @param string $hook Checkout hook that passes the order to extensions.
+	 */
+	public function test_checkout_hooks_see_the_customer( string $hook ): void {
+		$customer_id = $this->create_customer_with_billing();
+		$seen        = array();
+		add_action(
+			$hook,
+			static function ( $order ) use ( &$seen ) {
+				$seen[] = array( $order->get_customer_id(), get_current_user_id() );
+			}
+		);
+
+		$response = $this->check_out_new_cart( array( 'customer_id' => $customer_id ) );
+
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$this->assertSame( array( array( $customer_id, 0 ) ), $seen, 'The hook must get the order with its customer, while the handler runs as a guest.' );
+	}
+
+	/**
+	 * @testdox Should show the customer of a retry to extensions when the retry reuses the order of another customer.
+	 */
+	public function test_checkout_hooks_see_the_customer_of_the_retry(): void {
+		$first_customer  = $this->create_customer_with_billing();
+		$second_customer = $this->create_customer_with_billing( 'second@example.com' );
+		$token           = $this->pos_add_item( $this->product );
+		$this->fail_checkout_after_order_is_placed();
+		$this->pos_checkout( $token, array( 'customer_id' => $first_customer ) );
+		$seen = array();
+		foreach ( array( 'woocommerce_store_api_checkout_update_order_meta', 'woocommerce_store_api_checkout_update_order_from_request' ) as $hook ) {
+			add_action(
+				$hook,
+				static function ( $order ) use ( &$seen, $hook ) {
+					$seen[ $hook ][] = $order->get_customer_id();
+				}
+			);
+		}
+
+		$this->pos_checkout( $token, array( 'customer_id' => $second_customer ) );
+		$this->pos_checkout( $token );
+
+		$this->assertSame(
+			array(
+				'woocommerce_store_api_checkout_update_order_meta' => array( $second_customer, 0 ),
+				'woocommerce_store_api_checkout_update_order_from_request' => array( $second_customer, 0 ),
+			),
+			$seen
+		);
+	}
+
+	/**
 	 * @testdox Should place a guest order when the customer id is $_dataName.
 	 * @testWith [{}]
 	 *           [{"customer_id": 0}]
