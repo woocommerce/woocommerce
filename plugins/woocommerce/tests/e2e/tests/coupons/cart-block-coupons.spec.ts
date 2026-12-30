@@ -1,6 +1,7 @@
 /**
  * External dependencies
  */
+import { faker } from '@faker-js/faker';
 import {
 	addAProductToCart,
 	WC_API_PATH,
@@ -122,6 +123,63 @@ test.describe(
 			await expect(
 				page.locator( '.wc-block-components-totals-discount' )
 			).toBeVisible();
+		} );
+
+		test( 'revalidates a minimum spend coupon when the cart quantity drops', async ( {
+			page,
+			restApi,
+		} ) => {
+			const code = 'min-' + faker.string.alphanumeric( 8 ).toLowerCase();
+			const { data } = await restApi.post( `${ WC_API_PATH }/coupons`, {
+				...coupon,
+				code,
+				minimum_amount: '220.00',
+			} );
+			try {
+				await page
+					.getByRole( 'button', { name: /Increase quantity/ } )
+					.click();
+				await expect(
+					page.locator( '.wc-block-cart-item__total' )
+				).toContainText( '$220.00' );
+				await page
+					.getByRole( 'button', { name: 'Add coupons' } )
+					.click();
+				await page.getByLabel( 'Enter code' ).fill( code );
+				await page.getByText( 'Apply', { exact: true } ).click();
+
+				const discount = page.locator(
+					'.wc-block-components-totals-discount'
+				);
+				await expect( discount ).toContainText( code );
+
+				await page
+					.getByRole( 'button', {
+						name: /Reduce quantity|Decrease quantity/,
+					} )
+					.click();
+				await expect( discount ).toHaveCount( 0 );
+				await expect(
+					page
+						.locator(
+							'.wc-block-components-notice-banner__content'
+						)
+						.filter( {
+							hasText: `The minimum spend for coupon "${ code }"`,
+						} )
+				).toBeVisible();
+				await page.reload();
+				await expect(
+					page.locator(
+						'.wc-block-components-quantity-selector__input'
+					)
+				).toHaveValue( '1' );
+				await expect( discount ).toHaveCount( 0 );
+			} finally {
+				await restApi.post( `${ WC_API_PATH }/coupons/batch`, {
+					delete: [ data.id ],
+				} );
+			}
 		} );
 
 		test(
