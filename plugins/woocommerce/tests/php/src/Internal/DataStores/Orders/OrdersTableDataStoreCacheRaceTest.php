@@ -45,6 +45,13 @@ class OrdersTableDataStoreCacheRaceTest extends \HposTestCase {
 	private $cot_state;
 
 	/**
+	 * The object cache in place before a test swapped it.
+	 *
+	 * @var \WP_Object_Cache|null
+	 */
+	private $original_object_cache;
+
+	/**
 	 * Set up test fixtures.
 	 */
 	public function setUp(): void {
@@ -54,21 +61,14 @@ class OrdersTableDataStoreCacheRaceTest extends \HposTestCase {
 
 		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
 		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
-		$this->toggle_cot_feature_and_usage( true );
 		$this->cot_state = OrderUtil::custom_orders_table_usage_is_enabled();
+		$this->toggle_cot_feature_and_usage( true );
 		update_option( CustomOrdersTableController::HPOS_DATASTORE_CACHING_ENABLED_OPTION, 'yes' );
 
 		$container = wc_get_container();
 		$container->reset_all_resolved();
 		$this->sut = $container->get( OrdersTableDataStore::class );
 	}
-
-	/**
-	 * The object cache in place before a test swapped it.
-	 *
-	 * @var \WP_Object_Cache|null
-	 */
-	private $original_object_cache;
 
 	/**
 	 * Tear down test fixtures.
@@ -233,18 +233,135 @@ class OrdersTableDataStoreCacheRaceTest extends \HposTestCase {
 	}
 
 	/**
+	 * @testdox A list read keeps the orders that were not written and drops the one that was.
+	 */
+	public function test_list_read_drops_only_the_order_written_during_the_read(): void {
+		global $wpdb;
+
+		$written = new \WC_Order();
+		$written->set_status( 'on-hold' );
+		$written->save();
+		$untouched = new \WC_Order();
+		$untouched->set_status( 'on-hold' );
+		$untouched->save();
+		$written_id   = $written->get_id();
+		$untouched_id = $untouched->get_id();
+		$orders_table = OrdersTableDataStore::get_orders_table_name();
+		$cache_engine = wc_get_container()->get( WPCacheEngine::class );
+
+		$this->sut->clear_cached_data( array( $written_id, $untouched_id ) );
+
+		$this->run_on_next_select(
+			$orders_table,
+			function () use ( $written_id ) {
+				$this->sut->clear_cached_data( array( $written_id ) );
+			}
+		);
+
+		$this->read_order_data( $written_id, $untouched_id );
+
+		$this->assertNull( $cache_engine->get_cached_object( (string) $written_id, 'orders_data' ), 'The order written during the read should not stay cached.' );
+		$this->assertNotNull( $cache_engine->get_cached_object( (string) $untouched_id, 'orders_data' ), 'The order not written during the read should stay cached.' );
+
+		$wpdb->update( $orders_table, array( 'status' => 'wc-processing' ), array( 'id' => $written_id ) );
+		$order_data = $this->read_order_data( $written_id );
+
+		$this->assertSame( 'wc-processing', $order_data[ $written_id ]->status );
+	}
+
+	/**
+	 * @testdox A meta data version changed by another request is detected when the cache keeps a per-request copy of values it read.
+	 */
+	public function test_meta_read_detects_version_changed_by_another_request_with_request_local_cache(): void {
+		global $wpdb;
+
+		$order = new \WC_Order();
+		$order->update_meta_data( '_payment_confirmed', 'no' );
+		$order->save();
+		$order_id   = $order->get_id();
+		$meta_table = OrdersTableDataStore::get_meta_table_name();
+		$meta_store = wc_get_container()->get( OrdersTableDataStoreMeta::class );
+
+		$cache = $this->use_request_local_object_cache();
+
+		// Gives the meta data a cache version, which the read below keeps a request-local copy of.
+		$meta_store->clear_cached_data( array( $order_id ) );
+
+		$this->run_on_next_select(
+			$meta_table,
+			function () use ( $cache, $order_id ) {
+				// Another request bumps the version in the shared cache only.
+				$cache->set_in_shared_cache( WPCacheEngine::get_cache_prefix( 'orders_meta' ) . 'version_' . $order_id, 'changed-by-another-request', 'orders_meta' );
+			}
+		);
+
+		$meta_store->get_meta_data_for_object_ids( array( $order_id ) );
+
+		$wpdb->update(
+			$meta_table,
+			array( 'meta_value' => 'yes' ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			array(
+				'order_id' => $order_id,
+				'meta_key' => '_payment_confirmed', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+			)
+		);
+
+		$meta_data = $meta_store->get_meta_data_for_object_ids( array( $order_id ) );
+		$values    = wp_list_pluck( $meta_data[ $order_id ], 'meta_value', 'meta_key' );
+
+		$this->assertSame( 'yes', $values['_payment_confirmed'], 'The version change made by another request should be seen through the request-local copy.' );
+	}
+
+	/**
+	 * @testdox Saving an order gives it a new cache version, so a read overlapping a real save drops its entry.
+	 */
+	public function test_saving_an_order_changes_its_cache_version(): void {
+		$order = new \WC_Order();
+		$order->set_status( 'on-hold' );
+		$order->save();
+		$order_id = $order->get_id();
+
+		$version_key = WPCacheEngine::get_cache_prefix( 'orders_data' ) . 'version_' . $order_id;
+		$before      = wp_cache_get( $version_key, 'orders_data' );
+
+		$order->set_status( 'processing' );
+		$order->save();
+
+		$after = wp_cache_get( $version_key, 'orders_data' );
+
+		$this->assertNotFalse( $after, 'Saving the order should give it a cache version.' );
+		$this->assertNotSame( $before, $after, 'Saving the order should change its cache version.' );
+	}
+
+	/**
+	 * @testdox With HPOS data caching off, clearing an order's cache writes no cache versions.
+	 */
+	public function test_caching_disabled_writes_no_cache_versions(): void {
+		update_option( CustomOrdersTableController::HPOS_DATASTORE_CACHING_ENABLED_OPTION, 'no' );
+
+		$order = new \WC_Order();
+		$order->save();
+		$order_id = $order->get_id();
+
+		$this->sut->clear_cached_data( array( $order_id ) );
+
+		$this->assertFalse( wp_cache_get( WPCacheEngine::get_cache_prefix( 'orders_data' ) . 'version_' . $order_id, 'orders_data' ), 'No order data version should be written.' );
+		$this->assertFalse( wp_cache_get( WPCacheEngine::get_cache_prefix( 'orders_meta' ) . 'version_' . $order_id, 'orders_meta' ), 'No meta data version should be written.' );
+	}
+
+	/**
 	 * Read the raw order data through the data store.
 	 *
-	 * @param int $order_id The order ID.
+	 * @param int ...$order_ids The order IDs.
 	 *
 	 * @return \stdClass[] The raw order data keyed by the order ID.
 	 */
-	private function read_order_data( int $order_id ): array {
+	private function read_order_data( int ...$order_ids ): array {
 		$call_protected = function ( $ids ) {
 			return $this->get_order_data_for_ids( $ids );
 		};
 
-		return $call_protected->call( $this->sut, array( $order_id ) );
+		return $call_protected->call( $this->sut, $order_ids );
 	}
 
 	/**
@@ -270,119 +387,13 @@ class OrdersTableDataStoreCacheRaceTest extends \HposTestCase {
 	 * Replace the object cache with one that keeps a per-request copy of the values it reads,
 	 * like persistent object cache drop-ins do.
 	 *
-	 * @return RequestLocalObjectCache The cache now in use.
+	 * @return \RequestLocalObjectCache The cache now in use.
 	 */
-	private function use_request_local_object_cache(): RequestLocalObjectCache {
+	private function use_request_local_object_cache(): \RequestLocalObjectCache {
 		$this->original_object_cache = $GLOBALS['wp_object_cache'];
-		$cache                       = new RequestLocalObjectCache();
+		$cache                       = new \RequestLocalObjectCache();
 		$GLOBALS['wp_object_cache']  = $cache; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 
 		return $cache;
 	}
 }
-
-/**
- * Object cache that keeps a copy of each value it reads for the rest of the request, like
- * persistent object cache drop-ins. A read with $force = true goes to the shared cache.
- *
- * phpcs:disable Squiz.Classes.ClassFileName.NoMatch
- * phpcs:disable SlevomatCodingStandard.Files.TypeNameMatchesFileName.NoMatchBetweenTypeNameAndFileName
- * phpcs:disable Generic.Files.OneObjectStructurePerFile.MultipleFound
- */
-class RequestLocalObjectCache extends \WP_Object_Cache {
-
-	/**
-	 * Values read during this request, keyed by group and key.
-	 *
-	 * @var array
-	 */
-	private $local = array();
-
-	/**
-	 * Get a value, from the request-local copy unless $force is true.
-	 *
-	 * @param int|string $key   The key.
-	 * @param string     $group The group.
-	 * @param bool       $force Whether to read from the shared cache.
-	 * @param bool|null  $found Whether the key was found.
-	 *
-	 * @return mixed The value, or false.
-	 */
-	public function get( $key, $group = 'default', $force = false, &$found = null ) {
-		$group = empty( $group ) ? 'default' : $group;
-		if ( ! $force && isset( $this->local[ $group ] ) && array_key_exists( $key, $this->local[ $group ] ) ) {
-			$found = true;
-			return $this->local[ $group ][ $key ];
-		}
-
-		$value = parent::get( $key, $group, $force, $found );
-		if ( $found ) {
-			$this->local[ $group ][ $key ] = $value;
-		}
-
-		return $value;
-	}
-
-	/**
-	 * Get several values.
-	 *
-	 * @param array  $keys  The keys.
-	 * @param string $group The group.
-	 * @param bool   $force Whether to read from the shared cache.
-	 *
-	 * @return array The values keyed by key, false for keys not found.
-	 */
-	public function get_multiple( $keys, $group = 'default', $force = false ) {
-		$values = array();
-		foreach ( $keys as $key ) {
-			$values[ $key ] = $this->get( $key, $group, $force );
-		}
-
-		return $values;
-	}
-
-	/**
-	 * Set a value in the shared cache and the request-local copy.
-	 *
-	 * @param int|string $key    The key.
-	 * @param mixed      $data   The value.
-	 * @param string     $group  The group.
-	 * @param int        $expire Expiration in seconds.
-	 *
-	 * @return bool Whether the value was set.
-	 */
-	public function set( $key, $data, $group = 'default', $expire = 0 ) {
-		$group                         = empty( $group ) ? 'default' : $group;
-		$this->local[ $group ][ $key ] = $data;
-
-		return parent::set( $key, $data, $group, $expire );
-	}
-
-	/**
-	 * Delete a value from the shared cache and the request-local copy.
-	 *
-	 * @param int|string $key        The key.
-	 * @param string     $group      The group.
-	 * @param bool       $deprecated Unused.
-	 *
-	 * @return bool Whether the value was deleted.
-	 */
-	public function delete( $key, $group = 'default', $deprecated = false ) {
-		$group = empty( $group ) ? 'default' : $group;
-		unset( $this->local[ $group ][ $key ] );
-
-		return parent::delete( $key, $group, $deprecated );
-	}
-
-	/**
-	 * Set a value in the shared cache only, as another request would.
-	 *
-	 * @param int|string $key   The key.
-	 * @param mixed      $data  The value.
-	 * @param string     $group The group.
-	 */
-	public function set_in_shared_cache( $key, $data, string $group ): void {
-		parent::set( $key, $data, $group );
-	}
-}
-// phpcs:enable

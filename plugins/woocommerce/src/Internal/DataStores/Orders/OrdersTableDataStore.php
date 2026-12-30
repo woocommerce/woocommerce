@@ -28,6 +28,7 @@ defined( 'ABSPATH' ) || exit;
  */
 class OrdersTableDataStore extends \Abstract_WC_Order_Data_Store_CPT implements \WC_Object_Data_Store_Interface, \WC_Order_Data_Store_Interface {
 
+	use CacheVersionTrait;
 	use CogsAwareTrait;
 
 	/**
@@ -2233,84 +2234,11 @@ WHERE
 	 */
 	private function set_order_data_in_cache( array $order_data, array $cache_versions = array() ) {
 		$cache_engine = wc_get_container()->get( WPCacheEngine::class );
-		$cache_group  = $this->get_cache_group();
-		$cache_engine->cache_objects( $order_data, 0, $cache_group );
+		$cache_engine->cache_objects( $order_data, 0, $this->get_cache_group() );
 
-		if ( empty( $cache_versions ) ) {
-			return;
+		if ( ! empty( $cache_versions ) ) {
+			$this->remove_entries_with_changed_versions( array_keys( $order_data ), $cache_versions );
 		}
-
-		$current_versions = $this->get_cache_versions( array_keys( $order_data ) );
-		foreach ( $current_versions as $order_id => $version ) {
-			if ( ( $cache_versions[ $order_id ] ?? null ) !== $version ) {
-				$cache_engine->delete_cached_object( $order_id, $cache_group );
-			}
-		}
-	}
-
-	/**
-	 * Get the cache key that holds the cache version of an order.
-	 *
-	 * @param int $order_id The order ID.
-	 *
-	 * @return string The cache key.
-	 */
-	private function get_cache_version_key( $order_id ): string {
-		return 'version_' . $order_id;
-	}
-
-	/**
-	 * Get the current cache versions of a set of orders.
-	 *
-	 * @param int[] $order_ids The order IDs.
-	 *
-	 * @return array The cache versions keyed by the order IDs, null for orders that have none.
-	 */
-	private function get_cache_versions( array $order_ids ): array {
-		if ( empty( $order_ids ) ) {
-			return array();
-		}
-
-		/*
-		 * Read straight from the cache backend ($force = true). Persistent object cache drop-ins
-		 * keep a copy of each value they read for the rest of the request, so a version changed
-		 * by another request would otherwise go unnoticed.
-		 */
-		$cache_group = $this->get_cache_group();
-		$prefix      = WPCacheEngine::get_cache_prefix( $cache_group );
-		$keys        = array();
-		foreach ( $order_ids as $order_id ) {
-			$keys[ $order_id ] = $prefix . $this->get_cache_version_key( $order_id );
-		}
-
-		$versions = wp_cache_get_multiple( array_values( $keys ), $cache_group, true );
-		$result   = array();
-		foreach ( $keys as $order_id => $key ) {
-			$result[ $order_id ] = isset( $versions[ $key ] ) && false !== $versions[ $key ] ? $versions[ $key ] : null;
-		}
-
-		return $result;
-	}
-
-	/**
-	 * Give a set of orders a new cache version.
-	 *
-	 * @param int[] $order_ids The order IDs.
-	 *
-	 * @return void
-	 */
-	private function bump_cache_versions( array $order_ids ) {
-		if ( empty( $order_ids ) ) {
-			return;
-		}
-
-		$cache_engine = wc_get_container()->get( WPCacheEngine::class );
-		$versions     = array();
-		foreach ( $order_ids as $order_id ) {
-			$versions[ $this->get_cache_version_key( $order_id ) ] = uniqid( '', true );
-		}
-
-		$cache_engine->cache_objects( $versions, 0, $this->get_cache_group() );
 	}
 
 	/**
