@@ -53,11 +53,6 @@
 					float: left;
 				}
 
-				// French typography puts a non-breaking space before the colon.
-				&:lang(fr)::before {
-					content: attr(data-title) "\00a0: ";
-				}
-
 				&.product-remove,
 				&.actions {
 

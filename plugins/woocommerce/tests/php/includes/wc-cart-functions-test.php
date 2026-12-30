@@ -110,12 +110,12 @@ class WC_Cart_Functions_Test extends WC_Unit_Test_Case {
 	 */
 	public function test_shipping_method_label_uses_translated_separator( bool $display_prices_including_tax ): void {
 		add_filter(
-			'gettext',
-			static function ( $translation, $text, $domain ) {
-				return ( 'woocommerce' === $domain && '%1$s: %2$s' === $text ) ? '%1$s : %2$s' : $translation;
+			'gettext_with_context',
+			static function ( $translation, $text, $context, $domain ) {
+				return ( 'woocommerce' === $domain && '%1$s: %2$s' === $text && 'shipping method name and price' === $context ) ? '%1$s : %2$s' : $translation;
 			},
 			10,
-			3
+			4
 		);
 		add_filter( 'woocommerce_cart_display_prices_including_tax', $display_prices_including_tax ? '__return_true' : '__return_false' );
 
