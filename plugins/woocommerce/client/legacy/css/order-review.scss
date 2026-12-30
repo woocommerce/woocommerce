@@ -112,7 +112,23 @@
 		resize: vertical;
 	}
 
+	&__name {
+		margin: 0 0 1.5em;
+
+		label {
+			display: block;
+			margin-block-end: 0.5em;
+		}
+	}
+
+	&__name-input {
+		box-sizing: border-box;
+		width: 100%;
+		max-width: 30em;
+	}
+
 	// Rendered empty, so the margin must not leave a gap when it is.
+	&__name-error,
 	&__item-rating-error {
 		margin: 0.5em 0 1em;
 		color: var(--wc-red, #a00);

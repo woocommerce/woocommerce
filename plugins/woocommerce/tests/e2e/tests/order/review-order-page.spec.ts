@@ -7,7 +7,7 @@
 /**
  * External dependencies
  */
-import { request, type Locator } from '@playwright/test';
+import { request, type Locator, type Page } from '@playwright/test';
 import {
 	ApiClient,
 	WC_API_PATH,
@@ -91,6 +91,10 @@ test.describe(
 					hasText: new RegExp( `${ stars } out of 5 stars` ),
 				} )
 				.click();
+
+		// Guests have to enter a name with WordPress's default settings.
+		const fillName = ( page: Page ) =>
+			page.getByRole( 'textbox', { name: 'Name' } ).fill( 'Jane Guest' );
 
 		// Cleanup helpers log on failure rather than throw — cleanup runs in
 		// `finally`, so throwing here would mask the real test error.
@@ -439,6 +443,7 @@ test.describe(
 				await expect( submit ).toBeEnabled();
 
 				await firstRow.locator( 'textarea' ).fill( 'It was fine.' );
+				await fillName( page );
 
 				await submit.click();
 
@@ -459,8 +464,14 @@ test.describe(
 				);
 				expect(
 					reviewsResp.data.find(
-						( r: { review: string; rating: number } ) =>
-							r.review.includes( 'It was fine' ) && r.rating === 3
+						( r: {
+							review: string;
+							rating: number;
+							reviewer: string;
+						} ) =>
+							r.review.includes( 'It was fine' ) &&
+							r.rating === 3 &&
+							r.reviewer === 'Jane Guest'
 					)
 				).toBeTruthy();
 			} finally {
@@ -492,6 +503,7 @@ test.describe(
 				await rowA
 					.locator( 'textarea' )
 					.fill( 'Written in Scenario 2.' );
+				await fillName( page );
 				await submit.click();
 				await expect(
 					page.getByRole( 'heading', {
@@ -595,6 +607,7 @@ test.describe(
 					.nth( 0 )
 					.locator( 'textarea' )
 					.fill( 'Small fit great.' );
+				await fillName( page );
 
 				await page
 					.locator( '.woocommerce-review-order__submit' )
@@ -821,6 +834,7 @@ test.describe(
 				await row
 					.locator( 'textarea' )
 					.fill( 'Submitted by keyboard.' );
+				await fillName( page );
 
 				const submit = page.locator(
 					'.woocommerce-review-order__submit'

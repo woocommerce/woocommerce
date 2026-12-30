@@ -107,7 +107,7 @@ Refreshing the page or re-clicking the email link re-renders the form for any re
 
 The page renders through `wc_get_template()`, so themes can override any of:
 
-- `templates/order/customer-review-order.php` — the page wrapper. Branches between the form view and the empty-state thank-you view, and pre-computes the per-row decisions consumed by the row template.
+- `templates/order/customer-review-order.php` — the page wrapper. Branches between the form view and the empty-state thank-you view, and pre-computes the per-row decisions consumed by the row template. Guests also get a `reviewer_name` field for the name shown on their reviews; without it, as in an override copied before 11.5.0, the billing name is used.
 - `templates/order/customer-review-order-row.php` — one form row per item that has no review for this order yet.
 - `templates/order/customer-review-order-reviewed-row.php` — read-only row for an item already reviewed on this order. Receives `rating` and `text`.
 - `templates/order/customer-review-order-empty.php` — thank-you view rendered when no actionable rows remain (every item already reviewed for this order, or every item skipped because reviews are disabled).
@@ -152,7 +152,8 @@ pnpm --filter=@woocommerce/plugin-woocommerce test:e2e:default --grep "Customer 
 - The star-rating control is a group of five native `<input type="radio">` elements inside a wrapper that carries the ARIA `role="radiogroup"` and `aria-labelledby` pointing at the rating label. The visual stars are SVG; the inputs themselves are visually hidden but remain in the accessibility tree.
 - Keyboard navigation is supported via Arrow keys and Home/End. The horizontal keys follow the visual order in both LTR and RTL; the vertical keys are direction-independent.
 - The caption below the stars is visual only: it is neither a live region nor the group's `aria-describedby` target, because each radio's own label already carries the rating text.
-- A rating is only required once the row has review text, so the group carries no `aria-required` and the label carries no required marker. Nothing on the page is unconditionally mandatory; `SubmissionHandler` skips any row submitted without a rating.
+- A rating is only required once the row has review text, so the group carries no `aria-required` and the label carries no required marker. `SubmissionHandler` skips any row submitted without a rating.
+- Guests have to enter a name when the store requires one for comments (`require_name_email`). The field then has `required` and a marker, as on the product review form.
 - The mandatory-rating error paragraph is rendered empty by the row template so it exists before the script writes to it. It is not a live region: on submit the script focuses the first star of the first invalid group and scrolls the message to the top of the viewport, then the focused star into view, since at 600px and below a short viewport cannot hold both. Each radio points at the message through `aria-invalid` and `aria-describedby`.
 - Per-row outcomes are written into the row's pre-rendered `role="status"` paragraph. The script re-creates either paragraph if an override drops it, but a live region added at the moment its text changes is not announced, so overrides should keep them.
 - The Submit button is gated with `aria-disabled` rather than `disabled`, so it stays focusable while the form is incomplete. Because a focusable button that does nothing needs an explanation, the script appends a hint next to it and points the button at it with `aria-describedby`, then hides the hint and drops the link once a row has been edited.
