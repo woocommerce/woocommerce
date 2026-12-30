@@ -156,7 +156,54 @@ if ( ! class_exists( 'WC_Email_Customer_Review_Request', false ) ) :
 			// customer reviews everything via another entry point). Re-check at
 			// send time so the email is silently dropped instead of pointing
 			// the customer at the empty-state page.
-			return ItemEligibility::has_actionable_items( $this->object );
+			if ( ! ItemEligibility::has_actionable_items( $this->object ) ) {
+				return false;
+			}
+
+			$skip_reason = $this->get_recipient_skip_reason( $this->object );
+			if ( '' !== $skip_reason ) {
+				wc_get_logger()->info(
+					sprintf(
+						/* translators: 1: order ID, 2: skip reason */
+						__( 'Skipped sending review-request email for order %1$d: %2$s.', 'woocommerce' ),
+						$this->object->get_id(),
+						$skip_reason
+					),
+					array( 'source' => 'review-request' )
+				);
+				return false;
+			}
+
+			return true;
+		}
+
+		/**
+		 * Get the reason the customer should not be asked for a review, if any.
+		 *
+		 * @param WC_Order $order Order being inspected.
+		 * @return string Reason, or an empty string when the email can be sent.
+		 */
+		private function get_recipient_skip_reason( WC_Order $order ): string {
+			if ( 'yes' === $order->get_meta( '_anonymized' ) ) {
+				return 'personal data was erased';
+			}
+
+			$customer_id = (int) $order->get_customer_id();
+			if ( $customer_id > 0 ) {
+				return get_userdata( $customer_id ) ? '' : 'customer account no longer exists';
+			}
+
+			// Read the option directly: this can run while an admin is signed in, who is not the recipient.
+			if ( ! get_option( 'comment_registration' ) || email_exists( $order->get_billing_email() ) ) {
+				return '';
+			}
+
+			// The Review Order page sends guests to My Account, or to the WordPress login page when there is none.
+			$can_register = wc_get_page_permalink( 'myaccount', '' )
+				? 'yes' === get_option( 'woocommerce_enable_myaccount_registration' )
+				: (bool) get_option( 'users_can_register' );
+
+			return $can_register ? '' : 'guest cannot sign in or create an account';
 		}
 
 		/**

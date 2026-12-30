@@ -17,7 +17,8 @@ use WC_Order;
  * Listens for order-completed transitions to enqueue a single
  * `woocommerce_send_review_request` action that fires after the delay
  * configured in the email's settings. Cancels the pending action when the
- * order is later refunded, cancelled, trashed or deleted.
+ * order is later refunded, cancelled, trashed or deleted, or when the
+ * customer's account is deleted.
  *
  * The container auto-calls `init()` after instantiation, which is where
  * the WordPress hooks are registered. Resolution is driven by the
@@ -63,6 +64,10 @@ class Scheduler {
 		add_action( 'woocommerce_order_status_changed', array( $this, 'handle_status_changed' ), 10, 3 );
 		add_action( 'woocommerce_trash_order', array( $this, 'handle_cancellation' ), 10, 1 );
 		add_action( 'woocommerce_before_delete_order', array( $this, 'handle_cancellation' ), 10, 1 );
+		// `deleted_user` is too late: the customer has been removed from their orders by then.
+		add_action( 'delete_user', array( $this, 'handle_customer_deletion' ), 10, 1 );
+		// Network Admin deletes users without firing `delete_user`.
+		add_action( 'wpmu_delete_user', array( $this, 'handle_customer_deletion' ), 10, 1 );
 	}
 
 	/**
@@ -193,6 +198,44 @@ class Scheduler {
 		if ( $order instanceof WC_Order && $order->get_meta( self::SCHEDULED_META_KEY ) ) {
 			$order->delete_meta_data( self::SCHEDULED_META_KEY );
 			$order->save();
+		}
+	}
+
+	/**
+	 * Unschedule the pending review-request emails of a customer whose account is being deleted.
+	 *
+	 * @internal
+	 *
+	 * @param int $user_id The user being deleted.
+	 */
+	public function handle_customer_deletion( $user_id ): void {
+		$user_id = absint( $user_id );
+		if ( ! $user_id ) {
+			return;
+		}
+
+		/** @var int[] $order_ids */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
+		$order_ids = wc_get_orders(
+			array(
+				'customer_id'  => $user_id,
+				'meta_key'     => self::SCHEDULED_META_KEY, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_compare' => 'EXISTS',
+				'limit'        => -1,
+				'return'       => 'ids',
+			)
+		);
+
+		foreach ( $order_ids as $order_id ) {
+			if ( as_unschedule_action( self::ACTION_HOOK, array( (int) $order_id ) ) ) {
+				wc_get_logger()->info(
+					sprintf(
+						/* translators: %d: order ID */
+						__( 'Cancelled review-request email for order %d: customer account was deleted.', 'woocommerce' ),
+						$order_id
+					),
+					array( 'source' => self::LOG_SOURCE )
+				);
+			}
 		}
 	}
 
