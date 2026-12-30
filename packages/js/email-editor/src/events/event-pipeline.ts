@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { debounce } from 'lodash';
+import { debounce } from '@wordpress/compose';
 import { applyFilters } from '@wordpress/hooks';
 
 const isEventTrackingEnabled = () => {

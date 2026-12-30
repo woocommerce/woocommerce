@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Site Health now flags downloadable files exposed by NGINX multisite rewrites or folder listings, and says when it cannot check.

@@ -1003,9 +1003,18 @@ importers:
 
   packages/js/customer-effort-score:
     dependencies:
+      '@woocommerce/data':
+        specifier: workspace:*
+        version: link:../data
       '@woocommerce/experimental':
         specifier: workspace:*
         version: link:../experimental
+      '@woocommerce/navigation':
+        specifier: workspace:*
+        version: link:../navigation
+      '@woocommerce/tracks':
+        specifier: workspace:*
+        version: link:../tracks
       '@wordpress/components':
         specifier: catalog:wp-min
         version: 30.6.5(@emotion/is-prop-valid@1.4.0)(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@10.2.2)
@@ -1037,9 +1046,6 @@ importers:
       '@types/jest':
         specifier: catalog:types
         version: 30.0.0
-      '@woocommerce/data':
-        specifier: workspace:*
-        version: link:../data
       '@woocommerce/eslint-config':
         specifier: workspace:*
         version: link:../../../tools/eslint-config
@@ -1049,12 +1055,12 @@ importers:
       '@woocommerce/internal-js-tests':
         specifier: workspace:*
         version: link:../internal-js-tests
-      '@woocommerce/navigation':
-        specifier: workspace:*
-        version: link:../navigation
-      '@woocommerce/tracks':
-        specifier: workspace:*
-        version: link:../tracks
+      '@wordpress/api-fetch':
+        specifier: catalog:wp-min
+        version: 7.33.1
+      '@wordpress/data-controls':
+        specifier: catalog:wp-min
+        version: 4.33.1(@types/react@18.3.28)(react@18.3.1)
       css-loader:
         specifier: catalog:tooling
         version: 6.11.0(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
@@ -1212,9 +1218,6 @@ importers:
 
   packages/js/date:
     dependencies:
-      '@types/d3-time-format':
-        specifier: ^2.3.4
-        version: 2.3.4
       '@wordpress/date':
         specifier: catalog:wp-min
         version: 5.33.1
@@ -1224,9 +1227,6 @@ importers:
       date-fns-tz:
         specifier: ^3.2.0
         version: 3.2.0(date-fns@4.4.0)
-      lodash:
-        specifier: ^4.17.0
-        version: 4.18.1
       moment:
         specifier: ^2.29.4
         version: 2.31.0
@@ -1234,12 +1234,12 @@ importers:
       '@babel/core':
         specifier: catalog:tooling
         version: 7.29.7(supports-color@10.2.2)
+      '@types/d3-time-format':
+        specifier: ^2.3.4
+        version: 2.3.4
       '@types/jest':
         specifier: catalog:types
         version: 30.0.0
-      '@types/lodash':
-        specifier: catalog:types
-        version: 4.17.24
       '@types/node':
         specifier: catalog:types
         version: 24.12.2
@@ -1428,9 +1428,9 @@ importers:
       deepmerge:
         specifier: ^4.3.1
         version: 4.3.1
-      lodash:
-        specifier: ^4.18.1
-        version: 4.18.1
+      fast-deep-equal:
+        specifier: ^3.1.3
+        version: 3.1.3
     devDependencies:
       '@testing-library/dom':
         specifier: ^10.4.x
@@ -1450,9 +1450,6 @@ importers:
       '@types/jest':
         specifier: catalog:types
         version: 30.0.0
-      '@types/lodash':
-        specifier: catalog:types
-        version: 4.17.24
       '@types/node':
         specifier: catalog:types
         version: 24.12.2
@@ -1805,9 +1802,6 @@ importers:
       esbuild:
         specifier: ^0.28.1
         version: 0.28.2
-      glob:
-        specifier: ^10.3.10
-        version: 10.5.0
       json2php:
         specifier: ^0.0.7
         version: 0.0.7
@@ -2012,13 +2006,7 @@ importers:
       '@wordpress/notices':
         specifier: catalog:wp-min
         version: 5.33.1(@types/react@18.3.28)(react@18.3.1)
-      lodash:
-        specifier: ^4.17.0
-        version: 4.18.1
     devDependencies:
-      '@types/lodash':
-        specifier: catalog:types
-        version: 4.17.24
       '@woocommerce/eslint-config':
         specifier: workspace:*
         version: link:../../../tools/eslint-config
@@ -2056,9 +2044,6 @@ importers:
       '@types/jest':
         specifier: catalog:types
         version: 30.0.0
-      '@types/lodash':
-        specifier: catalog:types
-        version: 4.17.24
       '@woocommerce/eslint-config':
         specifier: workspace:*
         version: link:../../../tools/eslint-config
@@ -2460,9 +2445,6 @@ importers:
       config:
         specifier: 3.3.7
         version: 3.3.7
-      dotenv:
-        specifier: ^10.0.0
-        version: 10.0.0
       eslint:
         specifier: catalog:tooling
         version: 10.7.0(jiti@2.6.1)(supports-color@10.2.2)
@@ -2472,12 +2454,6 @@ importers:
       eslint-plugin-playwright:
         specifier: ^2.10.5
         version: 2.10.5(eslint@10.7.0(jiti@2.6.1)(supports-color@10.2.2))
-      fs-extra:
-        specifier: 11.1.1
-        version: 11.1.1
-      glob:
-        specifier: ^10.3.10
-        version: 10.5.0
       globals:
         specifier: ^16.5.0
         version: 16.5.0
@@ -2729,6 +2705,9 @@ importers:
       '@woocommerce/navigation':
         specifier: workspace:*
         version: link:../../../../packages/js/navigation
+      '@woocommerce/notices':
+        specifier: workspace:*
+        version: link:../../../../packages/js/notices
       '@woocommerce/number':
         specifier: workspace:*
         version: link:../../../../packages/js/number
@@ -2832,11 +2811,8 @@ importers:
         specifier: catalog:wp-min
         version: 3.33.1
       '@xstate/react':
-        specifier: 3.2.1
-        version: 3.2.1(@types/react@18.3.28)(react@18.3.1)(xstate@4.37.1)
-      '@xstate5/react':
-        specifier: npm:@xstate/react@4
-        version: '@xstate/react@4.1.3(@types/react@18.3.28)(react@18.3.1)(xstate@4.37.1)'
+        specifier: ^4
+        version: 4.1.3(@types/react@18.3.28)(react@18.3.1)(xstate@5.30.0)
       clsx:
         specifier: 2.1.x
         version: 2.1.1
@@ -2858,6 +2834,12 @@ importers:
       lodash:
         specifier: ^4.18.1
         version: 4.18.1
+      moment:
+        specifier: ^2.29.4
+        version: 2.31.0
+      prop-types:
+        specifier: ^15.8.1
+        version: 15.8.1
       qrcode.react:
         specifier: ^3.1.0
         version: 3.2.0(react@18.3.1)
@@ -2880,11 +2862,8 @@ importers:
         specifier: ^4.2.1
         version: 4.2.1
       xstate:
-        specifier: 4.37.1
-        version: 4.37.1
-      xstate5:
-        specifier: npm:xstate@^5.13.1
-        version: xstate@5.30.0
+        specifier: ^5.13.1
+        version: 5.30.0
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -2904,9 +2883,6 @@ importers:
       '@pmmmwh/react-refresh-webpack-plugin':
         specifier: ^0.5.11
         version: 0.5.17(@types/webpack@4.41.40)(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(react-refresh@0.14.2)(type-fest@4.41.0)(webpack-cli@5.1.4)(webpack-dev-server@5.2.7)(webpack-hot-middleware@2.26.1)(webpack@5.112.2)
-      '@statelyai/inspect':
-        specifier: ^0.3.1
-        version: 0.3.1(ws@8.23.1)(xstate@4.37.1)
       '@testing-library/dom':
         specifier: 8.11.3
         version: 8.11.3
@@ -2973,9 +2949,6 @@ importers:
       '@woocommerce/internal-js-tests':
         specifier: workspace:*
         version: link:../../../../packages/js/internal-js-tests
-      '@woocommerce/notices':
-        specifier: workspace:*
-        version: link:../../../../packages/js/notices
       '@wordpress/babel-preset-default':
         specifier: next
         version: 8.55.1-next.v.202609171837.0(supports-color@10.2.2)
@@ -2985,12 +2958,6 @@ importers:
       '@wordpress/postcss-plugins-preset':
         specifier: catalog:tooling
         version: 5.56.0(postcss@8.5.26)
-      '@xstate/inspect':
-        specifier: 0.8.0
-        version: 0.8.0(@types/ws@8.18.1)(ws@8.23.1)(xstate@4.37.1)
-      '@xstate/test':
-        specifier: 0.5.1
-        version: 0.5.1(xstate@4.37.1)
       await-exec:
         specifier: ^0.1.2
         version: 0.1.2
@@ -3027,9 +2994,6 @@ importers:
       eslint-import-resolver-webpack:
         specifier: ^0.13.11
         version: 0.13.11(@typescript-eslint/parser@8.64.0(eslint@10.7.0(jiti@2.6.1)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@5.7.3))(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(eslint-import-resolver-typescript@4.4.5)(eslint-plugin-import@2.32.0)(postcss@8.5.26)(supports-color@10.2.2)(webpack-cli@5.1.4)(webpack-dev-server@5.2.7)(webpack@5.112.2)
-      fs-extra:
-        specifier: 11.1.1
-        version: 11.1.1
       jest:
         specifier: catalog:tooling
         version: 30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3))
@@ -3045,18 +3009,12 @@ importers:
       mini-css-extract-plugin:
         specifier: catalog:tooling
         version: 2.9.4(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@5.2.7)(webpack@5.112.2)
-      moment:
-        specifier: ^2.29.4
-        version: 2.31.0
       postcss:
         specifier: catalog:tooling
         version: 8.5.26
       postcss-loader:
         specifier: catalog:tooling
         version: 4.3.0(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@5.2.7)(webpack@5.112.2)
-      prop-types:
-        specifier: ^15.8.1
-        version: 15.8.1
       raw-loader:
         specifier: 4.0.x
         version: 4.0.2(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@5.2.7)(webpack@5.112.2)
@@ -3259,9 +3217,6 @@ importers:
       '@types/jquery':
         specifier: 3.5.14
         version: 3.5.14
-      '@types/lodash':
-        specifier: 4.14.182
-        version: 4.14.182
       '@types/md5':
         specifier: ^2.3.5
         version: 2.3.6
@@ -3469,9 +3424,6 @@ importers:
       knip:
         specifier: ^5.60.2
         version: 5.88.1(@emnapi/core@1.11.0)(@emnapi/runtime@1.11.0)(@types/node@24.12.2)(typescript@5.7.3)
-      lodash:
-        specifier: 4.18.1
-        version: 4.18.1
       mini-css-extract-plugin:
         specifier: catalog:tooling
         version: 2.9.4(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
@@ -3641,9 +3593,6 @@ importers:
       commander:
         specifier: catalog:tooling
         version: 10.0.1
-      dotenv:
-        specifier: ^10.0.0
-        version: 10.0.0
       simple-git:
         specifier: catalog:tooling
         version: 4.0.2(supports-color@10.2.2)
@@ -3749,9 +3698,6 @@ importers:
       commander:
         specifier: catalog:tooling
         version: 10.0.1
-      dotenv:
-        specifier: ^10.0.0
-        version: 10.0.0
       figlet:
         specifier: ^1.7.0
         version: 1.12.0
@@ -3877,15 +3823,9 @@ importers:
       commander:
         specifier: catalog:tooling
         version: 10.0.1
-      dotenv:
-        specifier: ^15.0.1
-        version: 15.0.1
       ejs:
         specifier: ^3.1.9
         version: 3.1.10
-      lodash.shuffle:
-        specifier: ^4.2.0
-        version: 4.2.0
       semver:
         specifier: ^7.5.4
         version: 7.7.4
@@ -3899,9 +3839,6 @@ importers:
       '@types/ejs':
         specifier: ^3.1.5
         version: 3.1.5
-      '@types/lodash.shuffle':
-        specifier: ^4.2.9
-        version: 4.2.9
       '@types/node':
         specifier: catalog:types
         version: 24.12.2
@@ -7786,11 +7723,6 @@ packages:
     resolution: {integrity: sha512-FOKpVZob9MPTn2znRzGrnsMHv7BOsKVw3XiP/cOyYLDVZ9qKp4nifIiSCuUU/fIj5Vu0UOAxCFr+qRAtG0NUkA==}
     engines: {node: '>=18.0.0'}
 
-  '@statelyai/inspect@0.3.1':
-    resolution: {integrity: sha512-KW3owf5UbPs1+/xOGJoSV4D69hP5xTX7PCzARr2R1senwfUIwyGP8yEsB8dvkMvekYvgFS0qa6lmg1eszYr2tw==}
-    peerDependencies:
-      xstate: ^5.5.1
-
   '@storybook/addon-a11y@10.6.5':
     resolution: {integrity: sha512-7dEH3OHKdE+0zakqEy50KtfhPORIm1xnhWeehyROO1Ct7Rx9s7cYcx6edUZvh0tCuX5VhDnDmkvQV+dbrPDmCA==}
     peerDependencies:
@@ -8422,12 +8354,6 @@ packages:
 
   '@types/keyv@3.1.4':
     resolution: {integrity: sha512-BQ5aZNSCpj7D6K2ksrRCTmKRLEpnPvWDiLPfoGyhZ++8YtiK9d/3DBKPJgry359X/P1PfruyYwvnvwFjuEiEIg==}
-
-  '@types/lodash.shuffle@4.2.9':
-    resolution: {integrity: sha512-4siLZ4/vQH4T7Bm4254sG4n6hh9k7vd/bqfDVoeIwSha4Itu3MuoTxPX2I2Tue2JN94y7Y2I27QzwHZLdMlrBg==}
-
-  '@types/lodash@4.14.182':
-    resolution: {integrity: sha512-/THyiqyQAP9AfARo4pF+aCGcyiQ94tX/Is2I7HofNRqoYLgN1PBoOWu2/zTA5zMxzP5EFutMtWtGAFRKUe961Q==}
 
   '@types/lodash@4.17.24':
     resolution: {integrity: sha512-gIW7lQLZbue7lRSWEFql49QJJWThrTFFeIMJdp3eH4tKoxm1OvEPg02rm4wCCSHS0cL3/Fizimb35b7k8atwsQ==}
@@ -10922,33 +10848,6 @@ packages:
     resolution: {integrity: sha512-Ze98Qsq9jnvh1VxzFqf2MPyG/iCSKceNHZuPF1Qfp+qV/gZiNdh24mIM6It8jjNWpnG5B0d8cRaAxqB5+a+2LQ==}
     engines: {node: '>=24.18.0', npm: '>=11.16.0'}
 
-  '@xstate/graph@1.4.2':
-    resolution: {integrity: sha512-XIh6opCf9ukXRj4dXe2fv2kwFFUl15B5Ob8ELNOOqDXB2BPyNwp6TaLe5KJn/na3gzC9B7LyOo+2d0dPkC8PWQ==}
-    peerDependencies:
-      xstate: ^4.30.3
-
-  '@xstate/inspect@0.8.0':
-    resolution: {integrity: sha512-wSkFeOnp+7dhn+zTThO0M4D2FEqZN9lGIWowJu5JLa2ojjtlzRwK8SkjcHZ4rLX8VnMev7kGjgQLrGs8kxy+hw==}
-    peerDependencies:
-      '@types/ws': ^8.0.0
-      ws: ^8.0.0
-      xstate: ^4.37.0
-    peerDependenciesMeta:
-      '@types/ws':
-        optional: true
-
-  '@xstate/react@3.2.1':
-    resolution: {integrity: sha512-L/mqYRxyBWVdIdSaXBHacfvS8NKn3sTKbPb31aRADbE9spsJ1p+tXil0GVQHPlzrmjGeozquLrxuYGiXsFNU7g==}
-    peerDependencies:
-      '@xstate/fsm': ^2.0.0
-      react: ^16.8.0 || ^17.0.0 || ^18.0.0
-      xstate: ^4.36.0
-    peerDependenciesMeta:
-      '@xstate/fsm':
-        optional: true
-      xstate:
-        optional: true
-
   '@xstate/react@4.1.3':
     resolution: {integrity: sha512-zhE+ZfrcCR87bu71Rkh5Z5ruZBivR/7uD/dkelzJqjQdI45IZc9DqTI8lL4Cg5+VN2p5k86KxDsusqW1kW11Tg==}
     peerDependencies:
@@ -10957,12 +10856,6 @@ packages:
     peerDependenciesMeta:
       xstate:
         optional: true
-
-  '@xstate/test@0.5.1':
-    resolution: {integrity: sha512-Ltz46QR9QvEuhlNy+zvs+5ylfpGXzDBh+jVC1/WL8w88uEbN+Wf1bJ/Bi5OWVWWEgXJxfcmlavN4hJOqtQuqgQ==}
-    deprecated: Superseded by @xstate/test@2 (model-based and property-based testing for XState v6). Path utilities live in xstate/graph.
-    peerDependencies:
-      xstate: ^4.29.0
 
   '@xtuc/ieee754@1.2.0':
     resolution: {integrity: sha512-DX8nKgqcGwsc0eJSqYt5lwP4DH5FlHnmuWWBRy7X0NcaGR0ZtuyeESgMwTYVEtxmsNGY+qit4QYT/MIYTOTPeA==}
@@ -12085,10 +11978,6 @@ packages:
   cookiejar@2.1.4:
     resolution: {integrity: sha512-LDx6oHrK+PhzLKJU9j5S7/Y3jM/mUHvD/DeI1WQmJn652iPC5Y4TBzC9l+5OMOXlyTTA+SmVUPm0HQUwpD5Jqw==}
 
-  copy-anything@3.0.5:
-    resolution: {integrity: sha512-yCEafptTtb4bk7GLEQoM8KVJpxAfdBJYaXyzQEgQQQgYrZiDp8SJmGKlYza6CYjEDNstAdNdKA3UuoULlEbS6w==}
-    engines: {node: '>=12.13'}
-
   copy-dir@1.3.0:
     resolution: {integrity: sha512-Q4+qBFnN4bwGwvtXXzbp4P/4iNk0MaiGAzvQ8OiMtlLjkIKjmNN689uVzShSM0908q7GoFHXIPx4zi75ocoaHw==}
 
@@ -12678,14 +12567,6 @@ packages:
     resolution: {integrity: sha512-1gxPBJpI/pcjQhKgIU91II6Wkay+dLcN3M6rf2uwP8hRur3HtQXjVrdAK3sjC0piaEuxzMwjXChcETiJl47lAQ==}
     engines: {node: '>=18'}
 
-  dotenv@10.0.0:
-    resolution: {integrity: sha512-rlBi9d8jpv9Sf1klPjNfFAuWDjKLwTIJJ/VxtoTwIR6hnZxcEOQCZg2oIL3MWBYw5GpUDKOEnND7LXTbIpQ03Q==}
-    engines: {node: '>=10'}
-
-  dotenv@15.0.1:
-    resolution: {integrity: sha512-4OnbwRfzR+xQThp7uq1xpUS9fmgZ//njexOtPjPSbK3yHGrSHSJnaJRsXderSSm2elfvVj+Y5awDC0I8Oy8rkA==}
-    engines: {node: '>=12'}
-
   dotenv@17.4.2:
     resolution: {integrity: sha512-nI4U3TottKAcAD9LLud4Cb7b2QztQMUEfHbvhTH09bqXTxnSie8WnjPALV/WMCrJZ6UV/qHJ6L03OqO3LcdYZw==}
     engines: {node: '>=12'}
@@ -13176,10 +13057,6 @@ packages:
   etag@1.8.1:
     resolution: {integrity: sha512-aIL5Fx7mawVa300al2BnEE4iNvo1qETxLrPI/o05L7z6go7fCw1J6EQmbK4FmJ2AS7kgVF/KEZWufBfdClMcPg==}
     engines: {node: '>= 0.6'}
-
-  event-target-shim@6.0.2:
-    resolution: {integrity: sha512-8q3LsZjRezbFZ2PN+uP+Q7pnHUMmAOziU2vA2OwoFaKIXxlxl38IylhSSgUorWu/rf4er67w0ikBqjBFk/pomA==}
-    engines: {node: '>=10.13.0'}
 
   eventemitter2@0.4.14:
     resolution: {integrity: sha512-K7J4xq5xAD5jHsGM5ReWXRTFa3JRGofHiMcVgQ8PRwgWxzjHpMWCIzsmyf60+mh8KLsqYPcjUMa0AC4hd6lPyQ==}
@@ -14547,10 +14424,6 @@ packages:
     resolution: {integrity: sha512-mfcwb6IzQyOKTs84CQMrOwW4gQcaTOAWJ0zzJCl2WSPDrWk/OzDaImWFH3djXhb24g4eudZfLRozAvPGw4d9hQ==}
     engines: {node: '>= 0.4'}
 
-  is-what@4.1.16:
-    resolution: {integrity: sha512-ZhMwEosbFJkA0YhFnNDgTM4ZxDRsS6HqTo7qsZM08fehyRYIYa0yHu5R6mgo1n/8MgaPBXiPimPD77baVFYg+A==}
-    engines: {node: '>=12.13'}
-
   is-windows@1.0.2:
     resolution: {integrity: sha512-eXK1UInq2bPmjyX6e3VHIzMLobc4J94i4AWn+Hpq3OU5KkrRC96OAcR3PRJ/pGu6m8TRnBHP9dkXQVsT/COVIA==}
     engines: {node: '>=0.10.0'}
@@ -14588,11 +14461,6 @@ packages:
     resolution: {integrity: sha512-s4g8B1KBBYMop1dU/QqratyTjdhNTPMTP9dOBurGto8lBg6fRD4J5osy9fEY+vOj8W4/QpYMs6bzwhtM5K+6Vg==}
     engines: {node: '>=14.17'}
     hasBin: true
-
-  isomorphic-ws@5.0.0:
-    resolution: {integrity: sha512-muId7Zzn9ywDsyXgTIafTry2sV3nySZeUDe6YedVd1Hvuuep5AsIlqK+XefWpYTyJG5e503F2xIuT2lcU6rCSw==}
-    peerDependencies:
-      ws: '*'
 
   isomorphic.js@0.2.5:
     resolution: {integrity: sha512-PIeMbHqMt4DnUP3MA/Flc0HElYjMXArsw1qwJZcm9sqR8mq3l8NYizFMty0pWwE/tzIGH3EKK5+jes5mAr85yw==}
@@ -15130,9 +14998,6 @@ packages:
 
   lodash.pullall@4.2.0:
     resolution: {integrity: sha512-VhqxBKH0ZxPpLhiu68YD1KnHmbhQJQctcipvmFnqIBDYzcIHzf3Zpu0tpeOKtR4x76p9yohc506eGdOjTmyIBg==}
-
-  lodash.shuffle@4.2.0:
-    resolution: {integrity: sha512-V/rTAABKLFjoecTZjKSv+A1ZomG8hZg8hlgeG6wwQVD9AGv+10zqqSf6mFq2tVA703Zd5R0YhSuSlXA+E/Ei+Q==}
 
   lodash.truncate@4.4.2:
     resolution: {integrity: sha512-jttmRe7bRse52OsWIMDLaXxWqRAmtIUccAQ3garviCqJjafXOfNMO0yMfNpdD6zbGaTU0P5Nz7e7gAT6cKmJRw==}
@@ -16165,9 +16030,6 @@ packages:
   parseurl@1.3.3:
     resolution: {integrity: sha512-CiyeOxFT/JZyN5m0z9PfXw4SCBJ6Sygz1Dpl0wqjlhDEGGBP1GnsUVEL0p63hoG1fcj3fHynXi9NYO4nWOL+qQ==}
     engines: {node: '>= 0.8'}
-
-  partysocket@0.0.25:
-    resolution: {integrity: sha512-1oCGA65fydX/FgdnsiBh68buOvfxuteoZVSb3Paci2kRp/7lhF0HyA8EDb5X/O6FxId1e+usPTQNRuzFEvkJbQ==}
 
   pascal-case@3.1.2:
     resolution: {integrity: sha512-uWlGT3YSnK9x3BQJaOdcZwrnV6hPpd8jFH1/ucpiLRPh/2zCVJKS19E4GvYHvaCcACn3foXZ0cLB9Wrx1KGe5g==}
@@ -17565,10 +17427,6 @@ packages:
     resolution: {integrity: sha512-x/+Cz4YrimQxQccJf5mKEbIa1NzeCRNI5Ecl/ekmlYaampdNLPalVyIcCZNNH3MvmqBugV5TMYZXv0ljslUlaw==}
     engines: {node: '>= 0.4'}
 
-  safe-stable-stringify@2.5.0:
-    resolution: {integrity: sha512-b3rppTKm9T+PsVCBEOUR46GWI7fdOs00VKZ1+9c1EWDaDMvjQc6tUwuFyIprgGgTcWoVHSKrU8H31ZHA2e0RHA==}
-    engines: {node: '>=10'}
-
   safer-buffer@2.1.2:
     resolution: {integrity: sha512-YZo3K82SD7Riyi0E1EQPojLz7kpepnSQI9IyPbHHg1XXXevb5dJI7tpyN2ADxGcQbHG7vcyRHk0cbwqcQriUtg==}
 
@@ -18332,10 +18190,6 @@ packages:
     resolution: {integrity: sha512-gZkVCQR1gy/oUXr+kxJMLDjla434KmSOKbx5iGD30Ql+AkJQ/YlPKECJy2nhqOsHLjGHzoDTXNSjhnvWhzKk7g==}
     engines: {node: '>=6.4.0 <13 || >=14'}
     deprecated: Please upgrade to superagent v10.2.2+, see release notes at https://github.com/forwardemail/superagent/releases/tag/v10.2.2 - maintenance is supported by Forward Email @ https://forwardemail.net
-
-  superjson@1.13.3:
-    resolution: {integrity: sha512-mJiVjfd2vokfDxsQPOwJ/PtanO87LhpYY88ubI5dUB1Ab58Txbyje3+jpm+/83R/fevaq/107NNhtYBLuoTrFg==}
-    engines: {node: '>=10'}
 
   supports-color@10.2.2:
     resolution: {integrity: sha512-SS+jx45GF1QjgEXQx4NJZV9ImqmO2NPz5FNsIHrsDjh2YsHnawpan7SNQ1o8NuhrbHZy9AZhIoCUiCeaW/C80g==}
@@ -19402,9 +19256,6 @@ packages:
 
   xmlchars@2.2.0:
     resolution: {integrity: sha512-JZnDKK8B0RCDw84FNdDAIpZK+JuJw+s7Lz8nksI7SIuU3UXJJslUthsi+uWBUYOwPFwW7W7PRLRfUKpxjtjFCw==}
-
-  xstate@4.37.1:
-    resolution: {integrity: sha512-MuB7s01nV5vG2CzaBg2msXLGz7JuS+x/NBkQuZAwgEYCnWA8iQMiRz2VGxD3pcFjZAOih3fOgDD3kDaFInEx+g==}
 
   xstate@5.30.0:
     resolution: {integrity: sha512-mIzIuMjtYVkqXq9dUzYQoag7b/dF1CBS/yhliuPLfR0FwKPC18HiUivb/crcqY2gknhR8gJEhnppLg6ubQ0gGw==}
@@ -24041,18 +23892,6 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
-  '@statelyai/inspect@0.3.1(ws@8.23.1)(xstate@4.37.1)':
-    dependencies:
-      fast-safe-stringify: 2.1.1
-      isomorphic-ws: 5.0.0(ws@8.23.1)
-      partysocket: 0.0.25
-      safe-stable-stringify: 2.5.0
-      superjson: 1.13.3
-      uuid: 9.0.1
-      xstate: 4.37.1
-    transitivePeerDependencies:
-      - ws
-
   '@storybook/addon-a11y@10.6.5(storybook@10.6.5(@types/react@18.3.28)(react@18.3.1)(wp-prettier@3.9.6))':
     dependencies:
       '@storybook/global': 5.0.0
@@ -24955,12 +24794,6 @@ snapshots:
   '@types/keyv@3.1.4':
     dependencies:
       '@types/node': 24.12.2
-
-  '@types/lodash.shuffle@4.2.9':
-    dependencies:
-      '@types/lodash': 4.17.24
-
-  '@types/lodash@4.14.182': {}
 
   '@types/lodash@4.17.24': {}
 
@@ -32364,43 +32197,15 @@ snapshots:
       '@wp-playground/common': 3.1.68
       zstddec: 0.2.0
 
-  '@xstate/graph@1.4.2(xstate@4.37.1)':
-    dependencies:
-      xstate: 4.37.1
-
-  '@xstate/inspect@0.8.0(@types/ws@8.18.1)(ws@8.23.1)(xstate@4.37.1)':
-    dependencies:
-      fast-safe-stringify: 2.1.1
-      ws: 8.23.1
-      xstate: 4.37.1
-    optionalDependencies:
-      '@types/ws': 8.18.1
-
-  '@xstate/react@3.2.1(@types/react@18.3.28)(react@18.3.1)(xstate@4.37.1)':
+  '@xstate/react@4.1.3(@types/react@18.3.28)(react@18.3.1)(xstate@5.30.0)':
     dependencies:
       react: 18.3.1
       use-isomorphic-layout-effect: 1.2.1(@types/react@18.3.28)(react@18.3.1)
       use-sync-external-store: 1.6.0(react@18.3.1)
     optionalDependencies:
-      xstate: 4.37.1
+      xstate: 5.30.0
     transitivePeerDependencies:
       - '@types/react'
-
-  '@xstate/react@4.1.3(@types/react@18.3.28)(react@18.3.1)(xstate@4.37.1)':
-    dependencies:
-      react: 18.3.1
-      use-isomorphic-layout-effect: 1.2.1(@types/react@18.3.28)(react@18.3.1)
-      use-sync-external-store: 1.6.0(react@18.3.1)
-    optionalDependencies:
-      xstate: 4.37.1
-    transitivePeerDependencies:
-      - '@types/react'
-
-  '@xstate/test@0.5.1(xstate@4.37.1)':
-    dependencies:
-      '@xstate/graph': 1.4.2(xstate@4.37.1)
-      chalk: 2.4.2
-      xstate: 4.37.1
 
   '@xtuc/ieee754@1.2.0': {}
 
@@ -33677,10 +33482,6 @@ snapshots:
 
   cookiejar@2.1.4: {}
 
-  copy-anything@3.0.5:
-    dependencies:
-      is-what: 4.1.16
-
   copy-dir@1.3.0: {}
 
   copy-webpack-plugin@10.2.4(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2):
@@ -34543,10 +34344,6 @@ snapshots:
   dot-prop@9.0.0:
     dependencies:
       type-fest: 4.41.0
-
-  dotenv@10.0.0: {}
-
-  dotenv@15.0.1: {}
 
   dotenv@17.4.2: {}
 
@@ -35435,8 +35232,6 @@ snapshots:
   esutils@2.0.3: {}
 
   etag@1.8.1: {}
-
-  event-target-shim@6.0.2: {}
 
   eventemitter2@0.4.14: {}
 
@@ -37095,8 +36890,6 @@ snapshots:
       call-bound: 1.0.4
       get-intrinsic: 1.3.0
 
-  is-what@4.1.16: {}
-
   is-windows@1.0.2: {}
 
   is-wsl@2.2.0:
@@ -37131,10 +36924,6 @@ snapshots:
       pify: 4.0.1
       sha.js: 2.4.12
       simple-get: 4.0.1
-
-  isomorphic-ws@5.0.0(ws@8.23.1):
-    dependencies:
-      ws: 8.23.1
 
   isomorphic.js@0.2.5: {}
 
@@ -38069,8 +37858,6 @@ snapshots:
       lodash.keys: 3.1.2
 
   lodash.pullall@4.2.0: {}
-
-  lodash.shuffle@4.2.0: {}
 
   lodash.truncate@4.4.2: {}
 
@@ -39424,10 +39211,6 @@ snapshots:
   parsel-js@1.2.2: {}
 
   parseurl@1.3.3: {}
-
-  partysocket@0.0.25:
-    dependencies:
-      event-target-shim: 6.0.2
 
   pascal-case@3.1.2:
     dependencies:
@@ -41152,8 +40935,6 @@ snapshots:
       es-errors: 1.3.0
       is-regex: 1.2.1
 
-  safe-stable-stringify@2.5.0: {}
-
   safer-buffer@2.1.2: {}
 
   sass-embedded-all-unknown@1.100.0:
@@ -42405,10 +42186,6 @@ snapshots:
       semver: 7.8.5
     transitivePeerDependencies:
       - supports-color
-
-  superjson@1.13.3:
-    dependencies:
-      copy-anything: 3.0.5
 
   supports-color@10.2.2: {}
 
@@ -44309,8 +44086,6 @@ snapshots:
   xmlbuilder@11.0.1: {}
 
   xmlchars@2.2.0: {}
-
-  xstate@4.37.1: {}
 
   xstate@5.30.0: {}
 

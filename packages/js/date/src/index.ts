@@ -4,11 +4,24 @@
 import moment from 'moment';
 import { getTimezoneOffset } from 'date-fns-tz';
 import { getSettings as getDateSettings } from '@wordpress/date';
-import { find, memoize } from 'lodash';
 import { __ } from '@wordpress/i18n';
 
 type Query = {
 	[ key: string ]: string | undefined;
+};
+
+const memoize = < T extends ( ...args: never[] ) => unknown >(
+	fn: T,
+	getKey: ( ...args: Parameters< T > ) => string
+) => {
+	const cache = new Map< string, ReturnType< T > >();
+	return ( ...args: Parameters< T > ) => {
+		const key = getKey( ...args );
+		if ( ! cache.has( key ) ) {
+			cache.set( key, fn( ...args ) as ReturnType< T > );
+		}
+		return cache.get( key ) as ReturnType< T >;
+	};
 };
 
 export const isoDateFormat = 'YYYY-MM-DD';
@@ -1010,17 +1023,17 @@ const getCurrentDatesMemoized = memoize<
 		secondaryEnd,
 		secondaryShift
 	) => {
-		const primaryItem = find(
-			presetValues,
+		const primaryItem = presetValues.find(
 			( item ) => item.value === period
 		);
 		if ( ! primaryItem ) {
 			throw new Error( `Cannot find period: ${ period }` );
 		}
-		const secondaryItem = find(
-			getComparePeriods( period, primaryStart, primaryEnd ),
-			( item ) => item.value === compare
-		);
+		const secondaryItem = getComparePeriods(
+			period,
+			primaryStart,
+			primaryEnd
+		).find( ( item ) => item.value === compare );
 		if ( ! secondaryItem ) {
 			throw new Error( `Cannot find compare: ${ compare }` );
 		}
