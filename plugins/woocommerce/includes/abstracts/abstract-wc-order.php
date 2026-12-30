@@ -4222,9 +4222,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					continue;
 				}
 
-				$original = $this->preserved_cost_inputs['items'][ $item->get_id() ] ?? null;
-				if ( false === ( $this->preserved_cost_inputs['reapply_coupons'] ?? null ) || ( ! $original && empty( $this->preserved_cost_inputs['reapply_coupons'] ) ) ) {
-					$original = $this->preserved_cost_inputs['calculated'][ $item->get_id() ] ?? $original;
+				$original    = $this->preserved_cost_inputs['items'][ $item->get_id() ] ?? null;
+				$calculation = $this->preserved_cost_inputs['calculated'][ $item->get_id() ] ?? null;
+				if ( isset( $calculation['inputs'] ) && ( false === ( $this->preserved_cost_inputs['reapply_coupons'] ?? null ) || ( ! $original && empty( $this->preserved_cost_inputs['reapply_coupons'] ) ) ) ) {
+					$original = $calculation;
 				}
 				// A late order adjustment can reuse prices already calculated for these inputs, including unsaved products.
 				$priced  = $this->preserved_cost_inputs['priced'][ $item ] ?? null;

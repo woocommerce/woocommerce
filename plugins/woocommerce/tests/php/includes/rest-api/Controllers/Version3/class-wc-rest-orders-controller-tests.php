@@ -2066,8 +2066,15 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 
 	/**
 	 * @testdox A line loaded before REST totals retains the units of a calculation before tax.
+	 *
+	 * @testWith ["totals"]
+	 *           ["prepare"]
+	 *           ["address"]
+	 *           ["posted"]
+	 *
+	 * @param string $when How the request supplies a new cost for an existing line.
 	 */
-	public function test_rest_converted_item_cost_during_addition(): void {
+	public function test_rest_converted_item_cost_during_addition( string $when ): void {
 		$this->enable_cogs_feature();
 		add_filter( 'woocommerce_load_order_item_cogs_value', static fn( $cost ) => 2 * $cost );
 		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $cost ) => $cost / 2 );
@@ -2077,24 +2084,44 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$order->calculate_totals();
 		$product->set_cogs_value( 10 );
 		$product->save();
-		add_action(
-			'woocommerce_order_before_calculate_totals',
-			static function ( $taxes, $current ) use ( $id ) {
-				$current->get_items()[ $id ]->calculate_cogs_value();
-			},
-			10,
-			2
-		);
-
 		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
-		$request->set_param( 'line_items', array( array( 'product_id' => $product->get_id() ) ) );
+		if ( 'totals' === $when ) {
+			add_action(
+				'woocommerce_order_before_calculate_totals',
+				static function ( $taxes, $current ) use ( $id ) {
+					$current->get_items()[ $id ]->calculate_cogs_value();
+				},
+				10,
+				2
+			);
+		} elseif ( 'posted' !== $when ) {
+			add_filter(
+				'woocommerce_rest_pre_insert_shop_order_object',
+				static function ( $current ) use ( $id ) {
+					$current->get_items()[ $id ]->calculate_cogs_value();
+					return $current;
+				}
+			);
+		}
+		if ( 'address' === $when ) {
+			$request->set_param( 'billing', array( 'city' => 'Toronto' ) );
+		} else {
+			$lines = array( array( 'product_id' => $product->get_id() ) );
+			if ( 'posted' === $when ) {
+				$lines[] = array(
+					'id'                 => $id,
+					'cost_of_goods_sold' => array( 'value' => 10 ),
+				);
+			}
+			$request->set_param( 'line_items', $lines );
+		}
 		$this->assertSame( 200, $this->server->dispatch( $request )->get_status() );
 		$saved = new WC_Order( $order->get_id() );
-		$this->assertCount( 2, $saved->get_items() );
+		$this->assertCount( 'address' === $when ? 1 : 2, $saved->get_items() );
 		foreach ( $saved->get_items() as $item ) {
 			$this->assertSame( 10.0, $item->get_cogs_value() );
 		}
-		$this->assertSame( 20.0, $saved->get_cogs_total_value() );
+		$this->assertSame( 'address' === $when ? 10.0 : 20.0, $saved->get_cogs_total_value() );
 	}
 
 	/**

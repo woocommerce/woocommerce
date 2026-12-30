@@ -169,7 +169,8 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 		if ( null === $this->editor_item_costs || ! $this->get_id() ) {
 			return;
 		}
-		if ( null !== $this->calculated_cost_inputs ) {
+		// REST can supply a cost before tracking begins. Keep its units without assuming which inputs were priced.
+		if ( null !== $this->calculated_cost_inputs || ( isset( $this->changes['cogs_value'] ) && OrderItemCostInputs::has_cost_conversion() ) ) {
 			$this->editor_item_costs[ $this->get_id() ] = array(
 				'inputs' => $this->calculated_cost_inputs,
 				'cost'   => (string) $this->get_cogs_value( 'edit' ),
