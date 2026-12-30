@@ -16,6 +16,8 @@ Oftentimes if using caching plugins they'll already exclude these pages. Otherwi
 
 These pages need to stay dynamic since they display information specific to the current customer and their cart.
 
+When an **All Products block**, **Cart block**, or **Checkout block** loads shopper cart data into a page, WooCommerce marks the page as unsuitable for shared caching if the shopper has a WooCommerce session or items in their cart. A shopper can still have a session after emptying their cart. Configure your caching plugin or hosting cache to respect WooCommerce’s cache-control headers.
+
 ## Excluding WooCommerce session from the cache
 
 If the caching system you're using offers database caching, it might be helpful to exclude `_wc_session_` from being cached. This will be dependent on the plugin or host caching so refer to the specific instructions or docs for that system.
