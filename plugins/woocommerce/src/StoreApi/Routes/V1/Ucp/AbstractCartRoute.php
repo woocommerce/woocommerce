@@ -11,6 +11,7 @@ use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CartMapper;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutMapper;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\IdempotencyClaim;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\ProtocolVersion;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
@@ -69,13 +70,29 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	private $disabled_coupons = array();
 
 	/**
+	 * Version the request being answered is served under, settled in get_response().
+	 *
+	 * @var ProtocolVersion|null
+	 */
+	private $version;
+
+	/**
+	 * Version the request being answered is served under.
+	 *
+	 * @return ProtocolVersion
+	 */
+	protected function version(): ProtocolVersion {
+		return $this->version ?? new ProtocolVersion();
+	}
+
+	/**
 	 * Build the `ucp` envelope for a response from this route.
 	 *
 	 * @param string $status Response status, `success` or `error`.
 	 * @return array
 	 */
 	protected function ucp_metadata( string $status ): array {
-		return Utils::response_metadata( $this->capability(), $status );
+		return Utils::response_metadata( $this->capability(), $status, $this->version() );
 	}
 
 	/**
@@ -103,12 +120,14 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 * @return \WP_REST_Response
 	 */
 	public function get_response( \WP_REST_Request $request ) {
-		$refusal = Utils::refuse_unsupported_version( $request, $this->capability() ) ?? Utils::refuse_non_json_payload( $request, $this->capability() );
+		$this->version = ProtocolVersion::from_request( $request, $this->capability() );
+
+		$refusal = Utils::refuse_unsupported_version( $request, $this->capability() ) ?? Utils::refuse_non_json_payload( $request, $this->capability(), $this->version() );
 		if ( null !== $refusal ) {
 			return $this->add_response_headers( $refusal );
 		}
 
-		$claim = IdempotencyClaim::for_request( $request, $this->capability() );
+		$claim = IdempotencyClaim::for_request( $request, $this->capability(), $this->version() );
 
 		if ( $claim instanceof \WP_REST_Response ) {
 			// The gate answers without reaching the parent, so it stamps the cache directive itself.
@@ -564,7 +583,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function ucp_error( string $code, string $message, string $severity, int $status, string $path = '$' ): \WP_REST_Response {
-		return Utils::error_response( $this->capability(), $code, $message, $severity, $status, $path );
+		return Utils::error_response( $this->capability(), $code, $message, $severity, $status, $path, $this->version() );
 	}
 
 	/**
@@ -601,7 +620,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function ucp_not_found(): \WP_REST_Response {
-		return Utils::error_response( Utils::CAPABILITY_CART, 'not_found', __( 'Cart not found.', 'woocommerce' ), 'unrecoverable', 200, '$.id' );
+		return Utils::error_response( Utils::CAPABILITY_CART, 'not_found', __( 'Cart not found.', 'woocommerce' ), 'unrecoverable', 200, '$.id', $this->version() );
 	}
 
 	/**
@@ -648,15 +667,15 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 
 			$quantity = $line_item['quantity'] ?? 1;
 
-			// A fractional or out-of-range quantity would be changed by the integer cast below; 2^53 - 1 is the largest the protocol carries.
-			if ( ! is_numeric( $quantity ) || (float) $quantity < 1 || (float) $quantity >= min( (float) PHP_INT_MAX, 9007199254740992.0 ) || floor( (float) $quantity ) !== (float) $quantity ) {
+			// A fractional or out-of-range quantity would be changed by the integer cast below.
+			if ( ! is_numeric( $quantity ) || (float) $quantity < 1 || (float) $quantity >= $this->version()->integer_limit() || floor( (float) $quantity ) !== (float) $quantity ) {
 				return $this->ucp_error( 'VALIDATION_ERROR', __( 'Line item quantity must be a whole number of at least 1.', 'woocommerce' ), 'recoverable', 400, $path . '.quantity' );
 			}
 
 			$quantity = (int) $quantity;
 
-			// From 2026-08-25 a line may assert the unit its quantity counts in; the store sells whole items (`C62`) only.
-			if ( isset( $line_item['item']['quantity_unit'] ) && strcmp( Utils::negotiated_version(), '2026-08-25' ) >= 0 && 'C62' !== ( $line_item['item']['quantity_unit']['unit'] ?? null ) ) {
+			// The store sells whole items (`C62`) only.
+			if ( isset( $line_item['item']['quantity_unit'] ) && $this->version()->reads_quantity_unit() && 'C62' !== ( $line_item['item']['quantity_unit']['unit'] ?? null ) ) {
 				return $this->ucp_error( 'quantity_unit_mismatch', __( 'This item is sold by the piece. Resubmit the quantity as a count of whole items.', 'woocommerce' ), 'recoverable', 200, $path . '.item.quantity_unit' );
 			}
 

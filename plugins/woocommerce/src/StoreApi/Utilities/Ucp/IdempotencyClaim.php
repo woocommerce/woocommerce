@@ -40,15 +40,18 @@ final class IdempotencyClaim {
 	/**
 	 * Settle the `Idempotency-Key` a request carries, before the request runs.
 	 *
-	 * @param \WP_REST_Request $request Request object.
-	 * @param string           $capability UCP capability the route serves, for a refusal's envelope.
+	 * @param \WP_REST_Request     $request Request object.
+	 * @param string               $capability UCP capability the route serves, for a refusal's envelope.
+	 * @param ProtocolVersion|null $version Version the request is served under; Utils::VERSION when null.
 	 *
 	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return \WP_REST_Response|self|null A response settling the request on its own, the
 	 *         claim the request now owns, or null when it runs under no key.
 	 */
-	public static function for_request( \WP_REST_Request $request, string $capability ) {
+	public static function for_request( \WP_REST_Request $request, string $capability, ?ProtocolVersion $version = null ) {
+		$version = $version ?? new ProtocolVersion();
+
 		if ( in_array( strtoupper( (string) $request->get_method() ), array( 'GET', 'HEAD' ), true ) ) {
 			return null;
 		}
@@ -93,11 +96,13 @@ final class IdempotencyClaim {
 					? __( 'The Idempotency-Key header is required.', 'woocommerce' )
 					: __( 'The Idempotency-Key header must be 22 to 191 letters, digits, hyphens or underscores.', 'woocommerce' ),
 				'recoverable',
-				400
+				400,
+				'$',
+				$version
 			);
 		}
 
-		$fingerprint = RequestFingerprint::compute( $request, Utils::negotiated_version() );
+		$fingerprint = RequestFingerprint::compute( $request, $version->id() );
 
 		$claimed = IdempotencyStore::try_begin( $key, $fingerprint );
 
@@ -107,7 +112,7 @@ final class IdempotencyClaim {
 
 		// A key that cannot be stored fails closed, per https://ucp.dev/2026-04-08/specification/signatures/#replay-protection.
 		if ( null === $claimed ) {
-			return self::store_unavailable( $capability );
+			return self::store_unavailable( $capability, $version );
 		}
 
 		$existing = IdempotencyStore::find( $key );
@@ -115,7 +120,7 @@ final class IdempotencyClaim {
 		// The row went away between the two statements, which a refused write does as it releases
 		// its key. It is free again, so the claim is retried rather than reported as held.
 		if ( null === $existing ) {
-			return self::claim_again( $key, $fingerprint, $capability );
+			return self::claim_again( $key, $fingerprint, $capability, $version );
 		}
 
 		// Past retention the record no longer answers for its key, whatever it was used for, so
@@ -127,7 +132,7 @@ final class IdempotencyClaim {
 
 			// Zero rows affected is either a competing retry that won, or the sweep deleting
 			// the row first. Claiming once more tells them apart.
-			return self::claim_again( $key, $fingerprint, $capability );
+			return self::claim_again( $key, $fingerprint, $capability, $version );
 		}
 
 		if ( (string) $existing['request_fingerprint'] !== $fingerprint ) {
@@ -136,7 +141,9 @@ final class IdempotencyClaim {
 				'IDEMPOTENCY_KEY_REUSED',
 				__( 'The Idempotency-Key was already used for a different request.', 'woocommerce' ),
 				'unrecoverable',
-				409
+				409,
+				'$',
+				$version
 			);
 		}
 
@@ -148,7 +155,7 @@ final class IdempotencyClaim {
 			}
 
 			// Same race as above: the sweep may have removed the orphan between the read and the update.
-			return self::claim_again( $key, $fingerprint, $capability );
+			return self::claim_again( $key, $fingerprint, $capability, $version );
 		}
 
 		return self::replay( $existing );
@@ -157,19 +164,20 @@ final class IdempotencyClaim {
 	/**
 	 * Claim a key that was just found free, once; a loss here means another retry holds it.
 	 *
-	 * @param string $key Idempotency key.
-	 * @param string $fingerprint Request fingerprint.
-	 * @param string $capability UCP capability the route serves.
+	 * @param string          $key Idempotency key.
+	 * @param string          $fingerprint Request fingerprint.
+	 * @param string          $capability UCP capability the route serves.
+	 * @param ProtocolVersion $version Version the request is served under.
 	 * @return \WP_REST_Response|self
 	 */
-	private static function claim_again( string $key, string $fingerprint, string $capability ) {
+	private static function claim_again( string $key, string $fingerprint, string $capability, ProtocolVersion $version ) {
 		$claimed = IdempotencyStore::try_begin( $key, $fingerprint );
 
 		if ( true === $claimed ) {
 			return new self( $key );
 		}
 
-		return null === $claimed ? self::store_unavailable( $capability ) : self::in_flight( $capability );
+		return null === $claimed ? self::store_unavailable( $capability, $version ) : self::in_flight( $capability, $version );
 	}
 
 	/**
@@ -252,32 +260,38 @@ final class IdempotencyClaim {
 	/**
 	 * Refuse a key another request is still working on.
 	 *
-	 * @param string $capability UCP capability the route serves.
+	 * @param string          $capability UCP capability the route serves.
+	 * @param ProtocolVersion $version Version the request is served under.
 	 * @return \WP_REST_Response
 	 */
-	private static function in_flight( string $capability ): \WP_REST_Response {
+	private static function in_flight( string $capability, ProtocolVersion $version ): \WP_REST_Response {
 		return Utils::error_response(
 			$capability,
 			'IDEMPOTENCY_CONFLICT',
 			__( 'A request with this Idempotency-Key is still being processed.', 'woocommerce' ),
 			'recoverable',
-			409
+			409,
+			'$',
+			$version
 		);
 	}
 
 	/**
 	 * Refuse a write whose key could not be recorded, rather than run it undeduplicated.
 	 *
-	 * @param string $capability UCP capability the route serves.
+	 * @param string          $capability UCP capability the route serves.
+	 * @param ProtocolVersion $version Version the request is served under.
 	 * @return \WP_REST_Response
 	 */
-	private static function store_unavailable( string $capability ): \WP_REST_Response {
+	private static function store_unavailable( string $capability, ProtocolVersion $version ): \WP_REST_Response {
 		$response = Utils::error_response(
 			$capability,
 			'IDEMPOTENCY_STORE_UNAVAILABLE',
 			__( 'The Idempotency-Key could not be recorded. Retry the request later.', 'woocommerce' ),
 			'recoverable',
-			503
+			503,
+			'$',
+			$version
 		);
 
 		$response->header( 'Retry-After', (string) self::RETRY_AFTER_SECONDS );

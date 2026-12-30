@@ -404,7 +404,6 @@ components/
 - `@testing-library/react` - For rendering and testing React components
 - `@testing-library/user-event` - For simulating user interactions
 - `@testing-library/jest-dom` - For additional Jest matchers
-- `@wordpress/jest-preset-default` - WordPress-specific Jest preset
 
 ### Test Coverage
 

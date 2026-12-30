@@ -31,14 +31,10 @@
 		"access": "public"
 	},
 	"devDependencies": {
-		"@babel/core": "catalog:tooling",
 		"@woocommerce/eslint-config": "workspace:*",
 		"eslint": "catalog:tooling",
-		"jest": "catalog:tooling",
-		"ts-jest": "catalog:tooling",
 		"typescript": "catalog:tooling",
-		"webpack": "catalog:tooling",
-		"webpack-cli": "catalog:tooling"
+		"webpack": "catalog:tooling"
 	},
 	"scripts": {
 		"changelog": "XDEBUG_MODE=off composer install --quiet && composer exec -- changelogger",
