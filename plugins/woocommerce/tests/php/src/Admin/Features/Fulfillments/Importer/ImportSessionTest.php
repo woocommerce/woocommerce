@@ -597,9 +597,11 @@ class ImportSessionTest extends \WC_Unit_Test_Case {
 			'counts'              => array(
 				FulfillmentsCsvImporter::STATUS_CREATED => $created,
 				FulfillmentsCsvImporter::STATUS_UPDATED => 1,
-				FulfillmentsCsvImporter::STATUS_SKIPPED => 0,
+				FulfillmentsCsvImporter::STATUS_SKIPPED => 3,
 				FulfillmentsCsvImporter::STATUS_FAILED  => 0,
 				'notified'                              => 0,
+				'skipped_duplicate'                     => 2,
+				'skipped_existing'                      => 1,
 			),
 			'rows'                => array(
 				array(
@@ -632,6 +634,10 @@ class ImportSessionTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 7, $reloaded->next_record_number() );
 		$this->assertSame( 10, $reloaded->counts()[ FulfillmentsCsvImporter::STATUS_CREATED ], 'Counts of each chunk are added up' );
 		$this->assertSame( 2, $reloaded->counts()[ FulfillmentsCsvImporter::STATUS_UPDATED ] );
+		$this->assertSame( 6, $reloaded->counts()[ FulfillmentsCsvImporter::STATUS_SKIPPED ] );
+		$this->assertSame( 4, $reloaded->counts()['skipped_duplicate'], 'Skip reasons are added up too' );
+		$this->assertSame( 2, $reloaded->counts()['skipped_existing'] );
+		$this->assertSame( 0, $reloaded->counts()['skipped_unchanged'], 'A reason no chunk counted is zero' );
 		$this->assertSame( array( 'pair-650' => true ), $reloaded->seen_tracking_pairs(), 'The dedupe set is replaced, not merged' );
 		$last = $reloaded->last_chunk();
 		$this->assertSame( 10, $last['offset'] );
