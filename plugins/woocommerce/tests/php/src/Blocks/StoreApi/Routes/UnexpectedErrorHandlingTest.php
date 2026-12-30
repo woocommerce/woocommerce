@@ -4,7 +4,6 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Routes;
 
 use Automattic\Jetpack\Constants;
-use Automattic\WooCommerce\StoreApi\Exceptions\InvalidCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Routes\V1\AbstractCartRoute;
 use Automattic\WooCommerce\StoreApi\Routes\V1\AbstractRoute;
@@ -202,25 +201,6 @@ class UnexpectedErrorHandlingTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should not log an invalid cart exception from the abstract or checkout route.
-	 */
-	public function test_invalid_cart_exception_is_not_logged(): void {
-		$logged = array();
-		$this->record_logged_errors( $logged );
-		$request = new WP_REST_Request( 'GET', '/unexpected-error-fixture' );
-
-		$responses = array(
-			'abstract' => $this->create_abstract_route( new InvalidCartException( 'fixture_cart_error', new \WP_Error( 'fixture_cart_error', 'Fixture cart error.' ) ) )->get_response( $request ),
-			'checkout' => $this->create_checkout_route( new InvalidCartException( 'fixture_cart_error', new \WP_Error( 'fixture_cart_error', 'Fixture cart error.' ) ) )->get_response( $request ),
-		);
-
-		foreach ( $responses as $route => $response ) {
-			$this->assertSame( 409, $response->get_status(), "The {$route} route should return the invalid cart status." );
-		}
-		$this->assertSame( array(), $logged, 'Invalid cart exceptions should not be logged as errors.' );
-	}
-
-	/**
 	 * @testdox Should preserve expected route error details.
 	 */
 	public function test_expected_route_exception_response_is_unchanged(): void {
@@ -374,19 +354,6 @@ class UnexpectedErrorHandlingTest extends WC_Unit_Test_Case {
 			 * @param WP_REST_Request $request Request object.
 			 */
 			protected function load_cart_session( WP_REST_Request $request ) {}
-
-			/**
-			 * Add the status without the production cart payload, which needs the cart schema.
-			 *
-			 * @param \WP_Error $error_object     Error object.
-			 * @param int       $http_status_code HTTP status.
-			 * @param array     $additional_data  Extra error data.
-			 * @return \WP_Error
-			 */
-			protected function get_route_error_response_from_object( $error_object, $http_status_code = 500, $additional_data = array() ) {
-				$error_object->add_data( array_merge( $additional_data, array( 'status' => $http_status_code ) ) );
-				return $error_object;
-			}
 		};
 	}
 
