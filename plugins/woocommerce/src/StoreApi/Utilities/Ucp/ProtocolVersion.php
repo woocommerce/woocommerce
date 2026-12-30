@@ -12,7 +12,7 @@ use Automattic\WooCommerce\Utilities\FeaturesUtil;
  *
  * @since 11.5.0
  */
-class ProtocolVersion {
+final class ProtocolVersion {
 	/**
 	 * An integer the protocol carries is no larger than 2^53 - 1.
 	 */

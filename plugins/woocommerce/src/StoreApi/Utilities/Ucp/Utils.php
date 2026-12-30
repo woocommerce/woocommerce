@@ -324,77 +324,23 @@ class Utils {
 	 * UCP requires `capabilities` to name only what is relevant to the operation being
 	 * answered: its own capability, and the extensions declared on it.
 	 *
-	 * @param string               $capability One of the CAPABILITY_* constants.
-	 * @param string               $status Response status, `success` or `error`.
-	 * @param ProtocolVersion|null $version Version the request is served under; VERSION when null.
+	 * Answers for VERSION; a route answering under the version of its request uses Envelope.
+	 *
+	 * @param string $capability One of the CAPABILITY_* constants.
+	 * @param string $status Response status, `success` or `error`.
 	 * @return array
 	 */
-	public static function response_metadata( string $capability, string $status, ?ProtocolVersion $version = null ): array {
-		$version      = $version ?? new ProtocolVersion();
-		$declarations = self::capability_declarations( $version );
-		$capabilities = array( $capability => array( $declarations[ $capability ] ?? array( 'version' => $version->id() ) ) );
-
-		foreach ( $declarations as $name => $declaration ) {
-			if ( in_array( $capability, $declaration['extends'] ?? array(), true ) ) {
-				$capabilities[ $name ] = array( $declaration );
-			}
-		}
-
-		return array(
-			'version'      => $version->id(),
-			'status'       => $status,
-			'capabilities' => $capabilities,
-		);
+	public static function response_metadata( string $capability, string $status ): array {
+		return ( new Envelope( $capability ) )->metadata( $status );
 	}
 
 	/**
-	 * Spec and schema references for every capability the store serves, keyed by capability name.
+	 * Spec and schema references for every capability the store serves under VERSION, keyed by capability name.
 	 *
-	 * @param ProtocolVersion|null $version Version the references are for; VERSION when null.
 	 * @return array
 	 */
-	public static function capability_declarations( ?ProtocolVersion $version = null ): array {
-		$version = $version ?? new ProtocolVersion();
-		$schemas = 'https://ucp.dev/' . $version->id() . '/schemas/shopping/';
-
-		$declarations = array(
-			self::CAPABILITY_CATALOG_SEARCH => array(
-				'version' => $version->id(),
-				'spec'    => $version->spec_url( self::CAPABILITY_CATALOG_SEARCH ),
-				'schema'  => $schemas . 'catalog_search.json',
-			),
-			self::CAPABILITY_CATALOG_LOOKUP => array(
-				'version' => $version->id(),
-				'spec'    => $version->spec_url( self::CAPABILITY_CATALOG_LOOKUP ),
-				'schema'  => $schemas . 'catalog_lookup.json',
-			),
-			self::CAPABILITY_CART           => array(
-				'version' => $version->id(),
-				'spec'    => $version->spec_url( self::CAPABILITY_CART ),
-				'schema'  => $schemas . 'cart.json',
-			),
-			self::CAPABILITY_CHECKOUT       => array(
-				'version' => $version->id(),
-				'spec'    => $version->spec_url( self::CAPABILITY_CHECKOUT ),
-				'schema'  => $schemas . 'checkout.json',
-			),
-		);
-
-		if ( ! self::is_checkout_enabled() ) {
-			unset( $declarations[ self::CAPABILITY_CHECKOUT ] );
-		}
-
-		// A store with coupons turned off has no code to apply.
-		if ( wc_coupons_enabled() ) {
-			$declarations[ self::CAPABILITY_DISCOUNT ] = array(
-				'version' => $version->id(),
-				'extends' => array_values( array_intersect( array( self::CAPABILITY_CART, self::CAPABILITY_CHECKOUT ), array_keys( $declarations ) ) ),
-				'spec'    => $version->spec_url( self::CAPABILITY_DISCOUNT ),
-				'schema'  => $schemas . 'discount.json',
-			);
-		}
-
-		return $declarations;
+	public static function capability_declarations(): array {
+		return Envelope::declarations( new ProtocolVersion() );
 	}
 
 	/**
@@ -404,32 +350,18 @@ class Utils {
 	 * request keeps a non-2xx status, a valid request that ends in a refusal is a business
 	 * outcome reported at 200 through `ucp.status` and `messages`.
 	 *
-	 * @param string               $capability One of the CAPABILITY_* constants.
-	 * @param string               $code Error code.
-	 * @param string               $message Error message.
-	 * @param string               $severity Error severity.
-	 * @param int                  $status HTTP status.
-	 * @param string               $path JSONPath of the offending field.
-	 * @param ProtocolVersion|null $version Version the request is served under; VERSION when null.
+	 * Answers for VERSION; a route answering under the version of its request uses Envelope.
+	 *
+	 * @param string $capability One of the CAPABILITY_* constants.
+	 * @param string $code Error code.
+	 * @param string $message Error message.
+	 * @param string $severity Error severity.
+	 * @param int    $status HTTP status.
+	 * @param string $path JSONPath of the offending field.
 	 * @return \WP_REST_Response
 	 */
-	public static function error_response( string $capability, string $code, string $message, string $severity, int $status, string $path = '$', ?ProtocolVersion $version = null ): \WP_REST_Response {
-		return new \WP_REST_Response(
-			array(
-				'ucp'      => self::response_metadata( $capability, 'error', $version ),
-				'messages' => array(
-					array(
-						'type'         => 'error',
-						'code'         => $code,
-						'content'      => $message,
-						'severity'     => $severity,
-						'path'         => $path,
-						'content_type' => 'plain',
-					),
-				),
-			),
-			$status
-		);
+	public static function error_response( string $capability, string $code, string $message, string $severity, int $status, string $path = '$' ): \WP_REST_Response {
+		return ( new Envelope( $capability ) )->error( $code, $message, $severity, $status, $path );
 	}
 
 	/**
@@ -438,15 +370,14 @@ class Utils {
 	 * A UCP request is a JSON document, so a form or query payload is never read in its
 	 * place. A bare request, such as a `cancel`, carries nothing and is not refused.
 	 *
-	 * @param \WP_REST_Request     $request Request object.
-	 * @param string               $capability One of the CAPABILITY_* constants.
-	 * @param ProtocolVersion|null $version Version the request is served under; VERSION when null.
+	 * @param \WP_REST_Request $request Request object.
+	 * @param string           $capability One of the CAPABILITY_* constants.
 	 *
 	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return \WP_REST_Response|null The 415 refusal, or null when the request may be read.
 	 */
-	public static function refuse_non_json_payload( \WP_REST_Request $request, string $capability, ?ProtocolVersion $version = null ): ?\WP_REST_Response {
+	public static function refuse_non_json_payload( \WP_REST_Request $request, string $capability ): ?\WP_REST_Response {
 		if ( $request->is_json_content_type() ) {
 			return null;
 		}
@@ -455,7 +386,9 @@ class Utils {
 			return null;
 		}
 
-		return self::error_response( $capability, 'VALIDATION_ERROR', __( 'UCP requests must be sent as application/json.', 'woocommerce' ), 'recoverable', 415, '$', $version );
+		$envelope = new Envelope( $capability, ProtocolVersion::from_request( $request, $capability ) );
+
+		return $envelope->error( 'VALIDATION_ERROR', __( 'UCP requests must be sent as application/json.', 'woocommerce' ), 'recoverable', 415 );
 	}
 
 	/**

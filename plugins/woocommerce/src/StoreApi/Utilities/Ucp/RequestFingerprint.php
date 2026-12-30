@@ -15,15 +15,17 @@ class RequestFingerprint {
 	 * Fingerprint a request.
 	 *
 	 * @param \WP_REST_Request $request Request object.
-	 * @param string           $version UCP version the request is served under, so a key replayed under another version is not answered with this one's response.
 	 *
 	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return string 64 character hex digest.
 	 */
-	public static function compute( \WP_REST_Request $request, string $version = Utils::VERSION ): string {
+	public static function compute( \WP_REST_Request $request ): string {
+		// The version the request names is covered, so a key replayed under another version is not answered with this one's response.
+		$version = Utils::quoted_header_parameter( (string) $request->get_header( 'UCP-Agent' ), 'version' );
+
 		// Utils::VERSION adds nothing, so fingerprints stored before versions were negotiated still match.
-		$prefix = Utils::VERSION === $version ? '' : $version . "\n";
+		$prefix = in_array( $version, array( '', Utils::VERSION ), true ) ? '' : $version . "\n";
 
 		return hash(
 			'sha256',

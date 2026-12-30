@@ -493,13 +493,18 @@ class UcpIdempotency extends UcpCartTestCase {
 		$other_method->set_header( 'content-type', 'application/json' );
 		$other_method->set_body( '{"currency":"USD","quantity":1}' );
 
+		$other_version = new \WP_REST_Request( 'PUT', '/wc/ucp/v1/carts/abc' );
+		$other_version->set_header( 'content-type', 'application/json' );
+		$other_version->set_header( 'UCP-Agent', 'profile="https://agent.example/profile.json"; version="2026-08-25"' );
+		$other_version->set_body( '{"currency":"USD","quantity":1}' );
+
 		$fingerprint = RequestFingerprint::compute( $base );
 
 		$this->assertNotSame( $fingerprint, RequestFingerprint::compute( $other_payload ) );
 		$this->assertNotSame( $fingerprint, RequestFingerprint::compute( $other_bytes ) );
 		$this->assertNotSame( $fingerprint, RequestFingerprint::compute( $other_route ) );
 		$this->assertNotSame( $fingerprint, RequestFingerprint::compute( $other_method ) );
-		$this->assertNotSame( $fingerprint, RequestFingerprint::compute( $base, '2026-08-25' ) );
+		$this->assertNotSame( $fingerprint, RequestFingerprint::compute( $other_version ) );
 		$this->assertSame( hash( 'sha256', "PUT\n/wc/ucp/v1/carts/abc\n" . '{"currency":"USD","quantity":1}' ), $fingerprint, 'A fingerprint stored before versions were negotiated must still match.' );
 	}
 
