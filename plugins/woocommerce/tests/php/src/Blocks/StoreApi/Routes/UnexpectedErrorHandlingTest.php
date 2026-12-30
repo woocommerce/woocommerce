@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Routes;
 
 use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\StoreApi\Exceptions\InvalidCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Routes\V1\AbstractCartRoute;
 use Automattic\WooCommerce\StoreApi\Routes\V1\AbstractRoute;
@@ -198,6 +199,29 @@ class UnexpectedErrorHandlingTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'store-api', $logged[0]['context']['source'] ?? null, 'Ordinary exceptions should be logged to the store-api source.' );
 		$this->assertStringContainsString( \RuntimeException::class, $logged[0]['message'], 'The log entry should name the exception class.' );
 		$this->assertStringContainsString( 'Fixture logged ordinary exception.', $logged[0]['message'], 'The log entry should include the exception message.' );
+	}
+
+	/**
+	 * @testdox Should log an ordinary exception, but not an invalid cart exception, from the cart route, and keep the existing response.
+	 */
+	public function test_cart_route_logs_ordinary_exception_but_not_invalid_cart_exception(): void {
+		$logged = array();
+		$this->record_logged_errors( $logged );
+
+		$response = $this->create_cart_route(
+			new InvalidCartException( 'woocommerce_cart_error', new \WP_Error( 'fixture_cart_error', 'Fixture cart error.' ) )
+		)->get_response( new WP_REST_Request( 'GET', '/unexpected-cart-error-fixture' ) );
+
+		$this->assertSame( array(), $logged, 'Invalid cart exceptions should not be logged as errors.' );
+		$this->assertSame( 500, $response->get_status(), 'Invalid cart exceptions on cart routes should keep status 500.' );
+		$this->assertSame( 'woocommerce_rest_unknown_server_error', $response->get_data()['code'] ?? null, 'Invalid cart exceptions on cart routes should keep the existing error code.' );
+
+		$this->create_cart_route( new \RuntimeException( 'Fixture cart ordinary exception.' ) )
+			->get_response( new WP_REST_Request( 'GET', '/unexpected-cart-error-fixture' ) );
+
+		$this->assertCount( 1, $logged, 'Ordinary exceptions on cart routes should be logged once as errors.' );
+		$this->assertSame( 'store-api', $logged[0]['context']['source'] ?? null, 'Ordinary exceptions on cart routes should be logged to the store-api source.' );
+		$this->assertStringContainsString( 'Fixture cart ordinary exception.', $logged[0]['message'], 'The log entry should include the exception message.' );
 	}
 
 	/**

@@ -7,6 +7,7 @@ use Automattic\WooCommerce\StoreApi\StoreApiRequestContext;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\StoreApi\Utilities\UnexpectedErrorResponse;
+use Automattic\WooCommerce\StoreApi\Exceptions\InvalidCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\SchemaController;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\AbstractSchema;
@@ -154,7 +155,9 @@ abstract class AbstractCartRoute extends AbstractRoute {
 					} catch ( RouteException $error ) {
 						return $this->get_route_error_response( $error->getErrorCode(), $error->getMessage(), $error->getCode(), $error->getAdditionalData() );
 					} catch ( \Exception $error ) {
-						UnexpectedErrorResponse::log_exception( $error, static::class );
+						if ( ! $error instanceof InvalidCartException ) {
+							UnexpectedErrorResponse::log_exception( $error, static::class );
+						}
 						return $this->get_route_error_response( 'woocommerce_rest_unknown_server_error', $error->getMessage(), 500 );
 					} catch ( \Throwable $error ) {
 						return UnexpectedErrorResponse::create( $error, static::class );
