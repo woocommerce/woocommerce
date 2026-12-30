@@ -23,7 +23,7 @@ namespace Automattic\WooCommerce\Internal\OrderReviews;
 class StarRating {
 
 	/**
-	 * Render the rating control. Returns the HTML; does not echo.
+	 * Render the rating control. Returns the HTML, or an empty string when the store has ratings turned off; does not echo.
 	 *
 	 * Required keys in `$args`:
 	 *  - `name` (string): form field name (one per item).
@@ -41,6 +41,10 @@ class StarRating {
 	 * @return string
 	 */
 	public static function render( array $args ): string {
+		if ( ! wc_review_ratings_enabled() ) {
+			return '';
+		}
+
 		$name      = (string) ( $args['name'] ?? '' );
 		$id_prefix = (string) ( $args['id_prefix'] ?? '' );
 		$label_id  = (string) ( $args['label_id'] ?? '' );

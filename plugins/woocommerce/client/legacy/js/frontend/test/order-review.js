@@ -187,6 +187,45 @@ describe( 'Review Order frontend behavior', () => {
 		await Promise.resolve();
 	} );
 
+	test.each( [
+		[ 'optional', '<input class="woocommerce-star-rating__input" name="rating" type="radio" value="5" />', '0' ],
+		// The stored rating must not count as an edit when there are no stars.
+		[ 'turned off', '', '5' ],
+	] )(
+		'submits a review without a rating when ratings are %s',
+		async ( setting, stars, initialRating ) => {
+			window.wcOrderReview = { review_rating_required: 'no' };
+			window.fetch = jest.fn( () => Promise.reject( new Error() ) );
+			global.fetch = window.fetch;
+			window.FormData = TestFormData;
+			document.body.innerHTML = `
+				<form class="woocommerce-review-order__form" data-ajax-url="https://example.test/">
+					<div class="woocommerce-review-order__item" data-initial-rating="${ initialRating }" data-initial-text="">
+						<div class="woocommerce-star-rating">${ stars }</div>
+						<textarea class="woocommerce-review-order__item-review-textarea"></textarea>
+					</div>
+					<button class="woocommerce-review-order__submit" type="submit">Submit</button>
+				</form>
+			`;
+			initializeReviewOrder();
+			const submit = document.querySelector( 'button' );
+			expect( submit.getAttribute( 'aria-disabled' ) ).toBe( 'true' );
+
+			const textarea = document.querySelector( 'textarea' );
+			textarea.value = 'Works well.';
+			textarea.dispatchEvent( new Event( 'input', { bubbles: true } ) );
+			submit.click();
+			await new Promise( ( resolve ) => setTimeout( resolve ) );
+
+			expect( window.fetch ).toHaveBeenCalledTimes( 1 );
+			expect(
+				document.querySelector(
+					'.woocommerce-review-order__item-status--error'
+				)
+			).not.toBeNull();
+		}
+	);
+
 	test( 'keeps the submit button reachable while gating it', () => {
 		const ajaxUrl = 'https://example.test/wp-admin/admin-ajax.php';
 		window.fetch = jest.fn();

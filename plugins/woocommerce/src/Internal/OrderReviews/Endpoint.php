@@ -980,7 +980,8 @@ class Endpoint {
 			'wc-order-review',
 			'wcOrderReview',
 			array(
-				'i18n' => array(
+				'review_rating_required' => wc_review_ratings_enabled() && wc_review_ratings_required() ? 'yes' : 'no',
+				'i18n'                   => array(
 					'ok'                 => __( 'Thanks, your review is live.', 'woocommerce' ),
 					'pending_moderation' => __( 'Thanks, your review is pending approval.', 'woocommerce' ),
 					'error'              => __( 'Something went wrong, please try again.', 'woocommerce' ),
