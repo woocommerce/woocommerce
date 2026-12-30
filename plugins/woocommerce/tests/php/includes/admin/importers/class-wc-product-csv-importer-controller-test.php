@@ -1251,4 +1251,84 @@ class WC_Product_CSV_Importer_Controller_Test extends WC_Unit_Test_Case {
 		$this->assertTrue( is_wp_error( $import_result ) );
 		$this->assertEquals( 'woocommerce_product_csv_importer_upload_invalid_file', $import_result->get_error_code() );
 	}
+
+	/**
+	 * @testdox The mapping screen identifies the first mismatched CSV row before offering to run the import.
+	 * @testWith ["Title\nSKU,Name\n1,Hat\n", 2, 1, 2]
+	 *           ["SKU,Name\n1,Hat\n2\n", 3, 2, 1]
+	 *           ["SKU,Name\n1,\"Red, blue\"\n\n2,Hat,Extra\n", 4, 2, 3]
+	 *
+	 * @param string $csv      Contents of the uploaded file.
+	 * @param int    $row      First mismatched record, counting the header as row one.
+	 * @param int    $expected Header width.
+	 * @param int    $actual   Width of the mismatched record.
+	 */
+	public function test_mapping_preview_reports_column_mismatch( string $csv, int $row, int $expected, int $actual ): void {
+		$html = $this->render_mapping_preview( $csv );
+
+		$this->assertStringContainsString( "CSV row {$row} does not match the header. The column count should be {$expected} but is {$actual}.", $html );
+		$this->assertStringContainsString( 'Upload a new file', $html );
+		$this->assertStringNotContainsString( 'name="map_from[', $html );
+	}
+
+	/**
+	 * @testdox The mapping screen accepts quoted delimiters, multiline fields, blank lines and trailing empty cells.
+	 */
+	public function test_mapping_preview_accepts_valid_records(): void {
+		$html = $this->render_mapping_preview( "SKU;Name\n1;\"Red; blue\nshirt\"\n\n2;\n", ';' );
+
+		$this->assertStringContainsString( 'name="map_from[1]"', $html );
+		$this->assertStringNotContainsString( 'Upload a new file', $html );
+	}
+
+	/**
+	 * @testdox Checking the whole CSV retains only the sample and its original resume position.
+	 */
+	public function test_mapping_preview_preserves_sample_limit(): void {
+		$first = "SKU,Name\n1,Hat\n";
+		$path  = $this->write_import_csv( $first . "2,Shirt\n3,Shoes\n" );
+
+		try {
+			$importer = WC_Product_CSV_Importer_Controller::get_importer(
+				$path,
+				array(
+					'lines'            => 1,
+					'validate_columns' => true,
+				)
+			);
+
+			$this->assertSame( array( array( '1', 'Hat' ) ), $importer->get_raw_data() );
+			$this->assertSame( strlen( $first ), $importer->get_file_position() );
+		} finally {
+			wp_delete_file( $path );
+		}
+	}
+
+	/**
+	 * Render the mapping step for a temporary upload.
+	 *
+	 * @param string $csv       File contents.
+	 * @param string $delimiter CSV delimiter.
+	 * @return string
+	 */
+	private function render_mapping_preview( string $csv, string $delimiter = ',' ): string {
+		$request               = $_REQUEST;
+		$path                  = $this->write_import_csv( $csv );
+		$_REQUEST['file']      = wp_slash( $path );
+		$_REQUEST['delimiter'] = $delimiter;
+		$_REQUEST['_wpnonce']  = wp_create_nonce( 'woocommerce-csv-importer' );
+
+		ob_start();
+		try {
+			$sut    = new WC_Product_CSV_Importer_Controller();
+			$method = new ReflectionMethod( $sut, 'mapping_form' );
+			$method->setAccessible( true );
+			$method->invoke( $sut );
+			return (string) ob_get_contents();
+		} finally {
+			ob_end_clean();
+			$_REQUEST = $request;
+			wp_delete_file( $path );
+		}
+	}
 }
