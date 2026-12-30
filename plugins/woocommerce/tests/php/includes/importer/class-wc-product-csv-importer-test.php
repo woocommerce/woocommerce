@@ -2832,6 +2832,43 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Product updates distinguish zero stock, a blank stock cell and an omitted stock column.
+	 * @testWith ["0", true, 0]
+	 *           ["", false, null]
+	 *           [null, true, 5]
+	 *
+	 * @param string|null $stock_cell        Stock cell value, or null to omit the column.
+	 * @param bool        $expected_tracking Whether the updated product tracks stock.
+	 * @param int|null    $expected_quantity Stock quantity after the update.
+	 */
+	public function test_stock_import_distinguishes_zero_blank_and_omitted( ?string $stock_cell, bool $expected_tracking, ?int $expected_quantity ): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 5 );
+		$product->save();
+
+		$csv = null === $stock_cell
+			? "ID,Type\n{$product->get_id()},simple\n"
+			: "ID,Stock,Type\n{$product->get_id()},{$stock_cell},simple\n";
+
+		$result = $this->import_csv_rows(
+			$csv,
+			array(
+				'ID'    => 'id',
+				'Stock' => 'stock_quantity',
+				'Type'  => 'type',
+			)
+		);
+
+		$this->assertEmpty( $result['failed'], wp_json_encode( $result['failed'] ) );
+		$this->assertSame( array( $product->get_id() ), $result['updated'] );
+
+		$updated = wc_get_product( $product->get_id() );
+		$this->assertSame( $expected_tracking, $updated->get_manage_stock( 'edit' ) );
+		$this->assertSame( $expected_quantity, $updated->get_stock_quantity( 'edit' ) );
+	}
+
+	/**
 	 * @testdox Should update the product matched by SKU when a row's ID does not exist on the site and existing products are being updated.
 	 */
 	public function test_import_falls_back_to_sku_when_id_does_not_exist_40274(): void {
