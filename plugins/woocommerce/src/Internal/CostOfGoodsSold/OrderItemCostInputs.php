@@ -178,10 +178,9 @@ final class OrderItemCostInputs {
 				}
 			}
 		}
-		if ( self::has_cost_conversion() ) {
-			$original['calculated'] = new \ArrayObject();
-		}
-		$original['rest'] = true;
+		// A pre-insert callback can save a recalculated copy before the order saves its cached lines.
+		$original['calculated'] = new \ArrayObject();
+		$original['rest']       = true;
 		return $original;
 	}
 

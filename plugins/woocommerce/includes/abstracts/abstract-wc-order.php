@@ -2382,11 +2382,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		if ( ! empty( $this->original_cost_inputs['rest_coupons'] ) ) {
 			// A cost filter on a new or edited line can use its discounted sales price.
 			unset( $this->original_cost_inputs['priced'] );
-			// Existing lines still need the units of explicit REST calculations after discounts.
-			$calculated = $this->original_cost_inputs['calculated'] ?? null;
-			if ( $calculated ) {
-				$calculated->exchangeArray( array_intersect_key( $calculated->getArrayCopy(), $this->original_cost_inputs['items'] ) );
-			}
 			$this->original_cost_inputs['before_discount'] = (float) $this->get_prop( 'cogs_total_value', 'edit' );
 		}
 		if ( $editor || ! empty( $this->original_cost_inputs['rest_coupons'] ) ) {
@@ -4246,6 +4241,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		$value    = 0;
 		$deferred = array();
+		$coupons  = $this->preserved_cost_inputs['reapply_coupons'] ?? $this->preserved_cost_inputs['rest_coupons'] ?? null;
 		foreach ( array_keys( $this->item_types_to_group ) as $item_type ) {
 			$order_items = $this->get_items( $item_type );
 			foreach ( $order_items as $item ) {
@@ -4255,7 +4251,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 				$original    = $this->preserved_cost_inputs['items'][ $item->get_id() ] ?? null;
 				$calculation = $this->preserved_cost_inputs['calculated'][ $item->get_id() ] ?? null;
-				if ( isset( $calculation['inputs'] ) && ( false === ( $this->preserved_cost_inputs['reapply_coupons'] ?? null ) || ( ! $original && empty( $this->preserved_cost_inputs['reapply_coupons'] ) ) ) ) {
+				// Only a coupon-free editor addition can reuse a calculation for a changed existing product.
+				if ( isset( $calculation['inputs'] ) && ! $coupons && ( ! $original || false === $coupons ) ) {
 					$original = $calculation;
 				}
 				// A late order adjustment can reuse prices already calculated for these inputs, including unsaved products.
@@ -4270,7 +4267,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					}
 					$calculated = $this->calculate_order_item_cost( $item );
 					if ( ! $calculated && null !== $this->original_cost_inputs && null === $this->preserved_cost_inputs ) {
-						$value += OrderItemCostInputs::recorded_item_cost( $item, ! empty( $this->original_cost_inputs['use_getter'] ) );
+						$value += $this->get_recorded_item_cost( $item );
 						continue;
 					}
 				}
@@ -4284,13 +4281,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		// A new line's callback can explicitly reprice earlier lines on the same order.
 		foreach ( $deferred as $item ) {
-			$calculation = $this->preserved_cost_inputs['calculated'][ $item->get_id() ] ?? null;
-			// A line that loaded back in its calculated units still needs the getter, even on a zero-cost sale.
-			$use_getter = $calculation && OrderItemCostInputs::has_cost_conversion()
-				? $calculation['cost'] === (string) $item->get_cogs_value( 'edit' )
-				: ! empty( $this->original_cost_inputs['use_getter'] );
-			$cost       = OrderItemCostInputs::recorded_item_cost( $item, $use_getter );
-			$value     += $cost;
+			$cost   = $this->get_recorded_item_cost( $item );
+			$value += $cost;
 			if ( $item instanceof WC_Order_Item_Product && $item->get_id() ) {
 				$this->preserved_cost_inputs['sale_costs'][ $item->get_id() ] = $cost;
 			}
@@ -4301,6 +4293,20 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 		return $value;
+	}
+
+	/**
+	 * Read a retained cost in the units used by this order.
+	 *
+	 * @param WC_Order_Item $item Item with a recorded or explicitly supplied cost.
+	 */
+	private function get_recorded_item_cost( WC_Order_Item $item ): float {
+		$calculation = $this->original_cost_inputs['calculated'][ $item->get_id() ] ?? null;
+		// A line that loaded back in its calculated units still needs the getter, even on a zero-cost sale.
+		$use_getter = $calculation && OrderItemCostInputs::has_cost_conversion()
+			? $calculation['cost'] === (string) $item->get_cogs_value( 'edit' )
+			: ! empty( $this->original_cost_inputs['use_getter'] );
+		return OrderItemCostInputs::recorded_item_cost( $item, $use_getter );
 	}
 
 	/**

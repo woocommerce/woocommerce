@@ -2137,13 +2137,21 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 
 	/**
 	 * @testdox A custom line can supply an explicit converted cost without a catalog product.
+	 *
+	 * @testWith ["plain", 47]
+	 *           ["coupon", 7]
+	 *           ["quantity", 27]
+	 *
+	 * @param string $edit     Other changes in the request.
+	 * @param float  $expected Order cost after the edit.
 	 */
-	public function test_rest_converted_custom_cost(): void {
+	public function test_rest_converted_custom_cost( string $edit, float $expected ): void {
 		$this->enable_cogs_feature();
 		add_filter( 'woocommerce_load_order_item_cogs_value', static fn( $cost ) => 2 * $cost );
 		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $cost ) => $cost / 2 );
-		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) ), 5 );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 'plain' === $edit ? 8 : 0 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product, 'plain' === $edit ? 5 : 1 );
 		$order->calculate_totals();
 		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
 		$line    = array(
@@ -2151,9 +2159,54 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 			'total'              => '10',
 			'cost_of_goods_sold' => array( 'value' => 7 ),
 		);
+		$lines   = array( $line );
+		if ( 'coupon' === $edit ) {
+			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '1' ) );
+			$order->apply_coupon( 'discount' );
+			$request->set_param( 'coupon_lines', array() );
+		} elseif ( 'quantity' === $edit ) {
+			$product->set_cogs_value( 10 );
+			$product->save();
+			$lines[] = array(
+				'id'       => $id,
+				'quantity' => 2,
+			);
+		}
+		$request->set_param( 'line_items', $lines );
+		$this->assertSame( 200, $this->server->dispatch( $request )->get_status() );
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox REST keeps an explicit recalculation saved on a separate copy of a cached line.
+	 */
+	public function test_rest_separate_item_recalculation(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product );
+		$order->calculate_totals();
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_filter(
+			'woocommerce_rest_pre_insert_shop_order_object',
+			static function ( $current ) use ( $id ) {
+				$copy = $current->get_item( $id );
+				$copy->calculate_cogs_value();
+				$copy->save();
+				return $current;
+			}
+		);
+		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
+		$line    = array(
+			'id'    => $id,
+			'total' => '90',
+		);
 		$request->set_param( 'line_items', array( $line ) );
 		$this->assertSame( 200, $this->server->dispatch( $request )->get_status() );
-		$this->assertSame( 47.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( 10.0, $saved->get_items()[ $id ]->get_cogs_value() );
+		$this->assertSame( 10.0, $saved->get_cogs_total_value() );
 	}
 
 	/**
