@@ -62,14 +62,8 @@ const completer: AutoCompleter = {
 			: {};
 		const product = ( getQuery() as Record< string, string > ).products;
 
-		// Product was specified, search only its variations.
-		if ( product ) {
-			if ( product.includes( ',' ) ) {
-				// eslint-disable-next-line no-console
-				console.warn(
-					'Invalid product id supplied to Variations autocompleter'
-				);
-			}
+		// `products` comes from the URL: only a single numeric ID may become part of the path.
+		if ( /^\d+$/.test( product ) ) {
 			return apiFetch( {
 				path: addQueryArgs(
 					`/wc-analytics/products/${ product }/variations`,
@@ -78,7 +72,6 @@ const completer: AutoCompleter = {
 			} );
 		}
 
-		// Product was not specified, search all variations.
 		return apiFetch( {
 			path: addQueryArgs( '/wc-analytics/variations', query ),
 		} );
