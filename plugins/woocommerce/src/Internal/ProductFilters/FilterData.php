@@ -33,6 +33,13 @@ class FilterData {
 	private $taxonomy_hierarchy_data;
 
 	/**
+	 * Request-local memo of product IDs keyed by normalized cache key.
+	 *
+	 * @var array<string, string>
+	 */
+	private static $request_product_ids_cache = array();
+
+	/**
 	 * Instance of Params.
 	 *
 	 * @var Params
@@ -801,6 +808,15 @@ class FilterData {
 	}
 
 	/**
+	 * Return the current Unix timestamp.
+	 *
+	 * @return int Current Unix timestamp.
+	 */
+	protected function get_current_time(): int {
+		return time();
+	}
+
+	/**
 	 * Get cached product IDs from query vars.
 	 *
 	 * Executes a WP_Query with the given query vars and returns a comma-separated string of product IDs.
@@ -820,9 +836,15 @@ class FilterData {
 				)
 			)
 		);
-		$cache        = wp_cache_get( $cache_key );
+
+		if ( array_key_exists( $cache_key, self::$request_product_ids_cache ) ) {
+			return self::$request_product_ids_cache[ $cache_key ];
+		}
+
+		$cache = wp_cache_get( $cache_key );
 
 		if ( false !== $cache ) {
+			self::$request_product_ids_cache[ $cache_key ] = $cache;
 			return $cache;
 		}
 
@@ -849,20 +871,23 @@ class FilterData {
 			return '';
 		}
 
-		$results            = implode( ',', array_column( $results, 'ID' ) );
-		$max_entries        = $this->get_max_cache_entries();
-		$count_key          = $cache_prefix . 'product_ids_entry_count';
-		$window_expires_key = $cache_prefix . 'product_ids_entry_count_expires';
-		$entry_ttl          = DAY_IN_SECONDS;
-		$reserved           = false;
+		$results                                       = implode( ',', array_column( $results, 'ID' ) );
+		self::$request_product_ids_cache[ $cache_key ] = $results;
+		$max_entries                                   = $this->get_max_cache_entries();
+		$count_key                                     = $cache_prefix . 'product_ids_entry_count';
+		$window_expires_key                            = $cache_prefix . 'product_ids_entry_count_expires';
+		$entry_ttl                                     = DAY_IN_SECONDS;
+		$expires_at                                    = 0;
+		$reserved                                      = false;
 
 		if ( $max_entries > 0 ) {
 			if ( (int) wp_cache_get( $count_key ) >= $max_entries ) {
 				return $results;
 			}
 
-			$now = time();
-			if ( wp_cache_add( $window_expires_key, $now + DAY_IN_SECONDS, '', DAY_IN_SECONDS ) ) {
+			$now        = $this->get_current_time();
+			$expires_at = $now + DAY_IN_SECONDS;
+			if ( wp_cache_add( $window_expires_key, $expires_at, '', DAY_IN_SECONDS ) ) {
 				$entry_ttl = DAY_IN_SECONDS;
 			} else {
 				$expires_at = (int) wp_cache_get( $window_expires_key );
@@ -888,6 +913,16 @@ class FilterData {
 			}
 
 			$reserved = true;
+		}
+
+		if ( $reserved ) {
+			$remaining_ttl = $expires_at - $this->get_current_time();
+			if ( $remaining_ttl <= 0 ) {
+				wp_cache_decr( $count_key );
+				return $results;
+			}
+
+			$entry_ttl = min( DAY_IN_SECONDS, $remaining_ttl );
 		}
 
 		$stored = wp_cache_set( $cache_key, $results, '', $entry_ttl );

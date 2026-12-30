@@ -217,8 +217,10 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 			$this->sut->get_stock_status_counts( $vars_1, array( 'instock', 'outofstock', 'onbackorder' ) );
 			$this->assertSame( 0, $query_count );
 
+			// Reuses the request-local memo even though the shared cache skipped $vars_2 at the cap.
 			$this->sut->get_stock_status_counts( $vars_2, array( 'instock', 'outofstock', 'onbackorder' ) );
-			$this->assertSame( 1, $query_count );
+			$this->assertSame( 0, $query_count );
+			$this->assertSame( 1, (int) wp_cache_get( $count_key ) );
 		} finally {
 			remove_filter( 'posts_pre_query', $counter );
 			remove_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
@@ -379,6 +381,13 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 			private $fail_entry_set;
 
 			/**
+			 * Optional callback invoked on incr() for count_key.
+			 *
+			 * @var callable|null
+			 */
+			private $on_incr;
+
+			/**
 			 * Constructor.
 			 *
 			 * @param object $inner    Underlying object cache instance.
@@ -392,6 +401,7 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 				$this->count_key      = (string) ( $options['count_key'] ?? '' );
 				$this->fail_incr      = ! empty( $options['fail_incr'] );
 				$this->fail_entry_set = ! empty( $options['fail_entry_set'] );
+				$this->on_incr        = $options['on_incr'] ?? null;
 			}
 
 			/**
@@ -420,7 +430,11 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 				if ( $this->fail_incr && (string) $key === $this->count_key ) {
 					return false;
 				}
-				return $this->inner->incr( $key, $offset, $group );
+				$result = $this->inner->incr( $key, $offset, $group );
+				if ( is_callable( $this->on_incr ) && (string) $key === $this->count_key ) {
+					( $this->on_incr )();
+				}
+				return $result;
 			}
 
 			/**
@@ -616,6 +630,86 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 		} finally {
 			remove_filter( 'posts_request', $fail_query );
 			$wpdb->suppress_errors( $previous_suppressed );
+			$GLOBALS['wp_object_cache'] = $previous_cache;
+			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+		}
+	}
+
+	/**
+	 * @testdox Product IDs are not published when publication is delayed past counter expiry.
+	 */
+	public function test_product_ids_cache_skips_publish_when_reservation_expires_before_set(): void {
+		\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
+
+		$cache_prefix   = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
+		$count_key      = $cache_prefix . 'product_ids_entry_count';
+		$previous_cache = $GLOBALS['wp_object_cache'];
+		$recorded       = array();
+		$clock          = 1000;
+		$container      = wc_get_container();
+
+		$sut = new class(
+			$container->get( QueryClauses::class ),
+			$container->get( \Automattic\WooCommerce\Internal\ProductFilters\TaxonomyHierarchyData::class ),
+			$container->get( \Automattic\WooCommerce\Internal\ProductFilters\Params::class ),
+			$clock
+		) extends \Automattic\WooCommerce\Internal\ProductFilters\FilterData {
+			/**
+			 * Controlled Unix timestamp reference.
+			 *
+			 * @var int
+			 */
+			private $clock;
+
+			/**
+			 * Constructor.
+			 *
+			 * @param \Automattic\WooCommerce\Internal\ProductFilters\Interfaces\QueryClausesGenerator $query_clauses Query clauses.
+			 * @param \Automattic\WooCommerce\Internal\ProductFilters\TaxonomyHierarchyData            $taxonomy_hierarchy_data Hierarchy data.
+			 * @param \Automattic\WooCommerce\Internal\ProductFilters\Params                           $params Filter params.
+			 * @param int                                                                              $clock Timestamp reference.
+			 */
+			public function __construct( $query_clauses, $taxonomy_hierarchy_data, $params, int &$clock ) {
+				parent::__construct( $query_clauses, $taxonomy_hierarchy_data, $params );
+				$this->clock = &$clock;
+			}
+
+			/**
+			 * Returns the controlled timestamp.
+			 *
+			 * @return int
+			 */
+			protected function get_current_time(): int {
+				return $this->clock;
+			}
+		};
+
+		$GLOBALS['wp_object_cache'] = $this->create_cache_spy(
+			$previous_cache,
+			$recorded,
+			array(
+				'prefix'    => $cache_prefix,
+				'count_key' => $count_key,
+				'on_incr'   => static function () use ( &$clock ) {
+					$clock += DAY_IN_SECONDS + 1;
+				},
+			)
+		);
+
+		try {
+			$vars = array_filter(
+				( new \WP_Query(
+					array(
+						'post_type' => 'product',
+						'min_price' => 10,
+					)
+				) )->query_vars
+			);
+
+			$sut->get_filtered_price( $vars );
+			$this->assertEmpty( $recorded['published_keys'] );
+			$this->assertSame( 0, (int) wp_cache_get( $count_key ) );
+		} finally {
 			$GLOBALS['wp_object_cache'] = $previous_cache;
 			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
 		}
