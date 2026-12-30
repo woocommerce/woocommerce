@@ -39,6 +39,7 @@ final class PosOrderController extends OrderController {
 	/**
 	 * Updates the order from the cart, then gives it the customer of the request in place of the current user.
 	 *
+	 * A new order is marked as a POS order, with its operator, before the parent saves it for the first time.
 	 * The handler runs as a guest, so the parent leaves the order without a customer. It is set here so that
 	 * the checkout hooks, which fire right after, get the order with its customer.
 	 *
@@ -48,6 +49,11 @@ final class PosOrderController extends OrderController {
 	 * @param boolean   $update_totals Whether to update totals or not.
 	 */
 	public function update_order_from_cart( \WC_Order $order, $update_totals = true ): void {
+		if ( 0 === $order->get_id() ) {
+			$order->set_created_via( Policies::POS_CREATED_VIA );
+			$order->update_meta_data( OperatorSwap::ORDER_META_KEY, (string) OperatorSwap::get_operator_id() );
+		}
+
 		parent::update_order_from_cart( $order, $update_totals );
 
 		$order->set_customer_id( $this->customer_id );
