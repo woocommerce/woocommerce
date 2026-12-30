@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Save the other reviews on the Review Order page when a plugin blocks one of them.
