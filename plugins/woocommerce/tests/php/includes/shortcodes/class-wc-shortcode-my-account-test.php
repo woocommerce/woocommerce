@@ -85,4 +85,54 @@ class WC_Shortcode_My_Account_Test extends WC_Unit_Test_Case {
 		$this->assertEmpty( $this->auth_cookie_user_ids );
 		$this->assertSame( $current_user->ID, get_current_user_id() );
 	}
+
+	/**
+	 * @testdox Account details form keeps the details the customer submitted, and shows the saved ones when nothing was submitted.
+	 *
+	 * @testWith [{"account_first_name": "Typed", "account_last_name": "Shopper", "account_display_name": "Typed Shopper", "account_email": "typed@example.com"}, ["Typed", "Shopper", "Typed Shopper", "typed@example.com"]]
+	 *           [{}, ["Saved", "Customer", "Saved Customer", "saved@example.com"]]
+	 *
+	 * @param array    $posted   Submitted account details.
+	 * @param string[] $expected Expected first name, last name, display name and email field values.
+	 */
+	public function test_edit_account_form_field_values( array $posted, array $expected ): void {
+		$user_id = self::factory()->user->create(
+			array(
+				'first_name'   => 'Saved',
+				'last_name'    => 'Customer',
+				'display_name' => 'Saved Customer',
+				'user_email'   => 'saved@example.com',
+			)
+		);
+		wp_set_current_user( $user_id );
+
+		$fields = array( 'account_first_name', 'account_last_name', 'account_display_name', 'account_email' );
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Simulates a submitted form.
+		$_POST = array_merge( $_POST, $posted );
+		try {
+			ob_start();
+			WC_Shortcode_My_Account::edit_account();
+			$html = ob_get_clean();
+		} finally {
+			foreach ( $fields as $field ) {
+				unset( $_POST[ $field ] );
+			}
+		}
+
+		$document = new DOMDocument();
+		$errors   = libxml_use_internal_errors( true );
+		$document->loadHTML( '<!doctype html><html><body>' . $html . '</body></html>' );
+		libxml_clear_errors();
+		libxml_use_internal_errors( $errors );
+		$xpath = new DOMXPath( $document );
+
+		$values = array();
+		foreach ( $fields as $field ) {
+			$inputs = $xpath->query( '//input[@id="' . $field . '"]' );
+			$this->assertSame( 1, false === $inputs ? 0 : $inputs->length, "The form should render the {$field} field." );
+			$values[] = $inputs->item( 0 )->getAttribute( 'value' );
+		}
+
+		$this->assertSame( $expected, $values, 'Account details fields should show the submitted values when present, otherwise the saved user values.' );
+	}
 }
