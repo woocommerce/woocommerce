@@ -709,7 +709,6 @@ describe( 'Review Order frontend behavior', () => {
 		'already_reviewed',
 		'invalid_row',
 		'reviews_not_open',
-		'update_failed',
 	] )( 'locks a row refused with %s and hides the hint', async ( code ) => {
 		window.fetch = jest.fn( () =>
 			Promise.resolve( {

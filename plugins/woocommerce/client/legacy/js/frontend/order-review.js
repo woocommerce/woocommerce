@@ -14,7 +14,6 @@
 		'already_reviewed',
 		'invalid_row',
 		'reviews_not_open',
-		'update_failed',
 	];
 	var HINT_CLASS = 'woocommerce-review-order__submit-hint';
 	var uid = 0;
