@@ -48,7 +48,7 @@ class AutoloaderTest extends \WC_Unit_Test_Case {
 		// Excluded: bundled third-party under Vendor\ (lib/packages) must NOT resolve, so the
 		// fallback can never load WooCommerce's bundled copy over the Jetpack-coordinated version.
 		$this->assertFalse(
-			$sut->findFile( 'Automattic\\WooCommerce\\Vendor\\Pelago\\Emogrifier\\CssInliner' ),
+			$sut->findFile( 'Automattic\\WooCommerce\\Vendor\\Psr\\Container\\ContainerInterface' ),
 			'Fallback must exclude bundled Vendor\\ packages.'
 		);
 

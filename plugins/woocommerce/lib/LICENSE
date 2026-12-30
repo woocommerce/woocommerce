@@ -27,3 +27,13 @@ permission notices:
 
   sabberworm/php-css-parser is released under the MIT License
   https://github.com/MyIntervals/PHP-CSS-Parser/blob/92432abc08758613a166fc5af5fa89c15aca4af3/LICENSE
+
+
+  Psr/Container interface
+
+  psr/container is Copyright (c) 2013-2016 container-interop
+  Copyright (c) 2016 PHP Framework Interoperability Group
+  https://github.com/php-fig/container
+
+  psr/container is released under the MIT License
+  https://github.com/php-fig/container/blob/707984727bd5b2b670e59559d3ed2500240cf875/LICENSE

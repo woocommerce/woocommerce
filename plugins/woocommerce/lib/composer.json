@@ -8,6 +8,7 @@
 	},
 	"require-dev": {
 		"mobiledetect/mobiledetectlib": "^3.74",
+		"psr/container": "^1.1",
 		"pelago/emogrifier": "7.3.0",
 		"league/iso3166": "^4.3.3"
 	},
@@ -29,6 +30,7 @@
 			"dep_namespace": "Automattic\\WooCommerce\\Vendor\\",
 			"dep_directory": "/packages/",
 			"packages": [
+				"psr/container",
 				"mobiledetect/mobiledetectlib",
 				"pelago/emogrifier",
 				"league/iso3166"
