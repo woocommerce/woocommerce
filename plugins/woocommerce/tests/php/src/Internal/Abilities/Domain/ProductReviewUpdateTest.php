@@ -259,7 +259,7 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 				)
 			);
 			$this->assertWPError( $result );
-			$this->assertSame( 'woocommerce_ability_product_review_not_found', $result->get_error_code(), "Comment {$id} is not a review." );
+			$this->assertSame( 'woocommerce_product_review_not_found', $result->get_error_code(), "Comment {$id} is not a review." );
 		}
 	}
 
@@ -302,7 +302,7 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 
 		$result = $this->sut->execute( array( 'id' => $id ) );
 
-		$this->assertSame( 'woocommerce_ability_product_review_no_fields', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_no_fields', $result->get_error_code() );
 
 		add_filter( 'woocommerce_rest_product_review_trashable', '__return_false' );
 
@@ -313,7 +313,7 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( 'woocommerce_ability_product_review_trash_not_supported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_review_trash_not_supported', $result->get_error_code() );
 		$this->assertNotNull( get_comment( $id ), 'The review should not be deleted.' );
 		$this->assertSame( '1', get_comment( $id )->comment_approved );
 
@@ -325,7 +325,7 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( 'woocommerce_ability_product_review_status_locked', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_review_status_locked', $result->get_error_code() );
 		$this->assertStringContainsString( 'Restore the product', $result->get_error_message() );
 		$this->assertSame( 'post-trashed', get_comment( $id )->comment_approved );
 
@@ -343,7 +343,7 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( 'woocommerce_ability_product_review_status_locked', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_review_status_locked', $result->get_error_code() );
 		$this->assertStringNotContainsString( 'Restore the product', $result->get_error_message(), 'Only a trashed product needs restoring.' );
 	}
 
@@ -407,7 +407,7 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 				'status' => 'trash',
 			)
 		);
-		$this->assertSame( 'woocommerce_ability_product_review_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_review_not_found', $result->get_error_code() );
 	}
 
 	/**
@@ -575,7 +575,7 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 				'status' => 'trash',
 			)
 		);
-		$this->assertSame( 'woocommerce_ability_product_review_trash_with_extensions', $mixed->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_trash_with_extensions', $mixed->get_error_code() );
 		$this->assertTrue( $trashed['changed'] );
 		$this->assertSame( array( 'deleting', 'trashed ' . $id, 'saved 0' ), $log, 'The validator sees the trash move as a delete, and the after-save callback gets the review as trashed, not saved.' );
 	}

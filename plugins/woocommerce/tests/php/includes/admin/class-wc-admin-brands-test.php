@@ -237,4 +237,13 @@ class WC_Admin_Brands_Test extends WC_Unit_Test_Case {
 		$this->assertSame( array( $included_brand_id ), get_post_meta( $coupon->get_id(), 'product_brands', true ), 'Expected included brand restrictions to persist.' );
 		$this->assertSame( array( $excluded_brand_id ), get_post_meta( $coupon->get_id(), 'exclude_product_brands', true ), 'Expected excluded brand restrictions to persist.' );
 	}
+
+	/**
+	 * @testdox Deprecated CSV methods should forward to WC_Brands_Import_Export.
+	 */
+	public function test_deprecated_csv_method_forwards_to_import_export_class(): void {
+		$this->setExpectedDeprecated( 'WC_Brands_Admin::add_column_to_importer_exporter' );
+
+		$this->assertSame( array( 'brand_ids' => 'Brands' ), ( new WC_Brands_Admin() )->add_column_to_importer_exporter( array() ) );
+	}
 }

@@ -1362,7 +1362,7 @@ class WC_Product extends WC_Abstract_Legacy_Product {
 	public function set_attributes( $raw_attributes ) {
 		$attributes = array_fill_keys( array_keys( $this->get_attributes( 'edit' ) ), null );
 		foreach ( $raw_attributes as $attribute ) {
-			if ( is_a( $attribute, 'WC_Product_Attribute' ) ) {
+			if ( $attribute instanceof WC_Product_Attribute ) {
 				$attributes[ sanitize_title( $attribute->get_name() ) ] = $attribute;
 			}
 		}
@@ -1745,12 +1745,18 @@ class WC_Product extends WC_Abstract_Legacy_Product {
 	/**
 	 * Delete the product, set its ID to 0, and return result.
 	 *
+	 * @since 11.5.0 Returns false when the product has no ID, for example after a previous delete() call.
+	 *
 	 * @param  bool $force_delete Should the product be deleted permanently.
 	 * @return bool result
 	 */
 	public function delete( $force_delete = false ) {
 		$product_id = $this->get_id();
-		$deleted    = parent::delete( $force_delete );
+		if ( ! $product_id ) {
+			return false;
+		}
+
+		$deleted = parent::delete( $force_delete );
 
 		if ( $deleted ) {
 			$this->maybe_defer_product_sync();

@@ -205,9 +205,7 @@ final class ContractRepository {
 				$placeholders[] = 'NULL';
 				continue;
 			}
-			if ( is_string( $value ) ) {
-				ColumnFit::assert_fits_column( $table, $column, $value );
-			}
+			ColumnFit::assert_fits_column( $table, $column, $value );
 			$placeholders[] = '%s';
 			$values[]       = (string) $value;
 		}
@@ -446,12 +444,13 @@ final class ContractRepository {
 	 * @param array<string, mixed> $args {
 	 *     Optional. Query args.
 	 *
-	 *     @type int    $limit   Maximum contracts to return. Default 20.
-	 *     @type int    $offset  Rows to skip (for paging). Default 0.
-	 *     @type string $status  Filter to one status ({@see ContractStatus}); ignored when empty or invalid.
-	 *     @type string $orderby One of the {@see self::ORDERBY_COLUMNS} keys (id, next_payment, total, start); default id.
-	 *     @type string $order   ASC or DESC (case-insensitive); default DESC.
-	 *     @type string $search  A numeric term matches contract id or origin order id; a text term matches the owning customer.
+	 *     @type int             $limit   Maximum contracts to return. Default 20.
+	 *     @type int             $offset  Rows to skip (for paging). Default 0.
+	 *     @type string|string[] $status  An empty or unknown status string leaves the query unrestricted.
+	 *                                    A list of non-empty strings matches only its registered members, or nothing if none remain.
+	 *     @type string          $orderby One of the {@see self::ORDERBY_COLUMNS} keys (id, next_payment, total, start); default id.
+	 *     @type string          $order   ASC or DESC (case-insensitive); default DESC.
+	 *     @type string          $search  A numeric term matches contract id or origin order id; a text term matches the owning customer.
 	 * }
 	 * @return array<int, Contract> Contracts in the requested order.
 	 * @throws \RuntimeException If the read fails: a failed read must not look like no contracts.
@@ -506,8 +505,7 @@ final class ContractRepository {
 	 *
 	 * The clause is built from placeholders following the {@see self::find_by_customer_id()}
 	 * dynamic-placeholder pattern; the empty-filter case returns `1=1` so the caller can
-	 * always interpolate `WHERE {$where}` unconditionally. A `status` is honoured only when
-	 * a known {@see ContractStatus}; an empty or unknown status is dropped (never injected).
+	 * always interpolate `WHERE {$where}` unconditionally.
 	 *
 	 * A `search` term:
 	 * - numeric  -> `( id = %d OR origin_order_id = %d )`;
@@ -521,12 +519,13 @@ final class ContractRepository {
 	 */
 	private function build_list_criteria( array $args ): array {
 		$clauses = array();
-		$params  = array();
-
-		$status = isset( $args['status'] ) && is_string( $args['status'] ) ? $args['status'] : '';
-		if ( '' !== $status && ContractStatus::is_registered( $status ) ) {
-			$clauses[] = 'status = %s';
-			$params[]  = $status;
+		$status  = $args['status'] ?? '';
+		$params  = self::get_registered_statuses( (array) $status );
+		if ( array() !== $params ) {
+			$clauses[] = 'status IN (' . implode( ', ', array_fill( 0, count( $params ), '%s' ) ) . ')';
+		} elseif ( is_array( $status ) ) {
+			// An explicit list with no registered members must never widen to all contracts.
+			return array( '0 = 1', array() );
 		}
 
 		$search = isset( $args['search'] ) && is_scalar( $args['search'] ) ? trim( (string) $args['search'] ) : '';
@@ -547,6 +546,22 @@ final class ContractRepository {
 		$where_sql = array() === $clauses ? '1 = 1' : implode( ' AND ', $clauses );
 
 		return array( $where_sql, $params );
+	}
+
+	/**
+	 * Select the distinct registered statuses for a contract query.
+	 *
+	 * @param array<int|string, mixed> $statuses Requested statuses.
+	 * @return string[]
+	 */
+	private static function get_registered_statuses( array $statuses ): array {
+		$registered = array();
+		foreach ( $statuses as $status ) {
+			if ( is_string( $status ) && ContractStatus::is_registered( $status ) ) {
+				$registered[ $status ] = $status;
+			}
+		}
+		return array_values( $registered );
 	}
 
 	/**
@@ -1283,9 +1298,8 @@ final class ContractRepository {
 	 *
 	 *     @type int    $limit  Maximum contracts to return. Default 20.
 	 *     @type int    $offset Rows to skip (for paging). Default 0.
-	 *     @type string|string[] $status Optional status filter: one status or a list of them
-	 *                                   ({@see ContractStatus}). Unregistered values are dropped;
-	 *                                   ignored when none remain.
+	 *     @type string|string[] $status An empty or unknown string leaves the customer's contracts unfiltered by status.
+	 *                                   A list matches only its registered members, or nothing if none remain.
 	 *     @type string $extension_slug Optional owner filter: only contracts of this extension
 	 *                                  (binary, case-sensitive match, as the lock and write
 	 *                                  guards use). Absent: every extension.
@@ -1299,23 +1313,16 @@ final class ContractRepository {
 		$args     = $args ?? array();
 		$limit    = isset( $args['limit'] ) && is_numeric( $args['limit'] ) ? (int) $args['limit'] : 20;
 		$offset   = isset( $args['offset'] ) && is_numeric( $args['offset'] ) ? (int) $args['offset'] : 0;
-		$statuses = array_values(
-			array_unique(
-				array_filter(
-					(array) ( $args['status'] ?? array() ),
-					static function ( $status ): bool {
-						return is_string( $status ) && ContractStatus::is_registered( $status );
-					}
-				)
-			)
-		);
+		$status   = $args['status'] ?? '';
+		$statuses = self::get_registered_statuses( (array) $status );
+		if ( array() === $statuses && is_array( $status ) ) {
+			return array();
+		}
 
 		$table  = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACTS );
 		$select = self::CONTRACT_SELECT;
 
-		// One query for every shape: the optional status and owner filters join the WHERE,
-		// and every value is a placeholder (table names cannot be bound, so the table is
-		// interpolated).
+		// Bind every filter value. The table name is interpolated because it cannot be bound.
 		$where  = 'customer_id = %d';
 		$params = array( $customer_id );
 		if ( array() !== $statuses ) {
@@ -1468,7 +1475,7 @@ final class ContractRepository {
 	 * @return int|null The new meta row id, or null when `$unique` and the key exists.
 	 * @throws \InvalidArgumentException If no contract of that extension has the id, or the lock is for another contract or extension.
 	 * @throws ContractLockedException If another operation holds the lock, or `$lock` was lost.
-	 * @throws \RuntimeException If the key is longer than the meta_key column (255 characters), or the insert fails.
+	 * @throws \RuntimeException If the key is refused by {@see ColumnFit::assert_fits_column()}, or a read or write fails (the internal lock included).
 	 */
 	public function add_meta( int $contract_id, string $extension_slug, string $key, $value, bool $unique = false, ?ContractLock $lock = null ): ?int {
 		if ( null !== $lock ) {
@@ -1525,7 +1532,7 @@ final class ContractRepository {
 	 * @return int|null The new meta row id, or null when nothing was inserted.
 	 * @throws \InvalidArgumentException If the lock is for another contract.
 	 * @throws ContractLockedException If the lock was lost.
-	 * @throws \RuntimeException If the key does not fit the meta_key column, or the insert fails.
+	 * @throws \RuntimeException If the key is refused by {@see ColumnFit::assert_fits_column()}, or the insert fails.
 	 */
 	private function insert_meta_row( int $contract_id, string $key, $value, ContractLock $lock ): ?int {
 		global $wpdb;
@@ -1590,7 +1597,7 @@ final class ContractRepository {
 	 * @return bool True when a row was added or at least one row changed.
 	 * @throws \InvalidArgumentException If no contract of that extension has the id, or the lock is for another contract or extension.
 	 * @throws ContractLockedException If another operation holds the lock, or `$lock` was lost.
-	 * @throws \RuntimeException If the key is longer than the meta_key column (255 characters), or a write fails.
+	 * @throws \RuntimeException If the key is refused by {@see ColumnFit::assert_fits_column()}, or a read or write fails (the internal lock included).
 	 */
 	public function update_meta( int $contract_id, string $extension_slug, string $key, $value, $prev_value = null, ?ContractLock $lock = null ): bool {
 		if ( null !== $lock ) {
@@ -1692,7 +1699,7 @@ final class ContractRepository {
 	 * @return bool True when at least one row was deleted (false when no contract of that extension has the id).
 	 * @throws \InvalidArgumentException If the lock is for another contract or extension.
 	 * @throws ContractLockedException If another operation holds the lock, or `$lock` was lost.
-	 * @throws \RuntimeException If the delete fails.
+	 * @throws \RuntimeException If the delete fails, or a read or write of the internal lock.
 	 */
 	public function delete_meta( int $contract_id, string $extension_slug, string $key, $value = null, ?ContractLock $lock = null ): bool {
 		if ( null !== $lock ) {
@@ -1824,9 +1831,7 @@ final class ContractRepository {
 
 		// Checked first so an over-long value is refused with its column named.
 		foreach ( $columns as $column => $value ) {
-			if ( is_string( $value ) ) {
-				ColumnFit::assert_fits_column( $table, $column, $value );
-			}
+			ColumnFit::assert_fits_column( $table, $column, $value );
 		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
@@ -2696,9 +2701,7 @@ final class ContractRepository {
 		$columns['date_updated_gmt'] = gmdate( 'Y-m-d H:i:s' );
 
 		foreach ( $columns as $column => $value ) {
-			if ( is_string( $value ) ) {
-				ColumnFit::assert_fits_column( $table, $column, $value );
-			}
+			ColumnFit::assert_fits_column( $table, $column, $value );
 		}
 
 		$assignments = array( '`write_seq` = `write_seq` + 1' );
@@ -2803,9 +2806,7 @@ final class ContractRepository {
 					$placeholders[] = 'NULL';
 					continue;
 				}
-				if ( is_string( $value ) ) {
-					ColumnFit::assert_fits_column( $table, $column, $value );
-				}
+				ColumnFit::assert_fits_column( $table, $column, $value );
 				$placeholders[] = '%s';
 				$values[]       = (string) $value;
 			}

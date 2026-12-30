@@ -290,7 +290,7 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 		remove_filter( 'woocommerce_payment_gateways', $register );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_payment_gateway_needs_setup', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_payment_gateway_needs_setup', $result->get_error_code() );
 		$this->assertSame( array( 'enabled' => 'no' ), get_option( 'woocommerce_unconnected_gateway_settings' ) );
 	}
 
@@ -472,8 +472,35 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_payment_gateway_title_invalid', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_payment_gateway_title_invalid', $result->get_error_code() );
 		$this->assertSame( 'Check payments', get_option( 'woocommerce_cheque_settings' )['title'] );
+	}
+
+	/**
+	 * @testdox Should list only the included gateways in checkout order.
+	 */
+	public function test_query_filters_by_include(): void {
+		$filtered = $this->run_ability( 'woocommerce/payment-gateways-query', array( 'include' => array( 'cod', 'bacs', 'unknown' ) ) );
+
+		$this->assertSame( array( 'bacs', 'cod' ), array_column( $filtered['gateways'], 'id' ) );
+		$this->assertSame( 2, $filtered['total'] );
+	}
+
+	/**
+	 * @testdox Should refuse include next to id.
+	 */
+	public function test_query_refuses_include_with_id(): void {
+		$refused = $this->run_ability(
+			'woocommerce/payment-gateways-query',
+			array(
+				'id'      => 'cod',
+				'include' => array( 'cod' ),
+			)
+		);
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'woocommerce_ability_include_with_id', $refused->get_error_code() );
+		$this->assertSame( 400, $refused->get_error_data()['status'] );
 	}
 
 	/**
@@ -489,7 +516,7 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_payment_gateway_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_payment_gateway_not_found', $result->get_error_code() );
 	}
 
 	/**

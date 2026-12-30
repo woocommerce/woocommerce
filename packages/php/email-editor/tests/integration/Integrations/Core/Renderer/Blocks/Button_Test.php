@@ -283,4 +283,23 @@ class Button_Test extends \Email_Editor_Integration_Test_Case {
 		// Note: esc_attr() encodes single quotes as &#039;.
 		$this->assertStringContainsString( 'data-link-href="[trackable-link url=&#039;test&#039;]"', $output );
 	}
+
+	/**
+	 * Test it renders the background image on the button's table cell.
+	 */
+	public function testItRendersBackgroundImage(): void {
+		$parsed_button                                 = $this->parsed_button;
+		$parsed_button['attrs']['style']['background'] = array( 'backgroundImage' => array( 'url' => 'https://example.com/image.jpg' ) );
+		// The button saves its background on the link.
+		$parsed_button['innerHTML'] = '<div class="wp-block-button"><a href="http://example.com" class="wp-block-button__link has-background wp-element-button" style="background-image:url(&apos;https://example.com/image.jpg&apos;);background-size:cover;">Button Text</a></div>';
+
+		$rendered = $this->button_renderer->render( $parsed_button['innerHTML'], $parsed_button, $this->rendering_context );
+
+		$this->assertSame( 1, substr_count( $rendered, 'background-image' ) );
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'td' ) ) );
+		$cell_style = (string) $html->get_attribute( 'style' );
+		$this->assertStringContainsString( "background-image:url('https://example.com/image.jpg');", $cell_style );
+		$this->assertStringContainsString( 'background-size:cover;', $cell_style );
+	}
 }

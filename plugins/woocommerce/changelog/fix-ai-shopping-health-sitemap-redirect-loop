@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+AI shopping health: a sitemap that redirects in a loop now shows as an issue to fix, instead of "Couldn’t check".

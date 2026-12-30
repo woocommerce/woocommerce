@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show "Your order is complete!" instead of shipping copy in block editor Completed order emails for virtual-only orders.

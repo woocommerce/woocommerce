@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Convert see-through email colors for Outlook also when Process_Manager is built without the opaque color postprocessor.

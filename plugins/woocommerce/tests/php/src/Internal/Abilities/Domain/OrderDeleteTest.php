@@ -110,7 +110,7 @@ class OrderDeleteTest extends WC_Unit_Test_Case {
 		$this->assertArrayHasKey( 'status', $first );
 		$this->assertSame( 'trash', $first['status'] );
 		$this->assertWPError( $second );
-		$this->assertSame( 'woocommerce_ability_order_already_trashed', $second->get_error_code() );
+		$this->assertSame( 'woocommerce_order_already_trashed', $second->get_error_code() );
 		$this->assertSame( 409, $second->get_error_data()['status'] );
 		$this->assertSame( OrderStatus::TRASH, $trashed );
 		$this->assertSame( 'deleted', $deleted['status'] );
@@ -173,7 +173,7 @@ class OrderDeleteTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_delete_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_delete_failed', $result->get_error_code() );
 		$this->assertInstanceOf( \WC_Order::class, wc_get_order( $order->get_id() ), 'The rollback should restore the order.' );
 		$this->assertInstanceOf( \WC_Order_Refund::class, wc_get_order( $refund->get_id() ) );
 	}
@@ -194,7 +194,7 @@ class OrderDeleteTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $refused );
-		$this->assertSame( 'woocommerce_ability_order_trash_not_supported', $refused->get_error_code() );
+		$this->assertSame( 'woocommerce_order_trash_not_supported', $refused->get_error_code() );
 		$this->assertSame( 'deleted', $deleted['status'] );
 	}
 
@@ -212,7 +212,7 @@ class OrderDeleteTest extends WC_Unit_Test_Case {
 		$result = wp_get_ability( 'woocommerce/order-delete' )->execute( array( 'id' => $order->get_id() ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_delete_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_delete_failed', $result->get_error_code() );
 		$this->assertNotSame( OrderStatus::TRASH, wc_get_order( $order->get_id() )->get_status() );
 	}
 

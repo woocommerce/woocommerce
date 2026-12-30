@@ -4,7 +4,10 @@ const fs = require( 'node:fs' );
 const os = require( 'node:os' );
 const path = require( 'node:path' );
 const { test } = require( 'node:test' );
+const yaml = require( 'js-yaml' );
+const picomatch = require( 'picomatch' );
 const jsReceiptCases = require( './fixtures/local-ci-js-receipts.json' );
+const routingCases = require( './fixtures/local-ci-routing.json' );
 
 const cli = path.join( __dirname, '../bin/woo-extension-tooling.js' );
 const spelling = 'CI / Spelling / Check for typos';
@@ -162,6 +165,103 @@ test( 'selects the same job contexts as the shared PR workflow', ( context ) => 
 	);
 } );
 
+const swwRepos = process.env.SWW_CI_REPOS_DIR;
+
+for ( const { plugin: slug, file, php, frontend } of routingCases ) {
+	test( `plans the owning checks for ${ slug } changes to ${ file }`, ( context ) => {
+		const { directory } = plugin( context, {
+			capabilities: { jsTests: true, isolated: true },
+			jsCoverage: false,
+		} );
+		let filters = {
+			php: [ php || '**/*.php' ],
+			...( frontend && { frontend: [ frontend ] } ),
+			docs: [ '**/*.md' ],
+			workflows: [ '.github/**' ],
+		};
+		if ( swwRepos ) {
+			const readFilter = ( name ) =>
+				yaml.load(
+					fs.readFileSync(
+						path.join(
+							swwRepos,
+							`woocommerce-${ slug }`,
+							'.github',
+							name
+						),
+						'utf8'
+					)
+				);
+			filters = readFilter( 'paths-filter.yml' );
+			const { product } = readFilter( 'product-filter.yml' );
+			assert.equal(
+				product.every( ( glob ) =>
+					picomatch( glob, { dot: true } )( 'README.md' )
+				),
+				false,
+				'A docs-only change skips the product build'
+			);
+		}
+		write(
+			directory,
+			'.github/paths-filter.yml',
+			JSON.stringify( filters )
+		);
+		let base = commit( directory );
+		const expected = [ spelling ];
+		if ( php ) {
+			expected.push( lint( '8.4' ), isolated( '8.4' ), phpstan );
+		}
+		if ( frontend ) {
+			expected.push( js );
+		}
+		const assertPlan = ( change, paths = [ file ] ) => {
+			// GitHub's paths-filter matches any flat category glob and receives
+			// a rename as one removed path and one added path.
+			for ( const [ category, glob ] of Object.entries( {
+				php,
+				frontend,
+			} ) ) {
+				assert.equal(
+					( filters[ category ] ?? [] ).some( ( pattern ) => {
+						const matchPath = picomatch( pattern, { dot: true } );
+						return paths.some( ( filename ) =>
+							matchPath( filename )
+						);
+					} ),
+					Boolean( glob ),
+					`${ change } selects ${ category } in GitHub Actions`
+				);
+			}
+			const head = commit( directory );
+			const jobs = plan( directory, base );
+			assert.deepEqual(
+				jobs.map( ( job ) => job.name ),
+				expected,
+				change
+			);
+			if ( frontend ) {
+				assert.equal(
+					JSON.parse( jobs.at( -1 ).command ).jsTests,
+					true
+				);
+			}
+			base = head;
+		};
+
+		write( directory, file, 'original content' );
+		assertPlan( 'add' );
+		write( directory, file, 'edited content' );
+		assertPlan( 'edit' );
+		git( directory, 'mv', file, 'renamed.txt' );
+		assertPlan( 'rename away', [ file, 'renamed.txt' ] );
+		git( directory, 'mv', 'renamed.txt', file );
+		assertPlan( 'rename into place', [ 'renamed.txt', file ] );
+		fs.unlinkSync( path.join( directory, file ) );
+		assertPlan( 'delete' );
+	} );
+}
+
 test( 'gates private stubs and disabled suites while keeping ordinary PHP matches', ( context ) => {
 	const { directory, base } = plugin( context, {
 		capabilities: { js: false },
@@ -204,6 +304,50 @@ test( 'plans PHP jobs without frontend or docs filters', ( context ) => {
 	write( directory, '.github/workflows/test.yml', 'name: Test\n' );
 	commit( directory );
 	assert.deepEqual( plan( directory, code ), [] );
+} );
+
+test( 'skips JavaScript jobs without a base when frontend and docs filters are missing', ( context ) => {
+	const { directory } = plugin( context, { jsCoverage: false } );
+	write(
+		directory,
+		'.github/paths-filter.yml',
+		'php: ["**/*.php"]\nworkflows: [".github/**"]\n'
+	);
+	commit( directory );
+
+	assert.deepEqual(
+		plan( directory ).map( ( job ) => job.name ),
+		[ spelling, lint( '8.4' ), phpstan ]
+	);
+} );
+
+test( 'plans jobs when changed paths exceed the Git output buffer', ( context ) => {
+	const { directory, base } = plugin( context );
+	for ( let index = 0; index < 5_000; index++ ) {
+		write( directory, index + 'x'.repeat( 210 ) + '.txt', '' );
+	}
+	write( directory, 'z-plugin.php', '<?php\n' );
+	commit( directory );
+
+	assert.deepEqual(
+		plan( directory, base ).map( ( job ) => job.name ),
+		[ spelling, lint( '8.4' ), phpstan ]
+	);
+} );
+
+test( 'plans PHPStan with an explicit public Packagist repository', ( context ) => {
+	const { directory } = plugin( context );
+	write(
+		directory,
+		'tools/php-stubs/composer.json',
+		JSON.stringify( {
+			repositories: [
+				{ type: 'composer', url: 'https://repo.packagist.org' },
+			],
+		} )
+	);
+
+	assert.ok( plan( directory ).some( ( job ) => job.name === phpstan ) );
 } );
 
 for ( const [ form, phpFilter ] of [
@@ -346,7 +490,41 @@ test( 'requires a full Node version pin before preparing JavaScript', ( context 
 	}
 } );
 
-test( 'checks Git history and the PHP toolchain before running the PHP gate', ( context ) => {
+test( 'requires a pnpm pin before checking installed tools', ( context ) => {
+	const { directory } = plugin( context );
+	for ( const packageManager of [ undefined, 'npm@11.0.0', 'pnpm@latest' ] ) {
+		write(
+			directory,
+			'package.json',
+			JSON.stringify( { packageManager } )
+		);
+		const result = command(
+			directory,
+			process.execPath,
+			[ cli, 'local-ci-prepare', 'js', '--check-only' ],
+			{ PATH: directory }
+		);
+		assert.equal( result.status, 1 );
+		assert.match( result.stderr, /Pin a pnpm version in package\.json/ );
+	}
+} );
+
+test( 'rejects --check-only as a PHP version', ( context ) => {
+	const { directory } = plugin( context );
+	const result = command( directory, process.execPath, [
+		cli,
+		'local-ci-prepare',
+		'php-lint',
+		'--check-only',
+	] );
+	assert.equal( result.status, 1 );
+	assert.match(
+		result.stderr,
+		/^Usage: woo-extension-tooling local-ci-prepare/
+	);
+} );
+
+test( 'checks Git history, the PHP toolchain and installs before running the PHP gate', ( context ) => {
 	const { directory, base } = plugin( context );
 	write( directory, 'plugin.php', '<?php\n' );
 	write( directory, 'bin/hooks/php-lint.sh', 'echo hook >> calls.log\n' );
@@ -440,4 +618,251 @@ test( 'checks Git history and the PHP toolchain before running the PHP gate', ( 
 			'hook',
 		]
 	);
+} );
+
+test( 'plans only reproducible PHP legs and keeps the matrix identity', ( context ) => {
+	const { directory, base } = plugin( context );
+	const pkg = JSON.parse(
+		fs.readFileSync( path.join( directory, 'package.json' ) )
+	);
+	pkg.config.woo.phpunit = {
+		legs: [
+			{ php: '8.4', env: { STORAGE: 'legacy' } },
+			{ php: '8.4', env: { STORAGE: 'hpos' }, coverage: true },
+			{ php: '7.4', wp: 'minimum', wc: 'minimum' },
+			{ php: '8.0', provision: 'hook' },
+			{ php: '8.5', scheduledOnly: true },
+		],
+	};
+	write( directory, 'package.json', JSON.stringify( pkg ) );
+	write(
+		directory,
+		'example-plugin.php',
+		'* Requires at least: 7.1\n* WC requires at least: 11.3\n'
+	);
+	write( directory, 'bin/install.sh', 'exit 1' );
+	commit( directory );
+	const jobs = plan( directory, base ).filter(
+		( j ) => j.type === 'phpunit'
+	);
+	assert.deepEqual(
+		jobs.map( ( j ) => j.name ),
+		[
+			'CI / PHP / PHP 8.4 / WP latest / WC latest / STORAGE=legacy',
+			'CI / PHP / PHP 7.4 / WP 7.1 / WC 11.3.0',
+		]
+	);
+	assert.equal( jobs[ 0 ].phpVersion, '8.4' );
+	assert.equal( JSON.parse( jobs[ 0 ].command ).leg.env.STORAGE, 'legacy' );
+	assert.equal( JSON.parse( jobs[ 1 ].command ).leg.floor, true );
+} );
+
+test( 'only plans QIT package validation when its inputs change', ( context ) => {
+	const { directory, base } = plugin( context );
+	write( directory, 'tests/qit/build.cjs', '' );
+	const qitBase = commit( directory );
+	const hasQit = ( ref ) =>
+		plan( directory, ref ).some(
+			( j ) =>
+				j.type === 'qit-package' &&
+				j.name === 'CI / QIT package / check'
+		);
+	assert.ok( hasQit( base ) );
+	write( directory, 'plugin.php', '' );
+	const php = commit( directory );
+	assert.ok( ! hasQit( qitBase ) );
+	write( directory, 'tests/e2e/example.js', 'test' );
+	commit( directory );
+	assert.ok( hasQit( php ) );
+} );
+
+test( 'refuses a PHPUnit run outside the isolated local CI container', ( context ) => {
+	const { directory } = plugin( context );
+	const result = command(
+		directory,
+		process.execPath,
+		[
+			cli,
+			'local-ci-run',
+			JSON.stringify( { type: 'phpunit', leg: { php: '8.4' } } ),
+		],
+		{ LOCAL_CI: '0' }
+	);
+	assert.notEqual( result.status, 0 );
+	assert.match( result.stderr, /dedicated Docker image/ );
+} );
+
+test( 'runs the QIT package checker from the pinned shared PR workflow', ( context ) => {
+	const { directory } = plugin( context );
+	const bin = fs.mkdtempSync( path.join( os.tmpdir(), 'woo-local-ci-bin-' ) );
+	context.after( () => fs.rmSync( bin, { recursive: true, force: true } ) );
+	write(
+		bin,
+		'curl',
+		[
+			'#!/usr/bin/env bash',
+			'while [[ $# -gt 0 ]]; do',
+			'	case $1 in -o) out=$2; shift 2 ;; https://*) url=$1; shift ;; *) shift ;; esac',
+			'done',
+			'printf "%s\\n" "$url" >> "$CURL_LOG"',
+			'printf \'echo "checker $1 $PLUGIN_SLUG"\\n\' > "$out"',
+			'',
+		].join( '\n' )
+	);
+	fs.chmodSync( path.join( bin, 'curl' ), 0o755 );
+	const curlLog = path.join( bin, 'curl.log' );
+	const run = () =>
+		command(
+			directory,
+			process.execPath,
+			[
+				cli,
+				'local-ci-run',
+				JSON.stringify( {
+					type: 'qit-package',
+					slug: 'example-plugin',
+				} ),
+			],
+			{
+				PATH: `${ bin }${ path.delimiter }${ process.env.PATH }`,
+				CURL_LOG: curlLog,
+				// Docker checkouts can belong to another user.
+				GIT_TEST_ASSUME_DIFFERENT_OWNER: '1',
+			}
+		);
+	const caller = ( workflow, sha ) =>
+		`jobs:\n  ci:\n    uses: woocommerce/.github/.github/workflows/${ workflow }@${ sha }\n`;
+	const pinned = 'a'.repeat( 40 );
+
+	let result = run();
+	assert.notEqual( result.status, 0 );
+	assert.match( result.stderr, /Expected one pinned woocommerce\/\.github/ );
+	assert.ok( ! fs.existsSync( curlLog ) );
+
+	write(
+		directory,
+		'.github/workflows/ci.yml',
+		`# was: woocommerce/.github/.github/workflows/plugin-pr-ci.yml@${ 'd'.repeat(
+			40
+		) }\n` + caller( 'plugin-pr-ci-private-deps.yml', pinned )
+	);
+	write(
+		directory,
+		'.github/workflows/cron.yml',
+		caller( 'plugin-cron-ci.yml', 'b'.repeat( 40 ) )
+	);
+	commit( directory );
+	result = run();
+	assert.equal( result.status, 0, result.stderr );
+	assert.match( result.stdout, /checker check example-plugin/ );
+	assert.equal(
+		fs.readFileSync( curlLog, 'utf8' ),
+		`https://raw.githubusercontent.com/woocommerce/.github/${ pinned }/actions/plugin-release-tools/qit-prepare.sh\n`
+	);
+
+	write(
+		directory,
+		'.github/workflows/manual.yml',
+		caller( 'plugin-pr-ci.yml', 'c'.repeat( 40 ) )
+	);
+	commit( directory );
+	fs.unlinkSync( curlLog );
+	result = run();
+	assert.notEqual( result.status, 0 );
+	assert.match( result.stderr, /Expected one pinned woocommerce\/\.github/ );
+	assert.ok( ! fs.existsSync( curlLog ) );
+
+	fs.unlinkSync( path.join( directory, '.github/workflows/manual.yml' ) );
+	write(
+		directory,
+		'.github/workflows/ci.yml',
+		`# was: ${ pinned }\n` + caller( 'plugin-pr-ci.yml', 'trunk' )
+	);
+	result = run();
+	assert.notEqual( result.status, 0 );
+	assert.match( result.stderr, /Expected one pinned woocommerce\/\.github/ );
+} );
+
+test( 'reports a missing QIT package tool before the job starts', ( context ) => {
+	const { directory } = plugin( context );
+	const bin = path.join( directory, 'tools' );
+	for ( const tool of [ 'git', 'jq', 'zip', 'unzip', 'npm' ] ) {
+		write( directory, `tools/${ tool }`, '' );
+		fs.chmodSync( path.join( bin, tool ), 0o755 );
+	}
+	const check = () =>
+		command(
+			directory,
+			'/bin/bash',
+			[
+				path.join( __dirname, '../bin/local-ci-job.sh' ),
+				'qit-package',
+				'--check',
+			],
+			{ PATH: bin }
+		);
+	const result = check();
+	assert.equal( result.status, 1 );
+	assert.match( result.stderr, /Missing curl/ );
+	write( directory, 'tools/curl', '' );
+	fs.chmodSync( path.join( bin, 'curl' ), 0o755 );
+	assert.equal( check().status, 0 );
+} );
+
+test( 'resolves previous WordPress like Actions and drops only that leg when offline', ( context ) => {
+	const { directory } = plugin( context );
+	write(
+		directory,
+		'package.json',
+		JSON.stringify( {
+			name: 'example-plugin',
+			config: {
+				woo: {
+					phpunit: {
+						legs: [
+							{ php: '8.4', wp: 'previous' },
+							{ php: '8.4' },
+						],
+					},
+				},
+			},
+		} )
+	);
+	write( directory, 'example-plugin.php', '' );
+	write( directory, 'bin/install.sh', '' );
+	write(
+		directory,
+		'versions.cjs',
+		`
+		global.fetch = async () => {
+			if ( ! process.env.RELEASES ) throw new Error( 'offline' );
+			return { ok: true, json: async () => JSON.parse( process.env.RELEASES ) };
+		};
+	`
+	);
+	const versions = ( releases ) => {
+		const result = command(
+			directory,
+			process.execPath,
+			[ '--require', './versions.cjs', cli, 'local-ci-plan' ],
+			{ RELEASES: releases ? JSON.stringify( releases ) : '' }
+		);
+		assert.equal( result.status, 0, result.stderr );
+		return JSON.parse( result.stdout )
+			.filter( ( job ) => job.type === 'phpunit' )
+			.map( ( job ) => JSON.parse( job.command ).leg.wp );
+	};
+	assert.deepEqual(
+		versions( {
+			'7.0': 'latest',
+			'6.9.9': 'outdated',
+			'6.9.11': 'outdated',
+		} ),
+		[ '6.9.11', 'latest' ]
+	);
+	assert.deepEqual(
+		versions( { '7.2.1': 'latest', 7.1: 'outdated', '7.10': 'outdated' } ),
+		[ '7.1', 'latest' ]
+	);
+	assert.deepEqual( versions(), [ 'latest' ] );
 } );

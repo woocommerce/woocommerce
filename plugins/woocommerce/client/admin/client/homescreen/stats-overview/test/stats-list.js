@@ -70,6 +70,25 @@ describe( 'StatsList', () => {
 		expect( screen.getByText( 'Orders' ) ).toBeDefined();
 	} );
 
+	it.each( [
+		[ 'today', 'Previous day:' ],
+		[ 'week', 'Previous week:' ],
+		[ 'month', 'Previous period:' ],
+	] )( 'should name the compared range for the %s tab', ( period, label ) => {
+		render(
+			<StatsList
+				stats={ stats }
+				primaryData={ data }
+				secondaryData={ data }
+				query={ { period, compare: 'previous_period' } }
+			/>
+		);
+
+		expect(
+			screen.getAllByLabelText( `No change from ${ label }` )
+		).toHaveLength( 2 );
+	} );
+
 	it( 'should render placeholders when data is fetching', () => {
 		render( <StatsList stats={ stats } primaryRequesting={ true } /> );
 

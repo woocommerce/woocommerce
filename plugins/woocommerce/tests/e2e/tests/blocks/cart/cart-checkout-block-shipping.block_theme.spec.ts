@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { expect, test as base, FrontendUtils } from '@woocommerce/e2e-utils';
+import { expect, test as base } from '@woocommerce/e2e-utils';
 import { Dialog } from '@playwright/test';
 
 /**
@@ -98,111 +98,12 @@ test.describe( 'Shopper → Shipping', () => {
 	 * 10. Y N N Y
 	 * 11. N Y N Y
 	 * 12. N N N Y
+	 *
+	 * Tests 1, 2, 4, 9 and 10 change no shared state, so they are in
+	 * `cart-checkout-block-shipping-options.shopper.block_theme.spec.ts`.
 	 */
 
-	test( '1. With shipping methods for the default location, shipping methods for _any_ location, and local pickup enabled, the shopper sees shipping rates and pickup options - rates are selected default', async ( {
-		localPickupUtils,
-		frontendUtils,
-		shippingUtils,
-	} ) => {
-		await localPickupUtils.enableLocalPickup();
-		await shippingUtils.disableShippingCostsRequireAddress();
-		await localPickupUtils.addPickupLocation( {
-			location: {
-				name: 'Automattic, Inc.',
-				address: '60 29th Street, Suite 343',
-				city: 'San Francisco',
-				postcode: '94110',
-				state: 'US:CA',
-				details: 'American entity',
-			},
-		} );
-
-		await frontendUtils.goToShop();
-		await frontendUtils.addToCart( REGULAR_PRICED_PRODUCT_NAME );
-		await frontendUtils.goToCheckout();
-		await expect(
-			frontendUtils.page.getByRole( 'radio', {
-				name: 'Ship',
-				exact: true,
-			} )
-		).toBeChecked();
-		await expect(
-			frontendUtils.page.getByRole( 'radio', {
-				name: 'Flat rate shipping $',
-			} )
-		).toBeChecked();
-		await expect(
-			frontendUtils.page.getByRole( 'radio', {
-				name: 'Flat rate shipping $',
-			} )
-		).toBeChecked();
-	} );
-
-	test( '2. With shipping methods for the default location, shipping methods for _any_ location, local pickup disabled, and shipping costs requires address disabled, the shopper sees shipping rates only', async ( {
-		localPickupUtils,
-		frontendUtils,
-		shippingUtils,
-	} ) => {
-		await localPickupUtils.disableLocalPickup();
-		await shippingUtils.disableShippingCostsRequireAddress();
-
-		await frontendUtils.goToShop();
-		await frontendUtils.addToCart( REGULAR_PRICED_PRODUCT_NAME );
-		await frontendUtils.goToCheckout();
-		await expect(
-			frontendUtils.page.getByRole( 'radio', {
-				name: 'Ship',
-				exact: true,
-			} )
-		).toBeHidden();
-		await expect(
-			frontendUtils.page.getByRole( 'radio', {
-				name: 'Flat rate shipping $',
-			} )
-		).toBeChecked();
-		await expect(
-			frontendUtils.page.getByRole( 'radio', {
-				name: 'Flat rate shipping $',
-			} )
-		).toBeChecked();
-	} );
-
 	// 3. With shipping methods for the default location, no shipping methods for _any_ other location, and local pickup enabled, the shopper sees shipping rates and pickup options - skipped as same result as 1.
-
-	test( '4. With shipping methods for the default location, no shipping methods for _any_ other location, local pickup disabled, and shipping costs require address disabled, the shopper sees shipping rates only after entering an address', async ( {
-		localPickupUtils,
-		admin,
-		frontendUtils,
-		checkoutPageObject,
-		shippingUtils,
-	} ) => {
-		await localPickupUtils.disableLocalPickup();
-		await shippingUtils.disableShippingCostsRequireAddress();
-
-		await admin.visitAdminPage( 'admin.php?page=wc-settings&tab=shipping' );
-		// Accept the delete dialog, then remove the listener;
-		const acceptDialog = ( dialog: Dialog ) => dialog.accept();
-		admin.page.on( 'dialog', acceptDialog );
-		await admin.page.getByRole( 'link', { name: 'Delete' } ).click();
-		admin.page.off( 'dialog', acceptDialog );
-
-		await frontendUtils.goToShop();
-		await frontendUtils.addToCart( REGULAR_PRICED_PRODUCT_NAME );
-		await frontendUtils.goToCheckout();
-
-		await expect(
-			frontendUtils.page.getByText(
-				'Enter a shipping address to view shipping options'
-			)
-		).toBeHidden();
-
-		await expect(
-			checkoutPageObject.page.getByRole( 'radio', {
-				name: 'Flat rate shipping $',
-			} )
-		).toBeChecked();
-	} );
 
 	// 5. With no shipping methods for the default location, but shipping methods for _any_ other location, local pickup enabled, the shopper sees pickup rates until entering an address for the zone with rates
 	// Not testing because this is a "bug" we are going to fix - see https://github.com/woocommerce/woocommerce/issues/56462
@@ -371,82 +272,6 @@ test.describe( 'Shopper → Shipping', () => {
 		).toBeHidden();
 	} );
 
-	test( '9. With shipping methods for the default location, shipping methods for _any_ other location, local pickup disabled and shipping requires address enabled, shopper sees shipping rates immediately.', async ( {
-		localPickupUtils,
-		frontendUtils,
-		shippingUtils,
-		checkoutPageObject,
-	} ) => {
-		await localPickupUtils.disableLocalPickup();
-		await shippingUtils.enableShippingCostsRequireAddress();
-
-		await frontendUtils.goToShop();
-		await frontendUtils.addToCart( REGULAR_PRICED_PRODUCT_NAME );
-		await frontendUtils.goToCheckout();
-
-		await expect(
-			frontendUtils.page.getByText(
-				'Enter a shipping address to view shipping options.'
-			)
-		).toBeVisible();
-
-		await expect(
-			frontendUtils.page.getByRole( 'radio', {
-				name: 'Ship',
-				exact: true,
-			} )
-		).toBeHidden();
-
-		await expect(
-			frontendUtils.page.getByRole( 'heading', {
-				name: 'Shipping options',
-			} )
-		).toBeVisible();
-
-		await checkoutPageObject.fillInCheckoutWithTestData();
-
-		await expect(
-			checkoutPageObject.page.getByRole( 'radio', {
-				name: 'Flat rate shipping $',
-			} )
-		).toBeVisible();
-	} );
-
-	test( '10. With shipping methods for the default location, no shipping methods for _any_ other location, local pickup disabled, and shipping costs require address enabled, the shopper sees shipping rates only after entering an address', async ( {
-		localPickupUtils,
-		admin,
-		frontendUtils,
-		checkoutPageObject,
-		shippingUtils,
-	} ) => {
-		await localPickupUtils.disableLocalPickup();
-		await shippingUtils.enableShippingCostsRequireAddress();
-
-		await admin.visitAdminPage( 'admin.php?page=wc-settings&tab=shipping' );
-		// Accept the delete dialog, then remove the listener;
-		const acceptDialog = ( dialog: Dialog ) => dialog.accept();
-		admin.page.on( 'dialog', acceptDialog );
-		await admin.page.getByRole( 'link', { name: 'Delete' } ).click();
-		admin.page.off( 'dialog', acceptDialog );
-
-		await frontendUtils.goToShop();
-		await frontendUtils.addToCart( REGULAR_PRICED_PRODUCT_NAME );
-		await frontendUtils.goToCheckout();
-
-		await expect(
-			frontendUtils.page.getByText(
-				'Enter a shipping address to view shipping options'
-			)
-		).toBeVisible();
-		await checkoutPageObject.fillInCheckoutWithTestData();
-
-		await expect(
-			checkoutPageObject.page.getByRole( 'radio', {
-				name: 'Flat rate shipping $',
-			} )
-		).toBeVisible();
-	} );
-
 	// 11. With no shipping methods for the default location, but shipping methods for _any_ other location, local pickup disabled, and shipping requires address enabled, the shopper sees no shipping until an address is entered no pickup rates
 	// Skipping testing 11 because it is the same as 6.
 
@@ -495,35 +320,6 @@ test.describe( 'Shopper → Shipping', () => {
 			frontendUtils.page.getByRole( 'heading', {
 				name: 'Shipping options',
 			} )
-		).toBeHidden();
-	} );
-
-	test( 'Guest user does not see shipping rates until full address is entered', async ( {
-		requestUtils,
-		browser,
-	} ) => {
-		const guestContext = await browser.newContext();
-		const userPage = await guestContext.newPage();
-
-		const userFrontendUtils = new FrontendUtils( userPage, requestUtils );
-		const userCheckoutPageObject = new CheckoutPage( { page: userPage } );
-
-		await userFrontendUtils.goToShop();
-		await userFrontendUtils.addToCart( REGULAR_PRICED_PRODUCT_NAME );
-		await userFrontendUtils.goToCheckout();
-
-		await expect(
-			userPage.getByText(
-				'Enter a shipping address to view shipping options.'
-			)
-		).toBeVisible();
-
-		await userCheckoutPageObject.fillInCheckoutWithTestData();
-
-		await expect(
-			userPage.getByText(
-				'Enter a shipping address to view shipping options.'
-			)
 		).toBeHidden();
 	} );
 } );

@@ -12,7 +12,7 @@
  *
  * @see     https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates\Emails
- * @version 11.3.0
+ * @version 11.5.0
  */
 
 use Automattic\WooCommerce\Internal\Email\EmailFont;
@@ -307,6 +307,23 @@ body {
 	border-bottom: 1px solid <?php echo esc_attr( $border_color ); ?>;
 	padding-bottom: 24px;
 	padding-top: 24px;
+}
+
+/* The section dividers already separate these tables, so drop their bottom borders. */
+#body_content .has-section-dividers .email-order-details tbody tr:last-child td,
+#body_content .has-section-dividers .email-order-details .order-totals-last td,
+#body_content .has-section-dividers .email-order-details .order-totals-last th,
+#body_content .has-section-dividers .email-order-details .order-customer-note td {
+	border-bottom: 0;
+	padding-bottom: 0;
+}
+
+#body_content .has-section-dividers .email-order-details .order-customer-note td {
+	padding-top: 0;
+}
+
+#body_content hr.email-section-divider {
+	border-top: 1px solid <?php echo esc_attr( $border_color ); ?> !important;
 }
 
 #body_content td ul.wc-item-meta {

@@ -72,7 +72,7 @@ Use a flat list of glob strings for each path filter category. The `php` and `wo
 
 Use the JSON output format in `.github/local-ci.json`. Each job has `name`, `type`, `project`, `path`, and `command`, plus `phpVersion` for jobs that require PHP. Map `phpVersion` to `/phpVersion` in `plan.fields.attributes` and match it in the rules for each PHP runtime.
 
-Put `woo-extension-tooling local-ci-prepare <job-type> [PHP version]` in each rule's `prepare.steps`. For example, the coding standards rule for PHP 8.4 calls `local-ci-prepare php-lint 8.4`. Preparation checks the toolchain and installs dependencies. If it fails, `gh local-ci` lets GitHub Actions run the checks. Set each rule's `run` to an array that passes the planner's `{command}` as one argument to `woo-extension-tooling local-ci-run`.
+Put `woo-extension-tooling local-ci-prepare <job-type> [PHP major.minor]` in each rule's `prepare.steps`. For example, the coding standards rule for PHP 8.4 calls `local-ci-prepare php-lint 8.4`. Preparation checks the toolchain and installs dependencies. If it fails, `gh local-ci` lets GitHub Actions run the checks. Set each rule's `run` to an array that passes the planner's `{command}` as one argument to `woo-extension-tooling local-ci-run`.
 
 PHP coding standards need a full checkout with the PR base and any lint baseline commits. The default Docker checkout fetches at depth 1, so leave coding standards to GitHub Actions when using that checkout.
 
@@ -89,9 +89,29 @@ The planner emits `.` for the project path. For a standalone extension, this mak
 
 Composer rules sharing one checkout must use the same locked dependencies and compatible install hooks because every rule prepares before any job runs.
 
-Enable a rule only when its job environment has the required tools, using a pinned Docker image for PHP matrices with different versions. JavaScript preparation requires a full Node.js version in `.nvmrc` and the pnpm version pinned in `package.json`. A Node major version or LTS alias leaves the checks to GitHub Actions. Spelling requires typos 1.51.1. PHPStan jobs that use private stubs stay in Actions.
+Enable a rule only when its job environment has the required tools, using a pinned Docker image for PHP matrices with different versions. JavaScript preparation requires a full Node.js version in `.nvmrc` and the pnpm version pinned in `package.json`. A Node major version or LTS alias leaves the checks to GitHub Actions. Spelling requires typos 1.51.1. PHPStan jobs stay in Actions when the stub manifest configures a repository other than the public Packagist endpoint.
 
 Frontend jobs that run JavaScript unit tests stay in GitHub Actions by default so they can publish coverage. For a test suite that produces no coverage report, set `config.wooLocalCi.jsCoverage` to `false` in `package.json` to allow local receipts. Docs-only jobs and frontend lint without unit tests can run locally without this setting.
+
+### QIT packages and PHPUnit
+
+The optional `qit-package` rule uses `local-ci-prepare qit-package` and the usual `local-ci-run` command. It runs the shared package checker from the `woocommerce/.github` commit that the plugin's PR workflow pins, so local and Actions results use the same checks. It runs in a temporary clone so its dependency install cannot race other jobs. It requires Bash, Git, curl, jq, zip, unzip, Node.js, npm and pnpm. It checks Playwright discovery and the generated reports without starting a store or signing in to QIT.
+
+For PHPUnit, configure a named image per PHP version in `docker.images` and use `gh local-ci run --docker`. The image must run as a non-root user and provide the matching PHP CLI and extensions, Composer, WP-CLI, MySQL 8 server and clients, SVN, Git, Bash, jq, curl, tar and the Node.js and pnpm versions used by the launcher. Each job installs the committed plugin in a temporary clone and starts a fresh socket-only MySQL server. The installer only recreates its own database. For example, with a `php84` image and the plugin's tooling launcher, add this rule to `eligible`:
+
+```json
+{
+	"id": "phpunit-84",
+	"type": "phpunit",
+	"image": "php84",
+	"match": { "phpVersion": "8.4" },
+	"sampleRate": 10,
+	"prepare": { "steps": [ [ "bash", "bin/extension-tooling.sh", "local-ci-prepare", "phpunit", "8.4" ] ] },
+	"run": [ "bash", "bin/extension-tooling.sh", "local-ci-run", "{command}" ]
+}
+```
+
+The planner uses the shared PHPUnit matrix and preserves each leg's versions, environment, Composer script and post-test hook. If a leg requests the previous WordPress release, the planner consults the WordPress stable version API. An unavailable version leaves that leg in Actions. Custom provisioning, private plugin versions, coverage reports and PR version overrides stay in Actions. Only enable new rules after pinning a shared PR workflow that accepts them. Keep coding standards out of the shallow Docker checkout.
 
 ## Playwright configuration defaults
 

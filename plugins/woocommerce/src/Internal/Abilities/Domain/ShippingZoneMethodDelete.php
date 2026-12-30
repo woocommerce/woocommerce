@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ShippingZoneAbilityTrait;
 
 defined( 'ABSPATH' ) || exit;
@@ -141,7 +141,7 @@ class ShippingZoneMethodDelete extends ActionableAbility {
 		$zone        = $method ? \WC_Shipping_Zones::get_zone_by( 'instance_id', $instance_id ) : false;
 		if ( ! $method instanceof \WC_Shipping_Method || ! $zone instanceof \WC_Shipping_Zone ) {
 			return new \WP_Error(
-				'woocommerce_ability_shipping_method_not_found',
+				'woocommerce_shipping_method_not_found',
 				/* translators: %d: shipping method instance ID. */
 				sprintf( __( 'There is no shipping method with instance ID %d.', 'woocommerce' ), $instance_id ),
 				array( 'status' => 404 )
@@ -183,7 +183,7 @@ class ShippingZoneMethodDelete extends ActionableAbility {
 		$this->zone->delete_shipping_method( $instance_id );
 
 		if ( \WC_Shipping_Zones::get_shipping_method( $instance_id ) ) {
-			return new \WP_Error( 'woocommerce_ability_shipping_method_delete_failed', __( 'The shipping method could not be deleted.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_shipping_method_delete_failed', __( 'The shipping method could not be deleted.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
 		$this->deleted = array( $subject );
@@ -222,16 +222,5 @@ class ShippingZoneMethodDelete extends ActionableAbility {
 			'zone_id'                   => $this->zone->get_id(),
 			'remaining_enabled_methods' => count( ( new \WC_Shipping_Zone( $this->zone->get_id() ) )->get_shipping_methods( true ) ),
 		);
-	}
-
-	/**
-	 * Check shipping settings delete access, as the REST shipping zone methods endpoint does.
-	 *
-	 * @return bool
-	 *
-	 * @since 11.5.0
-	 */
-	public static function can_delete_shipping(): bool {
-		return (bool) wc_rest_check_manager_permissions( 'settings', 'delete' );
 	}
 }

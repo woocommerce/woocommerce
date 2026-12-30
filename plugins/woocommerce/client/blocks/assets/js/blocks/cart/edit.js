@@ -23,17 +23,10 @@ import { usePreviewMode } from '@woocommerce/base-hooks';
  */
 import './inner-blocks';
 import './editor.scss';
-import {
-	addClassToBody,
-	useBlockPropsWithLocking,
-	BlockSettings,
-} from '../cart-checkout-shared';
+import { BlockSettings } from '../cart-checkout-shared';
 import '../cart-checkout-shared/sidebar-notices';
 import '../cart-checkout-shared/view-switcher';
 import { CartBlockContext } from './context';
-
-// This is adds a class to body to signal if the selected block is locked
-addClassToBody();
 
 // Array of allowed block names.
 const ALLOWED_BLOCKS = [
@@ -48,7 +41,7 @@ export const Edit = ( { clientId, className, attributes, setAttributes } ) => {
 		[ 'woocommerce/filled-cart-block', {}, [] ],
 		[ 'woocommerce/empty-cart-block', {}, [] ],
 	];
-	const blockProps = useBlockPropsWithLocking( {
+	const blockProps = useBlockProps( {
 		className: clsx( className, 'wp-block-woocommerce-cart', {
 			'is-editor-preview': isPreviewMode,
 		} ),

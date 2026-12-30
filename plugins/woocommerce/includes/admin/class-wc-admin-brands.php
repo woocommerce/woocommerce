@@ -93,19 +93,6 @@ class WC_Brands_Admin {
 		add_filter( 'pre_update_option_woocommerce_permalinks', array( $this, 'validate_product_base' ) );
 
 		add_action( 'current_screen', array( $this, 'add_brand_base_setting' ) );
-
-		// CSV Import/Export Support.
-		// https://woocommerce.com/document/product-csv-importer-exporter/
-		// Import.
-		add_filter( 'woocommerce_csv_product_import_mapping_options', array( $this, 'add_column_to_importer_exporter' ), 10 );
-		add_filter( 'woocommerce_csv_product_import_mapping_default_columns', array( $this, 'add_default_column_mapping' ), 10 );
-		add_filter( 'woocommerce_product_importer_formatting_callbacks', array( $this, 'add_formatting_callback' ), 10, 2 );
-		add_filter( 'woocommerce_product_import_inserted_product_object', array( $this, 'process_import' ), 10, 2 );
-
-		// Export.
-		add_filter( 'woocommerce_product_export_column_names', array( $this, 'add_column_to_importer_exporter' ), 10 );
-		add_filter( 'woocommerce_product_export_product_default_columns', array( $this, 'add_column_to_importer_exporter' ), 10 );
-		add_filter( 'woocommerce_product_export_product_column_brand_ids', array( $this, 'get_column_value_brand_ids' ), 10, 2 );
 	}
 
 	/**
@@ -697,165 +684,81 @@ class WC_Brands_Admin {
 	/**
 	 * Add csv column for importing/exporting.
 	 *
-	 * @param  array $options Mapping options.
+	 * @deprecated 11.5.0 Use WC_Brands_Import_Export::add_column_to_importer_exporter() instead.
+	 *
+	 * @param array $options Mapping options.
 	 * @return array $options
 	 */
 	public function add_column_to_importer_exporter( $options ) {
-		$options['brand_ids'] = __( 'Brands', 'woocommerce' );
-		return $options;
+		wc_deprecated_function( __METHOD__, '11.5.0', 'WC_Brands_Import_Export::add_column_to_importer_exporter' );
+		return WC_Brands_Import_Export::add_column_to_importer_exporter( $options );
 	}
 
 	/**
 	 * Add default column mapping.
 	 *
-	 * @param  array $mappings Mappings.
+	 * @deprecated 11.5.0 Use WC_Brands_Import_Export::add_default_column_mapping() instead.
+	 *
+	 * @param array $mappings Mappings.
 	 * @return array $mappings
 	 */
 	public function add_default_column_mapping( $mappings ) {
-		$new_mapping = array( __( 'Brands', 'woocommerce' ) => 'brand_ids' );
-		return array_merge( $mappings, $new_mapping );
+		wc_deprecated_function( __METHOD__, '11.5.0', 'WC_Brands_Import_Export::add_default_column_mapping' );
+		return WC_Brands_Import_Export::add_default_column_mapping( $mappings );
 	}
 
 	/**
 	 * Add formatting callback for brand_ids during CSV import.
 	 *
-	 * @param  array               $callbacks Formatting callbacks.
-	 * @param  WC_Product_Importer $importer  Importer instance.
+	 * @deprecated 11.5.0 Use WC_Brands_Import_Export::add_formatting_callback() instead.
+	 *
+	 * @param array               $callbacks Formatting callbacks.
+	 * @param WC_Product_Importer $importer  Importer instance.
 	 * @return array $callbacks
 	 */
 	public function add_formatting_callback( $callbacks, $importer ) {
-		$mapped_keys = $importer->get_mapped_keys();
-
-		// Find the index of brand_ids in the mapped keys.
-		$brand_ids_index = array_search( 'brand_ids', $mapped_keys, true );
-
-		// If brand_ids exists in the mapping, add our custom parser.
-		if ( false !== $brand_ids_index ) {
-			$callbacks[ $brand_ids_index ] = array( $this, 'parse_brands_field' );
-		}
-
-		return $callbacks;
+		wc_deprecated_function( __METHOD__, '11.5.0', 'WC_Brands_Import_Export::add_formatting_callback' );
+		return WC_Brands_Import_Export::add_formatting_callback( $callbacks, $importer );
 	}
 
 	/**
 	 * Add brands to newly imported product.
 	 *
+	 * @deprecated 11.5.0 Use WC_Brands_Import_Export::process_import() instead.
+	 *
 	 * @param WC_Product $product Product being imported.
 	 * @param array      $data    Raw CSV data.
 	 */
 	public function process_import( $product, $data ) {
-		if ( empty( $data['brand_ids'] ) || ! is_array( $data['brand_ids'] ) ) {
-			return;
-		}
-
-		$brand_ids = array_map( 'intval', $data['brand_ids'] );
-		wp_set_object_terms( $product->get_id(), $brand_ids, 'product_brand' );
+		wc_deprecated_function( __METHOD__, '11.5.0', 'WC_Brands_Import_Export::process_import' );
+		WC_Brands_Import_Export::process_import( $product, $data );
 	}
 
 	/**
 	 * Parse brands field from a CSV during import.
 	 *
-	 * Based on WC_Product_CSV_Importer::parse_categories_field()
+	 * @deprecated 11.5.0 Use WC_Brands_Import_Export::parse_brands_field() instead.
 	 *
 	 * @param string $value Field value.
 	 * @return array
 	 */
 	public function parse_brands_field( $value ) {
-
-		if ( empty( $value ) ) {
-			return array();
-		}
-
-		// Based on WC_Product_Importer::explode_values().
-		$values    = str_replace( '\\,', '::separator::', explode( ',', $value ) );
-		$row_terms = array();
-		foreach ( $values as $row_value ) {
-			$row_terms[] = trim( str_replace( '::separator::', ',', $row_value ) );
-		}
-
-		$brands = array();
-		foreach ( $row_terms as $row_term ) {
-			$parent = null;
-			$_terms = array_map( 'trim', explode( '>', $row_term ) );
-			$total  = count( $_terms );
-
-			foreach ( $_terms as $index => $_term ) {
-				// Don't allow users without capabilities to create new brands.
-				if ( ! current_user_can( 'manage_product_terms' ) ) {
-					break;
-				}
-
-				$term = term_exists( $_term, 'product_brand', $parent );
-
-				if ( is_array( $term ) ) {
-					$term_id = $term['term_id'];
-				} else {
-					$term = wp_insert_term( $_term, 'product_brand', array( 'parent' => intval( $parent ) ) );
-
-					if ( is_wp_error( $term ) ) {
-						break; // We cannot continue if the term cannot be inserted.
-					}
-
-					$term_id = $term['term_id'];
-				}
-
-				// Only requires assign the last category.
-				if ( ( 1 + $index ) === $total ) {
-					$brands[] = $term_id;
-				} else {
-					// Store parent to be able to insert or query brands based in parent ID.
-					$parent = $term_id;
-				}
-			}
-		}
-
-		return $brands;
+		wc_deprecated_function( __METHOD__, '11.5.0', 'WC_Brands_Import_Export::parse_brands_field' );
+		return WC_Brands_Import_Export::parse_brands_field( $value );
 	}
 
 	/**
 	 * Get brands column value for csv export.
+	 *
+	 * @deprecated 11.5.0 Use WC_Brands_Import_Export::get_column_value_brand_ids() instead.
 	 *
 	 * @param string     $value   What will be exported.
 	 * @param WC_Product $product Product being exported.
 	 * @return string    Brands separated by commas and child brands as "parent > child".
 	 */
 	public function get_column_value_brand_ids( $value, $product ) {
-		$brand_ids = wp_parse_id_list( wp_get_post_terms( $product->get_id(), 'product_brand', array( 'fields' => 'ids' ) ) );
-
-		if ( ! count( $brand_ids ) ) {
-			return '';
-		}
-
-		// Based on WC_CSV_Exporter::format_term_ids().
-		$formatted_brands = array();
-		foreach ( $brand_ids as $brand_id ) {
-			$formatted_term = array();
-			$ancestor_ids   = array_reverse( get_ancestors( $brand_id, 'product_brand' ) );
-
-			foreach ( $ancestor_ids as $ancestor_id ) {
-				$term = get_term( $ancestor_id, 'product_brand' );
-				if ( $term && ! is_wp_error( $term ) ) {
-					$formatted_term[] = $term->name;
-				}
-			}
-
-			$term = get_term( $brand_id, 'product_brand' );
-
-			if ( $term && ! is_wp_error( $term ) ) {
-				$formatted_term[] = $term->name;
-			}
-
-			$formatted_brands[] = implode( ' > ', $formatted_term );
-		}
-
-		// Based on WC_CSV_Exporter::implode_values().
-		$values_to_implode = array();
-		foreach ( $formatted_brands as $brand ) {
-			$brand               = (string) is_scalar( $brand ) ? $brand : '';
-			$values_to_implode[] = str_replace( ',', '\\,', $brand );
-		}
-
-		return implode( ', ', $values_to_implode );
+		wc_deprecated_function( __METHOD__, '11.5.0', 'WC_Brands_Import_Export::get_column_value_brand_ids' );
+		return WC_Brands_Import_Export::get_column_value_brand_ids( $value, $product );
 	}
 }
 

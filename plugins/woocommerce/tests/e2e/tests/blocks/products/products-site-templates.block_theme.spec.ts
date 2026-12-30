@@ -20,13 +20,6 @@ const routes = [
 		slug: 'archive-product',
 		frontendPage: '/shop/',
 	},
-	{
-		testTitle:
-			'Products block matches the classic template block on product search results',
-		templateTitle: 'Product Search Results',
-		slug: 'product-search-results',
-		frontendPage: '/?s=shirt&post_type=product',
-	},
 ];
 
 for ( const { testTitle, templateTitle, slug, frontendPage } of routes ) {

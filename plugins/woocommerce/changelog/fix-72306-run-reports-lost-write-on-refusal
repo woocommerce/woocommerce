@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Tell AI agents a change might not have been saved when the database connection drops, instead of reporting it as refused.

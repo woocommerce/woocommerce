@@ -21,7 +21,7 @@ class WC_REST_Telemetry_Controller extends WC_REST_Controller {
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc-telemetry';
 

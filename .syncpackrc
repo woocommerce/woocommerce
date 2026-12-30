@@ -137,7 +137,6 @@
 				"pnpmOverrides"
 			],
 			"dependencies": [
-				"@babel/cli",
 				"@babel/core",
 				"@babel/plugin-syntax-jsx",
 				"@babel/preset-env",
@@ -162,7 +161,6 @@
 				"css-loader",
 				"eslint",
 				"jest",
-				"jest-circus",
 				"jest-environment-jsdom",
 				"jest-environment-node",
 				"jest-fixed-jsdom",
@@ -404,8 +402,7 @@
 			"dependencies": [
 				"@wordpress/babel-plugin-import-jsx-pragma",
 				"@wordpress/babel-preset-default",
-				"@wordpress/dependency-extraction-webpack-plugin",
-				"@wordpress/postcss-themes"
+				"@wordpress/dependency-extraction-webpack-plugin"
 			],
 			"packages": [
 				"**"
@@ -515,7 +512,7 @@
 			"packages": [
 				"**"
 			],
-			"pinVersion": "3.4.17"
+			"pinVersion": "3.5.1"
 		},
 		{
 			"dependencies": [

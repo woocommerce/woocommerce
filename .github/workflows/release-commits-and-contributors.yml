@@ -318,9 +318,62 @@ jobs:
           echo "$FORMATTED_UPDATES" >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
 
+  template-changes:
+    name: Check for template changes
+    needs: extract-versions
+    runs-on: ${{ github.repository == 'woocommerce/woocommerce' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    outputs:
+      has_changes: ${{ steps.find-template-changes.outputs.has_changes }}
+      formatted_changes: ${{ steps.find-template-changes.outputs.formatted_changes }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+
+      - name: Find template changes
+        id: find-template-changes
+        run: |
+          CURRENT_BRANCH="origin/release/${{ needs.extract-versions.outputs.current_version }}"
+          PREVIOUS_BRANCH="origin/release/${{ needs.extract-versions.outputs.previous_version }}"
+          CURRENT_SHA=$(git rev-parse "$CURRENT_BRANCH")
+          PREVIOUS_SHA=$(git rev-parse "$PREVIOUS_BRANCH")
+          CHANGES_FILE="$RUNNER_TEMP/template-changes.txt"
+
+          git diff --name-status --no-renames -z "$PREVIOUS_BRANCH" "$CURRENT_BRANCH" -- plugins/woocommerce/templates/ > "$CHANGES_FILE"
+
+          FORMATTED_CHANGES=""
+          while IFS= read -r -d '' status && IFS= read -r -d '' path; do
+            [[ "$path" == *.php ]] || continue
+
+            case "$status" in
+              A) change="Added"; sha="$CURRENT_SHA" ;;
+              M) change="Updated"; sha="$CURRENT_SHA" ;;
+              D) change="Removed"; sha="$PREVIOUS_SHA" ;;
+              *) echo "Unexpected template change status: $status" >&2; exit 1 ;;
+            esac
+
+            template="${path#plugins/woocommerce/templates/}"
+            printf -v line '• %s <%s|%s>\n' "$change" "https://github.com/$GITHUB_REPOSITORY/blob/$sha/$path" "$template"
+            FORMATTED_CHANGES+="$line"
+          done < "$CHANGES_FILE"
+
+          if [[ -n "$FORMATTED_CHANGES" ]]; then
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          {
+            echo 'formatted_changes<<EOF'
+            printf '%s' "$FORMATTED_CHANGES"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
   send-slack-notification:
     name: Send Slack Notification
-    needs: [extract-versions, count-commits, generate-contributors-list, db-updates]
+    needs: [extract-versions, count-commits, generate-contributors-list, db-updates, template-changes]
     runs-on: ${{ github.repository == 'woocommerce/woocommerce' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
@@ -340,5 +393,8 @@ jobs:
 
             :database: *Database Updates:*
             ${{ needs.db-updates.outputs.has_updates == 'true' && needs.db-updates.outputs.formatted_updates || 'This release does not include a database update.' }}
+
+            :page_facing_up: *Template Changes:*
+            ${{ needs.template-changes.outputs.has_changes == 'true' && needs.template-changes.outputs.formatted_changes || 'This release does not include template changes.' }}
 
             <!subteam^S086N376UTS> you can re-run this workflow <https://github.com/woocommerce/woocommerce/actions/workflows/release-commits-and-contributors.yml|here>

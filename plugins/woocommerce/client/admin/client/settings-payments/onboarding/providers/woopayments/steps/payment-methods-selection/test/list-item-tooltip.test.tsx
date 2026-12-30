@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type RecommendedPaymentMethod } from '@woocommerce/data';
 
@@ -38,6 +38,20 @@ const renderRequiredCard = () =>
 	);
 
 describe( 'PaymentMethodListItem required method tooltip', () => {
+	it( 'names the locked switch inside the group after the method', () => {
+		renderRequiredCard();
+
+		const group = screen.getByRole( 'group', {
+			name: 'Credit/debit card is required and can’t be turned off.',
+		} );
+
+		expect(
+			within( group ).getByRole( 'checkbox', {
+				name: 'Credit/debit card',
+			} )
+		).toBeDisabled();
+	} );
+
 	it( 'shows the explanation when the locked toggle gets keyboard focus', async () => {
 		renderRequiredCard();
 		expect(

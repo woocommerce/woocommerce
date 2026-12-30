@@ -1,0 +1,4 @@
+Significance: minor
+Type: performance
+
+Optimize state validation when generating cart data for blocks shared state.
