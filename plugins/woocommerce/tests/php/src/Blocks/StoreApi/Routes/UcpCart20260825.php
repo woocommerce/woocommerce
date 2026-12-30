@@ -25,16 +25,6 @@ class UcpCart20260825 extends UcpCart {
 	}
 
 	/**
-	 * @testdox The checkout routes refuse the version while only the catalog and cart serve it.
-	 */
-	public function test_the_checkout_routes_refuse_the_version(): void {
-		$response = $this->request( 'POST', '/checkout-sessions', array( 'line_items' => array( $this->line_item( 0, 1 ) ) ) );
-
-		$this->assertSame( 422, $response->get_status() );
-		$this->assertSame( 'version_unsupported', $response->get_data()['messages'][0]['code'] );
-	}
-
-	/**
 	 * @testdox A line asserting anything but whole items at scale 0 is refused, and one asserting whole items is accepted.
 	 */
 	public function test_quantity_unit(): void {

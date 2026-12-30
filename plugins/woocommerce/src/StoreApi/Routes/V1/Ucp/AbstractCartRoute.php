@@ -82,7 +82,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 *
 	 * @return ProtocolVersion
 	 */
-	private function version(): ProtocolVersion {
+	protected function version(): ProtocolVersion {
 		return $this->version ?? new ProtocolVersion();
 	}
 
