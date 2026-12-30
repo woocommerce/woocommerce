@@ -263,11 +263,12 @@ class ProductInventoryController {
 	}
 
 	/**
-	 * Delete every stock row for a location that was deleted. Runs even when the feature is off,
-	 * so a dormant ledger does not keep rows for a location that no longer exists.
+	 * Delete the stock rows of a location that is being deleted. If the location still has stock, throw,
+	 * which cancels the delete of the location too. Runs even when the feature is off, so that stock is
+	 * not lost, and a dormant ledger does not keep rows for a location that no longer exists.
 	 *
-	 * @param mixed $location_id Id of the deleted location.
-	 * @throws \Exception When the delete query fails, so that the location is not deleted either.
+	 * @param mixed $location_id Id of the location.
+	 * @throws \Exception When the location has stock that is not zero, or when a query fails.
 	 */
 	public function delete_stock_for_location( $location_id ): void {
 		global $wpdb;
@@ -277,7 +278,22 @@ class ProductInventoryController {
 			return;
 		}
 
-		if ( false === $wpdb->delete( $this->get_table_name(), array( 'location_id' => $location_id ), array( '%d' ) ) ) {
+		$table = $this->get_table_name();
+		// Lock the rows, so that another request cannot add stock between this check and the delete.
+		$has_stock = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT 1 FROM {$table} WHERE location_id = %d AND quantity <> 0 LIMIT 1 FOR UPDATE", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
+				$location_id
+			)
+		);
+		if ( '' !== $wpdb->last_error ) {
+			throw new \Exception( esc_html__( 'Failed to check the stock for this location.', 'woocommerce' ) );
+		}
+		if ( $has_stock ) {
+			throw new \Exception( esc_html__( 'This location still has stock. Set its stock to zero before you delete it.', 'woocommerce' ) );
+		}
+
+		if ( false === $wpdb->delete( $table, array( 'location_id' => $location_id ), array( '%d' ) ) ) {
 			throw new \Exception( esc_html__( 'Failed to delete the stock for this location.', 'woocommerce' ) );
 		}
 	}

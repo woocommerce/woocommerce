@@ -198,61 +198,74 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Deleting a location deletes its stock rows and keeps other locations' rows.
+	 * @testdox Deleting a location without stock deletes its rows and keeps other locations' rows.
 	 */
-	public function test_deleting_location_deletes_its_stock_rows(): void {
+	public function test_deleting_location_without_stock_deletes_its_rows(): void {
 		$service = wc_get_container()->get( ProductInventoryService::class );
 
 		$deleted    = $this->create_location();
 		$deleted_id = $deleted->get_id();
+		$kept_id    = $this->create_location()->get_id();
 
-		$kept = $this->create_location();
-
-		$service->set_stock( 42, $deleted_id, 5.0 );
-		$service->set_stock( 42, $kept->get_id(), 7.0 );
+		$service->set_stock( 42, $deleted_id, 0.0 );
+		$service->set_low_stock_amount( 42, $deleted_id, 2.0 );
+		$service->set_stock( 42, $kept_id, 7.0 );
 
 		$deleted->delete();
 
-		$this->assertEquals( 0.0, $service->get_stock( 42, $deleted_id ), 'Stock for the deleted location must be removed.' );
-		$this->assertEquals( 7.0, $service->get_stock( 42, $kept->get_id() ), 'Stock for other locations must stay.' );
+		$this->assertFalse( ( new LocationDataStore() )->location_exists( $deleted_id ) );
+		$this->assertSame( 0, $this->count_stock_rows( $deleted_id ), 'Rows for the deleted location must be removed.' );
+		$this->assertEquals( 7.0, $service->get_stock( 42, $kept_id ), 'Stock for other locations must stay.' );
 	}
 
 	/**
-	 * @testdox A failed stock delete keeps the location and its stock, so the delete can be retried.
+	 * @testdox A location with stock of $quantity cannot be deleted, and nothing is removed.
+	 *
+	 * @testWith [5.0]
+	 *           [-3.0]
+	 *
+	 * @param float $quantity Stock at the location.
 	 */
-	public function test_failed_stock_delete_keeps_the_location(): void {
-		global $wpdb;
+	public function test_location_with_stock_cannot_be_deleted( float $quantity ): void {
 		$service  = wc_get_container()->get( ProductInventoryService::class );
 		$location = $this->create_location();
 		$id       = $location->get_id();
-		$service->set_stock( 42, $id, 5.0 );
+		$service->set_stock( 42, $id, 0.0 );
+		$service->set_stock( 43, $id, $quantity );
 
-		$table    = $wpdb->prefix . 'wc_product_inventory';
-		$break    = function ( $query ) use ( $table ) {
-			$is_stock_delete = 0 === stripos( ltrim( $query ), 'DELETE' ) && false !== strpos( $query, $table );
-			return $is_stock_delete ? 'DELETE FROM missing_table_for_test' : $query;
-		};
-		$caught   = null;
-		$suppress = $wpdb->suppress_errors();
-		add_filter( 'query', $break );
+		$caught = null;
 		try {
 			$location->delete();
 		} catch ( \Exception $e ) {
 			$caught = $e;
-		} finally {
-			remove_filter( 'query', $break );
-			$wpdb->suppress_errors( $suppress );
 		}
 
-		$this->assertNotNull( $caught, 'delete() must throw when the stock rows cannot be deleted.' );
+		$this->assertNotNull( $caught, 'delete() must throw when the location has stock.' );
+		$this->assertStringContainsString( 'still has stock', $caught->getMessage() );
 		$this->assertSame( $id, $location->get_id() );
-		$this->assertTrue( ( new LocationDataStore() )->location_exists( $id ), 'The location must be restored.' );
-		$this->assertEquals( 5.0, $service->get_stock( 42, $id ) );
+		$this->assertSame( array( LocationCapability::POS ), ( new Location( $id ) )->get_capabilities(), 'The location must be kept.' );
+		$this->assertSame( 2, $this->count_stock_rows( $id ), 'Every stock row must be kept.' );
+		$this->assertEquals( $quantity, $service->get_stock( 43, $id ) );
+	}
+
+	/**
+	 * @testdox A location is kept when its stock cannot be checked.
+	 */
+	public function test_failed_stock_check_keeps_the_location(): void {
+		$this->assert_failed_query_keeps_the_location( 'SELECT' );
+	}
+
+	/**
+	 * @testdox A failed stock delete keeps the location and its rows, so the delete can be retried.
+	 */
+	public function test_failed_stock_delete_keeps_the_location(): void {
+		$location = $this->assert_failed_query_keeps_the_location( 'DELETE' );
+		$id       = $location->get_id();
 
 		$location->delete();
 
 		$this->assertFalse( ( new LocationDataStore() )->location_exists( $id ), 'A second delete must work.' );
-		$this->assertEquals( 0.0, $service->get_stock( 42, $id ) );
+		$this->assertSame( 0, $this->count_stock_rows( $id ) );
 	}
 
 	/**
@@ -326,5 +339,51 @@ class ProductInventoryControllerTest extends WC_Unit_Test_Case {
 		$location->set_capabilities( array( LocationCapability::POS ) );
 		$location->save();
 		return $location;
+	}
+
+	/**
+	 * Delete a location while one type of query on the stock table fails, and assert that nothing is deleted.
+	 *
+	 * @param string $verb SELECT or DELETE.
+	 * @return Location The location that was kept.
+	 */
+	private function assert_failed_query_keeps_the_location( string $verb ): Location {
+		global $wpdb;
+		$location = $this->create_location();
+		$id       = $location->get_id();
+		wc_get_container()->get( ProductInventoryService::class )->set_stock( 42, $id, 0.0 );
+
+		$table    = $wpdb->prefix . 'wc_product_inventory';
+		$break    = function ( $query ) use ( $verb, $table ) {
+			$is_match = 0 === stripos( ltrim( $query ), $verb ) && false !== strpos( $query, $table );
+			return $is_match ? "{$verb} broken_query_for_test" : $query;
+		};
+		$caught   = null;
+		$suppress = $wpdb->suppress_errors();
+		add_filter( 'query', $break );
+		try {
+			$location->delete();
+		} catch ( \Exception $e ) {
+			$caught = $e;
+		} finally {
+			remove_filter( 'query', $break );
+			$wpdb->suppress_errors( $suppress );
+		}
+
+		$this->assertNotNull( $caught, "delete() must throw when the {$verb} fails." );
+		$this->assertSame( $id, $location->get_id() );
+		$this->assertTrue( ( new LocationDataStore() )->location_exists( $id ), 'The location must be kept.' );
+		$this->assertSame( 1, $this->count_stock_rows( $id ) );
+		return $location;
+	}
+
+	/**
+	 * Count the stock rows of a location.
+	 *
+	 * @param int $location_id Location id.
+	 */
+	private function count_stock_rows( int $location_id ): int {
+		global $wpdb;
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}wc_product_inventory WHERE location_id = %d", $location_id ) );
 	}
 }
