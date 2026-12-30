@@ -172,9 +172,9 @@ class WC_Tests_User_Functions extends WC_Unit_Test_Case {
 	/**
 	 * Test that wc_modify_map_meta_cap does not fatal when $args[0] is not a valid user ID.
 	 *
-	 * On PHP 8+, property_exists() throws a TypeError when passed false (the return value
-	 * of get_userdata() for a missing user). This test ensures no fatal occurs and that
-	 * $caps is returned unchanged when the target user ID is invalid (e.g. 0 or a stale id).
+	 * On PHP 8+, property_exists() throws a TypeError when passed false (the return value of
+	 * get_userdata() for a missing user). This test checks that no fatal occurs and that a shop
+	 * manager is refused edit_user for an ID that has no matching user.
 	 *
 	 * @dataProvider invalid_user_id_provider
 	 * @see https://github.com/woocommerce/woocommerce/issues/65171
@@ -196,9 +196,9 @@ class WC_Tests_User_Functions extends WC_Unit_Test_Case {
 		wp_set_current_user( $manager_id );
 
 		// Passing an invalid user ID should not throw a TypeError on PHP 8+.
-		// The caps array must be returned unchanged — exactly the WordPress default.
 		$caps = map_meta_cap( 'edit_user', $manager_id, $invalid_id );
-		$this->assertEquals( array( 'edit_users' ), $caps );
+		$this->assertEquals( array( 'edit_users', 'do_not_allow' ), $caps );
+		$this->assertFalse( current_user_can( 'edit_user', $invalid_id ) );
 	}
 
 	/**

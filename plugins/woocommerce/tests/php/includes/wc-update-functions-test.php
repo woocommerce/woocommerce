@@ -1437,6 +1437,42 @@ class WC_Update_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox wc_update_1142_delete_api_keys_for_deleted_users deletes an orphaned key while leaving a valid key untouched.
+	 */
+	public function test_wc_update_1142_delete_api_keys_for_deleted_users(): void {
+		global $wpdb;
+
+		include_once WC_ABSPATH . 'includes/wc-update-functions.php';
+
+		$valid_user_id = $this->factory->user->create( array( 'role' => 'customer' ) );
+
+		foreach ( array( $valid_user_id, $valid_user_id + 1 ) as $user_id ) {
+			$wpdb->insert(
+				$wpdb->prefix . 'woocommerce_api_keys',
+				array(
+					'user_id'         => $user_id,
+					'description'     => 'Test key',
+					'permissions'     => 'read',
+					'consumer_key'    => wc_api_hash( 'ck_test_' . $user_id ),
+					'consumer_secret' => 'cs_test',
+					'truncated_key'   => 'ck_test',
+				)
+			);
+		}
+
+		wc_update_1142_delete_api_keys_for_deleted_users();
+
+		$this->assertNotNull(
+			$wpdb->get_var( $wpdb->prepare( "SELECT key_id FROM {$wpdb->prefix}woocommerce_api_keys WHERE user_id = %d", $valid_user_id ) ),
+			'A key for a user that still exists must be left untouched.'
+		);
+		$this->assertNull(
+			$wpdb->get_var( $wpdb->prepare( "SELECT key_id FROM {$wpdb->prefix}woocommerce_api_keys WHERE user_id = %d", $valid_user_id + 1 ) ),
+			'A key for a user that no longer exists should be deleted.'
+		);
+	}
+
+	/**
 	 * @testdox wc_update_1122_remove_objects_from_default_attributes should remove stored objects without creating them and keep plain text that only looks like one.
 	 */
 	public function test_wc_update_1122_remove_objects_from_default_attributes(): void {
