@@ -1181,6 +1181,83 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A download link belonging to an order whose personal data has been removed is not served.
+	 */
+	public function test_downloads_of_anonymized_orders_will_not_be_served(): void {
+		self::remove_download_handlers();
+		$downloads_served = 0;
+
+		$download_counter = function () use ( &$downloads_served ) {
+			++$downloads_served;
+		};
+
+		add_action( 'woocommerce_download_file_force', $download_counter );
+
+		/**
+		 * @var Approved_Directories $approved_directories
+		 */
+		$approved_directories = wc_get_container()->get( Approved_Directories::class );
+		$approved_directories->set_mode( Approved_Directories::MODE_DISABLED );
+
+		list( $product, $order ) = $this->build_downloadable_product_and_order_one(
+			array(
+				array(
+					'name' => 'Book 1',
+					'file' => 'https://always.trusted/123.pdf',
+				),
+			)
+		);
+
+		$email         = $order->get_billing_email();
+		$download_keys = array_keys( $product->get_downloads() );
+
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended WordPress.Security.ValidatedSanitizedInput.InputNotValidated
+		$_GET = array(
+			'download_file' => $product->get_id(),
+			'order'         => $order->get_order_key(),
+			'email'         => $email,
+			'uid'           => hash( 'sha256', $email ),
+			'key'           => $download_keys[0],
+		);
+
+		WC_Download_Handler::download_product();
+		$this->assertEquals( 1, $downloads_served, 'The file is served while the order holds its personal data.' );
+
+		WC_Privacy_Erasers::remove_order_personal_data( $order );
+
+		// Build the link from the permission as it stands after the erasure, whatever it now holds.
+		$permission = current(
+			WC_Data_Store::load( 'customer-download' )->get_downloads(
+				array(
+					'order_id' => $order->get_id(),
+					'limit'    => 1,
+					'return'   => 'objects',
+				)
+			)
+		);
+
+		$retained_email = $permission->user_email;
+		$_GET['email']  = $retained_email;
+		$_GET['uid']    = hash( 'sha256', $retained_email );
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended WordPress.Security.ValidatedSanitizedInput.InputNotValidated
+
+		$die_message = '';
+
+		// We do not use expectException() here because we wish to assert on the download count afterwards.
+		try {
+			WC_Download_Handler::download_product();
+		} catch ( WPDieException $e ) {
+			$die_message = $e->getMessage();
+		}
+
+		$this->assertStringContainsString( 'Invalid order.', $die_message, 'The download is refused as an invalid order.' );
+		$this->assertEquals( 1, $downloads_served, 'The file is not served once the order has been anonymized.' );
+
+		remove_action( 'woocommerce_download_file_force', $download_counter );
+		self::restore_download_handlers();
+	}
+
+	/**
 	 * Creates a downloadable product, and then places (and completes) an order for that
 	 * object.
 	 *

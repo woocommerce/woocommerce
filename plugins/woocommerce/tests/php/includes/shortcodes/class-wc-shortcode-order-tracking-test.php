@@ -148,4 +148,20 @@ class WC_Shortcode_Order_Tracking_Test extends WC_Unit_Test_Case {
 		$this->assertStringNotContainsString( 'woocommerce-notices-wrapper', $output );
 		$this->assertStringContainsString( 'track_order', $output );
 	}
+
+	/**
+	 * @testdox Tracking an order whose personal data has been removed reports it as not found.
+	 */
+	public function test_anonymized_order_is_not_found(): void {
+		$product = WC_Helper_Product::create_simple_product( true, array( 'name' => 'Tracked Sweater' ) );
+		$order   = WC_Helper_Order::create_order( 0, $product );
+
+		WC_Privacy_Erasers::remove_order_personal_data( $order );
+
+		// The order now carries the placeholder billing email shared by every anonymized order.
+		$output = $this->track( wc_get_order( $order->get_id() ) );
+
+		$this->assertStringNotContainsString( 'Tracked Sweater', $output, 'An anonymized order should not be shown.' );
+		$this->assertStringContainsString( 'could not be found', $output );
+	}
 }

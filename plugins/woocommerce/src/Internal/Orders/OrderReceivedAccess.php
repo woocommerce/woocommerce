@@ -3,13 +3,16 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Orders;
 
+use Automattic\WooCommerce\Internal\Utilities\OrderAnonymizationUtil;
+
 /**
  * Decides who can see an order on the order received page.
  *
  * The order received shortcode and the order confirmation blocks share these rules. Every visitor needs the order key.
  * A logged in owner then sees the order. Other orders that belong to a customer need a login. A guest sees a guest
  * order for a short time after checkout, and after that unlocks it by entering the billing email address. Store staff
- * who can read private orders see guest orders without the email step.
+ * who can read private orders see guest orders without the email step. Once an order's personal data is removed, only
+ * they can see it, and other visitors get the same email form as for any guest order.
  *
  * @since 11.5.0
  */
@@ -32,6 +35,11 @@ class OrderReceivedAccess {
 	public function current_user_can_view_order( \WC_Order $order, string $order_key ): bool {
 		if ( ! $this->key_matches( $order, $order_key ) ) {
 			return false;
+		}
+
+		// This comes before the checks below because some of them show the order without asking for an email.
+		if ( OrderAnonymizationUtil::is_anonymized( $order ) ) {
+			return current_user_can( 'read_private_shop_orders' );
 		}
 
 		$customer_id = $order->get_customer_id();
@@ -66,6 +74,7 @@ class OrderReceivedAccess {
 	 * Whether a guest can unlock the order details by entering the order's billing email address.
 	 *
 	 * Guests can unlock guest orders while guest checkout is on. Orders that belong to a customer need a login instead.
+	 * This stays true for an anonymized order, which no email unlocks, so that the page looks the same as for other orders.
 	 *
 	 * @since 11.5.0
 	 *
@@ -92,6 +101,11 @@ class OrderReceivedAccess {
 	 * @return bool
 	 */
 	public function email_unlocks_order( \WC_Order $order, string $email ): bool {
+		// All anonymized orders share one placeholder billing email, so a match proves nothing.
+		if ( OrderAnonymizationUtil::is_anonymized( $order ) ) {
+			return false;
+		}
+
 		$billing_email = (string) $order->get_billing_email();
 
 		return '' !== $billing_email && '' !== $email && 0 === strcasecmp( $email, $billing_email );

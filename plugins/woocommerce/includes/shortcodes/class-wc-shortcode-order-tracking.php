@@ -8,6 +8,8 @@
  * @version 3.0.0
  */
 
+use Automattic\WooCommerce\Internal\Utilities\OrderAnonymizationUtil;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -50,6 +52,12 @@ class WC_Shortcode_Order_Tracking {
 				$notice = wc_print_notice( __( 'Please enter a valid email address', 'woocommerce' ), 'error', array(), true );
 			} else {
 				$order = wc_get_order( apply_filters( 'woocommerce_shortcode_order_tracking_order_id', $order_id ) );
+
+				// An anonymized order's billing email identifies no one, and this form asks for no order
+				// key at all, so report the same "not found" result a wrong email gets.
+				if ( OrderAnonymizationUtil::is_anonymized( $order ) ) {
+					$order = false;
+				}
 
 				if ( $order && $order->get_id() && is_a( $order, 'WC_Order' ) && strtolower( $order->get_billing_email() ) === strtolower( $order_email ) ) {
 					$customer_id = $order->get_customer_id();

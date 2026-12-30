@@ -85,6 +85,12 @@ class Users {
 			return true;
 		}
 
+		// An anonymized order's billing email identifies no one, so only a capability grants access here.
+		// This sits above every check below, including those that grant without consulting the email.
+		if ( OrderAnonymizationUtil::is_anonymized( $order ) ) {
+			return ! current_user_can( 'read_private_shop_orders' );
+		}
+
 		$billing_email = $order->get_billing_email();
 		$customer_id   = $order->get_customer_id();
 

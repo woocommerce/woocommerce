@@ -362,6 +362,28 @@ class WC_Shortcode_Checkout_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The placeholder email of an anonymized order gets the same page as a wrong email.
+	 */
+	public function test_order_received_treats_placeholder_email_as_a_wrong_email(): void {
+		update_option( 'woocommerce_enable_guest_checkout', 'yes' );
+		$order = WC_Helper_Order::create_order( 0 );
+		WC_Privacy_Erasers::remove_order_personal_data( $order );
+		$order = wc_get_order( $order->get_id() );
+
+		$_POST['check_submission'] = wp_create_nonce( 'wc_verify_email' );
+		$_POST['email']            = $order->get_billing_email();
+		$placeholder_output        = $this->render_old_order_received_page( $order );
+		$_POST['email']            = 'someone-else@example.com';
+		$wrong_email_output        = $this->render_old_order_received_page( $order );
+		unset( $_POST['check_submission'], $_POST['email'] );
+		delete_option( 'woocommerce_enable_guest_checkout' );
+
+		$this->assertStringNotContainsString( 'woocommerce-order-overview', $placeholder_output, 'The placeholder email must not show the order.' );
+		$this->assertStringContainsString( 'check_submission', $placeholder_output, 'The email form should show again.' );
+		$this->assertSame( $wrong_email_output, $placeholder_output, 'The page must not tell the two emails apart.' );
+	}
+
+	/**
 	 * @testdox A user who can read private orders sees a guest order after the grace period without entering the email.
 	 */
 	public function test_order_received_shows_guest_order_to_store_staff(): void {

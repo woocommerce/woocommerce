@@ -1,6 +1,7 @@
 <?php
 namespace Automattic\WooCommerce\StoreApi\Utilities;
 
+use Automattic\WooCommerce\Internal\Utilities\OrderAnonymizationUtil;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 
 /**
@@ -74,6 +75,13 @@ trait OrderAuthorizationTrait {
 		// If the order doesn't have an email, then allowing an empty billing_email param is acceptable. It will still be compared to order email below.
 		if ( ! $billing_email && ! empty( $order_billing_email ) ) {
 			throw new RouteException( 'woocommerce_rest_invalid_billing_email', esc_html__( 'No billing email provided.', 'woocommerce' ), 401 );
+		}
+
+		// An anonymized order's billing email identifies no one. Placed below the checks above, and
+		// reusing the error a wrong email gets, so the response does not reveal that the order was
+		// anonymized; this also covers one left with no billing email, which would match an empty param.
+		if ( OrderAnonymizationUtil::is_anonymized( $order ) ) {
+			throw new RouteException( 'woocommerce_rest_invalid_billing_email', esc_html__( 'Invalid billing email provided.', 'woocommerce' ), 401 );
 		}
 
 		// For Store API authorization, the provided billing email must exactly match the order's billing email. We use

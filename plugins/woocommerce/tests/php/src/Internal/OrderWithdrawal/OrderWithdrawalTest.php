@@ -452,6 +452,39 @@ class OrderWithdrawalTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should not match an order whose personal data has been removed.
+	 */
+	public function test_process_current_request_does_not_match_an_anonymized_order(): void {
+		$order = $this->create_order_for_form_data();
+		\WC_Privacy_Erasers::remove_order_personal_data( $order );
+
+		$order   = wc_get_order( $order->get_id() );
+		$capture = $this->capture_wp_mail();
+
+		try {
+			$this->prepare_post_request(
+				OrderWithdrawalFormProcessor::ACTION_CONFIRM,
+				array(
+					OrderWithdrawalFormProcessor::FIELD_ORDER_NUMBER => (string) $order->get_id(),
+					OrderWithdrawalFormProcessor::FIELD_FIRST_NAME => $order->get_billing_first_name(),
+					OrderWithdrawalFormProcessor::FIELD_LAST_NAME => $order->get_billing_last_name(),
+					OrderWithdrawalFormProcessor::FIELD_EMAIL => $order->get_billing_email(),
+					OrderWithdrawalFormProcessor::FIELD_EMAIL_CONFIRMATION => $order->get_billing_email(),
+				)
+			);
+
+			$this->sut->process_current_request();
+
+			$this->assertFalse(
+				$this->order_has_note_containing( $order, 'Order withdrawal requested' ),
+				'The placeholder billing email of an anonymized order should not match it.'
+			);
+		} finally {
+			$capture['remove']();
+		}
+	}
+
+	/**
 	 * @testdox Should add a merchant inbox notification with a view order action when a confirmed submission matches an order.
 	 */
 	public function test_process_current_request_adds_inbox_note_with_order_action_for_exact_order_match(): void {

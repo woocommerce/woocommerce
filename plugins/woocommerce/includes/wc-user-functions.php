@@ -336,9 +336,11 @@ function wc_update_new_customer_past_orders( $customer_id ) {
 	$complete        = 0;
 	$customer_orders = wc_get_orders(
 		array(
-			'limit'    => -1,
-			'customer' => array( array( 0, $customer->user_email ) ),
-			'return'   => 'ids',
+			'limit'      => -1,
+			'customer'   => array( array( 0, $customer->user_email ) ),
+			// Anonymized orders all share one placeholder email, so it does not tie them to this customer.
+			'anonymized' => false,
+			'return'     => 'ids',
 		)
 	);
 
