@@ -669,6 +669,7 @@ if ( ! class_exists( 'WC_Admin_Assets', false ) ) :
 					'remove_shipping_notice'                          => $remove_shipping_notice,
 					'i18n_select_items'                               => __( 'Please select some items.', 'woocommerce' ),
 					'i18n_do_refund'                                  => __( 'Are you sure you wish to process this refund? This action cannot be undone.', 'woocommerce' ),
+					'i18n_do_refund_without_quantity'                 => __( 'Some items have a refund amount but no quantity. If any were returned, click Cancel and enter the quantity. Click OK to refund without restocking them.', 'woocommerce' ),
 					'i18n_restock_enter_quantity'                     => __( 'Enter a quantity above to return items to stock', 'woocommerce' ),
 					'i18n_restock_none'                               => __( 'No items will be restocked', 'woocommerce' ),
 					'i18n_restock_items_not_reduced'                  => __( 'Stock was not reduced for these items', 'woocommerce' ),
@@ -878,6 +879,9 @@ if ( ! class_exists( 'WC_Admin_Assets', false ) ) :
 							=> esc_attr__( 'Dismiss this suggestion', 'woocommerce' ),
 						'i18n_marketplace_suggestions_manage_suggestions'
 							=> esc_html__( 'Manage suggestions', 'woocommerce' ),
+						'product_tab_variation'    => WC_Marketplace_Suggestions::get_product_tab_variation(),
+						'i18n_marketplace_suggestions_view_extension'
+							=> esc_html__( 'View extension', 'woocommerce' ),
 					)
 				);
 				wp_enqueue_script( 'marketplace-suggestions' );

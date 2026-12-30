@@ -52,7 +52,7 @@ class TracedCarts {
 	public $customer_id = 0;
 
 	/**
-	 * Every exchange served: cart, label, kind, request, response and the cart before it.
+	 * Every exchange served: cart, label, request, whether it is meant to fail, and response.
 	 *
 	 * @var array
 	 */
@@ -71,13 +71,6 @@ class TracedCarts {
 	 * @var array|null
 	 */
 	private $cart = null;
-
-	/**
-	 * Keys of the lines traced requests added, by the name their "creates" option gives.
-	 *
-	 * @var array<string, string>
-	 */
-	private $lines = array();
 
 	/**
 	 * Creates the store: products, a coupon, flat-rate shipping, a tax rate and a customer.
@@ -356,9 +349,7 @@ class TracedCarts {
 	 *
 	 * Each request is a list: label, method, path, body (an array, or a callable that receives the last cart and
 	 * returns the body), and options: "kind", "parts" (the kind of each batch part), "between" (code run before the
-	 * request, outside it), "fails" (the request is meant to fail; every other request must succeed),
-	 * "creates" (a name for the line the request adds) and "grows" (the name of the line an add grows, needed where the
-	 * cart holds several lines of the posted product).
+	 * request, outside it) and "fails" (the request is meant to fail; every other request must succeed).
 	 *
 	 * @return array
 	 */
@@ -470,10 +461,7 @@ class TracedCarts {
 							'quantity'  => 3,
 							'variation' => $this->variations['small_by_label'],
 						),
-						array(
-							'kind'    => 'add_new',
-							'creates' => 'small',
-						),
+						array( 'kind' => 'add_new' ),
 					),
 					array(
 						'add the same variation as large, by its own ID and the prefixed name, a second line',
@@ -484,10 +472,7 @@ class TracedCarts {
 							'quantity'  => 1,
 							'variation' => $this->variations['large_raw'],
 						),
-						array(
-							'kind'    => 'add_new',
-							'creates' => 'large',
-						),
+						array( 'kind' => 'add_new' ),
 					),
 					array(
 						'add to the large line of that variation, by the attribute label',
@@ -498,10 +483,7 @@ class TracedCarts {
 							'quantity'  => 1,
 							'variation' => $this->variations['large_by_label'],
 						),
-						array(
-							'kind'  => 'add_existing',
-							'grows' => 'large',
-						),
+						array( 'kind' => 'add_existing' ),
 					),
 					array(
 						'add to the small line of that variation, by its own ID and the prefixed name',
@@ -512,10 +494,7 @@ class TracedCarts {
 							'quantity'  => 1,
 							'variation' => $this->variations['small_raw'],
 						),
-						array(
-							'kind'  => 'add_existing',
-							'grows' => 'small',
-						),
+						array( 'kind' => 'add_existing' ),
 					),
 					array(
 						'add a variation for any colour, as "Men\'s", which WordPress shows texturized',
@@ -526,10 +505,7 @@ class TracedCarts {
 							'quantity'  => 1,
 							'variation' => $this->variations['mens_by_label'],
 						),
-						array(
-							'kind'    => 'add_new',
-							'creates' => 'mens',
-						),
+						array( 'kind' => 'add_new' ),
 					),
 					array(
 						'add the same variation as "Navy%20Blue", which WordPress shows URL-decoded, a second line',
@@ -540,10 +516,7 @@ class TracedCarts {
 							'quantity'  => 1,
 							'variation' => $this->variations['navy_by_label'],
 						),
-						array(
-							'kind'    => 'add_new',
-							'creates' => 'navy',
-						),
+						array( 'kind' => 'add_new' ),
 					),
 					array(
 						'add to the "Men\'s" line',
@@ -554,10 +527,7 @@ class TracedCarts {
 							'quantity'  => 1,
 							'variation' => $this->variations['mens_by_label'],
 						),
-						array(
-							'kind'  => 'add_existing',
-							'grows' => 'mens',
-						),
+						array( 'kind' => 'add_existing' ),
 					),
 					array(
 						'add to the "Navy%20Blue" line',
@@ -568,10 +538,7 @@ class TracedCarts {
 							'quantity'  => 1,
 							'variation' => $this->variations['navy_by_label'],
 						),
-						array(
-							'kind'  => 'add_existing',
-							'grows' => 'navy',
-						),
+						array( 'kind' => 'add_existing' ),
 					),
 					array(
 						'add a new managed-stock line',
@@ -1042,21 +1009,12 @@ class TracedCarts {
 			'label'    => $label,
 			'method'   => $method,
 			'path'     => $path,
-			'kind'     => $options['kind'] ?? null,
-			'parts'    => $options['parts'] ?? array(),
 			'body'     => $body,
-			'between'  => isset( $options['between'] ),
 			'fails'    => ! empty( $options['fails'] ),
-			'grows'    => isset( $options['grows'] ) ? ( $this->lines[ $options['grows'] ] ?? 'missing' ) : null,
-			'before'   => $before,
 			'response' => $response,
 		);
 
 		$this->cart = $this->cart_of( $response ) ?? $this->cart;
-		if ( isset( $options['creates'] ) ) {
-			$added                              = array_diff( array_column( $this->cart['items'] ?? array(), 'key' ), array_column( $before['items'] ?? array(), 'key' ) );
-			$this->lines[ $options['creates'] ] = 1 === count( $added ) ? (string) current( $added ) : 'missing';
-		}
 	}
 
 	/**

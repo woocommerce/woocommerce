@@ -21,7 +21,7 @@ class WC_REST_Customer_Downloads_Controller extends WC_REST_Customer_Downloads_V
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v3';
 }

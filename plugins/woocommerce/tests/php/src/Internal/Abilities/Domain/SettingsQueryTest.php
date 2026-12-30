@@ -15,13 +15,29 @@ use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
 class SettingsQueryTest extends \WC_Unit_Test_Case {
 
 	/**
+	 * A shop manager, who may read the settings.
+	 *
+	 * @var int
+	 */
+	private static $acting_user_id;
+
+	/**
+	 * The user outlives each test's rollback; WordPress deletes it after the class.
+	 *
+	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
+	 */
+	public static function wpSetUpBeforeClass( $factory ): void {
+		self::$acting_user_id = $factory->user->create( array( 'role' => 'shop_manager' ) );
+	}
+
+	/**
 	 * Register abilities and authenticate a manager.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 		add_action( 'wp_abilities_api_init', array( AbilitiesLoader::class, 'register_abilities' ) );
 		do_action( 'wp_abilities_api_init' );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 	}
 
 	/**
@@ -182,7 +198,7 @@ class SettingsQueryTest extends \WC_Unit_Test_Case {
 	 *           [["visible", "other_visible", "denied", "password", "shape", "missing", "section"], ["denied", "password", "shape"], 2]
 	 *           [["denied", "missing"], ["denied"], 0]
 	 *           [["missing", "section"], [], 0]
-	 * @param array $included_ids Requested IDs.
+	 * @param array $included_ids Requested IDs, or none to send no include.
 	 * @param array $omitted Expected omitted IDs.
 	 * @param int   $total Expected readable count.
 	 */
@@ -239,10 +255,12 @@ class SettingsQueryTest extends \WC_Unit_Test_Case {
 		$ability = wp_get_ability( 'woocommerce/settings-query' );
 		$input   = array(
 			'group'    => 'general',
-			'include'  => $included_ids,
 			'per_page' => 1,
 		);
-		$result  = $ability->execute( $input );
+		if ( $included_ids ) {
+			$input['include'] = $included_ids;
+		}
+		$result = $ability->execute( $input );
 		$this->assertSame( $omitted, $result['omitted'] );
 		$this->assertSame( $total, $result['total'] );
 		$this->assertStringNotContainsString( 'secret-sentinel', wp_json_encode( $result ) );
@@ -551,7 +569,7 @@ class SettingsQueryTest extends \WC_Unit_Test_Case {
 	public function test_unknown_group(): void {
 		$result = wp_get_ability( 'woocommerce/settings-query' )->execute( array( 'group' => 'missing' ) );
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_group_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_group_not_found', $result->get_error_code() );
 	}
 
 	/**

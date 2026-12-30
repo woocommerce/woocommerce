@@ -115,5 +115,25 @@ class StoreTagsProvider extends AbstractTagProvider {
 				array( Integration::EMAIL_POST_TYPE ),
 			)
 		);
+
+		$registry->register(
+			new Personalization_Tag(
+				__( 'Email Heading', 'woocommerce' ),
+				'woocommerce/email-heading',
+				__( 'Store', 'woocommerce' ),
+				function ( array $context ): string {
+					$wc_email = $context['wc_email'] ?? null;
+					if ( ! $wc_email instanceof \WC_Email ) {
+						return '';
+					}
+					// get_heading() returns filtered output, so it is cast rather than trusted.
+					return (string) $wc_email->get_heading();
+				},
+				array(),
+				null,
+				array( Integration::EMAIL_POST_TYPE ),
+				Personalization_Tag::VALUE_TYPE_TEXT,
+			)
+		);
 	}
 }

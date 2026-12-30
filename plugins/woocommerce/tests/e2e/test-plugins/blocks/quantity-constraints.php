@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: WooCommerce Blocks Test Quantity Constraints
- * Description: Used to modify quantity constraints for products.
+ * Description: Modifies the quantity constraints of products that have the `e2e_quantity_constraint` meta: `limits` or `sold-individually`.
  * Plugin URI: https://github.com/woocommerce/woocommerce
  * Author: WooCommerce
  *
@@ -10,59 +10,33 @@
 
 declare(strict_types=1);
 
-add_action(
-	'woocommerce_init',
-	function () {
-		$tshirt_id       = wc_get_product_id_by_sku( 'woo-tshirt' );
-		$blue_hoodie_id  = wc_get_product_id_by_sku( 'woo-hoodie-blue' );
-		$green_hoodie_id = wc_get_product_id_by_sku( 'woo-hoodie-green' );
+// Only requests from specs that enable this plugin send the cookie.
+if ( ! isset( $_COOKIE['woocommerce-blocks-test-quantity-constraints'] ) ) {
+	return;
+}
 
-		add_filter(
-			'woocommerce_quantity_input_min',
-			function ( $min, $product ) use ( $tshirt_id, $blue_hoodie_id ) {
-				if ( $product->get_id() === $tshirt_id || $product->get_id() === $blue_hoodie_id ) {
-					return 4;
-				}
-				return $min;
-			},
-			10,
-			2
-		);
+$limits = array(
+	'min'  => 4,
+	'step' => 2,
+	'max'  => 8,
+);
 
-		add_filter(
-			'woocommerce_quantity_input_step',
-			function ( $step, $product ) use ( $tshirt_id, $blue_hoodie_id ) {
-				if ( $product->get_id() === $tshirt_id || $product->get_id() === $blue_hoodie_id ) {
-					return 2;
-				}
-				return $step;
-			},
-			10,
-			2
-		);
+foreach ( $limits as $name => $limit ) {
+	add_filter(
+		"woocommerce_quantity_input_{$name}",
+		function ( $value, $product ) use ( $limit ) {
+			return 'limits' === $product->get_meta( 'e2e_quantity_constraint' ) ? $limit : $value;
+		},
+		10,
+		2
+	);
+}
 
-		add_filter(
-			'woocommerce_quantity_input_max',
-			function ( $max, $product ) use ( $tshirt_id, $blue_hoodie_id ) {
-				if ( $product->get_id() === $tshirt_id || $product->get_id() === $blue_hoodie_id ) {
-					return 8;
-				}
-				return $max;
-			},
-			10,
-			2
-		);
-
-		add_filter(
-			'woocommerce_is_sold_individually',
-			function ( $val, $product ) use ( $green_hoodie_id ) {
-				if ( $product->get_id() === $green_hoodie_id ) {
-					return true;
-				}
-				return $val;
-			},
-			10,
-			2
-		);
-	}
+add_filter(
+	'woocommerce_is_sold_individually',
+	function ( $value, $product ) {
+		return 'sold-individually' === $product->get_meta( 'e2e_quantity_constraint' ) ? true : $value;
+	},
+	10,
+	2
 );

@@ -470,6 +470,52 @@ class WC_Update_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The 11.5.0 update fills only unset stock notification options: live stores keep today's behaviour, others get double opt-in.
+	 *
+	 * @dataProvider provide_wc_update_1150_set_stock_notification_defaults
+	 *
+	 * @param string|null $enabled         Stored enable option, or null when unset.
+	 * @param string|null $allow_signups   Stored sign-ups option, or null when unset.
+	 * @param string|null $double_opt_in   Stored double opt-in option, or null when unset.
+	 * @param string      $expected_allow  Expected sign-ups option.
+	 * @param string      $expected_double Expected double opt-in option.
+	 */
+	public function test_wc_update_1150_set_stock_notification_defaults( ?string $enabled, ?string $allow_signups, ?string $double_opt_in, string $expected_allow, string $expected_double ): void {
+		include_once WC_ABSPATH . 'includes/wc-update-functions.php';
+
+		$options = array(
+			'woocommerce_feature_customer_stock_notifications_enabled'       => $enabled,
+			'woocommerce_customer_stock_notifications_allow_signups'         => $allow_signups,
+			'woocommerce_customer_stock_notifications_require_double_opt_in' => $double_opt_in,
+		);
+		foreach ( $options as $option => $value ) {
+			delete_option( $option );
+			if ( null !== $value ) {
+				update_option( $option, $value );
+			}
+		}
+
+		wc_update_1150_set_stock_notification_defaults();
+
+		$this->assertSame( $expected_allow, get_option( 'woocommerce_customer_stock_notifications_allow_signups' ) );
+		$this->assertSame( $expected_double, get_option( 'woocommerce_customer_stock_notifications_require_double_opt_in' ) );
+		$this->assertSame( $enabled ?? false, get_option( 'woocommerce_feature_customer_stock_notifications_enabled' ), 'The enable option is never written.' );
+	}
+
+	/**
+	 * Store states for the 11.5.0 stock notification defaults update.
+	 *
+	 * @return array<string, array<string|null>>
+	 */
+	public function provide_wc_update_1150_set_stock_notification_defaults(): array {
+		return array(
+			'never enabled, all unset' => array( null, null, null, 'yes', 'yes' ),
+			'on, sub-options unset'    => array( 'yes', null, null, 'no', 'no' ),
+			'on, merchant choices'     => array( 'yes', 'yes', 'no', 'yes', 'no' ),
+		);
+	}
+
+	/**
 	 * @testdox Migration sanitizes dirty coupon codes and invalidates every coupon code lookup entry once, on the last batch.
 	 */
 	public function test_wc_update_450_sanitize_coupons_code_invalidates_the_lookup_cache(): void {

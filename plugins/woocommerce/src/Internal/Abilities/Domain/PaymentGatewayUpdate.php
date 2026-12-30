@@ -58,9 +58,10 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 					'public' => true,
 					'type'   => 'tool',
 				),
+				// Not idempotent: the Abilities API run endpoint demands DELETE for destructive idempotent abilities.
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => true,
+					'idempotent'  => false,
 					'destructive' => true,
 				),
 			),
@@ -80,7 +81,7 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 		$id       = $input['id'];
 
 		if ( ! isset( $gateways[ $id ] ) ) {
-			return self::payment_gateway_not_found( 'woocommerce_ability_payment_gateway_not_found' );
+			return self::payment_gateway_not_found();
 		}
 
 		$gateway   = $gateways[ $id ];
@@ -106,16 +107,13 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 			$gateway->update_option( 'enabled', $input['enabled'] ? 'yes' : 'no' );
 		}
 
-		if ( isset( $input['title'] ) || isset( $input['enabled'] ) ) {
-			self::reload_saved_settings( $gateway );
-		}
-
 		$ids   = self::get_checkout_order( array_map( 'strval', array_keys( $gateways ) ) );
 		$order = (int) array_search( $id, $ids, true );
 
 		if ( isset( $input['order'] ) ) {
 			$order = self::move_in_checkout_order( $providers, $ids, $id, min( $input['order'], count( $ids ) - 1 ) );
 		}
+		self::reload_saved_settings( $gateway );
 
 		return array( 'payment_gateway' => self::format_payment_gateway_for_response( $gateway, $order ) );
 	}
@@ -156,7 +154,7 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 			$data['settings_url'] = $settings_url;
 		}
 
-		return new \WP_Error( 'woocommerce_ability_payment_gateway_needs_setup', $message, $data );
+		return new \WP_Error( 'woocommerce_payment_gateway_needs_setup', $message, $data );
 	}
 
 	/**
@@ -171,7 +169,7 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 
 		if ( ! is_array( $field ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_payment_gateway_title_unsupported',
+				'woocommerce_payment_gateway_title_unsupported',
 				__( 'This payment gateway has no title setting.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -182,7 +180,7 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 			$value = (string) $gateway->get_field_value( 'title', $field, array( $gateway->get_field_key( 'title' ) => wp_slash( $title ) ) );
 		} catch ( \Exception $e ) {
 			return new \WP_Error(
-				'woocommerce_ability_payment_gateway_title_invalid',
+				'woocommerce_payment_gateway_title_invalid',
 				$e->getMessage(),
 				array( 'status' => 400 )
 			);
@@ -191,7 +189,7 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 		// minLength runs before sanitizing. Stripping the raw title also drops script and style contents, which kses keeps as text.
 		if ( '' === trim( wp_strip_all_tags( $title ) ) || '' === trim( wp_strip_all_tags( $value ) ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_payment_gateway_title_invalid',
+				'woocommerce_payment_gateway_title_invalid',
 				__( 'The title is empty once markup and whitespace are removed. Send a title with visible text.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);

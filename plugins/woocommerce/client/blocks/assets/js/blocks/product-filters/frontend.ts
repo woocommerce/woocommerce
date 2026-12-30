@@ -71,11 +71,12 @@ function selectFilter( item: ValidFilterOptionItem ) {
 	if ( item.attributeQueryType ) {
 		newActiveFilter.attributeQueryType = item.attributeQueryType;
 	}
+	const isSingle = context.selectionMode === 'single';
 	const newActiveFilters = context.activeFilters.filter(
 		( activeFilter ) =>
 			! (
-				activeFilter.value === newActiveFilter.value &&
-				activeFilter.type === newActiveFilter.type
+				activeFilter.type === newActiveFilter.type &&
+				( isSingle || activeFilter.value === newActiveFilter.value )
 			)
 	);
 

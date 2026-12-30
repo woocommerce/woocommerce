@@ -18,7 +18,7 @@ Once your extension is set up, we will show you how to instantly spin up a devel
 
 Before getting started, you will need the following tools installed on your device:
 
-- [Node.js](https://nodejs.org/en/learn/getting-started/how-to-install-nodejs) with NPM
+- [Node.js](https://nodejs.org/en/download) with NPM
 - [Docker](https://docs.docker.com/engine/install/) (must be running to use wp-env)
 - [Composer](https://getcomposer.org/doc/00-intro.md)
 

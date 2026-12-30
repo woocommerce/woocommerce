@@ -194,6 +194,12 @@ if ( ! class_exists( 'WC_Email_Customer_Refunded_Order', false ) ) :
 			$this->partial_refund = $partial_refund;
 			$this->id             = $this->partial_refund ? 'customer_partially_refunded_order' : 'customer_refunded_order';
 
+			// Only switch between the core block templates, so a template set by an extension is kept.
+			$partial_block_template = 'emails/block/customer-partially-refunded-order.php';
+			if ( empty( $this->template_block ) || $partial_block_template === $this->template_block ) {
+				$this->template_block = $this->partial_refund ? $partial_block_template : '';
+			}
+
 			if ( $order_id ) {
 				$this->object                         = wc_get_order( $order_id );
 				$this->recipient                      = $this->object->get_billing_email();

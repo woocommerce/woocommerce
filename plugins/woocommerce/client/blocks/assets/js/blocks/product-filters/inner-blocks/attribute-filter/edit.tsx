@@ -222,7 +222,10 @@ const Edit = ( props: EditProps ) => {
 								attributeOptions.length === 0 && isPreviewMode
 									? attributeOptionsPreview
 									: attributeOptions,
-							selectionMode: 'multiple' as const,
+							selectionMode:
+								blockAttributes.selectType === 'single'
+									? 'single'
+									: 'multiple',
 							storeNamespace: 'woocommerce/product-filters',
 							isLoading,
 						} satisfies SelectableItemsContext< FilterItemFields >,

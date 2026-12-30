@@ -1,0 +1,63 @@
+name: Refresh a batch of code owner reviews
+
+on:
+    workflow_call:
+        inputs:
+            numbers:
+                description: JSON array of pull request numbers
+                required: true
+                type: string
+        secrets:
+            PR_ASSIGN_TOKEN:
+                required: true
+
+permissions: {}
+
+jobs:
+    update:
+        strategy:
+            fail-fast: false
+            max-parallel: 4
+            matrix:
+                number: ${{ fromJSON(inputs.numbers) }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            pull-requests: write
+        concurrency:
+            group: pr-comment-${{ matrix.number }}
+            cancel-in-progress: false
+            queue: max
+        env:
+            PR_NUMBER: ${{ matrix.number }}
+        steps:
+            # Only load scripts and CODEOWNERS from the trusted base branch.
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+              with:
+                  ref: refs/heads/trunk
+                  sparse-checkout: .github/workflows/scripts
+                  persist-credentials: false
+            - name: Check approvals against team membership
+              uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+              id: owners
+              with:
+                  github-token: ${{ secrets.PR_ASSIGN_TOKEN }}
+                  retries: 2
+                  script: |
+                      const { getSection } = require('./.github/workflows/scripts/code-owner-reviews');
+                      return getSection({ github, context, number: Number(process.env.PR_NUMBER) });
+            - name: Update the existing PR comment
+              if: steps.owners.outputs.result != 'null'
+              uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+              env:
+                  SECTION: ${{ steps.owners.outputs.result }}
+              with:
+                  script: |
+                      const { writeSection } = require('./.github/workflows/scripts/pr-comment-sections');
+                      await writeSection({
+                          github,
+                          context: { repo: context.repo, issue: { number: Number(process.env.PR_NUMBER) } },
+                          id: 'owners',
+                          body: JSON.parse(process.env.SECTION),
+                      });

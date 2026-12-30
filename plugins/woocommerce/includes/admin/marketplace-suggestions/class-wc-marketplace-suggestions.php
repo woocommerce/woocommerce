@@ -8,6 +8,8 @@
  * @since   3.6.0
  */
 
+use Automattic\WooCommerce\Internal\Utilities\SiteLocale;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -16,10 +18,37 @@ defined( 'ABSPATH' ) || exit;
 class WC_Marketplace_Suggestions {
 
 	/**
+	 * ExPlat experiment for the product data tab label and layout.
+	 */
+	private const PRODUCT_TAB_EXPERIMENT = 'woocommerce_marketplace_product_edit_tab_202701';
+
+	/**
+	 * No ExPlat request is made from this time (UTC) on, and everyone sees the control UI.
+	 */
+	private const PRODUCT_TAB_EXPERIMENT_END = '2027-05-01T00:00:00Z';
+
+	/**
+	 * Transient set after a failed assignment request, so ExPlat isn't called again for an hour.
+	 */
+	private const PRODUCT_TAB_EXPERIMENT_BACKOFF = 'wc_marketplace_product_tab_experiment_backoff';
+
+	/**
+	 * Product tab test variations that get the new tab name and layout.
+	 */
+	private const PRODUCT_TAB_TREATMENTS = array( 'add_features', 'extensions' );
+
+	/**
+	 * Product tab variation for this request, see get_product_tab_variation().
+	 *
+	 * @var string|null
+	 */
+	private static $product_tab_variation = null;
+
+	/**
 	 * Initialise.
 	 */
 	public static function init() {
-		if ( ! self::allow_suggestions() ) {
+		if ( ! self::allow_feed_suggestions() ) {
 			return;
 		}
 
@@ -50,10 +79,16 @@ class WC_Marketplace_Suggestions {
 	 * @return array
 	 */
 	public static function product_data_tabs( $tabs ) {
+		$labels = array(
+			'add_features' => _x( 'Add features', 'Marketplace suggestions', 'woocommerce' ),
+			'extensions'   => _x( 'Extensions', 'Marketplace suggestions', 'woocommerce' ),
+		);
+		$label  = $labels[ self::get_product_tab_variation() ] ?? null;
+
 		$tabs['marketplace-suggestions'] = array(
-			'label'    => _x( 'Get more options', 'Marketplace suggestions', 'woocommerce' ),
+			'label'    => $label ?? _x( 'Get more options', 'Marketplace suggestions', 'woocommerce' ),
 			'target'   => 'marketplace_suggestions',
-			'class'    => array(),
+			'class'    => $label ? array( 'marketplace-suggestions-tab-test' ) : array(),
 			'priority' => 1000,
 		);
 
@@ -65,6 +100,80 @@ class WC_Marketplace_Suggestions {
 	 */
 	public static function product_data_panels() {
 		include dirname( __FILE__ ) . '/templates/html-product-data-extensions.php';
+	}
+
+	/**
+	 * Product tab test variation for the current user: control, add_features or extensions, or none outside the test. Cached per request.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 * @return string
+	 */
+	public static function get_product_tab_variation() {
+		if ( null === self::$product_tab_variation ) {
+			self::$product_tab_variation = self::resolve_product_tab_variation( time() );
+		}
+
+		return self::$product_tab_variation;
+	}
+
+	/**
+	 * Whether the current user sees the product tab test layout.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 * @return bool
+	 */
+	public static function is_product_tab_test(): bool {
+		return in_array( self::get_product_tab_variation(), self::PRODUCT_TAB_TREATMENTS, true );
+	}
+
+	/**
+	 * Request the product tab test variation from ExPlat for English admins on English sites who allow tracking, on the product edit screen, before the end date.
+	 *
+	 * @param int $now Current Unix timestamp.
+	 * @return string
+	 */
+	private static function resolve_product_tab_variation( int $now ): string {
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+
+		if (
+			$now >= strtotime( self::PRODUCT_TAB_EXPERIMENT_END )
+			|| ! $screen
+			|| 'product' !== $screen->id
+			|| 'yes' !== get_option( 'woocommerce_allow_tracking' )
+			|| 0 !== strpos( SiteLocale::get(), 'en_' )
+			|| 0 !== strpos( get_user_locale(), 'en_' )
+			|| ! self::allow_feed_suggestions()
+			|| ! class_exists( \WooCommerce\Admin\Experimental_Abtest::class )
+		) {
+			return 'none';
+		}
+
+		$anon_id = isset( $_COOKIE['tk_ai'] ) ? sanitize_text_field( wp_unslash( $_COOKIE['tk_ai'] ) ) : '';
+		if ( '' === $anon_id || get_transient( self::PRODUCT_TAB_EXPERIMENT_BACKOFF ) ) {
+			return 'none';
+		}
+
+		try {
+			$variation = ( new \WooCommerce\Admin\Experimental_Abtest( $anon_id, 'woocommerce', true ) )->get_variation( self::PRODUCT_TAB_EXPERIMENT );
+		} catch ( \Throwable $e ) {
+			$variation = 'control';
+		}
+
+		if ( in_array( $variation, self::PRODUCT_TAB_TREATMENTS, true ) ) {
+			return $variation;
+		}
+
+		// A failed request returns control without caching it, so this user isn't in the test.
+		if ( empty( get_transient( 'abtest_variation_' . self::PRODUCT_TAB_EXPERIMENT ) ) ) {
+			set_transient( self::PRODUCT_TAB_EXPERIMENT_BACKOFF, 1, HOUR_IN_SECONDS );
+			return 'none';
+		}
+
+		return 'control';
 	}
 
 	/**
@@ -85,30 +194,27 @@ class WC_Marketplace_Suggestions {
 	}
 
 	/**
-	 * POST handler for adding a dismissed suggestion.
+	 * POST handler for adding dismissed suggestions. `slug` is one slug or an array of slugs.
 	 */
 	public static function post_add_dismissed_suggestion_handler() {
 		if ( ! check_ajax_referer( 'add_dismissed_marketplace_suggestion' ) ) {
 			wp_die();
 		}
 
-		$post_data       = wp_unslash( $_POST );
-		$suggestion_slug = sanitize_text_field( $post_data['slug'] );
-		if ( ! $suggestion_slug ) {
-			wp_die();
-		}
-
+		$post_data             = wp_unslash( $_POST );
 		$dismissed_suggestions = self::get_dismissed_suggestions();
-
-		if ( in_array( $suggestion_slug, $dismissed_suggestions, true ) ) {
+		$new_slugs             = array_diff(
+			array_filter( array_map( 'sanitize_text_field', (array) ( $post_data['slug'] ?? array() ) ) ),
+			$dismissed_suggestions
+		);
+		if ( ! $new_slugs ) {
 			wp_die();
 		}
 
-		$dismissed_suggestions[] = $suggestion_slug;
 		update_user_meta(
 			get_current_user_id(),
 			'wc_marketplace_suggestions_dismissed_suggestions',
-			$dismissed_suggestions
+			array_values( array_unique( array_merge( $dismissed_suggestions, $new_slugs ) ) )
 		);
 
 		wp_die();
@@ -145,7 +251,7 @@ class WC_Marketplace_Suggestions {
 			return false;
 		}
 
-		return self::allow_suggestions();
+		return self::allow_feed_suggestions();
 	}
 
 	/**
@@ -155,13 +261,13 @@ class WC_Marketplace_Suggestions {
 		$screen    = get_current_screen();
 		$screen_id = $screen ? $screen->id : '';
 
-		if ( 'woocommerce_page_wc-admin' === $screen_id && self::allow_suggestions() ) {
+		if ( 'woocommerce_page_wc-admin' === $screen_id && self::allow_feed_suggestions() ) {
 			self::get_suggestions_api_data();
 		}
 	}
 
 	/**
-	 * Should suggestions be displayed?
+	 * Should suggestions be displayed? Used by the Marketing recommendations and the order attribution banner, which are English only.
 	 *
 	 * @return bool
 	 */
@@ -180,6 +286,17 @@ class WC_Marketplace_Suggestions {
 			return false;
 		}
 
+		return self::allow_feed_suggestions();
+	}
+
+	/**
+	 * Should the feed suggestions (product tab, orders and products list empty states) be displayed? The feed follows the site language.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return bool
+	 */
+	public static function allow_feed_suggestions() {
 		// Suggestions are only displayed if user can install plugins.
 		if ( ! current_user_can( 'install_plugins' ) ) {
 			return false;
@@ -202,10 +319,13 @@ class WC_Marketplace_Suggestions {
 	public static function get_suggestions_api_data() {
 		$data = get_option( 'woocommerce_marketplace_suggestions', array() );
 
-		// If the options have never been updated, or were updated over a week ago, queue update.
-		if ( empty( $data['updated'] ) || ( time() - WEEK_IN_SECONDS ) > $data['updated'] ) {
+		// The locale the feed was last requested in, also after a failed request. Feeds stored before it was recorded were requested in English.
+		$locale_changed = ( $data['locale'] ?? 'en_US' ) !== SiteLocale::get();
+
+		// A language change replaces a retry that is still in the future.
+		if ( $locale_changed || empty( $data['updated'] ) || ( time() - WEEK_IN_SECONDS ) > $data['updated'] ) {
 			$next = WC()->queue()->get_next( 'woocommerce_update_marketplace_suggestions' );
-			if ( ! $next ) {
+			if ( ! $next || ( $locale_changed && $next->getTimestamp() > time() ) ) {
 				WC()->queue()->cancel_all( 'woocommerce_update_marketplace_suggestions' );
 				WC()->queue()->schedule_single( time(), 'woocommerce_update_marketplace_suggestions' );
 			}

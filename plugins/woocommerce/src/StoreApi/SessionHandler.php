@@ -15,8 +15,8 @@ defined( 'ABSPATH' ) || exit;
  *
  * Token-based session handler for the Store API. Unlike WC_Session_Handler which
  * uses browser cookies, this handler uses an HTTP_CART_TOKEN header (JWT-like) to
- * identify sessions. It shares the same database table but has no cookie, cron,
- * or cache layer.
+ * identify sessions. It shares the same database table but has no cookie or cron
+ * layer. It clears the cookie handler's cached copy when it writes a session.
  *
  * @since 10.7.0
  */
@@ -62,11 +62,10 @@ final class SessionHandler extends WC_Session {
 	/**
 	 * Process the token header to load the correct session.
 	 *
-	 * Checks the token here rather than trusting the caller that selected this handler: the signature, and that a
-	 * registered customer's token is only used while that customer is logged in.
+	 * Verifies the signature here rather than trusting the caller that selected this handler.
 	 */
 	protected function init_session_from_token() {
-		if ( ! CartTokenUtils::validate_cart_token_for_current_user( $this->token ) ) {
+		if ( ! CartTokenUtils::validate_cart_token( $this->token ) ) {
 			$this->_customer_id       = $this->generate_customer_id();
 			$this->session_expiration = CartTokenUtils::get_cart_token_expiration();
 			$this->_data              = array();
@@ -189,6 +188,17 @@ final class SessionHandler extends WC_Session {
 			return;
 		}
 		$GLOBALS['wpdb']->delete( $this->table, array( 'session_key' => $customer_id ) );
+		$this->clear_cookie_session_cache( $customer_id );
+	}
+
+	/**
+	 * The cookie session handler reads sessions through the object cache, so drop its copy after a write.
+	 *
+	 * @param string $customer_id Customer session ID.
+	 * @return void
+	 */
+	private function clear_cookie_session_cache( $customer_id ): void {
+		wp_cache_delete( \WC_Cache_Helper::get_cache_prefix( WC_SESSION_CACHE_GROUP ) . $customer_id, WC_SESSION_CACHE_GROUP );
 	}
 
 	/**
@@ -207,6 +217,8 @@ final class SessionHandler extends WC_Session {
 			} else {
 				$writer->merge( $this->table, $this->get_customer_id(), (int) $this->session_expiration, $this->_data, $this->get_loaded_session_snapshot() );
 			}
+
+			$this->clear_cookie_session_cache( $this->get_customer_id() );
 
 			$this->set_loaded_session_snapshot( $this->_data );
 			SessionConcurrencyGuard::capture( $this, $this->_data );

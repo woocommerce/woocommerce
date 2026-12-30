@@ -2,7 +2,7 @@
 	"name": "@woocommerce/plugin-woocommerce",
 	"private": true,
 	"title": "WooCommerce",
-	"version": "11.5.0",
+	"version": "11.6.0",
 	"homepage": "https://woocommerce.com/",
 	"repository": {
 		"type": "git",
@@ -73,7 +73,7 @@
 		"test:api:object-cache": "pnpm test:e2e:with-env default-object-cache --project=api --workers=1",
 		"test:api:tracking": "test \"$(pnpm --silent wp-env:e2e run cli wp option get woocommerce_allow_tracking)\" = \"yes\" && pnpm test:api",
 		"test:e2e:core-serial": "pnpm test:e2e:default --project=core-serial",
-		"test:e2e:core-parallel": "pnpm test:e2e:default --project=core-parallel",
+		"test:e2e:core-parallel": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/e2e/utils/cli.test.mjs && pnpm test:e2e:default --project=core-parallel",
 		"test:e2e:default": "pnpm test:e2e:install && pnpm test:e2e:with-env default",
 		"test:e2e:install": "pnpm playwright install chromium",
 		"test:e2e:blocks": "pnpm test:e2e:blocks:parallel && pnpm test:e2e:blocks:serial",
@@ -125,15 +125,6 @@
 		"wp-env:e2e": "wp-env --config .wp-env.e2e.json",
 		"wp-env:test": "wp-env --config \"${WC_TEST_ENV_CONFIG:-.wp-env.test.json}\""
 	},
-	"lint-staged": {
-		"*.php": [
-			"php -d display_errors=1 -l",
-			"composer run-script lint-staged"
-		],
-		"!(*min).js": [
-			"eslint --fix"
-		]
-	},
 	"config": {
 		"wp_org_slug": "woocommerce",
 		"build_step": "pnpm build:zip",
@@ -170,6 +161,8 @@
 					"changes": [
 						"client/admin/config/*.json",
 						"client/blocks/packages/public-api/blocks-checkout/utils/validation/test/postcode-validation-fixtures.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-cases.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-recording.json",
 						"i18n/postcode-validation-rules.json",
 						"composer.json",
 						"composer.lock",
@@ -208,6 +201,8 @@
 					"changes": [
 						"client/admin/config/*.json",
 						"client/blocks/packages/public-api/blocks-checkout/utils/validation/test/postcode-validation-fixtures.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-cases.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-recording.json",
 						"i18n/postcode-validation-rules.json",
 						"composer.json",
 						"composer.lock",
@@ -246,6 +241,8 @@
 					"changes": [
 						"client/admin/config/*.json",
 						"client/blocks/packages/public-api/blocks-checkout/utils/validation/test/postcode-validation-fixtures.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-cases.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-recording.json",
 						"i18n/postcode-validation-rules.json",
 						"composer.json",
 						"composer.lock",
@@ -317,7 +314,7 @@
 					]
 				},
 				{
-					"name": "Core e2e tests - parallel - PHP 8.3",
+					"name": "E2E tests: parallel - PHP 8.3",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:core-parallel",
@@ -359,7 +356,7 @@
 					}
 				},
 				{
-					"name": "Core e2e tests - parallel - PHP 7.4",
+					"name": "E2E tests: parallel - PHP 7.4",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:core-parallel",
@@ -384,7 +381,7 @@
 					}
 				},
 				{
-					"name": "Core e2e tests - serial - PHP 8.3",
+					"name": "E2E tests: serial - PHP 8.3",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:core-serial",
@@ -423,7 +420,7 @@
 					}
 				},
 				{
-					"name": "Core e2e tests - serial - PHP 7.4",
+					"name": "E2E tests: serial - PHP 7.4",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:core-serial",
@@ -445,7 +442,7 @@
 					}
 				},
 				{
-					"name": "Core e2e tests - Gutenberg stable - PHP 8.3",
+					"name": "E2E tests: PHP 8.3 - Gutenberg stable",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:gb-stable",
@@ -475,7 +472,7 @@
 					}
 				},
 				{
-					"name": "Core e2e tests - Gutenberg nightly - PHP 8.3",
+					"name": "E2E tests: PHP 8.3 - Gutenberg nightly",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:gb-nightly",
@@ -504,7 +501,7 @@
 					}
 				},
 				{
-					"name": "Core e2e tests - (HPOS:off) - PHP 8.3",
+					"name": "E2E tests: PHP 8.3 - HPOS off",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:hpos-off",
@@ -534,7 +531,7 @@
 					}
 				},
 				{
-					"name": "Core e2e tests - PHP 8.5 - serial",
+					"name": "E2E tests: serial - PHP 8.5",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:core-serial",
@@ -564,7 +561,7 @@
 					}
 				},
 				{
-					"name": "Core e2e tests - PHP 8.5 - parallel",
+					"name": "E2E tests: parallel - PHP 8.5",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:core-parallel",
@@ -597,7 +594,7 @@
 					}
 				},
 				{
-					"name": "Core e2e tests - WP L-1 - serial - PHP 8.3",
+					"name": "E2E tests: serial - PHP 8.3 - WP latest-1",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:core-serial",
@@ -628,7 +625,7 @@
 					}
 				},
 				{
-					"name": "Core e2e tests - WP L-1 - parallel - PHP 8.3",
+					"name": "E2E tests: parallel - PHP 8.3 - WP latest-1",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:core-parallel",
@@ -662,7 +659,7 @@
 					}
 				},
 				{
-					"name": "Core e2e tests - WP pre-release - serial - PHP 8.3",
+					"name": "E2E tests: serial - PHP 8.3 - WP pre-release",
 					"optional": true,
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
@@ -694,7 +691,7 @@
 					}
 				},
 				{
-					"name": "Core e2e tests - WP pre-release - parallel - PHP 8.3",
+					"name": "E2E tests: parallel - PHP 8.3 - WP pre-release",
 					"optional": true,
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
@@ -848,6 +845,8 @@
 					"changes": [
 						"client/admin/config/*.json",
 						"client/blocks/packages/public-api/blocks-checkout/utils/validation/test/postcode-validation-fixtures.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-cases.json",
+						"client/blocks/assets/js/base/stores/woocommerce/cart/line-logic/test/parity-recording.json",
 						"i18n/postcode-validation-rules.json",
 						"composer.json",
 						"composer.lock",
@@ -995,7 +994,7 @@
 					}
 				},
 				{
-					"name": "Blocks e2e tests - parallel - PHP 8.3",
+					"name": "E2E tests: blocks - parallel - PHP 8.3",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:parallel",
@@ -1051,15 +1050,14 @@
 					}
 				},
 				{
-					"name": "Blocks e2e tests - serial - PHP 8.3",
+					"name": "E2E tests: blocks - serial - PHP 8.3",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:serial",
 					"shardingArguments": [
-						"--shard=1/4",
-						"--shard=2/4",
-						"--shard=3/4",
-						"--shard=4/4"
+						"--shard=1/3",
+						"--shard=2/3",
+						"--shard=3/3"
 					],
 					"changes": [
 						"patterns/**/*.php",
@@ -1105,7 +1103,7 @@
 					}
 				},
 				{
-					"name": "Blocks e2e tests - parallel - PHP 7.4",
+					"name": "E2E tests: blocks - parallel - PHP 7.4",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:parallel",
@@ -1135,16 +1133,14 @@
 					}
 				},
 				{
-					"name": "Blocks e2e tests - serial - PHP 7.4",
+					"name": "E2E tests: blocks - serial - PHP 7.4",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:serial",
 					"shardingArguments": [
-						"--shard=1/5",
-						"--shard=2/5",
-						"--shard=3/5",
-						"--shard=4/5",
-						"--shard=5/5"
+						"--shard=1/3",
+						"--shard=2/3",
+						"--shard=3/3"
 					],
 					"changes": [],
 					"onlyForDependencies": [
@@ -1166,7 +1162,7 @@
 					}
 				},
 				{
-					"name": "Blocks e2e tests - parallel - PHP 8.5",
+					"name": "E2E tests: blocks - parallel - PHP 8.5",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:parallel",
@@ -1196,16 +1192,14 @@
 					}
 				},
 				{
-					"name": "Blocks e2e tests - serial - PHP 8.5",
+					"name": "E2E tests: blocks - serial - PHP 8.5",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:serial",
 					"shardingArguments": [
-						"--shard=1/5",
-						"--shard=2/5",
-						"--shard=3/5",
-						"--shard=4/5",
-						"--shard=5/5"
+						"--shard=1/3",
+						"--shard=2/3",
+						"--shard=3/3"
 					],
 					"changes": [],
 					"onlyForDependencies": [
@@ -1227,7 +1221,7 @@
 					}
 				},
 				{
-					"name": "Blocks e2e tests - unified editor assets - parallel - PHP 8.3",
+					"name": "E2E tests: blocks - parallel - PHP 8.3 - unified editor assets",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:unified-editor-assets:parallel",
@@ -1274,16 +1268,14 @@
 					}
 				},
 				{
-					"name": "Blocks e2e tests - unified editor assets - serial - PHP 8.3",
+					"name": "E2E tests: blocks - serial - PHP 8.3 - unified editor assets",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:unified-editor-assets:serial",
 					"shardingArguments": [
-						"--shard=1/5",
-						"--shard=2/5",
-						"--shard=3/5",
-						"--shard=4/5",
-						"--shard=5/5"
+						"--shard=1/3",
+						"--shard=2/3",
+						"--shard=3/3"
 					],
 					"changes": [
 						"patterns/**/*.php",
@@ -1322,7 +1314,7 @@
 					}
 				},
 				{
-					"name": "Blocks e2e tests - WP pre-release - parallel - PHP 8.3",
+					"name": "E2E tests: blocks - parallel - PHP 8.3 - WP pre-release",
 					"optional": true,
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
@@ -1371,16 +1363,15 @@
 					}
 				},
 				{
-					"name": "Blocks e2e tests - WP pre-release - serial - PHP 8.3",
+					"name": "E2E tests: blocks - serial - PHP 8.3 - WP pre-release",
 					"optional": true,
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:serial",
 					"shardingArguments": [
-						"--shard=1/4",
-						"--shard=2/4",
-						"--shard=3/4",
-						"--shard=4/4"
+						"--shard=1/3",
+						"--shard=2/3",
+						"--shard=3/3"
 					],
 					"changes": [
 						"sample-data/sample_products.xml",
@@ -1418,7 +1409,7 @@
 					}
 				},
 				{
-					"name": "Blocks e2e tests - WP latest-1 - parallel - PHP 8.3",
+					"name": "E2E tests: blocks - parallel - PHP 8.3 - WP latest-1",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:parallel",
@@ -1466,15 +1457,14 @@
 					}
 				},
 				{
-					"name": "Blocks e2e tests - WP latest-1 - serial - PHP 8.3",
+					"name": "E2E tests: blocks - serial - PHP 8.3 - WP latest-1",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:serial",
 					"shardingArguments": [
-						"--shard=1/4",
-						"--shard=2/4",
-						"--shard=3/4",
-						"--shard=4/4"
+						"--shard=1/3",
+						"--shard=2/3",
+						"--shard=3/3"
 					],
 					"changes": [
 						"sample-data/sample_products.xml",
@@ -1512,7 +1502,7 @@
 					}
 				},
 				{
-					"name": "Core e2e tests - Pressable site",
+					"name": "E2E tests: Pressable site",
 					"testType": "e2e",
 					"command": "test:e2e:pressable",
 					"shardingArguments": [],
@@ -1527,7 +1517,7 @@
 					}
 				},
 				{
-					"name": "Core e2e tests - WPCOM site",
+					"name": "E2E tests: WPCOM site",
 					"testType": "e2e",
 					"command": "test:e2e:with-env default-wpcom",
 					"shardingArguments": [],
@@ -1542,7 +1532,7 @@
 					}
 				},
 				{
-					"name": "Core e2e tests - PayPal Standard - PHP 8.3",
+					"name": "E2E tests: PHP 8.3 - PayPal Standard",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:paypal-standard",
@@ -1575,9 +1565,8 @@
 		}
 	},
 	"devDependencies": {
-		"@babel/cli": "catalog:tooling",
+		"@actions/expressions": "0.3.62",
 		"@babel/core": "catalog:tooling",
-		"@babel/preset-env": "catalog:tooling",
 		"@faker-js/faker": "^10.6.0",
 		"@playwright/test": "^1.63.0",
 		"@typescript-eslint/eslint-plugin": "^8.63.0",
@@ -1600,8 +1589,8 @@
 		"globals": "^16.5.0",
 		"handlebars": "^4.7.9",
 		"jest": "catalog:tooling",
+		"js-yaml": "4.3.2",
 		"playwright-ctrf-json-reporter": "0.0.27",
-		"prettier": "catalog:tooling",
 		"rimraf": "catalog:tooling",
 		"typescript": "catalog:tooling",
 		"wp-textdomain": "1.0.1"

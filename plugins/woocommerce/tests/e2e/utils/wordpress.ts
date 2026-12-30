@@ -1,16 +1,11 @@
 /**
- * External dependencies
+ * Internal dependencies
  */
-import { promisify } from 'util';
-import { exec } from 'child_process';
-
-const execAsync = promisify( exec );
+import { wpCLI } from './cli';
 
 const getInstalledWordPressVersion = async () => {
 	try {
-		const { stdout } = await execAsync(
-			`pnpm exec wp-env --config .wp-env.e2e.json run cli -- wp core version`
-		);
+		const { stdout } = await wpCLI( 'wp core version' );
 
 		return Number.parseFloat( stdout.trim() );
 	} catch ( error ) {

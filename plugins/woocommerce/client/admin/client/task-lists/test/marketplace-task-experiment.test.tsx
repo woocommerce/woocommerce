@@ -52,7 +52,7 @@ jest.mock( '../components/placeholder', () => ( {
 	TasksPlaceholder: () => <div>task-placeholder</div>,
 } ) );
 
-const CONTROL_TITLE = 'Enhance your store with extensions';
+const CONTROL_TITLE = 'Add payments, shipping and marketing extensions';
 const NOW = Date.UTC( 2026, 10, 1 );
 const HOME_ORDER = [ 'Grow your business', CONTROL_TITLE ];
 const FIRST_ORDER = [ CONTROL_TITLE, 'Grow your business' ];
@@ -124,18 +124,9 @@ describe( 'Marketplace task experiment', () => {
 
 	it.each( [
 		[ 'control', HOME_ORDER ],
-		[
-			'copy_payments_shipping_marketing',
-			[
-				'Grow your business',
-				'Add payments, shipping and marketing extensions',
-			],
-		],
-		[
-			'copy_free_and_paid',
-			[ 'Grow your business', 'Browse free and paid extensions' ],
-		],
 		[ 'first_position', FIRST_ORDER ],
+		// A variation of the previous test, no longer handled.
+		[ 'copy_payments_shipping_marketing', HOME_ORDER ],
 		[ 'unknown_variation', HOME_ORDER ],
 		[ null, HOME_ORDER ],
 	] )(
@@ -182,7 +173,7 @@ describe( 'Marketplace task experiment', () => {
 			() =>
 				jest
 					.spyOn( Date, 'now' )
-					.mockReturnValue( Date.UTC( 2027, 2, 1 ) ),
+					.mockReturnValue( Date.UTC( 2027, 4, 1 ) ),
 			HOME_ORDER,
 		],
 		[
@@ -208,6 +199,30 @@ describe( 'Marketplace task experiment', () => {
 				] ),
 			[ 'Grow your business' ],
 		],
+		...[ 'isComplete', 'isDismissed' ].map(
+			( flag ) =>
+				[
+					`it is already first (the task above it has ${ flag })`,
+					() =>
+						mockTaskLists( [
+							{
+								...makeTaskLists()[ 0 ],
+								tasks: [
+									{
+										id: 'marketing',
+										title: 'Grow your business',
+										[ flag ]: true,
+									},
+									{
+										id: 'extend-store',
+										title: CONTROL_TITLE,
+									},
+								],
+							},
+						] ),
+					HOME_ORDER,
+				] as const
+		),
 		[
 			'the list is not visible',
 			() => mockTaskLists( makeTaskLists( {}, { isVisible: false } ) ),
@@ -226,6 +241,16 @@ describe( 'Marketplace task experiment', () => {
 			expect( dangerouslyGetExperimentAssignment ).not.toHaveBeenCalled();
 		}
 	);
+
+	it( 'still requests an assignment right before the end date', async () => {
+		jest.spyOn( Date, 'now' ).mockReturnValue( Date.UTC( 2027, 4, 1 ) - 1 );
+		mockAssignment( 'first_position' );
+		render( <TaskLists query={ {} } /> );
+
+		await screen.findAllByRole( 'listitem' );
+		expect( titles() ).toEqual( FIRST_ORDER );
+		expect( loadExperimentAssignment ).toHaveBeenCalledTimes( 1 );
+	} );
 
 	it( 'does not request an assignment on a task screen', () => {
 		mockAssignment( 'first_position' );

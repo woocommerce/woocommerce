@@ -329,4 +329,22 @@ HTML;
 		$this->checkValidHTML( $rendered );
 		$this->assertStringContainsString( 'wp-block-quote editor-class-1 another-class', $rendered );
 	}
+
+	/**
+	 * Test it centers a background image set to contain, as the editor does.
+	 */
+	public function testItCentersContainedBackgroundImage(): void {
+		$parsed_quote                   = $this->parsed_quote;
+		$parsed_quote['attrs']['style'] = array(
+			'background' => array(
+				'backgroundImage' => array( 'url' => 'https://example.com/image.jpg' ),
+				'backgroundSize'  => 'contain',
+			),
+		);
+
+		$rendered = $this->quote_renderer->render( '<p>Quote content</p>', $parsed_quote, $this->rendering_context );
+
+		$this->assertStringContainsString( 'background-size:contain;', $rendered );
+		$this->assertStringContainsString( 'background-position:50% 50%;', $rendered );
+	}
 }

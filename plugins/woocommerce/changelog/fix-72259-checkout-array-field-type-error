@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show a validation error instead of a fatal error when a checkout field is submitted as a list instead of a single value.

@@ -145,8 +145,8 @@ class Social_Links extends Abstract_Block_Renderer {
 		);
 
 		// divide the icon value by 2 to get the font size.
-		$font_size_value = (int) rtrim( $icon_size, 'px' );
-		$font_size       = ( $font_size_value / 2 ) + 1; // inline with core styles.
+		$icon_size_value = (int) rtrim( $icon_size, 'px' );
+		$font_size       = ( $icon_size_value / 2 ) + 1; // inline with core styles.
 		$text_font_size  = "{$font_size}px";
 		$anchor_styles   = $this->compile_css(
 			array(
@@ -168,7 +168,7 @@ class Social_Links extends Abstract_Block_Renderer {
 		);
 
 		if ( $is_pill_shape ) {
-			$pill_shape_horizontal_padding         = rtrim( rtrim( number_format( $font_size_value * 2 / 3, 2, '.', '' ), '0' ), '.' ) . 'px';
+			$pill_shape_horizontal_padding         = rtrim( rtrim( number_format( $icon_size_value * 2 / 3, 2, '.', '' ), '0' ), '.' ) . 'px';
 			$row_container_styles['padding-left']  = $pill_shape_horizontal_padding;
 			$row_container_styles['padding-right'] = $pill_shape_horizontal_padding;
 		}
@@ -181,7 +181,7 @@ class Social_Links extends Abstract_Block_Renderer {
 			</a>',
 			esc_url( $service_url ),
 			$anchor_html,
-			esc_attr( $icon_size ),
+			esc_attr( (string) $icon_size_value ),
 			esc_url( $service_icon_url ),
 			// translators: %s is the social service name.
 			sprintf( __( '%s icon', 'woocommerce' ), $service_name )

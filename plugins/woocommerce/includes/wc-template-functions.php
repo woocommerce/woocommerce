@@ -388,6 +388,12 @@ function wc_body_class( $classes ) {
 
 	$classes[] = 'woocommerce-no-js';
 
+	// Swap the class as soon as <body> opens so the no-JS state is never
+	// painted (e.g. expanded login/coupon forms on classic checkout, which
+	// then collapse and shift the layout). The footer hook stays as a
+	// fallback for themes that do not call wp_body_open(); wc_no_js()
+	// unhooks itself so the script is only printed once.
+	add_action( 'wp_body_open', 'wc_no_js' );
 	add_action( 'wp_footer', 'wc_no_js' );
 
 	return array_unique( $classes );
@@ -400,6 +406,18 @@ function wc_body_class( $classes ) {
  * @return void
  */
 function wc_no_js() {
+	static $has_printed = false;
+
+	remove_action( 'wp_body_open', 'wc_no_js' );
+	remove_action( 'wp_footer', 'wc_no_js' );
+
+	// wc_body_class() may run again after wp_body_open and re-add the callbacks.
+	if ( $has_printed ) {
+		return;
+	}
+
+	$has_printed = true;
+
 	wp_print_inline_script_tag(
 		"
 		(function () {

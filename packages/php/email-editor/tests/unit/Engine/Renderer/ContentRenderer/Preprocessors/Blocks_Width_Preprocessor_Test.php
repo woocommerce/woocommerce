@@ -808,9 +808,9 @@ class Blocks_Width_Preprocessor_Test extends \Email_Editor_Unit_Test {
 	}
 
 	/**
-	 * Test a row with no room left (padding wider than the parent) is left alone instead of shrunk to negative widths
+	 * Test a row with no room left (padding wider than the parent) shares the block's own width instead of shrinking to negative widths
 	 */
-	public function testItDoesNotShrinkColumnsInARowWithNoRoom(): void {
+	public function testItFitsColumnsInARowWithNoRoom(): void {
 		$blocks = $this->get_columns_blocks( array( '100px', '100px' ) );
 
 		$blocks[0]['attrs']['style']['spacing']['padding'] = array(
@@ -818,8 +818,8 @@ class Blocks_Width_Preprocessor_Test extends \Email_Editor_Unit_Test {
 			'right' => '80px',
 		);
 		$columns = $this->preprocessor->preprocess( $blocks, array( 'contentSize' => '100px' ), $this->styles )[0]['innerBlocks'];
-		$this->assertArrayNotHasKey( 'column-width', $columns[0]['email_attrs'] );
-		$this->assertEquals( '100px', $columns[0]['email_attrs']['width'] );
+		$this->assertSame( '50px', $columns[0]['email_attrs']['column-width'] );
+		$this->assertSame( '50px', $columns[0]['email_attrs']['width'] );
 
 		// Zero widths in that row would otherwise divide by zero.
 		$blocks[0]['innerBlocks'] = $this->get_columns_blocks( array( '0%', '0px' ) )[0]['innerBlocks'];

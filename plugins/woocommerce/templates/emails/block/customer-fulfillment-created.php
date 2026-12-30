@@ -12,7 +12,7 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates\Emails\Block
- * @version 11.4.0
+ * @version 11.5.0
  */
 
 use Automattic\WooCommerce\Internal\EmailEditor\BlockEmailRenderer;
@@ -24,7 +24,7 @@ defined( 'ABSPATH' ) || exit;
 ?>
 
 <!-- wp:heading -->
-<h2 class="wp-block-heading"> <?php echo '<!--[woocommerce/fulfillment-heading]-->&nbsp;'; // The non-breaking space is used to prevent the comment from being removed by the email editor. ?> </h2>
+<h2 class="wp-block-heading"> <?php echo '<!--[woocommerce/email-heading]-->&nbsp;'; // The non-breaking space is used to prevent the comment from being removed by the email editor. ?> </h2>
 <!-- /wp:heading -->
 
 <!-- wp:paragraph -->

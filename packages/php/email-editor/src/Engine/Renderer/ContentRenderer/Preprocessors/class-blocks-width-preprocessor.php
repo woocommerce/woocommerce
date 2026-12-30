@@ -9,6 +9,7 @@ declare(strict_types = 1);
 namespace Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preprocessors;
 
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preset_Variable_Resolver;
+use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Styles_Helper;
 /**
  * This class sets the width of the blocks based on the layout width or column count.
  * The final width in pixels is stored in the email_attrs array because we would like to avoid changing the original attributes.
@@ -54,8 +55,9 @@ class Blocks_Width_Preprocessor implements Preprocessor {
 			$alignment    = $block['attrs']['align'] ?? null;
 			// Subtract parent padding from block width if not full-width.
 			if ( 'full' !== $alignment ) {
-				$layout_width -= $this->parse_number_from_string_with_pixels( $styles['spacing']['padding']['left'] ?? '0px' );
-				$layout_width -= $this->parse_number_from_string_with_pixels( $styles['spacing']['padding']['right'] ?? '0px' );
+				$parent_padding = $this->parse_number_from_string_with_pixels( $styles['spacing']['padding']['left'] ?? '0px' )
+					+ $this->parse_number_from_string_with_pixels( $styles['spacing']['padding']['right'] ?? '0px' );
+				$layout_width   = Styles_Helper::get_width_inside_box( $layout_width, $parent_padding );
 			}
 
 			// Subtract root padding and container padding for blocks that will
@@ -92,14 +94,16 @@ class Blocks_Width_Preprocessor implements Preprocessor {
 				$width = min( $width, $layout_width );
 			}
 
+			$block_padding_left_px  = $this->padding_to_pixels( $block_padding_left, $width );
+			$block_padding_right_px = $this->padding_to_pixels( $block_padding_right, $width );
+
 			if ( 'core/columns' === $block['blockName'] ) {
-				// Calculate width of the columns based on the layout width and padding.
-				$columns_width        = $layout_width;
-				$columns_width       -= $this->parse_number_from_string_with_pixels( $block_padding_left );
-				$columns_width       -= $this->parse_number_from_string_with_pixels( $block_padding_right );
+				// Calculate width of the columns based on the layout width, padding and border.
 				$border_width         = $block['attrs']['style']['border']['width'] ?? '0px';
-				$columns_width       -= $this->parse_number_from_string_with_pixels( $block['attrs']['style']['border']['left']['width'] ?? $border_width );
-				$columns_width       -= $this->parse_number_from_string_with_pixels( $block['attrs']['style']['border']['right']['width'] ?? $border_width );
+				$columns_box_width    = $block_padding_left_px + $block_padding_right_px
+					+ $this->parse_number_from_string_with_pixels( $block['attrs']['style']['border']['left']['width'] ?? $border_width )
+					+ $this->parse_number_from_string_with_pixels( $block['attrs']['style']['border']['right']['width'] ?? $border_width );
+				$columns_width        = Styles_Helper::get_width_inside_box( $layout_width, $columns_box_width );
 				$block['innerBlocks'] = $this->add_missing_column_widths( $block['innerBlocks'], $columns_width, $variables_map );
 			}
 
@@ -111,8 +115,8 @@ class Blocks_Width_Preprocessor implements Preprocessor {
 			$modified_layout                                = $layout;
 			$modified_layout['contentSize']                 = "{$inner_content_width}px";
 			$modified_styles                                = $styles;
-			$modified_styles['spacing']['padding']['left']  = $block_padding_left;
-			$modified_styles['spacing']['padding']['right'] = $block_padding_right;
+			$modified_styles['spacing']['padding']['left']  = "{$block_padding_left_px}px";
+			$modified_styles['spacing']['padding']['right'] = "{$block_padding_right_px}px";
 
 			// Includes the block's own padding and border. Styles_Helper::get_horizontal_box_width() subtracts them for Media_Text and Video.
 			$block['email_attrs']['width'] = "{$width}px";
@@ -165,6 +169,24 @@ class Blocks_Width_Preprocessor implements Preprocessor {
 	 */
 	private function parse_number_from_string_with_pixels( string $value ): float {
 		return (float) str_replace( 'px', '', $value );
+	}
+
+	/**
+	 * Convert a block's own padding to pixels.
+	 *
+	 * A percentage resolves against the block's width, as {@see Styles_Helper::get_horizontal_box_width()} does. It's rounded up
+	 * so content sized to the space left inside the padding can't overflow it.
+	 *
+	 * @param string $padding Padding value, with presets already resolved.
+	 * @param float  $block_width Block width in pixels.
+	 * @return float
+	 */
+	private function padding_to_pixels( string $padding, float $block_width ): float {
+		$percentage_px = Styles_Helper::resolve_percentage_to_px( $padding, $block_width );
+		if ( null !== $percentage_px ) {
+			return ceil( $percentage_px );
+		}
+		return $this->parse_number_from_string_with_pixels( $padding );
 	}
 
 	/**

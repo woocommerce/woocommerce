@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Keep extension browser test setup from overriding environment variables in lifecycle hooks.

@@ -65,6 +65,8 @@ class Audio_Test extends \Email_Editor_Integration_Test_Case {
 		// Check that the rendered content contains audio player elements.
 		$this->assertStringContainsString( 'Listen to the audio', $rendered );
 		$this->assertStringContainsString( 'audio-play.png', $rendered );
+		$this->assertStringContainsString( 'width="18"', $rendered );
+		$this->assertStringContainsString( 'height="18"', $rendered );
 		$this->assertStringContainsString( 'https://example.com/podcast.mp3', $rendered );
 		$this->assertStringContainsString( 'border-radius: 9999px', $rendered );
 		$this->assertStringContainsString( 'background-color: #f6f7f7', $rendered );

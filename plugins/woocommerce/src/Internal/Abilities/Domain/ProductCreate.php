@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
@@ -111,6 +111,11 @@ class ProductCreate extends ActionableAbility {
 				__( 'A product needs a name.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
+		}
+
+		$error = self::check_term_assign_permission( $input, null );
+		if ( $error ) {
+			return $error;
 		}
 
 		if ( ProductType::VARIATION === $product_type ) {

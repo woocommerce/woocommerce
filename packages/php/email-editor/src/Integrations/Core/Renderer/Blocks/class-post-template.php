@@ -403,9 +403,10 @@ class Post_Template extends Abstract_Block_Renderer {
 
 		$total = 0;
 		foreach ( $padding as $value ) {
-			$value = $this->resolve_preset( $value, $variables_map );
-			if ( '%' === substr( $value, -1 ) ) {
-				$total += (int) ceil( $containing_width * Styles_Helper::parse_value( $value ) / 100 );
+			$value         = $this->resolve_preset( $value, $variables_map );
+			$percentage_px = Styles_Helper::resolve_percentage_to_px( $value, $containing_width );
+			if ( null !== $percentage_px ) {
+				$total += (int) ceil( $percentage_px );
 				continue;
 			}
 			$total += (int) ceil( Styles_Helper::parse_value( (string) Styles_Helper::convert_to_px( $value, false ) ) );

@@ -20,12 +20,18 @@ class OpenGraphDescription {
 	/**
 	 * Remove markup and normalize whitespace.
 	 *
+	 * Non-string values are treated as an empty description.
+	 *
 	 * @since 11.4.0
 	 *
-	 * @param string $description Source text.
+	 * @param mixed $description Source text.
 	 * @return string
 	 */
-	public function clean( string $description ): string {
+	public function clean( $description ): string {
+		if ( ! is_string( $description ) ) {
+			return '';
+		}
+
 		$description = wp_strip_all_tags( strip_shortcodes( $description ) );
 		return trim( (string) preg_replace( '/\s+/u', ' ', $description ) );
 	}

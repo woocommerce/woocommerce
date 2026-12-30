@@ -99,6 +99,24 @@ class ProductExporterTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should export the Brands column, with child brands as "Parent > Child".
+	 */
+	public function test_run_exports_the_brands_column(): void {
+		$parent  = wp_insert_term( 'Export Parent', 'product_brand' );
+		$child   = wp_insert_term( 'Export Child', 'product_brand', array( 'parent' => $parent['term_id'] ) );
+		$product = WC_Helper_Product::create_simple_product();
+		wp_set_object_terms( $product->get_id(), array( (int) $child['term_id'] ), 'product_brand' );
+
+		$destination = $this->new_temp_path();
+
+		$this->sut->run( $destination, array( 'columns' => array( 'sku', 'brand_ids' ) ) );
+
+		$lines = $this->read_csv_lines( $destination );
+		$this->assertSame( array( 'SKU', 'Brands' ), str_getcsv( $lines[0] ) );
+		$this->assertSame( array( $product->get_sku(), 'Export Parent > Export Child' ), str_getcsv( $lines[1] ) );
+	}
+
+	/**
 	 * @testdox Should offer the grouped `downloads` and `attributes` keys alongside the default columns.
 	 */
 	public function test_get_available_columns_includes_the_grouped_special_columns(): void {

@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Retry transient WooCommerce dependency downloads when setting up extension tests in GitHub Actions.

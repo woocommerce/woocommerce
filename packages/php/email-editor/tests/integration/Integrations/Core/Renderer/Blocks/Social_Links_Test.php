@@ -192,10 +192,10 @@ class Social_Links_Test extends \Email_Editor_Integration_Test_Case {
 	 */
 	public function testItRendersSocialLinksWithDifferentSizes(): void {
 		$sizes = array(
-			'has-small-icon-size'  => '16px',
-			'has-normal-icon-size' => '24px',
-			'has-large-icon-size'  => '36px',
-			'has-huge-icon-size'   => '48px',
+			'has-small-icon-size'  => '16',
+			'has-normal-icon-size' => '24',
+			'has-large-icon-size'  => '36',
+			'has-huge-icon-size'   => '48',
 		);
 
 		foreach ( $sizes as $size_class => $expected_size ) {

@@ -10,7 +10,7 @@ This guide provides an overview of AI tools and how to use them to enhance your 
 
 ## MCP
 
-WooCommerce registers product and order abilities that compatible AI clients can use through the WordPress MCP Adapter. This integration is a developer preview. See the [MCP documentation](/docs/features/mcp/) for setup and permissions.
+WooCommerce registers abilities for store operations, such as managing products, orders, coupons, and settings, that compatible AI clients can use through the WordPress MCP Adapter. This integration is a developer preview. See the [MCP documentation](/docs/features/mcp/) for setup and permissions.
 
 ## AI documentation tools
 

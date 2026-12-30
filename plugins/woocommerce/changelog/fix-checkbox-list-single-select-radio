@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Product Filters with single select now show radio buttons and keep only the newest selected option.

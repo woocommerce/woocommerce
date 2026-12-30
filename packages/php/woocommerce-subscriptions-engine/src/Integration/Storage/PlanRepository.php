@@ -310,44 +310,39 @@ final class PlanRepository {
 	}
 
 	/**
-	 * Delete a plan and its meta rows by id. With `$extension_slug` the delete is scoped to that
-	 * owner: a plan of another extension is not deleted. Callers pass a validated slug.
+	 * Delete a plan and its meta rows by id, in one statement. With `$extension_slug` the delete is
+	 * scoped to that owner: a plan of another extension is not deleted. Callers pass a validated slug.
 	 *
 	 * A failed delete throws, so a caller's transaction can roll back.
 	 *
 	 * @param int         $id             Plan id.
 	 * @param string|null $extension_slug Owner to scope the delete to, or null for any owner.
-	 * @return bool True when a row was removed.
-	 * @throws \RuntimeException If the plan row or its meta rows fail to delete.
+	 * @return bool True when the plan row was removed.
+	 * @throws \RuntimeException If the delete fails.
 	 */
 	public function delete( int $id, ?string $extension_slug = null ): bool {
 		global $wpdb;
 
-		$where = array(
-			'id' => $id,
-		);
+		$plans  = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_PLANS );
+		$meta   = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_PLAN_META );
+		$values = array( $id );
+		$where  = 'p.id = %d';
 		if ( null !== $extension_slug ) {
-			$where['extension_slug'] = $extension_slug;
+			$where   .= ' AND ' . self::OWNER_MATCH;
+			$values[] = $extension_slug;
 		}
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$deleted = $wpdb->delete( SchemaInstaller::get_table_name( SchemaInstaller::TABLE_PLANS ), $where );
+
+		// LEFT JOIN, so a plan without meta rows is deleted too. Meta rows only match a deleted plan
+		// row, so a count above 0 means the plan row went. The WHERE clause is built from fixed
+		// fragments above; every value is a placeholder.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+		$deleted = $wpdb->query( $wpdb->prepare( "DELETE p, m FROM {$plans} p LEFT JOIN {$meta} m ON m.plan_id = p.id WHERE {$where}", $values ) );
 
 		if ( false === $deleted ) {
 			throw new \RuntimeException( sprintf( 'Failed to delete plan %d: %s', (int) $id, esc_html( $wpdb->last_error ) ) );
 		}
 
-		if ( 0 === $deleted ) {
-			return false;
-		}
-
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-		$deleted_meta = $wpdb->delete( SchemaInstaller::get_table_name( SchemaInstaller::TABLE_PLAN_META ), array( 'plan_id' => $id ) );
-
-		if ( false === $deleted_meta ) {
-			throw new \RuntimeException( sprintf( 'Failed to delete meta rows for plan %d: %s', (int) $id, esc_html( $wpdb->last_error ) ) );
-		}
-
-		return true;
+		return $deleted > 0;
 	}
 
 	/**
@@ -363,7 +358,7 @@ final class PlanRepository {
 	 *                               no unique index, so concurrent adds can both write.
 	 * @return int|null The new meta row id, or null when `$unique` and the key exists.
 	 * @throws \InvalidArgumentException If no plan of that extension has the id.
-	 * @throws \RuntimeException If the key is longer than the meta_key column (255 characters), or the insert or the existence read fails.
+	 * @throws \RuntimeException If the key is refused by {@see ColumnFit::assert_fits_column()}, or the insert or the existence read fails.
 	 */
 	public function add_meta( int $plan_id, string $extension_slug, string $key, $value, bool $unique = false ): ?int {
 		$meta_id = $this->insert_meta_row( $plan_id, $extension_slug, $key, $value, $unique );
@@ -390,7 +385,7 @@ final class PlanRepository {
 	 * @param mixed  $value          Meta value; serialized when not scalar.
 	 * @param bool   $unique         Whether the key must be absent.
 	 * @return int|null The new meta row id, or null when nothing was inserted.
-	 * @throws \RuntimeException If the key does not fit the meta_key column, or the insert fails.
+	 * @throws \RuntimeException If the key is refused by {@see ColumnFit::assert_fits_column()}, or the insert fails.
 	 */
 	private function insert_meta_row( int $plan_id, string $extension_slug, string $key, $value, bool $unique ): ?int {
 		global $wpdb;
@@ -435,7 +430,7 @@ final class PlanRepository {
 	 *                               Any other value ('' and false included) matches literally.
 	 * @return bool True when a row was added or at least one row changed.
 	 * @throws \InvalidArgumentException If no plan of that extension has the id.
-	 * @throws \RuntimeException If the key is longer than the meta_key column (255 characters), or a write or the classifying read fails.
+	 * @throws \RuntimeException If the key is refused by {@see ColumnFit::assert_fits_column()}, or a write or the classifying read fails.
 	 */
 	public function update_meta( int $plan_id, string $extension_slug, string $key, $value, $prev_value = null ): bool {
 		global $wpdb;

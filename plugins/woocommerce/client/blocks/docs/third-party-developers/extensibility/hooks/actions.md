@@ -828,7 +828,7 @@ Use this hook for first-touch logic that should only run when the draft order is
 
 ### Source
 
-- [StoreApi/Routes/V1/Checkout.php](../../../../../../src/StoreApi/Routes/V1/Checkout.php)
+- [StoreApi/Utilities/ProcessCheckoutTrait.php](../../../../../../src/StoreApi/Utilities/ProcessCheckoutTrait.php)
 
 ---
 
@@ -877,8 +877,8 @@ add_action( 'woocommerce_store_api_checkout_order_processed', 'my_function_callb
 
 ### Source
 
+- [StoreApi/Utilities/ProcessCheckoutTrait.php](../../../../../../src/StoreApi/Utilities/ProcessCheckoutTrait.php)
 - [StoreApi/Routes/V1/CheckoutOrder.php](../../../../../../src/StoreApi/Routes/V1/CheckoutOrder.php)
-- [StoreApi/Routes/V1/Checkout.php](../../../../../../src/StoreApi/Routes/V1/Checkout.php)
 
 ---
 
@@ -900,8 +900,8 @@ do_action( 'woocommerce_store_api_checkout_update_customer_from_request', \WC_Cu
 
 ### Source
 
+- [StoreApi/Utilities/ProcessCheckoutTrait.php](../../../../../../src/StoreApi/Utilities/ProcessCheckoutTrait.php)
 - [StoreApi/Routes/V1/CheckoutOrder.php](../../../../../../src/StoreApi/Routes/V1/CheckoutOrder.php)
-- [StoreApi/Routes/V1/Checkout.php](../../../../../../src/StoreApi/Routes/V1/Checkout.php)
 
 ---
 
@@ -988,7 +988,7 @@ This is similar to existing core hook woocommerce_checkout_update_order_meta. We
 
 ### Source
 
-- [StoreApi/Routes/V1/Checkout.php](../../../../../../src/StoreApi/Routes/V1/Checkout.php)
+- [StoreApi/Utilities/ProcessCheckoutTrait.php](../../../../../../src/StoreApi/Utilities/ProcessCheckoutTrait.php)
 
 ---
 

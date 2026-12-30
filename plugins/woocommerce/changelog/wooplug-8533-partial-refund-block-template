@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show the partial refund heading and text in block editor emails for partially refunded orders.

@@ -1650,6 +1650,148 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox 'get_posted_data' reads a string field posted as an array as empty instead of throwing a TypeError.
+	 *
+	 * @testWith ["billing_email"]
+	 *           ["billing_postcode"]
+	 *           ["billing_city"]
+	 *           ["billing_state"]
+	 *           ["order_comments"]
+	 *           ["payment_method"]
+	 *
+	 * @param string $key The posted field that arrives as an array.
+	 */
+	public function test_get_posted_data_reads_array_string_field_as_empty( string $key ): void {
+		$original_post = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Preserve the test request.
+		$_POST         = array(
+			'billing_country' => 'US',
+			$key              => array( 'not-a-string' ),
+		);
+
+		try {
+			$data = WC()->checkout()->get_posted_data();
+		} finally {
+			$_POST = $original_post;
+		}
+
+		$this->assertArrayHasKey( $key, $data );
+		$this->assertSame( '', $data[ $key ], "An array posted for {$key} should be read as an empty value." );
+	}
+
+	/**
+	 * @testdox 'get_posted_data' still passes an array posted for a multiselect or custom field type.
+	 *
+	 * @testWith ["multiselect", "mon, tue"]
+	 *           ["checkboxgroup", ["mon", "tue"]]
+	 *
+	 * @param string       $type     The field type.
+	 * @param string|array $expected The value expected in the posted data.
+	 */
+	public function test_get_posted_data_keeps_array_for_multi_value_field_types( string $type, $expected ): void {
+		$add_field = function ( $fields ) use ( $type ) {
+			$fields['order']['order_delivery_days'] = array(
+				'type'    => $type,
+				'label'   => 'Delivery days',
+				'options' => array(
+					'mon' => 'Monday',
+					'tue' => 'Tuesday',
+				),
+			);
+			return $fields;
+		};
+		add_filter( 'woocommerce_checkout_fields', $add_field );
+
+		$original_post = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Preserve the test request.
+		$_POST         = array( 'order_delivery_days' => array( 'mon', 'tue' ) );
+
+		try {
+			$data = WC()->checkout()->get_posted_data();
+		} finally {
+			$_POST = $original_post;
+		}
+
+		$this->assertSame( $expected, $data['order_delivery_days'] );
+	}
+
+	/**
+	 * @testdox Checkout fields fall back to the store's countries when a country is posted as an array.
+	 *
+	 * @testWith ["billing"]
+	 *           ["shipping"]
+	 *
+	 * @param string $fieldset The fieldset whose country is posted as an array.
+	 */
+	public function test_checkout_fields_fall_back_when_country_is_posted_as_array( string $fieldset ): void {
+		update_option( 'woocommerce_default_country', 'US:CA' );
+
+		$original_post = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Preserve the test request.
+		$_POST         = array( "{$fieldset}_country" => array( 'US' ) );
+
+		try {
+			$fields = WC()->checkout()->get_checkout_fields( $fieldset );
+		} finally {
+			$_POST = $original_post;
+		}
+
+		$expected = WC()->countries->get_address_fields( WC()->countries->get_base_country(), "{$fieldset}_" );
+		$this->assertSame( array_keys( $expected ), array_keys( $fields ), 'The fields should be the ones for the store base country.' );
+	}
+
+	/**
+	 * @testdox 'get_value' returns an empty value for a single-value field posted as an array, so the form can be printed again.
+	 *
+	 * @testWith ["order_comments"]
+	 *           ["billing_first_name"]
+	 *           ["billing_email"]
+	 *
+	 * @param string $key The posted field that arrives as an array.
+	 */
+	public function test_get_value_returns_empty_for_single_value_field_posted_as_array( string $key ): void {
+		$checkout = WC()->checkout();
+		$checkout->get_checkout_fields();
+
+		$original_post = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Preserve the test request.
+		$_POST         = array( $key => array( 'not-a-string' ) );
+
+		try {
+			$value = $checkout->get_value( $key );
+		} finally {
+			$_POST = $original_post;
+		}
+
+		$this->assertSame( '', $value, "An array posted for {$key} should not be printed back into the form." );
+	}
+
+	/**
+	 * @testdox 'get_value' still returns the posted array for a custom field type that takes one.
+	 */
+	public function test_get_value_keeps_array_for_custom_field_type(): void {
+		add_filter(
+			'woocommerce_checkout_fields',
+			function ( $fields ) {
+				$fields['order']['order_delivery_days'] = array(
+					'type'  => 'checkboxgroup',
+					'label' => 'Delivery days',
+				);
+				return $fields;
+			}
+		);
+		$checkout = WC()->checkout();
+		$checkout->get_checkout_fields();
+
+		$original_post = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Preserve the test request.
+		$_POST         = array( 'order_delivery_days' => array( 'mon', 'tue' ) );
+
+		try {
+			$value = $checkout->get_value( 'order_delivery_days' );
+		} finally {
+			$_POST = $original_post;
+		}
+
+		$this->assertSame( array( 'mon', 'tue' ), $value );
+	}
+
+	/**
 	 * @testdox If the WooCommerce class's customer object is null (like if WC has not been fully initialized yet),
 	 *          calling WC_Checkout::get_value should not throw an error.
 	 */

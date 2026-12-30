@@ -1,0 +1,42 @@
+[
+	{
+		"label": "docs-only changes with coverage configured",
+		"change": "docs",
+		"jsTests": true,
+		"jsCoverage": true,
+		"expectedJobs": [ "CI / JS Linting / JavaScript" ]
+	},
+	{
+		"label": "frontend lint without unit tests",
+		"change": "frontend",
+		"jsTests": false,
+		"expectedJobs": [ "CI / JS Linting / JavaScript" ]
+	},
+	{
+		"label": "frontend unit tests with unknown coverage",
+		"change": "frontend",
+		"jsTests": true,
+		"expectedJobs": []
+	},
+	{
+		"label": "frontend unit tests with coverage",
+		"change": "frontend",
+		"jsTests": true,
+		"jsCoverage": true,
+		"expectedJobs": []
+	},
+	{
+		"label": "frontend unit tests with an invalid coverage setting",
+		"change": "frontend",
+		"jsTests": true,
+		"jsCoverage": "false",
+		"expectedJobs": []
+	},
+	{
+		"label": "frontend unit tests without coverage",
+		"change": "frontend",
+		"jsTests": true,
+		"jsCoverage": false,
+		"expectedJobs": [ "CI / JS Linting / JavaScript" ]
+	}
+]

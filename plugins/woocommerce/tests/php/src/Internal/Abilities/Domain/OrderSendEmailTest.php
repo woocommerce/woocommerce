@@ -150,9 +150,9 @@ class OrderSendEmailTest extends WC_Unit_Test_Case {
 		remove_filter( 'woocommerce_email_enabled_customer_processing_order', '__return_false' );
 		remove_filter( 'pre_wp_mail', $capture );
 
-		$this->assertSame( 'woocommerce_ability_order_email_status_mismatch', $mismatch->get_error_code() );
-		$this->assertSame( 'woocommerce_ability_order_email_no_recipient', $no_recipient->get_error_code() );
-		$this->assertSame( 'woocommerce_ability_order_email_disabled', $disabled->get_error_code() );
+		$this->assertSame( 'woocommerce_order_email_status_mismatch', $mismatch->get_error_code() );
+		$this->assertSame( 'woocommerce_order_email_no_recipient', $no_recipient->get_error_code() );
+		$this->assertSame( 'woocommerce_order_email_disabled', $disabled->get_error_code() );
 		$this->assertSame( 0, $mails );
 
 		add_filter( 'pre_wp_mail', '__return_false' );
@@ -164,7 +164,7 @@ class OrderSendEmailTest extends WC_Unit_Test_Case {
 		);
 		remove_filter( 'pre_wp_mail', '__return_false' );
 
-		$this->assertSame( 'woocommerce_ability_order_email_send_failed', $failed->get_error_code() );
+		$this->assertSame( 'woocommerce_order_email_send_failed', $failed->get_error_code() );
 	}
 
 	/**
@@ -223,7 +223,7 @@ class OrderSendEmailTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'customer@example.com', $mails[0]['to'] );
 		$this->assertStringContainsString( 'Pay the second payment.', $mails[1]['message'] );
 		$this->assertSame( get_option( 'admin_email' ), $mails[2]['to'] );
-		$this->assertSame( 'woocommerce_ability_order_email_status_mismatch', $mismatch->get_error_code() );
+		$this->assertSame( 'woocommerce_order_email_status_mismatch', $mismatch->get_error_code() );
 		$this->assertStringContainsString( 'on-hold, failed', $mismatch->get_error_message() );
 		$this->assertStringContainsString( '(invoice, test-ext/note, test-ext/new-order)', $mismatch->get_error_message() );
 	}
@@ -316,7 +316,7 @@ class OrderSendEmailTest extends WC_Unit_Test_Case {
 			remove_filter( 'woocommerce_logging_class', $logger_filter );
 		}
 
-		$this->assertSame( 'woocommerce_ability_order_email_send_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_email_send_failed', $result->get_error_code() );
 		$this->assertStringContainsString( 'WooCommerce > Status > Logs', $result->get_error_message() );
 	}
 

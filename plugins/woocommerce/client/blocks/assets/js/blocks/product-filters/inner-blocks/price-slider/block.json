@@ -1,6 +1,6 @@
 {
 	"name": "woocommerce/product-filter-price-slider",
-	"title": "Price Slider",
+	"title": "Slider",
 	"description": "Let shoppers choose a price range with a slider.",
 	"category": "woocommerce",
 	"keywords": [ "WooCommerce" ],
@@ -11,7 +11,10 @@
 			"background": false,
 			"text": false
 		},
-		"interactivity": true
+		"interactivity": true,
+		"woocommerce": {
+			"innerBlockDisplayStyle": true
+		}
 	},
 	"attributes": {
 		"showInputFields": {

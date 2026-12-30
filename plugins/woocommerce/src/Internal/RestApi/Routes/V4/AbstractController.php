@@ -42,7 +42,7 @@ abstract class AbstractController extends WP_REST_Controller {
 	/**
 	 * Route namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v4';
 

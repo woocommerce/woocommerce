@@ -296,6 +296,26 @@ describe( 'Product Collection editor contracts', () => {
 			);
 		}
 	} );
+
+	it( 'leaves Pagination settings without an ancestor array unchanged', () => {
+		addProductCollectionToQueryPaginationParentOrAncestor();
+
+		try {
+			const blockSettings = { parent: [ 'core/query' ] };
+			const settings = applyFilters(
+				'blocks.registerBlockType',
+				blockSettings,
+				'core/query-pagination'
+			);
+
+			expect( settings ).toBe( blockSettings );
+		} finally {
+			removeFilter(
+				'blocks.registerBlockType',
+				'woocommerce/add-product-collection-block-to-parent-array-of-pagination-block'
+			);
+		}
+	} );
 } );
 
 describe( 'Product Collection page-context defaults', () => {

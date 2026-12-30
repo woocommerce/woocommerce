@@ -8,7 +8,7 @@ post_title: CSS/Sass naming conventions
 
 Our guidelines are based on those used in [Calypso](https://github.com/Automattic/wp-calypso), which itself follows the [BEM methodology](https://getbem.com/).
 
-Refer to the [Calypso CSS/Sass Coding Guidelines](https://wpcalypso.wordpress.com/devdocs/docs/coding-guidelines/css.md) for full details.
+Refer to the [Calypso CSS/Sass Coding Guidelines](https://github.com/Automattic/wp-calypso/blob/trunk/docs/coding-guidelines/css.md) for full details.
 
 Read more about [BEM key concepts](https://en.bem.info/methodology/key-concepts/).
 
@@ -53,6 +53,6 @@ When naming classes, remember:
 ## TL;DR
 
 - Follow the [WordPress Coding standards for CSS](https://make.wordpress.org/core/handbook/best-practices/coding-standards/css/) unless it contradicts anything here.
-- Follow [Calypso guidelines for CSS](https://wpcalypso.wordpress.com/devdocs/docs/coding-guidelines/css.md).
+- Follow [Calypso guidelines for CSS](https://github.com/Automattic/wp-calypso/blob/trunk/docs/coding-guidelines/css.md).
 - Use BEM for [class names](https://en.bem.info/methodology/naming-convention/).
 - Prefix all class names.

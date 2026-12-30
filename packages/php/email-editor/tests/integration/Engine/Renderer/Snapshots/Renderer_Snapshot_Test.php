@@ -9,7 +9,8 @@ declare(strict_types = 1);
 namespace Automattic\WooCommerce\EmailEditor\Engine\Renderer;
 
 use Automattic\WooCommerce\EmailEditor\Engine\Email_Editor;
-use Automattic\WooCommerce\EmailEditor\Integrations\Core\Initializer;
+
+require_once __DIR__ . '/../Wires_Core_Block_Renderers.php';
 
 /**
  * Compares whole rendered emails with stored snapshots, so a change in one block or in the CSS
@@ -19,12 +20,7 @@ use Automattic\WooCommerce\EmailEditor\Integrations\Core\Initializer;
  * the diff of the files under `snapshots/`.
  */
 class Renderer_Snapshot_Test extends \Email_Editor_Integration_Test_Case {
-	/**
-	 * Block types that got an email render callback in setUp, each with the callback it had before.
-	 *
-	 * @var array<int, array{\WP_Block_Type, mixed}>
-	 */
-	private array $wired_block_types = array();
+	use Wires_Core_Block_Renderers;
 
 	/**
 	 * Set up before each test.
@@ -41,9 +37,7 @@ class Renderer_Snapshot_Test extends \Email_Editor_Integration_Test_Case {
 	 * Clean up after each test.
 	 */
 	public function tearDown(): void {
-		foreach ( $this->wired_block_types as list( $block_type, $previous_callback ) ) {
-			$this->set_email_callback( $block_type, $previous_callback );
-		}
+		$this->unwire_core_block_renderers();
 		remove_filter( 'woocommerce_email_editor_site_style_sync_enabled', '__return_false' );
 		parent::tearDown();
 	}
@@ -96,32 +90,6 @@ class Renderer_Snapshot_Test extends \Email_Editor_Integration_Test_Case {
 			'core blocks'   => array( 'core-blocks' ),
 			'styled blocks' => array( 'styled-blocks' ),
 		);
-	}
-
-	/**
-	 * Gives core blocks their email renderers, as Bootstrap does in production. Blocks are
-	 * registered before the test starts, so the block settings filter can't do it here.
-	 */
-	private function wire_core_block_renderers(): void {
-		$initializer = $this->di_container->get( Initializer::class );
-		$initializer->initialize();
-		foreach ( \WP_Block_Type_Registry::get_instance()->get_all_registered() as $block_type ) {
-			$settings = $initializer->update_block_settings( array( 'name' => $block_type->name ) );
-			if ( isset( $settings['render_email_callback'] ) ) {
-				$this->wired_block_types[] = array( $block_type, get_object_vars( $block_type )['render_email_callback'] ?? null );
-				$this->set_email_callback( $block_type, $settings['render_email_callback'] );
-			}
-		}
-	}
-
-	/**
-	 * Sets only the email render callback of a block type. set_props() would also reset its attributes.
-	 *
-	 * @param \WP_Block_Type $block_type Block type.
-	 * @param mixed          $callback   Email render callback, or null for none.
-	 */
-	private function set_email_callback( \WP_Block_Type $block_type, $callback ): void {
-		$block_type->__set( 'render_email_callback', $callback );
 	}
 
 	/**

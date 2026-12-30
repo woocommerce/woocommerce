@@ -114,11 +114,24 @@ class CartSelectShippingRate extends ControllerTestCase {
 	}
 
 	/**
-	 * @testdox Choosing a rate stores it and the cart comes back with that rate selected and the other not.
+	 * @testdox Choosing a rate stores it, marks it selected, recalculates totals and fires the select action.
 	 */
 	public function test_selecting_a_rate_stores_it_and_marks_it_selected(): void {
 		$first  = 'flat_rate:' . $this->instances[0];
 		$second = 'flat_rate:' . $this->instances[1];
+
+		$this->assertSame( 5.0, (float) WC()->cart->get_shipping_total(), 'The cheaper rate should be in effect before the selection.' );
+		$this->assertSame( 15.0, (float) WC()->cart->get_total( 'edit' ) );
+
+		$captured = array();
+		add_action(
+			'woocommerce_store_api_cart_select_shipping_rate',
+			function ( $package_id, $rate_id, $request ) use ( &$captured ) {
+				$captured = array( $package_id, $rate_id, $request );
+			},
+			10,
+			3
+		);
 
 		$result = $this->select(
 			array(
@@ -135,6 +148,14 @@ class CartSelectShippingRate extends ControllerTestCase {
 			WC()->session->get( 'chosen_shipping_methods' ),
 			'The choice should be stored on the session, not only reflected in the response.'
 		);
+
+		$this->assertSame( '0', $captured[0] ?? null, 'The select action should receive the package id.' );
+		$this->assertSame( $second, $captured[1] ?? null, 'And the chosen rate id.' );
+		$this->assertInstanceOf( \WP_REST_Request::class, $captured[2] ?? null );
+
+		$totals = (array) $result['data']['totals'];
+		$this->assertSame( '900', $totals['total_shipping'], 'Shipping should be recalculated with the chosen rate.' );
+		$this->assertSame( '1900', $totals['total_price'] );
 	}
 
 	/**

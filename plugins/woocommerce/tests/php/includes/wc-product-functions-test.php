@@ -838,12 +838,13 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 	/**
 	 * Create a product (regular 50, sale 20) whose scheduled sale boundary has just passed.
 	 *
-	 * @param string $boundary  Which sale boundary has passed: 'start' or 'end'.
-	 * @param bool   $event_ran Whether the boundary's Action Scheduler event has run.
+	 * @param string          $boundary  Which sale boundary has passed: 'start' or 'end'.
+	 * @param bool            $event_ran Whether the boundary's Action Scheduler event has run.
+	 * @param WC_Product|null $product   Product to set up. Defaults to a new simple product.
 	 * @return int Product ID. Before the event runs, `_price` is stale: 20 after the end, 50 after the start.
 	 */
-	private function create_product_past_sale_boundary( string $boundary, bool $event_ran ): int {
-		$product = WC_Helper_Product::create_simple_product();
+	private function create_product_past_sale_boundary( string $boundary, bool $event_ran, ?WC_Product $product = null ): int {
+		$product = $product ?? WC_Helper_Product::create_simple_product();
 		$product->set_regular_price( 50 );
 		$product->set_sale_price( 20 );
 		if ( 'end' === $boundary ) {
@@ -973,6 +974,105 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 		clean_post_cache( $variation->get_id() );
 
 		$this->assertEquals( 50, wc_get_product( $variation->get_id() )->get_price(), 'A freshly read variation reflects the ended sale without the reconciliation filter.' );
+	}
+
+	/**
+	 * @testdox The scheduled sale events update a variation's stored price, its lookup row and the parent's stored price.
+	 * @testWith ["end", "50", 0]
+	 *           ["start", "20", 1]
+	 *
+	 * @param string $boundary        Which sale boundary has passed: 'start' or 'end'.
+	 * @param string $expected_price  Price expected to be stored once the event has run.
+	 * @param int    $expected_onsale Expected on-sale flag in the variation's lookup row.
+	 */
+	public function test_scheduled_sale_event_updates_stored_variation_price( string $boundary, string $expected_price, int $expected_onsale ): void {
+		global $wpdb;
+
+		$parent = new WC_Product_Variable();
+		$parent->set_name( 'Variation parent' );
+		$parent->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$variation_id = $this->create_product_past_sale_boundary( $boundary, false, $variation );
+		WC_Product_Variable::sync( $parent->get_id() );
+
+		$this->assertNotSame( $expected_price, get_post_meta( $variation_id, '_price', true ), 'The stored variation price should be out of date before the event runs.' );
+
+		call_user_func( "wc_handle_product_{$boundary}_scheduled_sale", $variation_id );
+
+		$lookup = $wpdb->get_row( $wpdb->prepare( "SELECT onsale, min_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $variation_id ) );
+
+		$this->assertSame( $expected_price, get_post_meta( $variation_id, '_price', true ), 'The event should update the stored variation price.' );
+		$this->assertSame( (float) $expected_price, (float) $lookup->min_price, 'The event should update the price in the lookup table.' );
+		$this->assertSame( $expected_onsale, (int) $lookup->onsale, 'The event should update the on-sale flag in the lookup table.' );
+		$this->assertSame( array( $expected_price ), get_post_meta( $parent->get_id(), '_price', false ), 'The event should update the stored parent price.' );
+	}
+
+	/**
+	 * @testdox The scheduled sale events update the parent's stored price for a class that extends the variation class with its own type.
+	 * @testWith ["end", "50"]
+	 *           ["start", "20"]
+	 *
+	 * @param string $boundary       Which sale boundary has passed: 'start' or 'end'.
+	 * @param string $expected_price Price expected to be stored once the event has run.
+	 */
+	public function test_scheduled_sale_event_updates_parent_price_of_extended_variation( string $boundary, string $expected_price ): void {
+		$parent = new WC_Product_Variable();
+		$parent->set_name( 'Variation parent' );
+		$parent->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$variation_id = $this->create_product_past_sale_boundary( $boundary, false, $variation );
+		WC_Product_Variable::sync( $parent->get_id() );
+
+		add_filter( 'woocommerce_data_stores', static fn( $stores ) => array_merge( $stores, array( 'product-custom_variation' => 'WC_Product_Variation_Data_Store_CPT' ) ) );
+		$custom_variation = new class() extends WC_Product_Variation {
+			/**
+			 * Get the product type.
+			 *
+			 * @return string
+			 */
+			public function get_type() {
+				return 'custom_variation';
+			}
+		};
+		$custom_class     = get_class( $custom_variation );
+		add_filter( 'woocommerce_product_class', static fn( $classname, $product_type, $post_type, $product_id ) => $variation_id === $product_id ? $custom_class : $classname, 10, 4 );
+
+		$this->assertSame( 'custom_variation', wc_get_product( $variation_id )->get_type(), 'The variation should load with the extended class.' );
+		$this->assertNotSame( array( $expected_price ), get_post_meta( $parent->get_id(), '_price', false ), 'The stored parent price should be out of date before the event runs.' );
+
+		call_user_func( "wc_handle_product_{$boundary}_scheduled_sale", $variation_id );
+
+		$this->assertSame( $expected_price, get_post_meta( $variation_id, '_price', true ), 'The event should update the stored variation price.' );
+		$this->assertSame( array( $expected_price ), get_post_meta( $parent->get_id(), '_price', false ), 'The event should update the stored parent price.' );
+	}
+
+	/**
+	 * @testdox The scheduled sale events do not save a variation whose stored price is already up to date.
+	 * @testWith ["end"]
+	 *           ["start"]
+	 *
+	 * @param string $boundary Which sale boundary has passed: 'start' or 'end'.
+	 */
+	public function test_scheduled_sale_event_skips_variation_with_current_stored_price( string $boundary ): void {
+		$parent = new WC_Product_Variable();
+		$parent->set_name( 'Variation parent' );
+		$parent->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$variation_id = $this->create_product_past_sale_boundary( $boundary, true, $variation );
+
+		$current_price = 'end' === $boundary ? '50' : '20';
+		$this->assertSame( $current_price, get_post_meta( $variation_id, '_price', true ), 'The first event should update the stored variation price.' );
+
+		$saves_after_first_event = did_action( 'woocommerce_update_product_variation' );
+		call_user_func( "wc_handle_product_{$boundary}_scheduled_sale", $variation_id );
+
+		$this->assertSame( $saves_after_first_event, did_action( 'woocommerce_update_product_variation' ), 'An up-to-date variation should not be saved again.' );
 	}
 
 	/**
@@ -1185,6 +1285,64 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 		$this->assertSame( -3.0, $values['duplicate_manage'] );
 		$this->assertNotSame( 99.0, $values['malformed'], 'A malformed stock value must not abort the statement.' );
 		$this->assertSame( 0.25, $values['variation'] );
+	}
+
+	/**
+	 * @testdox Min/max price lookup regeneration sets prices for priced products, 0 for free products, and NULL for unpriced products.
+	 */
+	public function test_min_max_price_lookup_regeneration(): void {
+		global $wpdb;
+
+		// 1. Priced product.
+		$priced_product = WC_Helper_Product::create_simple_product();
+		$priced_product->set_regular_price( 25 );
+		$priced_product->save();
+
+		// 2. Free product ($0).
+		$free_product = WC_Helper_Product::create_simple_product();
+		$free_product->set_regular_price( 0 );
+		$free_product->save();
+
+		// 3. Unpriced product (empty regular price).
+		$unpriced_product = WC_Helper_Product::create_simple_product();
+		delete_post_meta( $unpriced_product->get_id(), '_price' );
+		delete_post_meta( $unpriced_product->get_id(), '_regular_price' );
+
+		// Seed the unpriced product with stale 0.0000 in lookup table to verify repair.
+		$wpdb->update(
+			$wpdb->wc_product_meta_lookup,
+			array(
+				'min_price' => 0.0000,
+				'max_price' => 0.0000,
+			),
+			array( 'product_id' => $unpriced_product->get_id() )
+		);
+
+		wc_update_product_lookup_tables_column( 'min_max_price' );
+		$this->assertSame( '', $wpdb->last_error, 'Regeneration must complete without a database error.' );
+
+		$priced_row = $wpdb->get_row(
+			$wpdb->prepare( "SELECT min_price, max_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $priced_product->get_id() ),
+			ARRAY_A
+		);
+		$this->assertSame( 25.0, (float) $priced_row['min_price'] );
+		$this->assertSame( 25.0, (float) $priced_row['max_price'] );
+
+		$free_row = $wpdb->get_row(
+			$wpdb->prepare( "SELECT min_price, max_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $free_product->get_id() ),
+			ARRAY_A
+		);
+		$this->assertNotNull( $free_row['min_price'], 'Free product min_price should not be NULL after regeneration.' );
+		$this->assertNotNull( $free_row['max_price'], 'Free product max_price should not be NULL after regeneration.' );
+		$this->assertSame( 0.0, (float) $free_row['min_price'] );
+		$this->assertSame( 0.0, (float) $free_row['max_price'] );
+
+		$unpriced_row = $wpdb->get_row(
+			$wpdb->prepare( "SELECT min_price, max_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $unpriced_product->get_id() ),
+			ARRAY_A
+		);
+		$this->assertNull( $unpriced_row['min_price'], 'Unpriced product min_price should be NULL after regeneration.' );
+		$this->assertNull( $unpriced_row['max_price'], 'Unpriced product max_price should be NULL after regeneration.' );
 	}
 
 	/**

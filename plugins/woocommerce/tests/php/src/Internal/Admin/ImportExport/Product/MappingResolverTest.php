@@ -27,6 +27,15 @@ class MappingResolverTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should auto-map the Brands header to brand_ids.
+	 */
+	public function test_resolve_auto_maps_brands_header(): void {
+		$result = $this->sut->resolve( array( 'SKU', 'Brands' ) );
+
+		$this->assertSame( 'brand_ids', $result['mapping']['Brands'] );
+	}
+
+	/**
 	 * @testdox Should auto-map known English headers to their schema keys.
 	 */
 	public function test_resolve_auto_maps_known_headers(): void {

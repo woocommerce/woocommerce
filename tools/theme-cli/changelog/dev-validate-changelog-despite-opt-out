@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Install Composer dependencies before running Changelogger, as other packages do; no theme change.
+

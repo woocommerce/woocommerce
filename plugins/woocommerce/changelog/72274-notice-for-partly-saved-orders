@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show a notice instead of a critical error when an order save request is missing its status, payment method or time.

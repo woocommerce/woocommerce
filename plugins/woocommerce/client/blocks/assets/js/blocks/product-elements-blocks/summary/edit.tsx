@@ -128,18 +128,16 @@ const LinkToDescription = ( {
 	setAttributes,
 }: ControlProps< 'linkText' > ) => {
 	return (
-		<p>
-			<RichText
-				identifier="linkToDescription"
-				className="wc-block-components-product-summary__more-link"
-				tagName="a"
-				aria-label={ __( '“Read more” link text', 'woocommerce' ) }
-				placeholder={ __( 'Add "read more" link text', 'woocommerce' ) }
-				value={ linkText }
-				onChange={ ( value ) => setAttributes( { linkText: value } ) }
-				withoutInteractiveFormatting
-			/>
-		</p>
+		<RichText
+			identifier="linkToDescription"
+			className="wc-block-components-product-summary__more-link"
+			tagName="a"
+			aria-label={ __( '“Read more” link text', 'woocommerce' ) }
+			placeholder={ __( 'Add "read more" link text', 'woocommerce' ) }
+			value={ linkText }
+			onChange={ ( value ) => setAttributes( { linkText: value } ) }
+			withoutInteractiveFormatting
+		/>
 	);
 };
 
@@ -148,8 +146,11 @@ const Edit = ( {
 	context,
 	setAttributes,
 }: EditProps ): JSX.Element => {
-	const blockProps = useBlockProps();
+	const blockProps = useBlockProps( {
+		className: 'wc-block-components-product-summary',
+	} );
 	const {
+		productId,
 		showDescriptionIfEmpty,
 		showLink,
 		summaryLength,
@@ -170,9 +171,15 @@ const Edit = ( {
 
 	return (
 		<div { ...blockProps }>
+			{ /* Core supports style the wrapper, so pass only the summary settings, not the styles. */ }
 			<Block
 				isAdmin={ true }
-				{ ...attributes }
+				productId={ productId }
+				showDescriptionIfEmpty={ showDescriptionIfEmpty }
+				summaryLength={ summaryLength }
+				showLink={ showLink }
+				linkText={ linkText }
+				isDescendantOfAllProducts={ isDescendantOfAllProducts }
 				isDescendentOfSingleProductTemplate={
 					isDescendentOfSingleProductTemplate
 				}

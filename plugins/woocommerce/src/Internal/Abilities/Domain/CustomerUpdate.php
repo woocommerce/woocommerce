@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\AddressInputTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 
@@ -28,11 +28,18 @@ class CustomerUpdate extends ActionableAbility {
 	public const ABILITY_NAME = 'woocommerce/customer-update';
 
 	/**
-	 * Fields that change() changed, as `first_name` or `billing.city`, and each extension field sent, as `extensions.<namespace>.<field>`.
+	 * Each extension field sent, as `extensions.<namespace>.<field>`.
 	 *
 	 * @var array<int, string>
 	 */
-	private array $updated_fields = array();
+	private array $extension_fields = array();
+
+	/**
+	 * Values of the fields this ability writes, as loaded before the change.
+	 *
+	 * @var array<string, string>
+	 */
+	private array $loaded_values = array();
 
 	/**
 	 * Analytics customer ID from the input.
@@ -162,7 +169,7 @@ class CustomerUpdate extends ActionableAbility {
 
 		if ( null === $user_id ) {
 			return new \WP_Error(
-				'woocommerce_ability_customer_guest',
+				'woocommerce_customer_guest',
 				/* translators: %d: customer ID. */
 				sprintf( __( 'Customer %d is a guest, with no account to update. A guest\'s addresses are saved only on their orders, which the woocommerce/order-update ability changes by order ID.', 'woocommerce' ), $input['id'] ),
 				array( 'status' => 409 )
@@ -172,7 +179,7 @@ class CustomerUpdate extends ActionableAbility {
 		// The permission check may have passed for a guest whose row has since been linked to an account.
 		if ( ! self::can_edit_user( $user_id ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_customer_forbidden',
+				'woocommerce_customer_forbidden',
 				__( 'You are not allowed to edit this customer.', 'woocommerce' ),
 				array( 'status' => rest_authorization_required_code() )
 			);
@@ -180,7 +187,7 @@ class CustomerUpdate extends ActionableAbility {
 
 		if ( empty( array_diff( array_keys( $input ), array( 'id' ) ) ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_customer_no_fields',
+				'woocommerce_ability_no_fields',
 				__( 'No change was sent. Send at least one customer field to change, in addition to the id.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -190,6 +197,7 @@ class CustomerUpdate extends ActionableAbility {
 		if ( 0 === $customer->get_id() ) {
 			return self::not_found( $input['id'] );
 		}
+		$this->loaded_values = self::get_written_values( $customer );
 		return $customer;
 	}
 
@@ -215,19 +223,10 @@ class CustomerUpdate extends ActionableAbility {
 			}
 		}
 
-		$this->updated_fields = array();
-		foreach ( $subject->get_changes() as $key => $value ) {
-			if ( is_array( $value ) ) {
-				foreach ( array_keys( $value ) as $address_field ) {
-					$this->updated_fields[] = "{$key}.{$address_field}";
-				}
-				continue;
-			}
-			$this->updated_fields[] = $key;
-		}
+		$this->extension_fields = array();
 		foreach ( $input['extensions'] ?? array() as $namespace => $fields ) {
 			foreach ( array_keys( $fields ) as $field ) {
-				$this->updated_fields[] = "extensions.{$namespace}.{$field}";
+				$this->extension_fields[] = "extensions.{$namespace}.{$field}";
 			}
 		}
 
@@ -235,9 +234,9 @@ class CustomerUpdate extends ActionableAbility {
 			return $refused;
 		}
 
-		if ( empty( $this->updated_fields ) ) {
+		if ( empty( $subject->get_changes() ) && empty( $this->extension_fields ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_customer_unchanged',
+				'woocommerce_ability_unchanged',
 				__( 'The customer already has every value sent, so nothing was changed.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -247,19 +246,49 @@ class CustomerUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * The ability output for the saved customer.
+	 * The ability output for the saved customer. The changed fields come from the stored customer, so a field
+	 * that a hook or a callback changed during the save is listed as it was stored.
 	 *
 	 * @param \WC_Customer $subject Saved customer.
-	 * @return array
+	 * @return array|\WP_Error A WP_Error when the customer cannot be read back.
 	 */
 	protected function prepare_response( $subject ) {
+		$stored = new \WC_Customer( $subject->get_id() );
+		if ( 0 === $stored->get_id() ) {
+			return new \WP_Error( 'woocommerce_customer_not_read_back', __( 'The customer was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+		}
+
+		$updated = array_merge(
+			array_keys( array_diff_assoc( self::get_written_values( $stored ), $this->loaded_values ) ),
+			$this->extension_fields
+		);
+
 		return array(
 			'customer' => array(
 				'id'             => $this->customer_id,
-				'user_id'        => $subject->get_id(),
-				'updated_fields' => $this->updated_fields,
+				'user_id'        => $stored->get_id(),
+				'updated_fields' => $updated,
 			),
 		);
+	}
+
+	/**
+	 * Values of the fields this ability writes, as `first_name` or `billing.city`.
+	 *
+	 * @param \WC_Customer $customer Customer.
+	 * @return array<string, string>
+	 */
+	private static function get_written_values( \WC_Customer $customer ): array {
+		$values = array(
+			'first_name' => $customer->get_first_name( 'edit' ),
+			'last_name'  => $customer->get_last_name( 'edit' ),
+		);
+		foreach ( array( 'billing', 'shipping' ) as $address_type ) {
+			foreach ( $customer->{"get_{$address_type}"}( 'edit' ) as $field => $value ) {
+				$values[ "{$address_type}.{$field}" ] = (string) $value;
+			}
+		}
+		return $values;
 	}
 
 	/**
@@ -270,7 +299,7 @@ class CustomerUpdate extends ActionableAbility {
 	 */
 	private static function not_found( int $customer_id ): \WP_Error {
 		return new \WP_Error(
-			'woocommerce_ability_customer_not_found',
+			'woocommerce_customer_not_found',
 			/* translators: %d: customer ID. */
 			sprintf( __( 'Customer %d does not exist. Use the woocommerce/customers-query ability to find the customer ID.', 'woocommerce' ), $customer_id ),
 			array( 'status' => 404 )

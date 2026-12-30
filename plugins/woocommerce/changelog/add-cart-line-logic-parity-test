@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Test Store API cart routes against client cart line logic in place of a model check; no production change.
+

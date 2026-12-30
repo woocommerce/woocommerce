@@ -8,6 +8,8 @@
  * @since   3.6.0
  */
 
+use Automattic\WooCommerce\Internal\Utilities\SiteLocale;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -42,20 +44,18 @@ class WC_Marketplace_Updater {
 		);
 
 		$data['updated'] = time();
+		$data['locale']  = SiteLocale::get();
 
-		$request_data = array();
+		$request_data = array( 'locale' => $data['locale'] );
 
 		$allow_tracking = 'yes' === get_option( 'woocommerce_allow_tracking', 'no' );
-		if ( class_exists( 'WC_Marketplace_Suggestions' ) && WC_Marketplace_Suggestions::allow_suggestions() && $allow_tracking ) {
+		if ( class_exists( 'WC_Marketplace_Suggestions' ) && WC_Marketplace_Suggestions::allow_feed_suggestions() && $allow_tracking ) {
 			$request_data = self::add_personalization_data( $request_data );
 		}
 
 		$url = 'https://woocommerce.com/wp-json/wccom/marketplace-suggestions/2.0/suggestions.json';
 
-		// Add request data as query parameters if it exists.
-		if ( ! empty( $request_data ) ) {
-			$url = add_query_arg( $request_data, $url );
-		}
+		$url = add_query_arg( $request_data, $url );
 
 		$request = wp_safe_remote_get(
 			$url,

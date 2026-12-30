@@ -9,6 +9,7 @@ import {
 import type { BlockAlignment } from '@wordpress/blocks';
 import { isExperimentalWcRestApiV4Enabled } from '@woocommerce/block-settings';
 import { useProduct } from '@woocommerce/entities';
+import { useProductDataContext } from '@woocommerce/shared-context';
 
 /**
  * Internal dependencies
@@ -53,12 +54,15 @@ const PriceEdit = ( {
 	};
 	const isDescendentOfQueryLoop = Number.isFinite( context.queryId );
 
-	let { isDescendentOfSingleProductTemplate } =
+	const { isDescendentOfSingleProductTemplate: isInSingleProductTemplate } =
 		useIsDescendentOfSingleProductTemplate();
-
-	if ( isDescendentOfQueryLoop ) {
-		isDescendentOfSingleProductTemplate = false;
-	}
+	const { product: contextProduct } = useProductDataContext();
+	// With no product to show, such as in a synced pattern, show the same sample price as the Single Product template.
+	const isDescendentOfSingleProductTemplate =
+		( ! context.postId &&
+			! attributes.productId &&
+			! contextProduct?.id ) ||
+		( isInSingleProductTemplate && ! isDescendentOfQueryLoop );
 
 	const isExperimentalWcRestApiEnabled = isExperimentalWcRestApiV4Enabled();
 

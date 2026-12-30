@@ -37,6 +37,18 @@ class Checkout extends \WP_Test_REST_TestCase {
 	const TEST_COUPON_CODE = 'test_coupon_code';
 
 	/**
+	 * Hooks fired while placing an order, in the order a successful checkout fires them.
+	 */
+	private const CHECKOUT_STEP_HOOKS = array(
+		'woocommerce_store_api_checkout_update_customer_from_request',
+		'woocommerce_store_api_checkout_order_created',
+		'woocommerce_store_api_checkout_update_order_meta',
+		'woocommerce_store_api_checkout_update_order_from_request',
+		'woocommerce_store_api_checkout_order_processed',
+		'woocommerce_rest_checkout_process_payment_with_context',
+	);
+
+	/**
 	 * Product IDs shared by the class.
 	 *
 	 * @var int[]
@@ -361,6 +373,96 @@ class Checkout extends \WP_Test_REST_TestCase {
 		);
 		$response = rest_get_server()->dispatch( $request );
 		$this->assertEquals( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+	}
+
+	/**
+	 * Record each checkout step hook as it fires.
+	 *
+	 * @return \ArrayObject Names of the hooks that fired, in order.
+	 */
+	private function record_checkout_step_hooks(): \ArrayObject {
+		$fired = new \ArrayObject();
+		foreach ( self::CHECKOUT_STEP_HOOKS as $hook ) {
+			add_action(
+				$hook,
+				function () use ( $fired, $hook ) {
+					$fired[] = $hook;
+				},
+				1
+			);
+		}
+		return $fired;
+	}
+
+	/**
+	 * Place an order with the fallback addresses and BACS, replacing the given body fields.
+	 *
+	 * @param array $overrides Body fields to replace.
+	 * @return \WP_REST_Response
+	 */
+	private function place_order_with_fallback_addresses( array $overrides = array() ) {
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params(
+			array_merge(
+				array(
+					'billing_address'  => (object) $this->get_fallback_billing_address(),
+					'shipping_address' => (object) $this->get_fallback_shipping_address(),
+					'payment_method'   => WC_Gateway_BACS::ID,
+				),
+				$overrides
+			)
+		);
+		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
+	 * Assert the checkout was refused with the given error, without reaching order_processed or payment.
+	 *
+	 * @param \WP_REST_Response $response   Checkout response.
+	 * @param string            $error_code Expected error code.
+	 * @param \ArrayObject      $fired      Hooks that fired, from record_checkout_step_hooks().
+	 */
+	private function assert_refused_before_order_processed( $response, string $error_code, \ArrayObject $fired ): void {
+		$this->assertSame( 400, $response->get_status(), print_r( $response->get_data(), true ) );
+		$this->assertSame( $error_code, $response->get_data()['code'] );
+		$this->assertNotContains( 'woocommerce_store_api_checkout_order_processed', $fired->getArrayCopy() );
+		$this->assertNotContains( 'woocommerce_rest_checkout_process_payment_with_context', $fired->getArrayCopy() );
+	}
+
+	/**
+	 * @testdox A successful checkout fires each checkout hook once, in order.
+	 */
+	public function test_successful_checkout_fires_checkout_hooks_in_order(): void {
+		$fired = $this->record_checkout_step_hooks();
+
+		$response = $this->place_order_with_fallback_addresses();
+
+		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+		$this->assertSame( self::CHECKOUT_STEP_HOOKS, $fired->getArrayCopy() );
+	}
+
+	/**
+	 * @testdox An order that needs payment is refused without a payment method, before order_processed fires.
+	 */
+	public function test_checkout_without_payment_method_is_refused_before_order_processed(): void {
+		$fired = $this->record_checkout_step_hooks();
+
+		$response = $this->place_order_with_fallback_addresses( array( 'payment_method' => '' ) );
+
+		$this->assert_refused_before_order_processed( $response, 'woocommerce_rest_checkout_missing_payment_method', $fired );
+	}
+
+	/**
+	 * @testdox A billing address without an email is refused before order_processed fires.
+	 */
+	public function test_checkout_without_billing_email_is_refused_before_order_processed(): void {
+		$fired           = $this->record_checkout_step_hooks();
+		$billing_address = array_merge( $this->get_fallback_billing_address(), array( 'email' => '' ) );
+
+		$response = $this->place_order_with_fallback_addresses( array( 'billing_address' => (object) $billing_address ) );
+
+		$this->assert_refused_before_order_processed( $response, 'woocommerce_rest_missing_email_address', $fired );
 	}
 
 	/**
@@ -3236,6 +3338,83 @@ class Checkout extends \WP_Test_REST_TestCase {
 		$this->expectExceptionMessage( 'This is a custom validation error' );
 
 		$method->invoke( $order_controller, $order );
+	}
+
+	/**
+	 * @testdox Checkout charges local pickup tax only when local pickup is taxable ($tax_status).
+	 *
+	 * @testWith ["none", 0.0, 38.0]
+	 *           ["taxable", 0.5, 38.5]
+	 * @param string $tax_status            Local pickup tax status.
+	 * @param float  $expected_shipping_tax Expected tax on the 5.00 pickup cost at 10%.
+	 * @param float  $expected_total        Expected order total: 30.00 of items, 3.00 item tax, 5.00 pickup, and the pickup tax.
+	 */
+	public function test_checkout_local_pickup_tax_status( string $tax_status, float $expected_shipping_tax, float $expected_total ): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'no' );
+		$this->inserted_tax_rate_ids[] = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => 'US',
+				'tax_rate_state'    => 'CA',
+				'tax_rate'          => '10.0000',
+				'tax_rate_name'     => 'CA Sales Tax',
+				'tax_rate_priority' => '1',
+				'tax_rate_compound' => '0',
+				'tax_rate_shipping' => '1',
+				'tax_rate_order'    => '1',
+			)
+		);
+
+		$pickup_settings               = get_option( 'woocommerce_pickup_location_settings' );
+		$pickup_settings['cost']       = '5';
+		$pickup_settings['tax_status'] = $tax_status;
+		update_option( 'woocommerce_pickup_location_settings', $pickup_settings );
+		WC()->shipping()->unregister_shipping_methods();
+		\WC_Cache_Helper::get_transient_version( 'shipping', true );
+
+		WC()->session->set( 'chosen_shipping_methods', array( 'pickup_location:0' ) );
+
+		$address = array(
+			'first_name' => 'test',
+			'last_name'  => 'test',
+			'address_1'  => 'test',
+			'city'       => 'test',
+			'state'      => 'CA',
+			'postcode'   => '12345',
+			'country'    => 'US',
+		);
+
+		// The quote the shopper sees at checkout, before the order is placed.
+		WC()->customer->set_billing_location( 'US', 'CA', '12345', 'test' );
+		WC()->customer->set_shipping_location( 'US', 'CA', '12345', 'test' );
+		WC()->cart->calculate_totals();
+		$this->assertEqualsWithDelta( $expected_shipping_tax, (float) WC()->cart->get_shipping_tax(), 0.001, 'The checkout quote should tax pickup only when it is taxable.' );
+		$this->assertEqualsWithDelta( $expected_total, (float) WC()->cart->get_total( 'edit' ), 0.001 );
+
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params(
+			array(
+				'billing_address'  => (object) array_merge( $address, array( 'email' => 'test@test.com' ) ),
+				'shipping_address' => (object) $address,
+				'payment_method'   => WC_Gateway_BACS::ID,
+			)
+		);
+
+		$response = rest_get_server()->dispatch( $request );
+		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_print_r
+
+		$order          = wc_get_order( $response->get_data()['order_id'] );
+		$shipping_lines = $order->get_items( 'shipping' );
+		$this->assertCount( 1, $shipping_lines );
+
+		$shipping_line = reset( $shipping_lines );
+		$this->assertSame( 'pickup_location', $shipping_line->get_method_id() );
+		$this->assertEqualsWithDelta( 5.0, (float) $shipping_line->get_total(), 0.001 );
+		$this->assertEqualsWithDelta( $expected_shipping_tax, (float) $shipping_line->get_total_tax(), 0.001, 'The saved pickup line should carry the tax checkout quoted.' );
+		$this->assertEqualsWithDelta( $expected_shipping_tax, (float) $order->get_shipping_tax(), 0.001 );
+		$this->assertEqualsWithDelta( 3.0, (float) $order->get_cart_tax(), 0.001 );
+		$this->assertEqualsWithDelta( $expected_total, (float) $order->get_total(), 0.001, 'The order total should match the quote, with pickup tax only when pickup is taxable.' );
 	}
 
 	/**
@@ -7539,6 +7718,56 @@ class Checkout extends \WP_Test_REST_TestCase {
 			),
 			'The order note should name the gateway that returned no result.'
 		);
+	}
+
+	/**
+	 * @testdox Checkout needs the customer's own authentication for their Cart-Token cart, and returns none of their details without it.
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $customer_authenticated Whether the request is authenticated as the customer.
+	 */
+	public function test_checkout_requires_the_customer_for_their_cart( bool $customer_authenticated ): void {
+		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		update_user_meta( $customer_id, 'billing_email', 'cart-owner@example.com' );
+		wp_set_current_user( $customer_authenticated ? $customer_id : 0 );
+
+		$old_server   = $_SERVER;
+		$old_session  = WC()->session;
+		$old_customer = WC()->customer;
+		$old_cart     = WC()->cart;
+		$load_count   = $GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] ?? null;
+
+		try {
+			$_SERVER['HTTP_CART_TOKEN'] = \Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils::get_cart_token( (string) $customer_id );
+
+			// Start the request without the harness's guest cart, so the route loads the session the token names.
+			WC()->session  = null;
+			WC()->customer = null;
+			WC()->cart     = null;
+			unset( $GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] );
+
+			$response = rest_get_server()->dispatch( new \WP_REST_Request( 'GET', '/wc/store/v1/checkout' ) );
+			$data     = $response->get_data();
+
+			if ( $customer_authenticated ) {
+				$this->assertSame( 200, $response->get_status(), 'Unexpected response: ' . print_r( $data, true ) );
+				$this->assertSame( 'cart-owner@example.com', ( (array) $data['billing_address'] )['email'] ?? null, 'The customer should see their own details' );
+			} else {
+				$this->assertSame( 401, $response->get_status(), 'Checkout should refuse a customer cart opened by a Cart-Token alone' );
+				$this->assertSame( 'woocommerce_rest_checkout_customer_login_required', $data['code'] ?? null );
+				$this->assertStringNotContainsString( 'cart-owner@example.com', (string) wp_json_encode( $data ), 'The customer details should not be returned' );
+			}
+		} finally {
+			$_SERVER       = $old_server;
+			WC()->session  = $old_session;
+			WC()->customer = $old_customer;
+			WC()->cart     = $old_cart;
+			if ( null !== $load_count ) {
+				// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the action count changed by the test.
+				$GLOBALS['wp_actions']['woocommerce_load_cart_from_session'] = $load_count;
+			}
+		}
 	}
 
 	/**

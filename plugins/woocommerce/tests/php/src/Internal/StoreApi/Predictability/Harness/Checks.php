@@ -599,7 +599,7 @@ class Checks {
 			}
 			$type       = $this->product_type( $class ) ?? '<type>';
 			$messages[] = sprintf(
-				"WooCommerce declares the product class %s (%s), and the model does not list it.\n  Add it to \"product_classes\" in %s:\n    '%s' => '%s',\n  Lines and adds of products of this class are then predicted as WooCommerce's own: check that the client formulas hold for them.",
+				"WooCommerce declares the product class %s (%s), and the model does not list it.\n  Add it to \"product_classes\" in %s:\n    '%s' => '%s',\n  Lines and adds of products of this class are then predicted as WooCommerce's own: check that the client cart line logic's parity cases (CartLineLogicParity) cover them.",
 				$class,
 				$where,
 				self::MODEL_FILE,

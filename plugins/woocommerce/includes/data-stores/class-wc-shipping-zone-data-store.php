@@ -276,9 +276,12 @@ class WC_Shipping_Zone_Data_Store extends WC_Data_Store_WP implements WC_Object_
 			return;
 		}
 
-		delete_option( 'woocommerce_' . $method->method_id . '_' . $instance_id . '_settings' );
+		$deleted = $wpdb->delete( $wpdb->prefix . 'woocommerce_shipping_zone_methods', array( 'instance_id' => $instance_id ) );
 
-		$wpdb->delete( $wpdb->prefix . 'woocommerce_shipping_zone_methods', array( 'instance_id' => $instance_id ) );
+		// A method whose row survives must keep its settings, or it would run on defaults.
+		if ( false !== $deleted ) {
+			delete_option( 'woocommerce_' . $method->method_id . '_' . $instance_id . '_settings' );
+		}
 
 		do_action( 'woocommerce_delete_shipping_zone_method', $instance_id );
 	}
