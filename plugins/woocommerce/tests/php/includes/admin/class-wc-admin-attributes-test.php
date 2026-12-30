@@ -29,12 +29,9 @@ class WC_Admin_Attributes_Test extends WC_Unit_Test_Case {
 	private static int $attribute_counter = 0;
 
 	/**
-	 * Clean up test attributes, attribute caches and request data.
+	 * Clean up test attributes and attribute caches.
 	 */
 	public function tearDown(): void {
-		$_POST    = array();
-		$_REQUEST = array();
-
 		foreach ( $this->attribute_ids as $attribute_id ) {
 			wc_delete_attribute( $attribute_id );
 		}
@@ -156,6 +153,25 @@ class WC_Admin_Attributes_Test extends WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'reserved term', $form['error'], 'The slug derived from the name should be rejected.' );
 		$this->assertSame( 'Order', $form['name'], 'The name should be kept.' );
 		$this->assertSame( '', $form['slug'], 'The derived slug should not be filled in, so that it still follows the name.' );
+	}
+
+	/**
+	 * @testdox output() shows a percent-encoded slug decoded after an error, as it appears in the error message.
+	 *
+	 * @covers WC_Admin_Attributes::output()
+	 */
+	public function test_output_decodes_a_rejected_percent_encoded_slug(): void {
+		$this->create_test_attribute( 'цвет' );
+
+		$form = $this->submit_add_attribute_form(
+			array(
+				'attribute_label' => 'Colour',
+				'attribute_name'  => rawurlencode( 'цвет' ),
+			)
+		);
+
+		$this->assertStringContainsString( '"цвет" is already in use', $form['error'], 'The duplicate slug should be rejected.' );
+		$this->assertSame( 'цвет', $form['slug'], 'The slug should match the one in the error message.' );
 	}
 
 	/**

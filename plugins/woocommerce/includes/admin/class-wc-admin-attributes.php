@@ -122,10 +122,10 @@ class WC_Admin_Attributes {
 		$id = wc_create_attribute( $args );
 
 		if ( is_wp_error( $id ) ) {
-			// Keep the values as submitted: get_posted_attribute() derives an empty name or slug from the other field.
+			// Read the name and slug again, because get_posted_attribute() fills in an empty one from the other.
 			self::$rejected_attribute = array(
 				'attribute_label'   => sanitize_text_field( wp_unslash( $_POST['attribute_label'] ?? '' ) ),
-				'attribute_name'    => sanitize_text_field( wp_unslash( $_POST['attribute_name'] ?? '' ) ),
+				'attribute_name'    => wc_sanitize_taxonomy_name( wp_unslash( $_POST['attribute_name'] ?? '' ) ), // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitized by wc_sanitize_taxonomy_name().
 				'attribute_type'    => $attribute['attribute_type'],
 				'attribute_orderby' => $attribute['attribute_orderby'],
 				'attribute_public'  => (string) $attribute['attribute_public'],
