@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\StoreApi\Utilities;
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Internal\Customers\SearchService as CustomerSearchService;
+use Automattic\WooCommerce\Internal\StoreApi\CheckoutRequirements;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
 use Automattic\WooCommerce\Enums\OrderItemType;
@@ -91,7 +92,7 @@ class OrderController {
 	 */
 	public function __construct( ?CheckoutRequirements $checkout_requirements = null ) {
 		$this->additional_fields_controller = Package::container()->get( CheckoutFields::class );
-		$this->checkout_requirements        = $checkout_requirements ?? new DefaultCheckoutRequirements();
+		$this->checkout_requirements        = $checkout_requirements ?? new CheckoutRequirements();
 	}
 
 	/**
@@ -358,7 +359,7 @@ class OrderController {
 
 		$this->validate_coupons( $order );
 		// Only a missing email can be allowed. One that is given is always validated.
-		if ( $this->checkout_requirements->is_billing_email_required( $order ) || '' !== $order->get_billing_email() ) {
+		if ( $this->checkout_requirements->is_billing_email_required() || '' !== $order->get_billing_email() ) {
 			$this->validate_email( $order );
 		}
 		$this->validate_selected_shipping_methods( $needs_shipping, $chosen_shipping_methods );

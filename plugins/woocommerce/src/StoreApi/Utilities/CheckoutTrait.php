@@ -10,6 +10,7 @@ use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFieldsSchema\DocumentO
 use Automattic\WooCommerce\Admin\Features\Features;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
+use Automattic\WooCommerce\Internal\StoreApi\CheckoutRequirements;
 use WC_Customer;
 
 /**
@@ -367,10 +368,10 @@ trait CheckoutTrait {
 	 *
 	 * A route with other requirements defines its own method, and gives the same object to its order controller.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 */
 	private function get_checkout_requirements(): CheckoutRequirements {
-		return new DefaultCheckoutRequirements();
+		return new CheckoutRequirements();
 	}
 
 	/**

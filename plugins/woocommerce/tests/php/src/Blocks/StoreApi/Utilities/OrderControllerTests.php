@@ -6,8 +6,8 @@ namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Utilities;
 use WC_Helper_Order;
 use WC_Helper_Product;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\StoreApi\CheckoutRequirements;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
-use Automattic\WooCommerce\StoreApi\Utilities\CheckoutRequirements;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\CouponHelper;
 
@@ -378,12 +378,7 @@ class OrderControllerTests extends \WC_Unit_Test_Case {
 	 * @param bool $validate_addresses Whether the addresses are validated.
 	 */
 	private function create_controller_with_requirements( bool $email_required, bool $validate_addresses ): OrderController {
-		$requirements = $this->createStub( CheckoutRequirements::class );
-		$requirements->method( 'is_payment_method_required' )->willReturn( true );
-		$requirements->method( 'is_billing_email_required' )->willReturn( $email_required );
-		$requirements->method( 'should_validate_addresses' )->willReturn( $validate_addresses );
-
-		return new OrderController( $requirements );
+		return new OrderController( new CheckoutRequirements( true, $email_required, $validate_addresses ) );
 	}
 
 	/**

@@ -752,6 +752,28 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
+	 * @testdox Should decide whether a billing email is required from the cart of each request, not from the request before it.
+	 */
+	public function test_billing_email_requirement_follows_the_cart_of_each_request(): void {
+		$download = ( new FixtureData() )->get_simple_product(
+			array(
+				'regular_price' => 10,
+				'virtual'       => true,
+				'downloadable'  => true,
+			)
+		);
+
+		$before  = $this->check_out_new_cart();
+		$refused = $this->pos_checkout( $this->pos_add_item( $download ) );
+		$after   = $this->check_out_new_cart();
+
+		$this->assertSame( 200, $before->get_status(), (string) wp_json_encode( $before->get_data() ) );
+		$this->assertSame( 400, $refused->get_status(), 'A cart with a downloadable product needs an email after a cart that needed none.' );
+		$this->assertSame( 'woocommerce_rest_missing_email_address', $refused->get_data()['code'] );
+		$this->assertSame( 200, $after->get_status(), 'A cart without a downloadable product needs no email after a cart that needed one.' );
+	}
+
+	/**
 	 * @testdox Should place an order without a billing email for a virtual product that is not downloadable.
 	 */
 	public function test_virtual_product_needs_no_billing_email(): void {
