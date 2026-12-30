@@ -128,6 +128,22 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	private $calculated_cost_inputs;
 
 	/**
+	 * Discard a failed calculation without marking a previously unchanged cost for storage.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param float|null $previous Unsaved cost before calculation, or null when the recorded cost was unchanged.
+	 */
+	public function discard_failed_editor_cost( ?float $previous ): void {
+		$this->calculated_cost_inputs = null;
+		if ( null === $previous ) {
+			unset( $this->changes['cogs_value'] );
+		} elseif ( isset( $this->changes['cogs_value'] ) ) {
+			$this->changes['cogs_value'] = $previous;
+		}
+	}
+
+	/**
 	 * Remember explicit costs saved by order editor hooks.
 	 *
 	 * @internal

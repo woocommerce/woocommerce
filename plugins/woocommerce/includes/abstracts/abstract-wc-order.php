@@ -50,12 +50,20 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	private $shares_split_line_taxes = false;
 
 	/**
-	 * Whether an order item or a refund line used to calculate costs could not be read.
+	 * Whether an order item used to calculate sales totals could not be read.
 	 *
 	 * @since 11.6.0
 	 * @var bool
 	 */
 	protected $item_read_failed = false;
+
+	/**
+	 * A missing refund prevents cost recovery but does not affect sales taxes or discounts.
+	 *
+	 * @since 11.6.0
+	 * @var bool
+	 */
+	protected $refund_read_failed = false;
 
 	/**
 	 * Last explicit calculation on the order receiving added products, while the editor is tracking it.
@@ -1489,7 +1497,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @since 11.6.0
 	 */
 	public function has_item_read_error(): bool {
-		return $this->item_read_failed;
+		return $this->item_read_failed || $this->refund_read_failed;
 	}
 
 	/**
@@ -2359,7 +2367,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		// Recalculate totals and taxes.
-		if ( $editor ) {
+		if ( ! empty( $this->original_cost_inputs['rest_coupons'] ) ) {
+			// A cost filter on a new or edited line can use its discounted sales price.
+			unset( $this->original_cost_inputs['priced'], $this->original_cost_inputs['calculated'] );
+			$this->original_cost_inputs['before_discount'] = (float) $this->get_prop( 'cogs_total_value', 'edit' );
+		}
+		if ( $editor || ! empty( $this->original_cost_inputs['rest_coupons'] ) ) {
 			unset( $this->original_cost_inputs['totals_started'] );
 		}
 		$this->calculate_totals( true );
@@ -2903,6 +2916,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	/**
 	 * Update tax lines for the order based on the line item taxes themselves.
 	 *
+	 * @throws WC_Data_Exception If the order loses a row during a REST or coupon calculation.
 	 * @return void
 	 */
 	public function update_taxes() {
@@ -2931,6 +2945,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 				$shipping_taxes[ $tax_rate_id ] = isset( $shipping_taxes[ $tax_rate_id ] ) ? (float) $shipping_taxes[ $tax_rate_id ] + $tax_amount : $tax_amount;
 			}
+		}
+
+		// Keep the editor's normal read order. Do not write partial taxes after a failed read.
+		if ( null !== $this->original_cost_inputs && $this->item_read_failed ) {
+			// A tax row can become unreadable after validation. Do not save a new address with old taxes.
+			if ( ! empty( $this->original_cost_inputs['rest'] ) || ! empty( $this->original_cost_inputs['reapply_coupons'] ) ) {
+				throw new WC_Data_Exception( 'woocommerce_unreadable_order_items', esc_html__( 'Could not load all order items.', 'woocommerce' ) );
+			}
+			return;
 		}
 
 		$tax_rate_objects = wc_get_container()->get( TaxRateDataStore::class )->get_rate_objects_for_ids( array_keys( $cart_taxes + $shipping_taxes ) );
@@ -3009,6 +3032,49 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Check that all sale items are available before saving taxes and totals.
+	 *
+	 * @since 11.6.0
+	 * @internal
+	 * @throws WC_Data_Exception If the prepared order cannot load all its items.
+	 */
+	public function check_items_before_totals(): void {
+		// The order being saved can differ from the instance used for the cost snapshot.
+		$this->get_items( array_keys( $this->item_types_to_group ) );
+		if ( $this->item_read_failed ) {
+			throw new WC_Data_Exception( 'woocommerce_unreadable_order_items', esc_html__( 'Could not load all order items.', 'woocommerce' ) );
+		}
+	}
+
+	/**
+	 * Run the normal REST totals and coupon calculations with the order's recorded costs.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param array         $original Costs before REST prepared the items.
+	 * @param callable|null $coupons The v3 controller applies coupons after calculating totals.
+	 * @throws WC_Data_Exception If the prepared order cannot load all its items.
+	 */
+	public function calculate_totals_for_rest( array $original, ?callable $coupons = null ): void {
+		$previous                   = $this->original_cost_inputs;
+		$this->original_cost_inputs = $original;
+		try {
+			$this->calculate_totals( true );
+			if ( $coupons ) {
+				// Keep the original sale and refund deductions through coupon removal and application.
+				$this->original_cost_inputs['rest_coupons'] = true;
+				$coupons();
+			}
+			if ( ! empty( $this->original_cost_inputs['failed'] ) ) {
+				// Returning a failed REST request after the items were saved risks a duplicate addition on retry.
+				wc_get_logger()->error( 'Could not calculate order costs.', array( 'order_id' => $this->get_id() ) );
+			}
+		} finally {
+			$this->original_cost_inputs = $previous;
+		}
+	}
+
+	/**
 	 * Calculate editor totals and report cost failures even when submitted edits require a full recalculation.
 	 *
 	 * @since 11.6.0
@@ -3032,6 +3098,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				// Track saves from tax hooks, but keep any totals calculations they request explicit.
 				$this->original_cost_inputs['totals_started'] = true;
 				$this->update_taxes();
+				if ( $this->item_read_failed ) {
+					return false;
+				}
 				unset( $this->original_cost_inputs['totals_started'] );
 			}
 			$this->calculate_totals( false );
@@ -3092,10 +3161,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return bool Whether the recalculated cost was saved.
 	 */
 	public function recalculate_costs_after_item_edit( array $original_cost_inputs, bool $reapply_coupons = false ): bool {
-		$this->get_items( array_keys( $this->item_types_to_group ) );
-		if ( $this->has_item_read_error() ) {
-			return false;
+		if ( ! $reapply_coupons ) {
+			$this->get_items( array_keys( $this->item_types_to_group ) );
+			if ( $this->has_item_read_error() ) {
+				return false;
+			}
 		}
+
 		$previous                   = $this->original_cost_inputs;
 		$this->original_cost_inputs = $original_cost_inputs;
 		try {
@@ -3115,9 +3187,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$this->original_cost_inputs['before_save']    = $this->prepare_editor_costs_for_save();
 				$this->save();
 			}
-			if ( ! $this->get_last_save_error() ) {
-				return empty( $this->original_cost_inputs['failed'] );
-			}
+			return ! $this->get_last_save_error() && empty( $this->original_cost_inputs['failed'] );
 		} catch ( Throwable $e ) {
 			if ( $reapply_coupons ) {
 				throw $e;
@@ -3127,23 +3197,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$this->original_cost_inputs = $previous;
 		}
 
-		// Keep the calculated cost on lines already persisted by add_product().
-		foreach ( $this->get_items() as $item ) {
-			try {
-				if ( ! $item->get_id() || isset( $original_cost_inputs['items'][ $item->get_id() ] ) || ! isset( $item->get_changes()['cogs_value'] ) ) {
-					continue;
-				}
-
-				// Do not commit discounts or taxes left over from an interrupted coupon calculation.
-				$saved_item = WC_Order_Factory::get_order_item( $item->get_id() );
-				if ( $saved_item instanceof WC_Order_Item_Product && $saved_item->get_order_id() === $this->get_id() ) {
-					$saved_item->set_cogs_value( $item->get_cogs_value( 'edit' ) );
-					$saved_item->save();
-				}
-			} catch ( Throwable $e ) {
-				wc_get_logger()->error( 'Could not save added item costs.', array( 'exception' => $e ) );
-			}
-		}
 		return false;
 	}
 
@@ -3184,6 +3237,24 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		foreach ( $this->get_fees() as $fee ) {
 			$fee_totals[ spl_object_id( $fee ) ] = (float) $fee->get_total();
+		}
+
+		// Let callbacks price products, shipping and fees in their normal order before checking for missing rows.
+		if ( $editor && ( ! empty( $this->original_cost_inputs['rest'] ) || ! empty( $this->original_cost_inputs['reapply_coupons'] ) ) ) {
+			// Tax providers can still add rows through another instance before calculate_taxes().
+			( clone $this )->check_items_before_totals();
+			foreach ( $this->original_cost_inputs['posted_meta'] ?? array() as $id => list( $keys, $meta ) ) {
+				$item = $this->get_item( $id, false );
+				if ( ! $item ) {
+					continue;
+				}
+				$current = OrderItemCostInputs::submitted_item_fields( $item, $keys );
+				$this->original_cost_inputs['submitted'][ $id ]['meta'] = $current;
+				if ( $current !== $meta ) {
+					$this->original_cost_inputs['reprice']        = true;
+					$this->original_cost_inputs['changed'][ $id ] = true;
+				}
+			}
 		}
 
 		list( $fees_total ) = $this->cap_negative_fees( $cart_total, $shipping_total );
@@ -3826,6 +3897,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$cogs_value   = $this->calculate_cogs_total_value_core();
 			$refund_costs = $this->calculated_refund_costs;
 		} catch ( Throwable $e ) {
+			if ( $automatic ) {
+				throw $e;
+			}
 			if ( null !== $this->original_cost_inputs ) {
 				// An extension can request a calculation inside a totals hook, outside the automatic rebuild.
 				$this->original_cost_inputs['failed'] = true;
@@ -3848,6 +3922,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 		$unfiltered = $cogs_value;
 		$preserving = $preserve && empty( $this->original_cost_inputs['reprice'] );
+
 		/**
 		 * Filter to modify the Cost of Goods Sold value that gets calculated for a given order.
 		 *
@@ -3867,25 +3942,24 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		 * @param WC_Abstract_Order $order The order for which the value is calculated.
 		 */
 		$cogs_value = apply_filters( 'woocommerce_calculated_order_cogs_value', $cogs_value, $this );
-
-		if ( null !== $this->original_cost_inputs && ! is_numeric( $cogs_value ) ) {
+		if ( null !== $this->original_cost_inputs && ( ! is_numeric( $cogs_value ) || ! empty( $this->original_cost_inputs['failed'] ) ) ) {
 			$this->original_cost_inputs['failed'] = true;
-			return $this->get_cogs_total_value();
+			return (float) $this->get_prop( 'cogs_total_value', 'edit' );
 		}
 		// A pass-through filter can explicitly reprice the same order before returning.
 		if ( $preserving && ! empty( $this->original_cost_inputs['reprice'] ) && (float) $unfiltered === (float) $cogs_value ) {
 			return (float) $this->get_prop( 'cogs_total_value', 'edit' );
 		}
 		$this->set_cogs_total_value( $cogs_value );
-		if ( $automatic ) {
-			unset( $this->original_cost_inputs['order_cost_set'] );
-		}
 		if ( null !== $refund_costs && ( ! $preserve || empty( $this->original_cost_inputs['reprice'] ) ) ) {
 			if ( $refund_costs ) {
 				$this->update_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY, $refund_costs );
 			} else {
 				$this->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
 			}
+		}
+		if ( $automatic ) {
+			unset( $this->original_cost_inputs['order_cost_set'] );
 		}
 
 		// An explicit calculation may depend on the final order total, even at line level.
@@ -3959,6 +4033,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$inputs = array();
 		foreach ( $this->items as $group => $lines ) {
 			foreach ( $lines as $key => $item ) {
+				// Loading an existing coupon during calculation is not a late cost edit.
+				if ( $item instanceof WC_Order_Item_Coupon && ! $item->has_cogs() ) {
+					continue;
+				}
 				if ( $item instanceof WC_Order_Item ) {
 					$meta                     = $this->original_cost_inputs['submitted'][ $item->get_id() ]['meta'] ?? array();
 					$inputs[ $group ][ $key ] = OrderItemCostInputs::capture( $item, $meta, true );
@@ -4000,6 +4078,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				}
 				$current = OrderItemCostInputs::capture( $item, $fields );
 				$priced  = $this->original_cost_inputs['priced'][ $item ] ?? null;
+				$posted  = $this->original_cost_inputs['posted_meta'][ $id ] ?? null;
+				if ( $posted && empty( $this->original_cost_inputs['changed'][ $id ] ) && OrderItemCostInputs::matches_saved_fields( $current['meta'] ?? array(), $posted ) ) {
+					continue;
+				}
 				if ( ( $current['meta'] ?? array() ) !== $fields && $current !== $priced ) {
 					$this->original_cost_inputs['reprice']        = true;
 					$this->original_cost_inputs['changed'][ $id ] = true;
@@ -4036,6 +4118,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$this->original_cost_inputs['reprice'] = false;
 		}
 		$this->original_cost_inputs['preserve_next'] = empty( $this->original_cost_inputs['reprice'] );
+		$this->original_cost_inputs['line_costs']    = new ArrayObject();
+
 		try {
 			$this->calculate_cogs_total_value();
 		} catch ( Throwable $e ) {
@@ -4043,7 +4127,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$this->original_cost_inputs['failed'] = true;
 			wc_get_logger()->error( 'Could not calculate order costs.', array( 'exception' => $e ) );
 		} finally {
-			unset( $this->original_cost_inputs['preserve_next'] );
+			// Discard unsaved cost changes only. Never write over a line that a callback already saved.
+			if ( ! empty( $this->original_cost_inputs['failed'] ) ) {
+				foreach ( $this->original_cost_inputs['line_costs'] as list( $line, $cost ) ) {
+					$line->discard_failed_editor_cost( $cost );
+				}
+			}
+			unset( $this->original_cost_inputs['preserve_next'], $this->original_cost_inputs['line_costs'] );
 		}
 	}
 
@@ -4104,7 +4194,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			if ( $item instanceof WC_Order_Item_Product && $item->get_id() ) {
 				$this->preserved_cost_inputs['sale_costs'][ $item->get_id() ] = $cost;
 			}
-			if ( isset( $this->preserved_cost_inputs['cost_total'] ) && $item instanceof WC_Order_Item_Product && ! isset( $this->preserved_cost_inputs['items'][ $item->get_id() ] ) ) {
+			if ( $item instanceof WC_Order_Item_Product && ! isset( $this->preserved_cost_inputs['items'][ $item->get_id() ] ) ) {
 				// Products added by an extension can share ID zero until the order is saved.
 				$id = $item->get_id();
 				$this->preserved_cost_inputs['added_costs'][ $id ] = ( $this->preserved_cost_inputs['added_costs'][ $id ] ?? 0 ) + $cost;
@@ -4138,6 +4228,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		try {
+			if ( isset( $this->original_cost_inputs['line_costs'] ) ) {
+				$this->original_cost_inputs['line_costs'][ spl_object_id( $item ) ] ??= array( $item, $item->get_changes()['cogs_value'] ?? null );
+			}
 			if ( $item->calculate_cogs_value() ) {
 				// A later line adjustment must not revive a legacy deduction this calculation replaced.
 				if ( isset( $this->original_cost_inputs['refunds']['standard'][ $item->get_id() ] ) ) {
@@ -4146,13 +4239,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				return true;
 			}
 
-			if ( $this->is_missing_item_cost( $item, $this->original_cost_inputs ) ) {
-				$this->original_cost_inputs['failed'] = true;
+			if ( ! $this->is_missing_item_cost( $item, $this->original_cost_inputs ) ) {
+				return false;
 			}
 		} catch ( Throwable $e ) {
 			wc_get_logger()->error( 'Could not calculate the cost of an order item.', array( 'exception' => $e ) );
-			$this->original_cost_inputs['failed'] = true;
 		}
+		$this->original_cost_inputs['failed'] = true;
 		return false;
 	}
 
@@ -4173,7 +4266,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		if ( $item instanceof WC_Order_Item_Product && ! $item->get_product()
 			&& ( $previous['inputs']['product_id'] ?? 0 ) === $current['product_id']
 			&& ( $previous['inputs']['variation_id'] ?? 0 ) === $current['variation_id'] ) {
-			return false;
+			$id = $current['variation_id'] ? $current['variation_id'] : $current['product_id'];
+			if ( ! $id || ! get_post( $id ) ) {
+				return false;
+			}
 		}
 
 		return ! empty( $before['changed'][ $item->get_id() ] )

@@ -363,7 +363,11 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 			foreach ( $before->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $line ) {
 				$id = $line->get_id();
 				if ( ! empty( $items['meta_key'][ $id ] ) ) {
-					$submitted_inputs[ $id ] = OrderItemCostInputs::capture( $line, (array) $items['meta_key'][ $id ] );
+					$keys                    = (array) $items['meta_key'][ $id ];
+					$submitted_inputs[ $id ] = OrderItemCostInputs::capture_form_fields( $line, $keys, $items_only );
+					// Removing a field blanks its submitted name. Match its original name by ID too.
+					$keys                                       = array_merge( $keys, array_column( OrderItemCostInputs::capture( $line, $keys )['meta'] ?? array(), 0 ) );
+					$original_cost_inputs['posted_meta'][ $id ] = array( $keys, OrderItemCostInputs::submitted_item_fields( $line, $keys ), $submitted_inputs[ $id ]['meta'] ?? array() );
 				}
 			}
 		}
@@ -452,9 +456,8 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 				$reserved_meta_keys = OrderItemMetaUtil::get_reserved_keys( $item );
 
 				foreach ( $items['meta_key'][ $item_id ] as $meta_id => $meta_key ) {
-					$meta_key   = substr( $items_only ? $meta_key : wp_unslash( $meta_key ), 0, 255 );
-					$meta_value = $items['meta_value'][ $item_id ][ $meta_id ] ?? '';
-					$meta_value = $items_only ? $meta_value : wp_unslash( $meta_value );
+					$meta_key   = substr( wp_unslash( $meta_key ), 0, 255 );
+					$meta_value = isset( $items['meta_value'][ $item_id ][ $meta_id ] ) ? wp_unslash( $items['meta_value'][ $item_id ][ $meta_id ] ) : '';
 
 					// Skip reserved keys, which cannot be added or edited as custom meta.
 					if ( in_array( $meta_key, $reserved_meta_keys, true ) ) {
@@ -575,10 +578,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 				$reserved_meta_keys = OrderItemMetaUtil::get_reserved_keys( $item );
 
 				foreach ( $items['meta_key'][ $item_id ] as $meta_id => $meta_key ) {
-					// Only the full order form submits slashed keys. AJAX sends a serialized item table.
-					$meta_key   = isset( $items['order_status'] ) ? wp_unslash( $meta_key ) : $meta_key;
-					$meta_value = $items['meta_value'][ $item_id ][ $meta_id ] ?? '';
-					$meta_value = $items_only ? $meta_value : wp_unslash( $meta_value );
+					$meta_value = isset( $items['meta_value'][ $item_id ][ $meta_id ] ) ? wp_unslash( $items['meta_value'][ $item_id ][ $meta_id ] ) : '';
 
 					// Skip reserved keys, which cannot be added or edited as custom meta.
 					if ( in_array( $meta_key, $reserved_meta_keys, true ) ) {
@@ -623,28 +623,12 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 		$order->add_order_note( sprintf( __( 'Adjusted stock: %s', 'woocommerce' ), implode( ', ', $qty_change_order_notes ) ), false, true, array( 'note_group' => OrderNoteGroup::PRODUCT_STOCK ) );
 	}
 
-	// A callback can prevent loading a saved row after the first read succeeded.
-	if ( null !== $original_cost_inputs && $order instanceof WC_Order ) {
-		$lines = $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) );
-		// New fields acquire their IDs on save. Track the same rows through the totals hooks.
-		foreach ( $new_fields as $id => $fields ) {
-			if ( $fields && isset( $lines[ $id ] ) ) {
-				$keys                    = ( $submitted_inputs[ $id ]['meta'] ?? array() ) + array_column( $fields, 'key', 'id' );
-				$submitted_inputs[ $id ] = OrderItemCostInputs::capture( $lines[ $id ], $keys );
-			}
-		}
-		if ( isset( $original_cost_inputs['calculated'] ) ) {
-			foreach ( $lines as $line ) {
-				if ( $line instanceof WC_Order_Item ) {
-					$line->track_editor_item_costs( $original_cost_inputs['calculated'] );
-				}
-			}
-		}
-		if ( $order->has_item_read_error() ) {
-			if ( ! $items_only && class_exists( 'WC_Admin_Meta_Boxes' ) ) {
-				WC_Admin_Meta_Boxes::add_error( __( 'Could not load all order items. Check the order before making more changes.', 'woocommerce' ) );
-			}
-			return false;
+	// Only new fields need a fresh read for the IDs assigned on save.
+	foreach ( $new_fields as $id => $fields ) {
+		$line = WC_Order_Factory::get_order_item( $id );
+		if ( $line instanceof WC_Order_Item ) {
+			$keys                    = ( $submitted_inputs[ $id ]['meta'] ?? array() ) + array_column( $fields, 'key', 'id' );
+			$submitted_inputs[ $id ] = OrderItemCostInputs::capture( $line, $keys );
 		}
 	}
 
@@ -657,7 +641,10 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 		if ( ! $items_only && ( ! $costs_calculated || $order->get_last_save_error() ) ) {
 			wc_get_logger()->error( 'Could not save order costs.', array( 'order_id' => $order_id ) );
 			if ( class_exists( 'WC_Admin_Meta_Boxes' ) ) {
-				WC_Admin_Meta_Boxes::add_error( __( 'Some costs could not be saved. Check the order costs before making more changes.', 'woocommerce' ) );
+				$message = $order->has_item_read_error()
+					? __( 'Could not load all order items. Check the order before making more changes.', 'woocommerce' )
+					: __( 'Some costs could not be saved. Check the order costs before making more changes.', 'woocommerce' );
+				WC_Admin_Meta_Boxes::add_error( $message );
 			}
 		}
 	} else {

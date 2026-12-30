@@ -11,6 +11,7 @@
 defined( 'ABSPATH' ) || exit;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 use Automattic\WooCommerce\Internal\RestApi\OrderLineItemValidationTrait;
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\Orders\OrderLineMetaValidator;
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
@@ -32,6 +33,13 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 
 	// phpcs:enable
 	use OrderLineItemValidationTrait;
+
+	/**
+	 * Item calculations shared with this order's cost snapshot during REST preparation.
+	 *
+	 * @var array|null
+	 */
+	protected $preparing_order_costs;
 
 	/**
 	 * Endpoint namespace.
@@ -357,23 +365,21 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 	}
 
 	/**
-	 * With HPOS, few internal meta keys such as _billing_address_index, _shipping_address_index are not considered internal anymore (since most internal keys were flattened into dedicated columns).
-	 *
-	 * This function helps in filtering out any remaining internal meta keys with HPOS is enabled.
+	 * Hide cost bookkeeping and legacy keys that HPOS stores in dedicated columns.
 	 *
 	 * @param array $meta_data Order meta data.
 	 *
 	 * @return array Filtered order meta data.
 	 */
 	private function filter_internal_meta_keys( $meta_data ) {
-		if ( ! OrderUtil::custom_orders_table_usage_is_enabled() ) {
-			return $meta_data;
+		$hidden = array( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$hidden = array_merge( $hidden, ( new \WC_Order_Data_Store_CPT() )->get_internal_meta_keys() );
 		}
-		$cpt_hidden_keys = ( new \WC_Order_Data_Store_CPT() )->get_internal_meta_keys();
-		$meta_data       = array_filter(
+		$meta_data = array_filter(
 			$meta_data,
-			function ( $meta ) use ( $cpt_hidden_keys ) {
-				return ! in_array( $meta->key, $cpt_hidden_keys, true );
+			static function ( $meta ) use ( $hidden ) {
+				return ! in_array( $meta->key, $hidden, true );
 			}
 		);
 		return array_values( $meta_data );
@@ -822,7 +828,14 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 	 */
 	protected function save_object( $request, $creating = false ) {
 		try {
-			$object = $this->prepare_object_for_database( $request, $creating );
+			$original_costs              = $creating ? null : OrderItemCostInputs::capture_rest_update( $request );
+			$previous_costs              = $this->preparing_order_costs;
+			$this->preparing_order_costs = $original_costs;
+			try {
+				$object = $this->prepare_object_for_database( $request, $creating );
+			} finally {
+				$this->preparing_order_costs = $previous_costs;
+			}
 
 			if ( is_wp_error( $object ) ) {
 				return $object;
@@ -850,7 +863,9 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 				$object->calculate_totals();
 			} else {
 				// If items have changed, recalculate order totals.
-				if ( isset( $request['billing'] ) || isset( $request['shipping'] ) || isset( $request['line_items'] ) || isset( $request['shipping_lines'] ) || isset( $request['fee_lines'] ) || isset( $request['coupon_lines'] ) ) {
+				if ( null !== $original_costs && $object instanceof WC_Order ) {
+					$object->calculate_totals_for_rest( $original_costs );
+				} elseif ( isset( $request['billing'] ) || isset( $request['shipping'] ) || isset( $request['line_items'] ) || isset( $request['shipping_lines'] ) || isset( $request['fee_lines'] ) || isset( $request['coupon_lines'] ) ) {
 					$object->calculate_totals( true );
 				}
 			}
@@ -1230,6 +1245,10 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 			$item = $this->$method( $posted, $action, $item );
 		} finally {
 			$this->order_for_item = null;
+		}
+
+		if ( $item instanceof WC_Order_Item && isset( $this->preparing_order_costs['calculated'] ) && $item->has_cogs() ) {
+			$item->track_editor_item_costs( $this->preparing_order_costs['calculated'] );
 		}
 
 		/**

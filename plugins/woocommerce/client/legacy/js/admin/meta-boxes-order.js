@@ -426,16 +426,19 @@ jQuery( function ( $ ) {
 
 		handle_save_error: function( data ) {
 			if ( data && data.reload_items ) {
-				// Avoid resubmitting temporary metadata IDs or stale discounts after a partial save.
-				$( '#woocommerce-order-items .inside :input' ).prop( 'disabled', true );
-				wc_meta_boxes_order_items.reload_items();
+				wc_meta_boxes_order_items.reload_items( true );
 			} else {
 				wc_meta_boxes_order_items.unblock();
 			}
 			window.alert( ( data && data.error ) || wc_enhanced_select_params.i18n_ajax_error );
 		},
 
-		reload_items: function() {
+		reload_items: function( discardChanges ) {
+			if ( discardChanges === true ) {
+				// Never resubmit canceled edits or stale fields from a partial save.
+				$( '#woocommerce-order-items .inside :input' ).prop( 'disabled', true );
+			}
+
 			var data = {
 				order_id: woocommerce_admin_meta_boxes.post_id,
 				action:   'woocommerce_load_order_items',
@@ -455,6 +458,18 @@ jQuery( function ( $ ) {
 					$( '#woocommerce-order-items' ).find( '.inside' ).append( response );
 					wc_meta_boxes_order_items.reloaded_items();
 					wc_meta_boxes_order_items.unblock();
+				},
+				error: function() {
+					wc_meta_boxes_order_items.unblock();
+					if ( discardChanges === true ) {
+						$( '<button type="button" class="button">' )
+							.text( woocommerce_admin_meta_boxes.i18n_reload_order_items )
+							.on( 'click', function() {
+								wc_meta_boxes_order_items.reload_items( true );
+							} )
+							.appendTo( $( '#woocommerce-order-items .inside' ).empty() )
+							.trigger( 'focus' );
+					}
 				}
 			});
 		},
@@ -685,7 +700,7 @@ jQuery( function ( $ ) {
 
 			// Reload the items
 			if ( 'true' === $( this ).attr( 'data-reload' ) ) {
-				wc_meta_boxes_order_items.reload_items();
+				wc_meta_boxes_order_items.reload_items( true );
 			}
 
 			window.wcTracks.recordEvent( 'order_edit_add_items_cancelled', {

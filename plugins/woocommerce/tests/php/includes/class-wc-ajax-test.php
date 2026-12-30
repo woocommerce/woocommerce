@@ -9,6 +9,7 @@ declare( strict_types = 1 );
 
 use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentsController;
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
+use Automattic\WooCommerce\Enums\OrderItemType;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareUnitTestSuiteTrait;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
@@ -67,11 +68,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["add_bundle", 60]
 	 *           ["add_service", 53]
 	 *           ["add_recorded", 53]
-	 *           ["add_partial_batch", 55]
-	 *           ["add_partial_coupon", 55.4]
-	 *           ["add_hook_error", 50]
-	 *           ["add_store_error", 50]
-	 *           ["add_coupon_error", 50]
+	 *           ["add_partial_batch", 40]
+	 *           ["add_partial_coupon", 40]
+	 *           ["add_hook_error", 40]
+	 *           ["add_store_error", 40]
+	 *           ["add_coupon_error", 40]
 	 *           ["delete_hook_error", 40]
 	 *           ["delete_store_error", 40]
 	 *           ["delete_vetoed", 32]
@@ -329,7 +330,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				$this->assertEquals( 7, $taxes[ $historic_tax->get_id() ]->get_rate_percent() );
 				$this->assertSame( 'Original rate', $taxes[ $historic_tax->get_id() ]->get_label() );
 			} elseif ( 'add_partial_coupon' === $action ) {
-				$this->assertEquals( 54, ( new WC_Order( $order->get_id() ) )->get_total() );
+				$this->assertEquals( 45, ( new WC_Order( $order->get_id() ) )->get_total() );
 			}
 		} else {
 			if ( 0 === strpos( $action, 'delete_amount_' ) ) {
@@ -712,12 +713,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testWith ["deleted", 46]
 	 *           ["json", 46]
 	 *           ["hook", 55]
-	 *           ["partial", 55]
+	 *           ["partial", 46]
 	 *           ["legacy", 50]
 	 *           ["failed_refund", 55]
 	 *           ["failed_standard", 50]
 	 *           ["failed_filtered", 50]
-	 *           ["failed_legacy", 56]
+	 *           ["failed_legacy", 46]
 	 *           ["offset", 36]
 	 *           ["replacement", 45]
 	 *
@@ -811,7 +812,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				2
 			);
 			$this->assertFalse( $order->calculate_totals_for_editor( null, false ) );
-			$this->assertSame( 45.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			$this->assertSame( 36.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 		}
 		$this->add_items_to_order(
 			$order->get_id(),
@@ -1086,6 +1087,22 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A refund loaded before a concurrent deletion cannot be deducted after deletion.
+	 */
+	public function test_completed_order_detects_removed_refund(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$refund  = $this->refund_units( $order, $item_id );
+		$earlier = ( new WC_Order( $order->get_id() ) )->get_refunds();
+		$this->assertCount( 1, $earlier );
+		$refund->delete( true );
+		$this->assertFalse( OrderItemCostInputs::has_all_refunds( $order, $earlier ) );
+	}
+
+	/**
 	 * @testdox Reloading an order with a stale refund ID allows a completed order edit.
 	 */
 	public function test_reload_with_stale_refund_ids(): void {
@@ -1189,7 +1206,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$_POST['security']  = wp_create_nonce( 'order-item' );
 		$_POST['refund_id'] = $refund->get_id();
 		$this->do_ajax( 'woocommerce_delete_refund' );
-		$this->assertSame( 64.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( 64.0, $saved->get_cogs_total_value() );
 		if ( $hook ) {
 			add_action( 'woocommerce_before_save_order_items', static fn() => $other->delete( true ) );
 			wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
@@ -1947,15 +1965,93 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox A product addition retains a historical deduction that matches neither the saved nor prorated refund.
+	 */
+	public function test_ambiguous_refund_addition_with_unmatched_cost(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$this->refund_units( $order, $id );
+		$order = new WC_Order( $order->get_id() );
+		$order->set_cogs_total_value( 37 );
+		$order->save();
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( 45.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Adding a product or deleting a known deduction preserves the net cost when legacy deductions cannot be assigned.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *           [false, true]
+	 *           [true, true]
+	 *
+	 * @param bool $over_limit Whether the refund combinations exceed the inference limit.
+	 * @param bool $delete     Delete a separate refund instead of adding a product.
+	 */
+	public function test_ambiguous_refund_addition( bool $over_limit, bool $delete = false ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product, $over_limit ? 600 : 10 );
+		if ( $delete ) {
+			$second_id = $order->add_product( WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 5 ) ) );
+		}
+		$order->calculate_totals();
+		if ( $delete ) {
+			$remove = $this->refund_units( $order, $second_id );
+		}
+		// Nine distinct powers of two produce 512 possible deductions.
+		$quantities = $over_limit ? array( 1, 2, 4, 8, 16, 32, 64, 128, 256 ) : array( 1, 1, 2 );
+		foreach ( $quantities as $quantity ) {
+			$this->refund_units( $order, $id, $quantity );
+		}
+
+		// A later sale cost of 100 leaves two ways to deduct 36 (8 + 8 + 20 or 10 + 10 + 16).
+		$product->set_cogs_value( 10 );
+		$product->save();
+		$order = new WC_Order( $order->get_id() );
+		$order->get_items()[ $id ]->set_cogs_value( $over_limit ? 6000 : 100 );
+		// For 511 refunded units, only the first unit retained its original cost of 8.
+		$order->set_cogs_total_value( $over_limit ? 892 : 64 );
+		$order->save();
+		if ( $delete ) {
+			$_POST['security']  = wp_create_nonce( 'order-item' );
+			$_POST['refund_id'] = $remove->get_id();
+			$this->do_ajax( 'woocommerce_delete_refund' );
+			$this->assertSame( $over_limit ? 897.0 : 69.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			return;
+		}
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( $over_limit ? 902.0 : 74.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox A second calculation on a new line uses the same historical net cost as the first.
 	 *
 	 * @testWith [true, 46]
 	 *           [false, 18]
+	 *           [true, 46, true]
+	 *           [true, 45, true]
 	 *
 	 * @param bool  $refund   Whether the order has a legacy custom refund or an ambiguous loaded cost.
 	 * @param float $expected Net cost after adding the new product.
+	 * @param bool  $rest     Whether REST reapplies the coupon.
 	 */
-	public function test_editor_late_addition_cost( bool $refund, float $expected ): void {
+	public function test_editor_late_addition_cost( bool $refund, float $expected, bool $rest = false ): void {
 		$this->_setRole( 'administrator' );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -1979,6 +2075,19 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		}
 		$product->set_cogs_value( 10 );
 		$product->save();
+		if ( $rest ) {
+			if ( 45.0 === $expected ) {
+				add_filter( 'woocommerce_calculated_order_item_cogs_value', static fn( $cost, $item ) => (float) $item->get_total() < 10 ? 9 : $cost, 10, 2 );
+			}
+			$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
+			$request->set_param( 'line_items', array( array( 'product_id' => $product->get_id() ) ) );
+			$request->set_param( 'coupon_lines', array( array( 'code' => 'discount' ) ) );
+			$this->assertSame( 200, rest_do_request( $request )->get_status() );
+			$saved = new WC_Order( $order->get_id() );
+			$this->assertEquals( 59, $saved->get_total() );
+			$this->assertSame( $expected, $saved->get_cogs_total_value() );
+			return;
+		}
 		add_action(
 			'woocommerce_order_after_calculate_totals',
 			static function ( $taxes, $current ) {
@@ -2674,9 +2783,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
 			}
 			$updated = new WC_Order( $order->get_id() );
-			$this->assertSame( ( $fail ? 3 : 4 ) * $cost + ( $add ? $cost : 0 ), $updated->get_cogs_total_value() );
+			$this->assertSame( $fail ? 36.0 : ( $add ? 5 : 4 ) * $cost, $updated->get_cogs_total_value() );
 			if ( $fail ) {
-				$this->assertFalse( $updated->meta_exists( OrderItemCostInputs::REFUND_COSTS_META_KEY ) );
+				$this->assertTrue( $updated->meta_exists( OrderItemCostInputs::REFUND_COSTS_META_KEY ) );
 			}
 			$this->assertSame( 5 * $cost, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
 		}
@@ -3013,6 +3122,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @testdox A temporary adjustment saved by the product addition hook survives the automatic cost update.
 	 *
 	 * @testWith ["saved", 53]
+	 *           ["partial", 53]
 	 *           ["unsaved", 50]
 	 *           ["additional", 60]
 	 *           ["decimal", 46.3]
@@ -3076,6 +3186,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 					$current->add_product( $product );
 				}
 				remove_filter( 'woocommerce_calculated_order_cogs_value', $adjust );
+				if ( 'partial' === $scenario ) {
+					throw new Exception( 'Interrupted after saving the cost.' );
+				}
 			},
 			10,
 			2
@@ -3084,7 +3197,14 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			'id'  => $product->get_id(),
 			'qty' => 'decimal' === $scenario ? 3 : 1,
 		);
-		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		if ( 'partial' === $scenario ) {
+			$_POST['security'] = wp_create_nonce( 'order-item' );
+			$_POST['order_id'] = $order->get_id();
+			$_POST['data']     = array( $addition );
+			$this->assertFalse( $this->do_ajax( 'woocommerce_add_order_item' )['success'] );
+		} else {
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		}
 		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 		if ( in_array( $scenario, array( 'inverse', 'passthrough' ), true ) ) {
 			$this->add_items_to_order( $order->get_id(), array( $addition ) );
@@ -3435,7 +3555,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox When part of a batch was saved, the editor must reload the redistributed coupon before Update.
+	 * @testdox A failed addition updates costs for persisted products without redistributing coupons or changing the amount paid.
 	 *
 	 * @testWith [true]
 	 *           [false]
@@ -3475,9 +3595,49 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 		$response = $this->do_ajax( 'woocommerce_add_order_item' );
 		$this->assertFalse( $response['success'] ?? null );
-		$this->assertEquals( $partial ? 15 : 10, ( new WC_Order_Item_Product( $item_id ) )->get_total() );
-		$this->assertEquals( $partial ? 30 : 10, ( new WC_Order( $order->get_id() ) )->get_total() );
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertEquals( 10, ( new WC_Order_Item_Product( $item_id ) )->get_total() );
+		$this->assertEquals( 10, $saved->get_total() );
+		$this->assertEquals( 10, $saved->get_discount_total() );
+		$this->assertEquals( 8, $saved->get_cogs_total_value() );
 		$this->assertSame( $partial, $response['data']['reload_items'] ?? false );
+	}
+
+	/**
+	 * @testdox A failed order write cannot apply an old calculation to a new configuration on the next Update.
+	 */
+	public function test_editor_does_not_replay_failed_cost_write(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$fail = static function () use ( $id ) {
+			wc_update_order_item_meta( $id, 'Finish', 'Gloss' );
+			throw new Exception( 'Cannot write order.' );
+		};
+		add_action( 'woocommerce_before_order_object_save', $fail );
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		$_POST['data']     = array(
+			array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			),
+		);
+		try {
+			$response = $this->do_ajax( 'woocommerce_add_order_item' );
+		} finally {
+			remove_action( 'woocommerce_before_order_object_save', $fail );
+		}
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'Gloss', wc_get_order_item_meta( $id, 'Finish', true ) );
+		wc_save_order_items( $order->get_id(), array(), true );
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertCount( 2, $saved->get_items() );
+		$this->assertEquals( 60, $saved->get_total() );
+		$this->assertSame( 40.0, $saved->get_cogs_total_value() );
 	}
 
 	/**
@@ -3669,7 +3829,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		}
 		if ( 'null' === $error || 'item_save' === $error ) {
 			$lines = ( new WC_Order( $order->get_id() ) )->get_items();
-			$this->assertSame( 16.0, end( $lines )->get_cogs_value() );
+			$this->assertSame( 0.0, end( $lines )->get_cogs_value() );
 		}
 		if ( 'null' === $error ) {
 			$this->assertEquals( 50, ( new WC_Order( $order->get_id() ) )->get_total() );
@@ -3681,15 +3841,9 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$product->set_cogs_value( 12 );
 		$product->save();
 		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
-		$expected = array(
-			'item_save'        => 64.0,
-			'null'             => 56.0,
-			'service_error'    => 48.0,
-			'changed_quantity' => 48.0,
-			'coupon_quantity'  => 48.0,
-		);
+		// The order can reach storage before a line save fails. An unchanged Update never replays either write.
 		$original = 'delete_refund' === $action ? 32.0 : 40.0;
-		$this->assertSame( $expected[ $error ] ?? $original, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( 'item_save' === $error ? 64.0 : $original, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
@@ -4236,6 +4390,54 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			return static::maybe_add_order_item( $order_id, '', $items_to_add, $tax_location );
 		};
 		$maybe_add_order_item_func->call( new WC_AJAX() );
+	}
+
+	/**
+	 * @testdox Adding products with a coupon leaves fee pricing to the totals callback.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $enabled Track costs.
+	 */
+	public function test_editor_coupon_fee_price( bool $enabled ): void {
+		$this->_setRole( 'administrator' );
+		if ( $enabled ) {
+			$this->enable_cogs_feature();
+		}
+		WC_Helper_Coupon::create_coupon(
+			'tenpercent',
+			array(
+				'discount_type' => 'percent',
+				'coupon_amount' => '10',
+			)
+		);
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$fee     = new WC_Order_Item_Fee();
+		$fee->set_total( 5 );
+		$order->add_item( $fee );
+		$order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$this->assertTrue( $order->apply_coupon( 'tenpercent' ) );
+		$price = static function ( $taxes, $current ) use ( $fee ) {
+			$copy = $current->get_item( $fee->get_id() );
+			$copy->set_total( 10 );
+			$copy->save();
+		};
+		add_action( 'woocommerce_order_before_calculate_totals', $price, 10, 2 );
+		try {
+			$addition = array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			);
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		} finally {
+			remove_action( 'woocommerce_order_before_calculate_totals', $price );
+		}
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( 10.0, (float) $saved->get_item( $fee->get_id() )->get_total() );
+		$this->assertSame( 64.0, (float) $saved->get_total() );
 	}
 
 	/**

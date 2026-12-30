@@ -1438,12 +1438,11 @@ class WC_AJAX {
 				// A save callback can interrupt creation between the database insert and cache invalidation.
 				wp_cache_delete( 'order-items-' . $order_id, 'orders' );
 				if ( isset( $order ) && $order instanceof WC_Order ) {
-					$original_costs['explicit'] = $order->finish_tracking_added_item_costs();
+					$order->finish_tracking_added_item_costs();
 				}
 				$order = wc_get_order( $order_id );
 				if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && OrderItemCostInputs::capture_items( $order, null, ! empty( $original_costs['use_getter'] ) ) !== $original_costs['items'] ) {
 					$reload_items = true;
-					self::update_added_item_costs_and_coupons( $order, $original_costs, $tax_location );
 				}
 				if ( ! $e instanceof Exception ) {
 					wc_get_logger()->error( 'Could not finish adding order items.', array( 'exception' => $e ) );
@@ -1456,7 +1455,7 @@ class WC_AJAX {
 	}
 
 	/**
-	 * Update costs and reapply existing coupons for persisted products, including incomplete batches.
+	 * Update costs and reapply existing coupons after a successful addition.
 	 *
 	 * @param WC_Order   $order          Order with the added products.
 	 * @param array|null $original_costs Recorded costs to preserve on completed orders.
@@ -1477,15 +1476,18 @@ class WC_AJAX {
 		}
 
 		if ( null !== $original_costs ) {
-			// A callback can save a line during coupon recalculation or the final order save.
 			$original_costs['reapply_coupons'] = $has_coupons;
-			$lines                             = $order->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) );
-			foreach ( $lines as $line ) {
-				if ( $line instanceof WC_Order_Item && $line->has_cogs() ) {
-					$line->track_editor_item_costs( $original_costs['calculated'] );
+			// Coupon callbacks can change prices before totals first load fees.
+			$check = $has_coupons ? clone $order : $order;
+			$lines = $check->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) );
+			if ( ! $has_coupons ) {
+				foreach ( $lines as $line ) {
+					if ( $line instanceof WC_Order_Item && $line->has_cogs() ) {
+						$line->track_editor_item_costs( $original_costs['calculated'] );
+					}
 				}
 			}
-			if ( $order->has_item_read_error() ) {
+			if ( $check->has_item_read_error() ) {
 				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Sent as JSON for a plain text alert.
 				throw new Exception( __( 'Products were added. Reload the order and check totals, discounts and costs before adding more products.', 'woocommerce' ) );
 			}
@@ -1512,13 +1514,10 @@ class WC_AJAX {
 			if ( $order->recalculate_costs_after_item_edit( $original_costs, $has_coupons ) ) {
 				return;
 			}
-			// A cost callback can fail after coupon totals have been saved. Do not replay totals hooks.
-			$recover_costs = null !== $order->get_last_save_error();
 		} catch ( Throwable $e ) {
 			if ( null === $original_costs ) {
 				throw $e;
 			}
-			$recover_costs = true;
 			wc_get_logger()->error( 'Could not finish calculating order totals.', array( 'exception' => $e ) );
 		} finally {
 			if ( $use_editor_tax_location ) {
@@ -1526,13 +1525,6 @@ class WC_AJAX {
 			}
 		}
 
-		// Recover costs from persisted lines without retrying an interrupted coupon calculation.
-		if ( $has_coupons && $recover_costs ) {
-			$saved = wc_get_order( $order->get_id() );
-			if ( $saved instanceof WC_Order && $saved->has_status( OrderStatus::COMPLETED ) ) {
-				$saved->recalculate_costs_after_item_edit( $original_costs );
-			}
-		}
 		// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Sent as JSON for a plain text alert.
 		throw new Exception( __( 'Products were added. Reload the order and check totals, discounts and costs before adding more products.', 'woocommerce' ) );
 	}
@@ -1931,10 +1923,6 @@ class WC_AJAX {
 				throw new Exception( __( 'Order not editable', 'woocommerce' ) );
 			}
 
-			$tax = $order->get_item( $rate_id );
-			if ( ! $tax instanceof WC_Order_Item_Tax || $tax->get_order_id() !== $order_id ) {
-				throw new Exception( __( 'Invalid tax rate.', 'woocommerce' ) );
-			}
 			wc_delete_order_item( $rate_id );
 
 			// Need to load order again after deleting to have latest items before calculating.

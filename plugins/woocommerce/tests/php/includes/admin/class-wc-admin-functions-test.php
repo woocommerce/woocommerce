@@ -612,39 +612,6 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The full order form reports a failed save after a cost calculation.
-	 */
-	public function test_completed_order_cost_save_error(): void {
-		$this->enable_cogs_feature();
-		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
-		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
-		$item_id = $order->add_product( $product, 5 );
-		$order->calculate_totals();
-		add_action(
-			'woocommerce_before_order_object_save',
-			static function ( $current ) {
-				if ( 24.0 === $current->get_cogs_total_value() ) {
-					throw new Exception( 'Cannot save totals.' );
-				}
-			}
-		);
-		$errors = WC_Admin_Meta_Boxes::$meta_box_errors;
-		try {
-			wc_save_order_items(
-				$order->get_id(),
-				array(
-					'order_status'   => OrderInternalStatus::COMPLETED,
-					'order_item_id'  => array( $item_id ),
-					'order_item_qty' => array( $item_id => '3' ),
-				)
-			);
-			$this->assertCount( count( $errors ) + 1, WC_Admin_Meta_Boxes::$meta_box_errors );
-		} finally {
-			WC_Admin_Meta_Boxes::$meta_box_errors = $errors;
-		}
-	}
-
-	/**
 	 * @testdox A missing cost after a submitted configuration change is reported to the editor.
 	 */
 	public function test_completed_order_uncosted_configuration_change(): void {
@@ -818,6 +785,110 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * A failed calculation leaves the recorded costs alone, including on a later unchanged save.
+	 *
+	 * @testWith ["line"]
+	 *           ["order"]
+	 *           ["invalid"]
+	 *
+	 * @param string $failure Calculation that fails.
+	 */
+	public function test_completed_order_cost_failure_preserves_saved_costs( string $failure ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$fields = array(
+			'order_item_id'  => array( $id ),
+			'order_item_qty' => array( $id => '3' ),
+			'line_total'     => array( $id => '30' ),
+		);
+		$hook   = 'line' === $failure ? 'woocommerce_calculated_order_item_cogs_value' : 'woocommerce_calculated_order_cogs_value';
+		$fail   = static function () use ( $failure ) {
+			if ( 'invalid' === $failure ) {
+				return null;
+			}
+			throw new Exception( 'Cost unavailable.' );
+		};
+		add_filter( $hook, $fail );
+		try {
+			$this->assertFalse( wc_save_order_items( $order->get_id(), $fields, true ) );
+		} finally {
+			remove_filter( $hook, $fail );
+		}
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( 40.0, $saved->get_items()[ $id ]->get_cogs_value() );
+		$this->assertSame( 40.0, $saved->get_cogs_total_value() );
+		$this->assertSame( 3, $saved->get_items()[ $id ]->get_quantity() );
+		$this->assertEquals( 30, $saved->get_total() );
+
+		wc_save_order_items( $order->get_id(), $fields, true );
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( 40.0, $saved->get_items()[ $id ]->get_cogs_value() );
+		$this->assertSame( 40.0, $saved->get_cogs_total_value() );
+
+		$saved->calculate_cogs_total_value();
+		$saved->save();
+		$this->assertSame( 24.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A failed order calculation does not save a transformed display cost back to the line.
+	 */
+	public function test_completed_order_failed_calculation_with_load_filter(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		add_filter( 'woocommerce_load_order_item_cogs_value', static fn( $cost ) => 2 * $cost );
+		add_filter( 'woocommerce_calculated_order_cogs_value', '__return_null' );
+		$fields = array(
+			'order_item_id'  => array( $id ),
+			'order_item_qty' => array( $id => '3' ),
+		);
+		$this->assertFalse( wc_save_order_items( $order->get_id(), $fields, true ) );
+		$this->assertEquals( 40, wc_get_order_item_meta( $id, '_cogs_value', true ) );
+	}
+
+	/**
+	 * @testdox A callback can change the shipping price when the editor reads products and fees.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $enabled Whether to track costs.
+	 */
+	public function test_completed_order_shipping_price_callback( bool $enabled ): void {
+		if ( $enabled ) {
+			$this->enable_cogs_feature();
+		}
+		$order    = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$shipping = new WC_Order_Item_Shipping();
+		$shipping->set_total( 5 );
+		$order->add_item( $shipping );
+		$order->add_product( WC_Helper_Product::create_simple_product(), 5 );
+		$order->calculate_totals();
+		$price = static function ( $items, $current, $types ) use ( $shipping ) {
+			if ( array( 'line_item', 'fee' ) === $types ) {
+				$shipping->set_total( 10 );
+				$shipping->save();
+			}
+			return $items;
+		};
+		add_filter( 'woocommerce_order_get_items', $price, 10, 3 );
+		try {
+			wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		} finally {
+			remove_filter( 'woocommerce_order_get_items', $price );
+		}
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( 10.0, (float) $saved->get_shipping_total() );
+		$this->assertSame( (float) $order->get_total() + 5, (float) $saved->get_total() );
+	}
+
+	/**
 	 * @testdox A deleted product keeps its cost and a callback failure is reported when another line reprices.
 	 *
 	 * @testWith [true]
@@ -885,9 +956,9 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		try {
 			wc_save_order_items( $order->get_id(), $fields );
 			$this->assertCount( count( $errors ) + ( $deleted ? 0 : 1 ), WC_Admin_Meta_Boxes::$meta_box_errors );
-			$this->assertSame( $deleted ? 50.0 : 44.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			$this->assertSame( $deleted ? 50.0 : 42.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 			wc_save_order_items( $order->get_id(), $fields );
-			$this->assertSame( $deleted ? 50.0 : 44.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			$this->assertSame( $deleted ? 50.0 : 42.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 		} finally {
 			WC_Admin_Meta_Boxes::$meta_box_errors = $errors;
 		}
@@ -925,16 +996,18 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Changing delivery to pickup removes a carrier adjustment without repricing the products.
+	 * @testdox Changing the shipping method removes a carrier adjustment. Editing shipping metadata reprices the products.
 	 *
 	 * @testWith [true]
 	 *           [false]
 	 *           [true, true]
+	 *           [false, false, true]
 	 *
-	 * @param bool $late Whether the method changes after totals.
-	 * @param bool $copy Whether a separate copy is saved.
+	 * @param bool $late      Whether the method changes after totals.
+	 * @param bool $copy      Whether a separate copy is saved.
+	 * @param bool $field     Base the adjustment on a submitted shipping field.
 	 */
-	public function test_completed_order_shipping_method_adjustment( bool $late, bool $copy = false ): void {
+	public function test_completed_order_shipping_method_adjustment( bool $late, bool $copy = false, bool $field = false ): void {
 		$this->enable_cogs_feature();
 		$order    = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$product  = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -945,8 +1018,12 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$calls = 0;
 		add_filter(
 			'woocommerce_calculated_order_cogs_value',
-			static function ( $cost, $current ) use ( &$calls ) {
+			static function ( $cost, $current ) use ( &$calls, $field ) {
 				++$calls;
+				if ( $field ) {
+					$methods = $current->get_shipping_methods();
+					return 'Pickup' === reset( $methods )->get_meta( 'Delivery' ) ? $cost : $cost + 5;
+				}
 				return $current->has_shipping_method( 'flat_rate' ) ? $cost + 5 : $cost;
 			},
 			10,
@@ -978,12 +1055,17 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 				10,
 				2
 			);
+		} elseif ( $field ) {
+			// phpcs:disable WordPress.DB.SlowDBQuery -- Submitted shipping fields.
+			$fields['meta_key'][ $id ]   = array( 'new-1' => 'Delivery' );
+			$fields['meta_value'][ $id ] = array( 'new-1' => 'Pickup' );
+			// phpcs:enable WordPress.DB.SlowDBQuery
 		} else {
 			$fields['shipping_method'][ $id ] = 'local_pickup';
 		}
 		wc_save_order_items( $order->get_id(), $fields );
-		$this->assertSame( 8.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
-		$this->assertSame( 8.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( $field ? 12.0 : 8.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( $field ? 12.0 : 8.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
 		$this->assertSame( 2, $calls );
 	}
 
@@ -1198,6 +1280,9 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$fields['meta_value'] = array( $id => array( 'new-1' => 'Express' ) );
 		// phpcs:enable WordPress.DB.SlowDBQuery
 		$this->assertFalse( wc_save_order_items( $order->get_id(), $fields, true ) );
+		remove_filter( 'woocommerce_calculated_order_item_cogs_value', '__return_null' );
+		wc_save_order_items( $order->get_id(), array(), true );
+		$this->assertSame( 12.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
@@ -1232,15 +1317,22 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$order->add_item( $fee );
 		$order->calculate_totals();
 		$this->assertSame( 5.0, $order->get_cogs_total_value() );
-		$id = $fee->get_id();
-		wc_save_order_items(
-			$order->get_id(),
-			array(
-				'order_status'  => OrderInternalStatus::COMPLETED,
-				'order_item_id' => array( $id ),
-				'line_total'    => array( $id => '14' ),
-			)
+		$id     = $fee->get_id();
+		$fields = array(
+			'order_item_id' => array( $id ),
+			'line_total'    => array( $id => '14' ),
 		);
+		wc_save_order_items( $order->get_id(), $fields + array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( 7.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+
+		$fields['line_total'][ $id ] = '16';
+		$fail                        = static function () {
+			throw new Exception( 'Cannot calculate fee cost.' );
+		};
+		add_filter( 'woocommerce_calculated_order_item_cogs_value', $fail );
+		$this->assertFalse( wc_save_order_items( $order->get_id(), $fields, true ) );
+		remove_filter( 'woocommerce_calculated_order_item_cogs_value', $fail );
+		wc_save_order_items( $order->get_id(), $fields, true );
 		$this->assertSame( 7.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 
 		add_action(
@@ -1251,6 +1343,65 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		);
 		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
 		$this->assertSame( 9.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Browser formatting of an item field does not cause an unchanged order to be repriced.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *           [false, "界"]
+	 *           [false, "é"]
+	 *           [true, "é"]
+	 *           [false, "\n"]
+	 *
+	 * @param bool   $interrupt Stop the first save during totals calculation.
+	 * @param string $char      Multibyte character in a long key.
+	 */
+	public function test_order_cost_after_browser_formatting( bool $interrupt, string $char = '' ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$key     = "\n" === $char ? "Gift\nmessage" : ( $char ? str_repeat( $char, 130 ) : 'Size &amp; fit' );
+		$meta_id = wc_add_order_item_meta( $id, $key, "\nSam" );
+		$second  = wc_add_order_item_meta( $id, 'Second', "\nSecond" );
+		$product->set_cogs_value( 14 );
+		$product->save();
+
+		// phpcs:disable WordPress.DB.SlowDBQuery -- These are order editor fields.
+		$fields = array(
+			'order_status'  => OrderInternalStatus::COMPLETED,
+			'order_item_id' => array( $id ),
+			'meta_key'      => array( $id => array( $meta_id => str_replace( "\n", '', html_entity_decode( $key ) ) ) ),
+			'meta_value'    => array( $id => array( $meta_id => 'Sam' ) ),
+		);
+
+		$fields['meta_key'][ $id ][ $second ]   = 'Second';
+		$fields['meta_value'][ $id ][ $second ] = 'Second';
+		// phpcs:enable WordPress.DB.SlowDBQuery
+		if ( $interrupt ) {
+			$fail = static function () {
+				throw new Exception( 'Interrupted totals.' );
+			};
+			add_action( 'woocommerce_order_before_calculate_totals', $fail );
+			try {
+				wc_save_order_items( $order->get_id(), $fields );
+				$this->fail( 'The totals callback should interrupt the save.' );
+			} catch ( Exception $e ) {
+				$this->assertSame( 'Interrupted totals.', $e->getMessage() );
+			} finally {
+				remove_action( 'woocommerce_order_before_calculate_totals', $fail );
+			}
+		}
+		wc_save_order_items( $order->get_id(), $fields );
+		if ( 'é' === $char ) {
+			$this->assertSame( "\nSam", wc_get_order_item_meta( $id, $key, true ) );
+		} else {
+			$this->assertSame( 'Sam', wc_get_order_item_meta( $id, substr( str_replace( "\n", '', html_entity_decode( $key ) ), 0, 255 ), true ) );
+		}
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**
@@ -1561,11 +1712,14 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$item_id = $order->add_product( $product, 1 );
 		$order->calculate_totals();
+		if ( 'added' === $field ) {
+			add_filter( 'woocommerce_order_get_items', 'array_values' );
+		}
 		$meta_id = 'added' === $field ? 'new-1' : wc_add_order_item_meta( $item_id, 'Engraving', 'None' );
 		add_action(
 			$hook,
 			static function ( $taxes, $current ) use ( $item_id, $copy, $field ) {
-				$line = $copy ? $current->get_item( $item_id ) : $current->get_items()[ $item_id ];
+				$line = $copy ? $current->get_item( $item_id ) : current( $current->get_items() );
 				if ( 'priced' === $field ) {
 					$line->calculate_cogs_value();
 				}

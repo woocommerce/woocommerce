@@ -12,6 +12,7 @@ use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 use Automattic\WooCommerce\Internal\RestApi\OrderLineItemValidationTrait;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
@@ -263,7 +264,14 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 	protected function save_object( $request, $creating = false ) {
 		$object = null;
 		try {
-			$object = $this->prepare_object_for_database( $request, $creating );
+			$original_costs              = $creating ? null : OrderItemCostInputs::capture_rest_update( $request );
+			$previous_costs              = $this->preparing_order_costs;
+			$this->preparing_order_costs = $original_costs;
+			try {
+				$object = $this->prepare_object_for_database( $request, $creating );
+			} finally {
+				$this->preparing_order_costs = $previous_costs;
+			}
 
 			if ( is_wp_error( $object ) ) {
 				return $object;
@@ -289,6 +297,8 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 				$object->set_prices_include_tax( wc_prices_include_tax() );
 				$object->save();
 				$object->calculate_totals();
+			} elseif ( null !== $original_costs && $object instanceof WC_Order ) {
+				$object->calculate_totals_for_rest( $original_costs, isset( $request['coupon_lines'] ) ? fn() => $this->calculate_coupons( $request, $object ) : null );
 			} else {
 				// If items have changed, recalculate order totals.
 				if ( isset( $request['billing'] ) || isset( $request['shipping'] ) || isset( $request['line_items'] ) || isset( $request['shipping_lines'] ) || isset( $request['fee_lines'] ) || isset( $request['coupon_lines'] ) ) {
@@ -296,8 +306,9 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 				}
 			}
 
-			// Set coupons.
-			$this->calculate_coupons( $request, $object );
+			if ( null === $original_costs || ! $object instanceof WC_Order || ! isset( $request['coupon_lines'] ) ) {
+				$this->calculate_coupons( $request, $object );
+			}
 
 			// Set status.
 			if ( ! empty( $request['status'] ) ) {

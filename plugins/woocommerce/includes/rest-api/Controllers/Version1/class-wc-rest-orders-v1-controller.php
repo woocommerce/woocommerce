@@ -10,6 +10,7 @@
  * @since    3.0.0
  */
 
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 use Automattic\WooCommerce\Internal\RestApi\OrderLineItemValidationTrait;
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Internal\Utilities\Users;
@@ -30,6 +31,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 class WC_REST_Orders_V1_Controller extends WC_REST_Posts_Controller {
 
 	use OrderLineItemValidationTrait;
+
+	/**
+	 * Item calculations shared with this order's cost snapshot during REST preparation.
+	 *
+	 * @var array|null
+	 */
+	private $preparing_order_costs;
 
 	/**
 	 * Maps each order line request argument to the order_item_type stored for it.
@@ -595,7 +603,18 @@ class WC_REST_Orders_V1_Controller extends WC_REST_Posts_Controller {
 	 */
 	protected function update_order( $request ) {
 		try {
-			$order = $this->prepare_item_for_database( $request );
+			$original_costs              = OrderItemCostInputs::capture_rest_update( $request );
+			$previous_costs              = $this->preparing_order_costs;
+			$this->preparing_order_costs = $original_costs;
+			try {
+				$order = $this->prepare_item_for_database( $request );
+			} finally {
+				$this->preparing_order_costs = $previous_costs;
+			}
+			if ( null !== $original_costs && $order instanceof WC_Order ) {
+				// Validate this first save without priming prices before the totals hook.
+				( clone $order )->check_items_before_totals();
+			}
 			$order->save();
 
 			// Handle set paid.
@@ -604,7 +623,9 @@ class WC_REST_Orders_V1_Controller extends WC_REST_Posts_Controller {
 			}
 
 			// If items have changed, recalculate order totals.
-			if ( isset( $request['billing'] ) || isset( $request['shipping'] ) || isset( $request['line_items'] ) || isset( $request['shipping_lines'] ) || isset( $request['fee_lines'] ) || isset( $request['coupon_lines'] ) ) {
+			if ( null !== $original_costs && $order instanceof WC_Order ) {
+				$order->calculate_totals_for_rest( $original_costs );
+			} elseif ( isset( $request['billing'] ) || isset( $request['shipping'] ) || isset( $request['line_items'] ) || isset( $request['shipping_lines'] ) || isset( $request['fee_lines'] ) || isset( $request['coupon_lines'] ) ) {
 				$order->calculate_totals( true );
 			}
 
@@ -929,6 +950,10 @@ class WC_REST_Orders_V1_Controller extends WC_REST_Posts_Controller {
 
 		// Prepare item data
 		$item = $this->$method( $posted, $action );
+
+		if ( $item instanceof WC_Order_Item && isset( $this->preparing_order_costs['calculated'] ) && $item->has_cogs() ) {
+			$item->track_editor_item_costs( $this->preparing_order_costs['calculated'] );
+		}
 
 		/**
 		 * Action hook to adjust item before save.
