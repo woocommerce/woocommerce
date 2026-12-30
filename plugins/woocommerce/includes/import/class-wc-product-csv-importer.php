@@ -141,7 +141,8 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 	/**
 	 * Read file.
 	 *
-	 * @throws RuntimeException When the file cannot be opened.
+	 * @throws RuntimeException         When the file cannot be opened.
+	 * @throws UnexpectedValueException When a preview row does not match the header width.
 	 */
 	protected function read_file() {
 		if ( ! WC_Product_CSV_Importer_Controller::is_file_valid_csv( $this->file ) ) {
@@ -176,26 +177,61 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 			fseek( $handle, (int) $this->params['start_pos'] );
 		}
 
+		$validate_columns = ! empty( $this->params['validate_columns'] );
+		$header_width     = count( $this->raw_keys );
+		$row_number       = 1;
+		$preview_end      = null;
+
 		while ( 1 ) {
 			$row = fgetcsv( $handle, 0, $this->params['delimiter'], $this->params['enclosure'], $this->params['escape'] ); // @codingStandardsIgnoreLine
 
-			if ( false !== $row ) {
-				if ( ArrayUtil::is_truthy( $this->params, 'character_encoding' ) ) {
-					$row = array_map( array( $this, 'adjust_character_encoding' ), $row );
+			if ( false === $row ) {
+				break;
+			}
+
+			if ( $validate_columns ) {
+				++$row_number;
+
+				// A blank line is returned as a single null field by fgetcsv().
+				if ( array( null ) === $row ) {
+					continue;
 				}
 
-				$this->raw_data[]                                 = $row;
-				$this->file_positions[ count( $this->raw_data ) ] = ftell( $handle );
+				if ( count( $row ) !== $header_width ) {
+					fclose( $handle ); // @codingStandardsIgnoreLine.
+					throw new UnexpectedValueException(
+						sprintf(
+							/* translators: 1: CSV row number, 2: header column count, 3: row column count. */
+							esc_html__( 'CSV row %1$d does not match the header. The column count should be %2$d but is %3$d. Check the header and delimiter, then upload the file again.', 'woocommerce' ),
+							$row_number,
+							$header_width,
+							count( $row )
+						)
+					);
+				}
 
-				if ( ( $this->params['end_pos'] > 0 && ftell( $handle ) >= $this->params['end_pos'] ) || 0 === --$this->params['lines'] ) {
+				// Keep checking the file without retaining rows beyond the mapping sample.
+				if ( null !== $preview_end ) {
+					continue;
+				}
+			}
+
+			if ( ArrayUtil::is_truthy( $this->params, 'character_encoding' ) ) {
+				$row = array_map( array( $this, 'adjust_character_encoding' ), $row );
+			}
+
+			$this->raw_data[]                                 = $row;
+			$this->file_positions[ count( $this->raw_data ) ] = ftell( $handle );
+
+			if ( ( $this->params['end_pos'] > 0 && ftell( $handle ) >= $this->params['end_pos'] ) || 0 === --$this->params['lines'] ) {
+				if ( ! $validate_columns ) {
 					break;
 				}
-			} else {
-				break;
+				$preview_end = ftell( $handle );
 			}
 		}
 
-		$this->file_position = ftell( $handle );
+		$this->file_position = $preview_end ?? ftell( $handle );
 
 		fclose( $handle ); // @codingStandardsIgnoreLine.
 
