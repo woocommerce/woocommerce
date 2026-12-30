@@ -19,7 +19,7 @@ describe( 'Stack', () => {
 	} );
 
 	it( 'should render stack with given product type and two links', () => {
-		const { queryByText, queryAllByText } = render(
+		const { container, queryByText } = render(
 			<Stack
 				onClickLoadSampleProduct={ () => {} }
 				items={ [
@@ -37,9 +37,7 @@ describe( 'Stack', () => {
 		expect(
 			queryByText( 'Load Sample Products', { selector: 'a[href]' } )
 		).toBeInTheDocument();
-		expect( queryAllByText( /./, { selector: 'a[href]' } ) ).toHaveLength(
-			2
-		);
+		expect( container.querySelectorAll( 'a[href]' ) ).toHaveLength( 2 );
 	} );
 
 	it( 'should not render other product options', () => {
