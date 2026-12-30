@@ -8,7 +8,7 @@
 declare( strict_types=1 );
 
 /**
- * Tests for looking up and deleting tax classes whose names or slugs are equal as numbers.
+ * Tests for looking up and deleting tax classes by exact name, slug or ID.
  *
  * @see https://github.com/woocommerce/woocommerce/issues/71840
  */
@@ -35,7 +35,7 @@ class WC_Tax_Class_Lookup_Test extends WC_Unit_Test_Case {
 	public function test_get_tax_class_by_matches_exactly( string $field ): void {
 		$tax_class = WC_Tax::get_tax_class_by( $field, '1' );
 
-		$this->assertIsArray( $tax_class );
+		$this->assertIsArray( $tax_class, 'The class should be found.' );
 		$this->assertSame( '1', $tax_class['slug'] );
 	}
 
@@ -53,8 +53,13 @@ class WC_Tax_Class_Lookup_Test extends WC_Unit_Test_Case {
 	public function test_get_tax_class_by_id_accepts_numeric_string(): void {
 		$id = $this->get_tax_class_id( '1' );
 
-		$this->assertSame( '1', WC_Tax::get_tax_class_by( 'id', $id )['slug'] );
-		$this->assertSame( '1', WC_Tax::get_tax_class_by( 'id', (string) $id )['slug'] );
+		$by_int    = WC_Tax::get_tax_class_by( 'id', $id );
+		$by_string = WC_Tax::get_tax_class_by( 'id', (string) $id );
+
+		$this->assertIsArray( $by_int, 'The class should be found by an integer ID.' );
+		$this->assertIsArray( $by_string, 'The class should be found by a numeric string ID.' );
+		$this->assertSame( '1', $by_int['slug'] );
+		$this->assertSame( '1', $by_string['slug'] );
 	}
 
 	/**
@@ -93,7 +98,48 @@ class WC_Tax_Class_Lookup_Test extends WC_Unit_Test_Case {
 	 * @testdox An ID with leading zeros still finds its tax class.
 	 */
 	public function test_id_with_leading_zeros_finds_its_tax_class(): void {
-		$this->assertSame( '1', WC_Tax::get_tax_class_by( 'id', '00' . $this->get_tax_class_id( '1' ) )['slug'] );
+		$tax_class = WC_Tax::get_tax_class_by( 'id', '00' . $this->get_tax_class_id( '1' ) );
+
+		$this->assertIsArray( $tax_class, 'The class should be found.' );
+		$this->assertSame( '1', $tax_class['slug'] );
+	}
+
+	/**
+	 * @testdox IDs made only of zeros match no tax class, not even a cached row without an ID.
+	 *
+	 * @testWith ["0"]
+	 *           ["00"]
+	 *           [0]
+	 *
+	 * @param string|int $id The ID to look up.
+	 */
+	public function test_zero_id_matches_no_tax_class( $id ): void {
+		$row                    = new stdClass();
+		$row->tax_rate_class_id = '';
+		$row->name              = 'No ID';
+		$row->slug              = 'no-id';
+		wp_cache_set( 'tax-rate-classes', array( $row ), 'taxes' );
+
+		$this->assertFalse( WC_Tax::get_tax_class_by( 'id', $id ) );
+	}
+
+	/**
+	 * @testdox A cached row whose ID is an integer is found by its ID.
+	 */
+	public function test_cached_row_with_integer_id_is_found(): void {
+		$row                    = new stdClass();
+		$row->tax_rate_class_id = 42;
+		$row->name              = 'Integer ID';
+		$row->slug              = 'integer-id';
+		wp_cache_set( 'tax-rate-classes', array( $row ), 'taxes' );
+
+		$by_string = WC_Tax::get_tax_class_by( 'id', '42' );
+		$by_int    = WC_Tax::get_tax_class_by( 'id', 42 );
+
+		$this->assertIsArray( $by_string, 'The class should be found by a string ID.' );
+		$this->assertIsArray( $by_int, 'The class should be found by an integer ID.' );
+		$this->assertSame( 'integer-id', $by_string['slug'] );
+		$this->assertSame( 'integer-id', $by_int['slug'] );
 	}
 
 	/**
@@ -155,8 +201,13 @@ class WC_Tax_Class_Lookup_Test extends WC_Unit_Test_Case {
 		}
 		wp_cache_set( 'tax-rate-classes', $rows, 'taxes' );
 
-		$this->assertSame( 'large-a', WC_Tax::get_tax_class_by( 'id', '9007199254740992' )['slug'] );
-		$this->assertSame( 'large-b', WC_Tax::get_tax_class_by( 'id', '9007199254740993' )['slug'] );
+		$first  = WC_Tax::get_tax_class_by( 'id', '9007199254740992' );
+		$second = WC_Tax::get_tax_class_by( 'id', '9007199254740993' );
+
+		$this->assertIsArray( $first, 'The first class should be found.' );
+		$this->assertIsArray( $second, 'The second class should be found.' );
+		$this->assertSame( 'large-a', $first['slug'] );
+		$this->assertSame( 'large-b', $second['slug'] );
 	}
 
 	/**

@@ -874,7 +874,7 @@ class WC_Tax {
 			return null;
 		}
 
-		// Both lookups go through these maps, which match names and slugs exactly.
+		// Build the maps once, rather than looking up each candidate with get_tax_class_by().
 		$slugs      = array_flip( self::get_tax_class_slugs() );
 		$owners     = wp_list_pluck( self::get_tax_rate_classes(), 'slug', 'name' );
 		$value      = (string) $tax_class;
@@ -1078,8 +1078,8 @@ class WC_Tax {
 	 * An ID is a whole number, passed as an integer or a string of digits; leading zeros are ignored,
 	 * and anything else, such as '1.0', '1E0' or ' 1', matches no class.
 	 *
-	 * @param string     $field Field to find by: id, name, or slug.
-	 * @param string|int $item  Value to find.
+	 * @param string $field Field to find by: id, name, or slug.
+	 * @param mixed  $item  Value to find. Only strings and integers can match.
 	 * @return stdClass|null The tax class row, or null if no class matches.
 	 */
 	private static function find_tax_rate_class( $field, $item ) {
@@ -1092,11 +1092,11 @@ class WC_Tax {
 		}
 
 		if ( 'id' === $field ) {
-			if ( ! ctype_digit( $item ) ) {
+			$item = ltrim( $item, '0' );
+
+			if ( '' === $item || ! ctype_digit( $item ) ) {
 				return null;
 			}
-
-			$item = ltrim( $item, '0' );
 		}
 
 		foreach ( self::get_tax_rate_classes() as $tax_class ) {
