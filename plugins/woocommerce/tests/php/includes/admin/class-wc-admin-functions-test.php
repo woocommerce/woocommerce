@@ -1794,6 +1794,7 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	 *           ["woocommerce_order_after_calculate_totals", false, 1, "added"]
 	 *           ["woocommerce_order_after_calculate_totals", true, 1, "priced"]
 	 *           ["woocommerce_order_before_calculate_totals", true, 1, "replace"]
+	 *           ["woocommerce_order_before_calculate_totals", true, 1, "restore"]
 	 *
 	 * @param string $hook     When the configuration is changed.
 	 * @param bool   $copy     Whether a separate copy is saved.
@@ -1822,6 +1823,10 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 				} else {
 					$line->update_meta_data( 'Engraving', 'Sam' );
 				}
+				if ( 'restore' === $field ) {
+					$line->save();
+					$line->update_meta_data( 'Engraving', 'None' );
+				}
 				if ( $copy ) {
 					$line->save();
 				}
@@ -1849,8 +1854,8 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 			)
 		);
 		// phpcs:enable WordPress.DB.SlowDBQuery
-		$this->assertSame( 'Sam', wc_get_order_item_meta( $item_id, 'Engraving', true ) );
-		$this->assertSame( 8.0 * $quantity + 2, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( 'restore' === $field ? 'None' : 'Sam', wc_get_order_item_meta( $item_id, 'Engraving', true ) );
+		$this->assertSame( 8.0 * $quantity + ( 'restore' === $field ? 0 : 2 ), ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**

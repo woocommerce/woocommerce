@@ -4123,7 +4123,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$changes = array_intersect_key( $line->get_changes(), $cached );
 			// REST resolves the submitted metadata IDs after preparation and before calculating taxes.
 			$metadata = $meta || $this->rest_item_costs || isset( $this->original_cost_inputs['posted_meta'][ $id ] ) ? $item->get_saved_cost_metadata( $line ) : array();
-			if ( $changes || $metadata ) {
+			if ( $changes || $metadata || ! empty( $this->saved_cost_fields[ $id ]['metadata'] ) ) {
 				$previous                       = $this->saved_cost_fields[ $id ] ?? array();
 				$this->saved_cost_fields[ $id ] = array(
 					'item'     => $item,

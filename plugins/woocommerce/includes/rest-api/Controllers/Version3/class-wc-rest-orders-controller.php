@@ -241,7 +241,11 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 
 		if ( 'line_items' === $item_type ) {
 			require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
-			wc_maybe_adjust_line_item_product_stock( $item, 0 );
+			if ( $item instanceof WC_Order_Item && ( has_filter( 'woocommerce_load_order_item_cogs_value' ) || has_filter( 'woocommerce_order_item_get_cogs_value' ) ) ) {
+				$item->with_editor_order( $order, static fn() => wc_maybe_adjust_line_item_product_stock( $item, 0 ) );
+			} else {
+				wc_maybe_adjust_line_item_product_stock( $item, 0 );
+			}
 		}
 
 		/**

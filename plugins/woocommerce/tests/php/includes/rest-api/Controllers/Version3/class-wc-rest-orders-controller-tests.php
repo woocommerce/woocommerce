@@ -2317,6 +2317,47 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Filtering costs does not add parent order reads when v3 restores stock for removed lines.
+	 *
+	 * @testWith ["woocommerce_load_order_item_cogs_value"]
+	 *           ["woocommerce_order_item_get_cogs_value"]
+	 *
+	 * @param string $hook Filter transforming line costs.
+	 */
+	public function test_rest_stock_removal_filtered_cost_parent_reads( string $hook ): void {
+		$this->toggle_cot_feature_and_usage( false );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 20 );
+		$product->save();
+		$reads = array();
+		foreach ( array( false, true ) as $filtered ) {
+			$order = wc_create_order( array( 'status' => OrderStatus::PROCESSING ) );
+			$items = array();
+			for ( $i = 0; $i < 3; ++$i ) {
+				$items[] = array(
+					'id'       => $order->add_product( $product ),
+					'quantity' => 0,
+				);
+			}
+			$order->calculate_totals();
+			wc_reduce_stock_levels( $order );
+			$this->assertSame( 17, wc_get_product( $product->get_id() )->get_stock_quantity() );
+			if ( $filtered ) {
+				add_filter( $hook, static fn( $cost ) => $cost * 2 );
+			}
+			$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
+			$request->set_param( 'line_items', $items );
+			$before = did_filter( 'woocommerce_order_class' );
+			$this->assertSame( 200, $this->server->dispatch( $request )->get_status() );
+			$reads[] = did_filter( 'woocommerce_order_class' ) - $before;
+			$this->assertSame( 20, wc_get_product( $product->get_id() )->get_stock_quantity() );
+		}
+		$this->assertSame( $reads[0], $reads[1], 'Filtering costs should reuse the prepared order.' );
+	}
+
+	/**
 	 * @testdox A filtered item cost does not cause v1 to fetch the parent order for each submitted item.
 	 *
 	 * @testWith [true]
