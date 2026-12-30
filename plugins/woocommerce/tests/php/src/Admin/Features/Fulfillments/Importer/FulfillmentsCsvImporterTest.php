@@ -163,7 +163,13 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 	private function import_csv( string $csv, array $options = array(), int $limit = 200 ): array {
 		$file   = $this->make_csv( $csv );
 		$state  = array();
-		$counts = array_fill_keys( array( FulfillmentsCsvImporter::STATUS_CREATED, FulfillmentsCsvImporter::STATUS_UPDATED, FulfillmentsCsvImporter::STATUS_SKIPPED, FulfillmentsCsvImporter::STATUS_FAILED, 'notified' ), 0 );
+		$counts = array_fill_keys(
+			array_merge(
+				array( FulfillmentsCsvImporter::STATUS_CREATED, FulfillmentsCsvImporter::STATUS_UPDATED, FulfillmentsCsvImporter::STATUS_SKIPPED, FulfillmentsCsvImporter::STATUS_FAILED, 'notified' ),
+				array_values( FulfillmentsCsvImporter::SKIP_COUNT_KEYS )
+			),
+			0
+		);
 		$rows   = array();
 		$chunks = 0;
 		do {
@@ -1534,7 +1540,7 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox A matching fulfillment is left alone when updates are off or when it is locked.
-	 * @testWith [false, false, "skipped", null]
+	 * @testWith [false, false, "skipped", "tracking_exists"]
 	 *           [true, true, "failed", "fulfillment_locked"]
 	 *
 	 * @param bool        $update_existing Importer update_existing option.
@@ -1555,6 +1561,50 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 		$this->assertSame( $status, $result['rows'][0]['status'] );
 		$this->assertSame( $code, $result['rows'][0]['code'] ?? null );
 		$this->assertSame( 'ups', $this->fulfillments_of( $order )[0]->get_shipment_provider() );
+	}
+
+	/**
+	 * @testdox Each reason a row was skipped is counted on its own key, and the three account for the skipped total.
+	 * @testWith ["skipped_duplicate", "{fresh},TRK-9,ups\n{fresh},TRK-9,ups\n", true, "duplicate_in_file"]
+	 *           ["skipped_existing", "{imported},TRK-1,fedex\n", false, "tracking_exists"]
+	 *           ["skipped_unchanged", "{imported},TRK-1,ups\n", true, "unchanged"]
+	 *
+	 * @param string $key             Count key expected to hold the skip.
+	 * @param string $body            Data rows to import, with {imported} and {fresh} standing for the two order IDs.
+	 * @param bool   $update_existing Importer update_existing option.
+	 * @param string $code            Expected code on the skipped row.
+	 */
+	public function test_each_skip_reason_is_counted_on_its_own_key( string $key, string $body, bool $update_existing, string $code ): void {
+		// A duplicate row needs an order with its items still free, so the fulfillment
+		// the other two reasons match is imported onto a second order.
+		$imported = OrderHelper::create_order();
+		$fresh    = OrderHelper::create_order();
+		$header   = "order_number,tracking_number,shipment_provider\n";
+		$this->import_csv( $header . "{$imported->get_id()},TRK-1,ups\n" );
+
+		$result = $this->import_csv(
+			$header . strtr(
+				$body,
+				array(
+					'{imported}' => (string) $imported->get_id(),
+					'{fresh}'    => (string) $fresh->get_id(),
+				)
+			),
+			array( 'update_existing' => $update_existing )
+		);
+
+		$skipped = array_values( array_filter( $result['rows'], fn( $row ) => FulfillmentsCsvImporter::STATUS_SKIPPED === $row['status'] ) );
+		$this->assertCount( 1, $skipped );
+		$this->assertSame( $code, $skipped[0]['code'] );
+
+		$expected         = array_fill_keys( array_values( FulfillmentsCsvImporter::SKIP_COUNT_KEYS ), 0 );
+		$expected[ $key ] = 1;
+		$this->assertSame( $expected, array_intersect_key( $result['counts'], $expected ) );
+		$this->assertSame(
+			$result['counts'][ FulfillmentsCsvImporter::STATUS_SKIPPED ],
+			array_sum( array_intersect_key( $result['counts'], $expected ) ),
+			'Every skipped row carries one of the counted codes'
+		);
 	}
 
 	/**
