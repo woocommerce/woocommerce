@@ -25,17 +25,6 @@ class WC_Tax_Class_Lookup_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Tear down test.
-	 */
-	public function tearDown(): void {
-		foreach ( array( '001', '1' ) as $slug ) {
-			WC_Tax::delete_tax_class_by( 'slug', $slug );
-		}
-
-		parent::tearDown();
-	}
-
-	/**
 	 * @testdox get_tax_class_by() matches names and slugs exactly, not as numbers.
 	 *
 	 * @testWith ["name"]
@@ -66,6 +55,17 @@ class WC_Tax_Class_Lookup_Test extends WC_Unit_Test_Case {
 
 		$this->assertSame( '1', WC_Tax::get_tax_class_by( 'id', $id )['slug'] );
 		$this->assertSame( '1', WC_Tax::get_tax_class_by( 'id', (string) $id )['slug'] );
+	}
+
+	/**
+	 * @testdox A fractional ID matches no tax class, so nothing is deleted.
+	 */
+	public function test_fractional_id_matches_no_tax_class(): void {
+		$id = $this->get_tax_class_id( '1' );
+
+		$this->assertFalse( WC_Tax::get_tax_class_by( 'id', $id . '.9' ) );
+		$this->assertWPError( WC_Tax::delete_tax_class_by( 'id', $id . '.9' ) );
+		$this->assertContains( '1', WC_Tax::get_tax_class_slugs(), 'The class should not be deleted.' );
 	}
 
 	/**

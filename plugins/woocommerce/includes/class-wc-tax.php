@@ -1073,7 +1073,7 @@ class WC_Tax {
 	 * Find the stored row of a tax class by ID, name or slug.
 	 *
 	 * Names and slugs are compared as strings, so '1' does not match a class named or slugged '001'.
-	 * An ID matches as a number, so it can be passed as an integer or a numeric string.
+	 * An ID matches as a number, so it can be passed as an integer or a numeric string, but '1.9' does not match 1.
 	 *
 	 * @param string     $field Field to find by: id, name, or slug.
 	 * @param string|int $item  Value to find.
@@ -1090,7 +1090,7 @@ class WC_Tax {
 			}
 
 			if ( 'id' === $field ) {
-				if ( is_numeric( $item ) && (int) $tax_class->tax_rate_class_id === (int) $item ) {
+				if ( is_numeric( $item ) && (float) $tax_class->tax_rate_class_id === (float) $item ) {
 					return $tax_class;
 				}
 			} elseif ( (string) $tax_class->{$field} === (string) $item ) {
