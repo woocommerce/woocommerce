@@ -41,6 +41,12 @@ const getRequestQueryParams = ( {
 	/**
 	 * List of URL query parameters to be sent to the server.
 	 *
+	 * The `/wc-admin/experiments/assignment` route used by
+	 * `fetchExperimentAssignmentWithAuth` forwards only `experiment_name`,
+	 * `anon_id`, `woo_country_code` and `woo_wcadmin_install_timestamp` to
+	 * WordPress.com. Other parameters added here reach WordPress.com only
+	 * through `fetchExperimentAssignment`.
+	 *
 	 * @filter woocommerce_explat_request_args
 	 * @example
 	 * addFilter(

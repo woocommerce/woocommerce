@@ -10,7 +10,9 @@ use Automattic\WooCommerce\StoreApi\SessionHandler;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CartMapper;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutMapper;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Envelope;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\IdempotencyClaim;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\ProtocolVersion;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
@@ -69,13 +71,29 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	private $disabled_coupons = array();
 
 	/**
+	 * Version the request being answered is served under, settled in get_response().
+	 *
+	 * @var ProtocolVersion|null
+	 */
+	private $version;
+
+	/**
+	 * Version the request being answered is served under.
+	 *
+	 * @return ProtocolVersion
+	 */
+	protected function version(): ProtocolVersion {
+		return $this->version ?? new ProtocolVersion();
+	}
+
+	/**
 	 * Build the `ucp` envelope for a response from this route.
 	 *
 	 * @param string $status Response status, `success` or `error`.
 	 * @return array
 	 */
 	protected function ucp_metadata( string $status ): array {
-		return Utils::response_metadata( $this->capability(), $status );
+		return ( new Envelope( $this->capability(), $this->version() ) )->metadata( $status );
 	}
 
 	/**
@@ -103,6 +121,8 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 * @return \WP_REST_Response
 	 */
 	public function get_response( \WP_REST_Request $request ) {
+		$this->version = ProtocolVersion::from_request( $request, $this->capability() );
+
 		$refusal = Utils::refuse_unsupported_version( $request, $this->capability() ) ?? Utils::refuse_non_json_payload( $request, $this->capability() );
 		if ( null !== $refusal ) {
 			return $this->add_response_headers( $refusal );
@@ -564,7 +584,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function ucp_error( string $code, string $message, string $severity, int $status, string $path = '$' ): \WP_REST_Response {
-		return Utils::error_response( $this->capability(), $code, $message, $severity, $status, $path );
+		return ( new Envelope( $this->capability(), $this->version() ) )->error( $code, $message, $severity, $status, $path );
 	}
 
 	/**
@@ -601,7 +621,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function ucp_not_found(): \WP_REST_Response {
-		return Utils::error_response( Utils::CAPABILITY_CART, 'not_found', __( 'Cart not found.', 'woocommerce' ), 'unrecoverable', 200, '$.id' );
+		return ( new Envelope( Utils::CAPABILITY_CART, $this->version() ) )->error( 'not_found', __( 'Cart not found.', 'woocommerce' ), 'unrecoverable', 200, '$.id' );
 	}
 
 	/**
@@ -646,10 +666,26 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 				return $this->ucp_error( 'VALIDATION_ERROR', __( 'Each line item requires item.id.', 'woocommerce' ), 'recoverable', 400, $path . '.item.id' );
 			}
 
-			$quantity = isset( $line_item['quantity'] ) ? (int) $line_item['quantity'] : 1;
+			$quantity = $line_item['quantity'] ?? 1;
 
-			if ( $quantity < 1 ) {
-				return $this->ucp_error( 'VALIDATION_ERROR', __( 'Line item quantity must be at least 1.', 'woocommerce' ), 'recoverable', 400, $path . '.quantity' );
+			// A fractional or out-of-range quantity would be changed by the integer cast below.
+			if ( ! is_numeric( $quantity ) || (float) $quantity < 1 || (float) $quantity >= $this->version()->integer_limit() || floor( (float) $quantity ) !== (float) $quantity ) {
+				return $this->ucp_error( 'VALIDATION_ERROR', __( 'Line item quantity must be a whole number of at least 1.', 'woocommerce' ), 'recoverable', 400, $path . '.quantity' );
+			}
+
+			$quantity = (int) $quantity;
+
+			if ( isset( $line_item['item']['quantity_unit'] ) && $this->version()->reads_quantity_unit() ) {
+				$quantity_unit = $line_item['item']['quantity_unit'];
+
+				if ( ! is_array( $quantity_unit ) || ! is_string( $quantity_unit['unit'] ?? null ) || ! is_int( $quantity_unit['scale'] ?? 0 ) ) {
+					return $this->ucp_error( 'VALIDATION_ERROR', __( 'quantity_unit requires a string unit, and scale must be an integer.', 'woocommerce' ), 'recoverable', 400, $path . '.item.quantity_unit' );
+				}
+
+				// The store sells whole items only: `C62` at scale 0.
+				if ( 'C62' !== $quantity_unit['unit'] || 0 !== ( $quantity_unit['scale'] ?? 0 ) ) {
+					return $this->ucp_error( 'quantity_unit_mismatch', __( 'This item is sold by the piece. Resubmit the quantity as a count of whole items.', 'woocommerce' ), 'recoverable', 200, $path . '.item.quantity_unit' );
+				}
 			}
 
 			$item_key = isset( $line_item['id'] ) && is_scalar( $line_item['id'] ) ? (string) $line_item['id'] : '';

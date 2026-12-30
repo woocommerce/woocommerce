@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+UCP: Keep the differences between protocol versions in a single ProtocolVersion class.

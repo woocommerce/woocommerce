@@ -167,6 +167,28 @@ class FulfillmentsCsvImporter {
 	public const CODE_ROW_FAILED              = 'row_failed';
 
 	/**
+	 * Codes of a skipped row. A merchant has to act on the first and not on the others,
+	 * so the summary counts them apart.
+	 *
+	 * @since 11.6.0
+	 */
+	public const CODE_DUPLICATE_IN_FILE = 'duplicate_in_file';
+	public const CODE_TRACKING_EXISTS   = 'tracking_exists';
+	public const CODE_UNCHANGED         = 'unchanged';
+
+	/**
+	 * Count key of each skip code. Flat keys, because a chunk's counts are summed key by
+	 * key into the session's running totals.
+	 *
+	 * @since 11.6.0
+	 */
+	public const SKIP_COUNT_KEYS = array(
+		self::CODE_DUPLICATE_IN_FILE => 'skipped_duplicate',
+		self::CODE_TRACKING_EXISTS   => 'skipped_existing',
+		self::CODE_UNCHANGED         => 'skipped_unchanged',
+	);
+
+	/**
 	 * Code of a row that was not imported because another import was changing its order,
 	 * or because the row's lock on the order was taken over or had less than FulfillmentOrderLock::HOLD_MARGIN seconds left before the write.
 	 *
@@ -464,7 +486,7 @@ class FulfillmentsCsvImporter {
 	 * A chunk-level problem returns `error` and writes nothing.
 	 *
 	 * Each row has `row`, `order_number`, `status` (created, updated, skipped or failed) and
-	 * `message`; a failed row adds `code`. `order_id` is set once the order resolves, and
+	 * `message`; a failed or skipped row adds `code`. `order_id` is set once the order resolves, and
 	 * `fulfillment_id` when the row matches or saves a fulfillment. A created or updated row
 	 * adds `notified`: whether the notification action ran without an error, which is not
 	 * proof that an email was sent. Messages are plain text and can quote CSV values.
@@ -485,7 +507,7 @@ class FulfillmentsCsvImporter {
 	 *                                                    an error either way.
 	 * }
 	 * @return array{
-	 *     counts?: array{created:int, updated:int, skipped:int, failed:int, notified:int},
+	 *     counts?: array<string, int>,
 	 *     rows?: array<int, array<string, mixed>>,
 	 *     seen_tracking_pairs?: array<string, true>,
 	 *     consumed?: int,
@@ -568,7 +590,14 @@ class FulfillmentsCsvImporter {
 			) + $result;
 		}
 
-		$statuses = array_count_values( array_column( $rows, 'status' ) );
+		$statuses    = array_count_values( array_column( $rows, 'status' ) );
+		$skip_counts = array_fill_keys( self::SKIP_COUNT_KEYS, 0 );
+		foreach ( $rows as $result_row ) {
+			$key = self::SKIP_COUNT_KEYS[ $result_row['code'] ?? '' ] ?? '';
+			if ( '' !== $key && self::STATUS_SKIPPED === $result_row['status'] ) {
+				++$skip_counts[ $key ];
+			}
+		}
 		return array(
 			'counts'              => array(
 				self::STATUS_CREATED => $statuses[ self::STATUS_CREATED ] ?? 0,
@@ -576,7 +605,7 @@ class FulfillmentsCsvImporter {
 				self::STATUS_SKIPPED => $statuses[ self::STATUS_SKIPPED ] ?? 0,
 				self::STATUS_FAILED  => $statuses[ self::STATUS_FAILED ] ?? 0,
 				'notified'           => count( array_filter( array_column( $rows, 'notified' ) ) ),
-			),
+			) + $skip_counts,
 			'rows'                => $rows,
 			'seen_tracking_pairs' => $seen,
 			'consumed'            => (int) ( $read['consumed'] ?? 0 ),
@@ -632,6 +661,7 @@ class FulfillmentsCsvImporter {
 		if ( isset( $seen[ $pair ] ) ) {
 			return array(
 				'status'   => self::STATUS_SKIPPED,
+				'code'     => self::CODE_DUPLICATE_IN_FILE,
 				'message'  => __( 'Duplicate order and tracking number in this file.', 'woocommerce' ),
 				'order_id' => $order_id,
 			);
@@ -692,6 +722,7 @@ class FulfillmentsCsvImporter {
 			if ( null !== $existing && ! $this->options['update_existing'] ) {
 				return array(
 					'status'         => self::STATUS_SKIPPED,
+					'code'           => self::CODE_TRACKING_EXISTS,
 					'message'        => __( 'Fulfillment with this tracking number already exists.', 'woocommerce' ),
 					'order_id'       => $order_id,
 					'fulfillment_id' => $existing->get_id(),
@@ -786,6 +817,7 @@ class FulfillmentsCsvImporter {
 		if ( null !== $existing && array() === $fulfillment->get_changes() ) {
 			return array(
 				'status'         => self::STATUS_SKIPPED,
+				'code'           => self::CODE_UNCHANGED,
 				'message'        => __( 'Fulfillment unchanged.', 'woocommerce' ),
 				'order_id'       => $order_id,
 				'fulfillment_id' => $existing->get_id(),

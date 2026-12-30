@@ -26,16 +26,6 @@
 			"isBanned": true
 		},
 		{
-			"label": "block-library pins @types/lodash 4.14.182 until its remaining lodash use is removed",
-			"dependencies": [
-				"@types/lodash"
-			],
-			"packages": [
-				"@woocommerce/block-library"
-			],
-			"isIgnored": true
-		},
-		{
 			"label": "Shared type declarations",
 			"dependencyTypes": [
 				"prod",
@@ -137,7 +127,6 @@
 				"pnpmOverrides"
 			],
 			"dependencies": [
-				"@babel/cli",
 				"@babel/core",
 				"@babel/plugin-syntax-jsx",
 				"@babel/preset-env",
@@ -162,7 +151,6 @@
 				"css-loader",
 				"eslint",
 				"jest",
-				"jest-circus",
 				"jest-environment-jsdom",
 				"jest-environment-node",
 				"jest-fixed-jsdom",
@@ -404,8 +392,7 @@
 			"dependencies": [
 				"@wordpress/babel-plugin-import-jsx-pragma",
 				"@wordpress/babel-preset-default",
-				"@wordpress/dependency-extraction-webpack-plugin",
-				"@wordpress/postcss-themes"
+				"@wordpress/dependency-extraction-webpack-plugin"
 			],
 			"packages": [
 				"**"

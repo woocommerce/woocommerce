@@ -8,6 +8,8 @@ use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Internal\ProductFeed\Mapping\UcpProductMapper;
 use Automattic\WooCommerce\StoreApi\Routes\V1\AbstractRoute;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\Ucp\UcpProductSchema;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Envelope;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\ProtocolVersion;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
@@ -29,6 +31,22 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	private $mapper;
 
 	/**
+	 * Version the request being answered is served under, settled in get_response().
+	 *
+	 * @var ProtocolVersion|null
+	 */
+	private $version;
+
+	/**
+	 * Version the request being answered is served under.
+	 *
+	 * @return ProtocolVersion
+	 */
+	private function version(): ProtocolVersion {
+		return $this->version ?? new ProtocolVersion();
+	}
+
+	/**
 	 * The UCP capability this route serves, one of the Utils::CAPABILITY_* constants.
 	 *
 	 * @return string
@@ -42,7 +60,7 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	 * @return array
 	 */
 	protected function ucp_metadata( string $status ): array {
-		return Utils::response_metadata( $this->get_capability(), $status );
+		return ( new Envelope( $this->get_capability(), $this->version() ) )->metadata( $status );
 	}
 
 	/**
@@ -73,6 +91,8 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	 * @return \WP_REST_Response
 	 */
 	public function get_response( \WP_REST_Request $request ) {
+		$this->version = ProtocolVersion::from_request( $request, $this->get_capability() );
+
 		$refusal = Utils::refuse_unsupported_version( $request, $this->get_capability() ) ?? Utils::refuse_non_json_payload( $request, $this->get_capability() );
 		if ( null !== $refusal ) {
 			return $refusal;
@@ -117,6 +137,8 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 
 		$bounds = array();
 
+		$limit = $this->version()->integer_limit();
+
 		foreach ( array( 'min', 'max' ) as $bound ) {
 			if ( ! isset( $filters['price'][ $bound ] ) ) {
 				continue;
@@ -125,7 +147,7 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 			$value = $filters['price'][ $bound ];
 
 			// A fractional or out-of-range bound would be changed by the integer cast below.
-			if ( ! is_numeric( $value ) || (float) $value < 0 || (float) $value >= PHP_INT_MAX || floor( (float) $value ) !== (float) $value ) {
+			if ( ! is_numeric( $value ) || (float) $value < 0 || (float) $value >= $limit || floor( (float) $value ) !== (float) $value ) {
 				return $this->ucp_error(
 					'VALIDATION_ERROR',
 					sprintf(
@@ -236,7 +258,7 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function ucp_error( string $code, string $message, string $severity, int $status ): \WP_REST_Response {
-		return Utils::error_response( $this->get_capability(), $code, $message, $severity, $status );
+		return ( new Envelope( $this->get_capability(), $this->version() ) )->error( $code, $message, $severity, $status );
 	}
 
 	/**

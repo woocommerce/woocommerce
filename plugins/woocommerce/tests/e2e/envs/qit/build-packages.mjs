@@ -65,7 +65,6 @@ const INSTALLED_DEPENDENCIES = [
 	'@faker-js/faker',
 	'@playwright/test',
 	'axios',
-	'dotenv',
 	'playwright-ctrf-json-reporter',
 ];
 // Not a plugins/woocommerce dependency: only the QIT config loads it, because QIT reads the run's `allure-dir`.

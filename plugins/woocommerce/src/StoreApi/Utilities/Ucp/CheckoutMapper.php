@@ -38,14 +38,14 @@ class CheckoutMapper {
 	 * @param array                $cart Store API cart response, as nested arrays.
 	 * @param string               $checkout_id Checkout identifier.
 	 * @param array<string, mixed> $state Stored `status`, `continue_url` and `destination_id`, the `order_id` of an order handed off for payment, and the `order` once paid.
-	 * @param array<string, mixed> $context Optional `messages` and `discount_codes`, as {@see CartMapper::build_cart()} takes them, and the `buyer_fields` and `destination_fields` to return.
+	 * @param array<string, mixed> $context Optional `messages` and `discount_codes`, as {@see CartMapper::build_cart()} takes them, the `buyer_fields` and `destination_fields` to return, and whether `fulfillment` is served.
 	 * @return array
 	 */
 	public function build_checkout( array $cart, string $checkout_id, array $state, array $context = array() ): array {
 		$payload  = ( new CartMapper() )->build_cart( $cart, $checkout_id, $context );
 		$status   = (string) ( $state['status'] ?? '' );
 		$placed   = ! empty( $state['order'] ) || self::STATUS_COMPLETE_IN_PROGRESS === $status;
-		$missing  = $placed ? array() : $this->missing_requirements( $cart );
+		$missing  = $placed ? array() : $this->missing_requirements( $cart, ! empty( $context['fulfillment'] ) );
 		$messages = array_merge( $payload['messages'] ?? array(), $missing );
 
 		// A checkout carries a `continue_url` only at escalation: the payment page, or the cart's own when nothing is to pay.
@@ -63,7 +63,7 @@ class CheckoutMapper {
 			$payload['buyer'] = $buyer;
 		}
 
-		if ( ! $placed && ! empty( $cart['needs_shipping'] ) && Utils::is_fulfillment_served() ) {
+		if ( ! $placed && ! empty( $cart['needs_shipping'] ) && ! empty( $context['fulfillment'] ) ) {
 			$payload['fulfillment'] = array( 'methods' => array( $this->shipping_method( $cart, $state['destination_id'] ?? null, (array) ( $context['destination_fields'] ?? array() ) ) ) );
 		}
 
@@ -98,9 +98,10 @@ class CheckoutMapper {
 	 * Report what the buyer still has to supply before the checkout can complete.
 	 *
 	 * @param array $cart Store API cart response.
+	 * @param bool  $fulfillment Whether the checkout is served with the fulfillment extension.
 	 * @return array Error messages, empty when nothing is missing.
 	 */
-	private function missing_requirements( array $cart ): array {
+	private function missing_requirements( array $cart, bool $fulfillment ): array {
 		$missing = array();
 
 		if ( '' === (string) ( $cart['billing_address']['email'] ?? '' ) ) {
@@ -115,7 +116,7 @@ class CheckoutMapper {
 
 		if ( ! empty( $cart['needs_shipping'] ) ) {
 			$shipping_fields = $this->missing_address_fields( (array) ( $cart['shipping_address'] ?? array() ) );
-			$shipping_path   = Utils::is_fulfillment_served() ? '$.fulfillment.methods[0].destinations' : '$.shipping_address';
+			$shipping_path   = $fulfillment ? '$.fulfillment.methods[0].destinations' : '$.shipping_address';
 
 			if ( ! empty( $shipping_fields ) ) {
 				/* translators: %s: comma-separated list of address field labels. */

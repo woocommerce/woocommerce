@@ -216,7 +216,7 @@ test(
 				'1'
 			);
 			expect(
-				redirectUri.searchParams.get( 'wc-helper-nonce' )
+				redirectUri.searchParams.get( 'wc-helper-state' )
 			).toBeTruthy();
 
 			// Where the merchant lands in wp-admin once the connection completes.

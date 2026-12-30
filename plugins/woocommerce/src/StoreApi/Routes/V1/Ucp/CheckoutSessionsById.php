@@ -113,7 +113,7 @@ class CheckoutSessionsById extends AbstractCheckoutRoute {
 		$state = $this->open_checkout( true );
 
 		if ( $state instanceof \WP_REST_Response ) {
-			return $state;
+			return $this->frozen_checkout_response( $request ) ?? $state;
 		}
 
 		$codes = $this->parse_discount_codes( $request );
@@ -142,5 +142,34 @@ class CheckoutSessionsById extends AbstractCheckoutRoute {
 
 		// Read again, so an order paid while this request ran is reported as it now stands.
 		return $error ?? $this->checkout_response( $this->route_cart_id( $request ), $this->checkout_state() ?? $state, 200, null, $context );
+	}
+
+	/**
+	 * Build the answer to an update refused because the buyer's payment awaits confirmation, for a
+	 * version that wants the unchanged checkout back with the refusal.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return \WP_REST_Response|null Null when the version has no such rule, or the update was refused for another reason.
+	 */
+	private function frozen_checkout_response( \WP_REST_Request $request ): ?\WP_REST_Response {
+		$state = $this->version()->returns_frozen_checkout() ? $this->checkout_state() : null;
+
+		if ( null === $state || $this->is_terminal( $state ) || ! $this->awaits_confirmation( $state ) ) {
+			return null;
+		}
+
+		$message = array(
+			'type'         => 'error',
+			'code'         => 'CONFLICT',
+			'content'      => __( 'This checkout session is awaiting confirmation of a payment the buyer already made, and cannot be changed.', 'woocommerce' ),
+			'severity'     => 'recoverable',
+			'path'         => '$.status',
+			'content_type' => 'plain',
+		);
+
+		return $this->checkout_response( $this->route_cart_id( $request ), $state, 200, null, array( 'messages' => array( $message ) ) );
 	}
 }
