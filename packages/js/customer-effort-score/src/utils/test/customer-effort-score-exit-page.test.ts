@@ -369,4 +369,43 @@ describe( 'customerEffortScoreExitPageListener', () => {
 			window.localStorage.getItem( 'customer-effort-score-exit-page' )
 		).toEqual( JSON.stringify( [ 'settings_change' ] ) );
 	} );
+
+	it( 'should swallow storage failures on bfcache pageshow and still reset state', async () => {
+		addCustomerEffortScoreExitPageListener(
+			'settings_change',
+			() => true
+		);
+		await Promise.resolve();
+		await Promise.resolve();
+
+		window.dispatchEvent(
+			new Event( 'pagehide' ) as PageTransitionEvent
+		);
+		expect(
+			window.localStorage.getItem( 'customer-effort-score-exit-page' )
+		).toEqual( JSON.stringify( [ 'settings_change' ] ) );
+
+		const setItemSpy = jest
+			.spyOn( Storage.prototype, 'setItem' )
+			.mockImplementationOnce( () => {
+				throw new Error( 'Storage blocked' );
+			} );
+
+		const persistedShow = new Event( 'pageshow' );
+		Object.defineProperty( persistedShow, 'persisted', { value: true } );
+		expect( () => {
+			window.dispatchEvent( persistedShow );
+		} ).not.toThrow();
+
+		setItemSpy.mockRestore();
+
+		window.localStorage.setItem(
+			'customer-effort-score-exit-page',
+			JSON.stringify( [ 'other_tab' ] )
+		);
+		window.dispatchEvent( persistedShow );
+		expect(
+			window.localStorage.getItem( 'customer-effort-score-exit-page' )
+		).toEqual( JSON.stringify( [ 'other_tab' ] ) );
+	} );
 } );

@@ -221,11 +221,16 @@ export const addCustomerEffortScoreExitPageListener = (
 			if ( ! event.persisted ) {
 				return;
 			}
-			if ( recordedByThisPage ) {
-				removeExitPage( pageId );
+			try {
+				if ( recordedByThisPage ) {
+					removeExitPage( pageId );
+				}
+			} catch {
+				// Ignore storage errors during bfcache restore so state still resets.
+			} finally {
+				recordedByThisPage = false;
+				++exitAttemptId;
 			}
-			recordedByThisPage = false;
-			++exitAttemptId;
 		},
 	};
 
