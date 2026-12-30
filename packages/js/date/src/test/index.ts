@@ -1622,6 +1622,47 @@ describe( 'getCurrentDates', () => {
 		expect( moment.isMoment( currentDates.secondary.before ) ).toBe( true );
 	} );
 
+	it( 'should apply a custom default date range saved in the settings', () => {
+		const { primary, secondary } = getCurrentDates(
+			{},
+			'period=custom&amp;compare=previous_year&amp;after=2024-03-01&amp;before=2024-03-31'
+		);
+
+		expect( primary.after.format( isoDateFormat ) ).toBe( '2024-03-01' );
+		expect( primary.before.format( isoDateFormat ) ).toBe( '2024-03-31' );
+		expect( secondary.after.format( isoDateFormat ) ).toBe( '2023-03-01' );
+		expect( secondary.before.format( isoDateFormat ) ).toBe( '2023-03-31' );
+	} );
+
+	it.each( [ 'extra=x&extra[a]=b', 'period[a]=b' ] )(
+		'should keep the saved date range when it also contains %s',
+		( extra ) => {
+			const savedRange = 'period=last_week&compare=previous_period';
+			const expected = getCurrentDates( {
+				period: 'last_week',
+				compare: 'previous_period',
+			} );
+
+			expect(
+				getCurrentDates( {}, `${ savedRange }&${ extra }` )
+			).toEqual( expected );
+		}
+	);
+
+	it( 'should use the last value when the saved date range repeats a parameter', () => {
+		const expected = getCurrentDates( {
+			period: 'last_week',
+			compare: 'previous_period',
+		} );
+
+		expect(
+			getCurrentDates(
+				{},
+				'period=today&compare=previous_period&period=last_week'
+			)
+		).toEqual( expected );
+	} );
+
 	it( 'should correctly apply default values', () => {
 		const query = {};
 		const today = moment().format( isoDateFormat );
