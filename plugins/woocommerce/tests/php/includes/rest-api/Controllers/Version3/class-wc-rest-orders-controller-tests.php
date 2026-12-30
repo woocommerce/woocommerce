@@ -2065,6 +2065,39 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A line loaded before REST totals retains the units of a calculation before tax.
+	 */
+	public function test_rest_converted_item_cost_during_addition(): void {
+		$this->enable_cogs_feature();
+		add_filter( 'woocommerce_load_order_item_cogs_value', static fn( $cost ) => 2 * $cost );
+		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $cost ) => $cost / 2 );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 0 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product );
+		$order->calculate_totals();
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_action(
+			'woocommerce_order_before_calculate_totals',
+			static function ( $taxes, $current ) use ( $id ) {
+				$current->get_items()[ $id ]->calculate_cogs_value();
+			},
+			10,
+			2
+		);
+
+		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
+		$request->set_param( 'line_items', array( array( 'product_id' => $product->get_id() ) ) );
+		$this->assertSame( 200, $this->server->dispatch( $request )->get_status() );
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertCount( 2, $saved->get_items() );
+		foreach ( $saved->get_items() as $item ) {
+			$this->assertSame( 10.0, $item->get_cogs_value() );
+		}
+		$this->assertSame( 20.0, $saved->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox REST keeps an explicitly calculated converted line cost even on a zero-cost sale.
 	 *
 	 * @testWith [false, false]

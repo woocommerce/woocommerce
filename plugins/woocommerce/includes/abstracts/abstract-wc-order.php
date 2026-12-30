@@ -3068,6 +3068,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$previous                   = $this->original_cost_inputs;
 		$this->original_cost_inputs = $original;
 		try {
+			$this->track_loaded_item_costs();
 			$this->calculate_totals( true );
 			if ( $coupons ) {
 				// Keep the original sale and refund deductions through coupon removal and application.
@@ -3104,6 +3105,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->original_cost_inputs['reprice'] = ! $preserve_costs;
 
 		try {
+			$this->track_loaded_item_costs();
 			if ( $update_taxes ) {
 				// Track saves from tax hooks, but keep any totals calculations they request explicit.
 				$this->original_cost_inputs['totals_started'] = true;
@@ -3130,6 +3132,16 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function start_tracking_added_item_costs( array $original_costs ): void {
 		$this->added_item_calculation = $original_costs;
+		$this->track_loaded_item_costs();
+	}
+
+	/**
+	 * Request preparation can load items before tracking begins. Leave other groups unloaded.
+	 */
+	private function track_loaded_item_costs(): void {
+		if ( ! isset( $this->original_cost_inputs['calculated'] ) && ! isset( $this->added_item_calculation['calculated'] ) ) {
+			return;
+		}
 		foreach ( $this->items as $group ) {
 			foreach ( $group as $item ) {
 				$this->track_added_item_cost( $item );
@@ -3182,6 +3194,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$previous                   = $this->original_cost_inputs;
 		$this->original_cost_inputs = $original_cost_inputs;
 		try {
+			$this->track_loaded_item_costs();
 			if ( $reapply_coupons ) {
 				// Tax-inclusive discounts need taxes on the added products before coupons are distributed.
 				if ( $this->get_prices_include_tax() ) {
