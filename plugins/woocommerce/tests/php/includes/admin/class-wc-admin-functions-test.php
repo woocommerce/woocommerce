@@ -785,6 +785,56 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * A failed calculation before the order write discards unsaved costs from the entire calculation.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $explicit Whether the callback requests an explicit calculation.
+	 */
+	public function test_completed_order_late_cost_failure( bool $explicit ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		add_action(
+			$explicit ? 'woocommerce_order_before_calculate_totals' : 'woocommerce_order_after_calculate_totals',
+			static function ( $taxes, $current ) use ( $product, $explicit ) {
+				$line = new WC_Order_Item_Product();
+				$line->set_product( $product );
+				$current->add_item( $line );
+				if ( $explicit ) {
+					$current->calculate_cogs_total_value();
+				}
+			},
+			10,
+			2
+		);
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $cost, $item ) {
+				if ( ! $item->get_id() ) {
+					throw new Exception( 'Cost unavailable.' );
+				}
+				return $cost;
+			},
+			10,
+			2
+		);
+		$fields = array(
+			'order_item_id'  => array( $id ),
+			'order_item_qty' => array( $id => '3' ),
+			'line_total'     => array( $id => '30' ),
+		);
+		$this->assertFalse( wc_save_order_items( $order->get_id(), $fields, true ) );
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( 3, $saved->get_items()[ $id ]->get_quantity() );
+		$this->assertSame( 40.0, $saved->get_items()[ $id ]->get_cogs_value() );
+		$this->assertSame( 40.0, $saved->get_cogs_total_value() );
+	}
+
+	/**
 	 * A failed calculation leaves the recorded costs alone, including on a later unchanged save.
 	 *
 	 * @testWith ["line"]

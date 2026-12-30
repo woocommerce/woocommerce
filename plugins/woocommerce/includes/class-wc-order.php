@@ -2742,7 +2742,7 @@ class WC_Order extends WC_Abstract_Order {
 				throw new WC_Data_Exception( 'woocommerce_unreadable_order_refunds', 'Could not read all refunds while calculating order costs.' );
 			}
 		} catch ( Throwable $e ) {
-			// A retry must use a fresh order, even if the next query succeeds.
+			// A later successful query cannot validate the items already loaded.
 			$this->refund_read_failed = true;
 			throw $e;
 		}

@@ -1923,6 +1923,10 @@ class WC_AJAX {
 				throw new Exception( __( 'Order not editable', 'woocommerce' ) );
 			}
 
+			$tax = $order->get_item( $rate_id );
+			if ( ! $tax instanceof WC_Order_Item_Tax || $tax->get_order_id() !== $order_id ) {
+				throw new Exception( __( 'Invalid tax rate.', 'woocommerce' ) );
+			}
 			wc_delete_order_item( $rate_id );
 
 			// Need to load order again after deleting to have latest items before calculating.

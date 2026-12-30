@@ -2034,8 +2034,13 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 
 	/**
 	 * @testdox REST keeps an explicitly calculated converted line cost even on a zero-cost sale.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $coupon Whether to apply a coupon after preparing the item.
 	 */
-	public function test_rest_converted_item_cost(): void {
+	public function test_rest_converted_item_cost( bool $coupon ): void {
 		$this->enable_cogs_feature();
 		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $cost ) => 2 * $cost );
 		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $cost ) => $cost / 2 );
@@ -2052,6 +2057,10 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 			'quantity' => 1,
 		);
 		$request->set_param( 'line_items', array( $line ) );
+		if ( $coupon ) {
+			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '1' ) );
+			$request->set_param( 'coupon_lines', array( array( 'code' => 'discount' ) ) );
+		}
 		$this->assertSame( 200, $this->server->dispatch( $request )->get_status() );
 		$this->assertSame( 20.0, ( new WC_Order_Item_Product( $id ) )->get_cogs_value() );
 		$this->assertSame( 20.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );

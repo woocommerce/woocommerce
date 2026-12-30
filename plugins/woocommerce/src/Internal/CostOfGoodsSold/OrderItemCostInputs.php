@@ -216,17 +216,23 @@ final class OrderItemCostInputs {
 		if ( null === $refunds ) {
 			return null;
 		}
-		$items = self::capture_items( $order, $refunds );
+
+		// With an order adjustment, keep the extension's storage conversion without applying a display getter.
+		$getter = has_filter( 'woocommerce_order_item_get_cogs_value' );
+		$load   = has_filter( 'woocommerce_load_order_item_cogs_value' );
+		$save   = has_filter( 'woocommerce_save_order_item_cogs_value' );
+		$loaded = $load && $save && ! $getter && self::has_order_adjustment( $order );
+		$items  = self::capture_items( $order, $refunds, $loaded );
 		if ( null === $items ) {
 			return null;
 		}
 		$original = array(
-			'completed' => $order->has_status( OrderStatus::COMPLETED ),
-			'items'     => $items,
-			'refunds'   => $refunds ? self::capture_refunds( $order, $refunds ) : array(),
+			'completed'  => $order->has_status( OrderStatus::COMPLETED ),
+			'items'      => $items,
+			'refunds'    => $refunds ? self::capture_refunds( $order, $refunds, $loaded ) : array(),
+			'use_getter' => $loaded,
 		);
-		$getter   = has_filter( 'woocommerce_order_item_get_cogs_value' );
-		if ( ! has_filter( 'woocommerce_save_order_item_cogs_value' ) || ( ! $getter && ! has_filter( 'woocommerce_load_order_item_cogs_value' ) ) ) {
+		if ( ! $save || ( ! $getter && ! $load ) || $loaded ) {
 			return $original;
 		}
 
@@ -243,7 +249,7 @@ final class OrderItemCostInputs {
 		}
 
 		// Only use a getter for the entire edit when it alone explains the recorded net cost.
-		if ( $getter && isset( $original['cost_total'] ) && ! self::has_order_adjustment( $order ) ) {
+		if ( isset( $original['cost_total'] ) && ! self::has_order_adjustment( $order ) ) {
 			$history = $refunds ? $original['refunds'] : self::capture_refunds( $order, array() );
 			if ( ! self::matches_order_cost( $history ) ) {
 				$filtered = self::capture_refunds( $order, $refunds, true );
@@ -336,7 +342,8 @@ final class OrderItemCostInputs {
 		if ( $saved === $items ) {
 			return true;
 		}
-		return null !== $saved && has_filter( 'woocommerce_order_item_get_cogs_value' ) && has_filter( 'woocommerce_save_order_item_cogs_value' )
+		return null !== $saved && has_filter( 'woocommerce_save_order_item_cogs_value' )
+			&& ( has_filter( 'woocommerce_order_item_get_cogs_value' ) || has_filter( 'woocommerce_load_order_item_cogs_value' ) )
 			&& self::capture_items( $order, $refunds, true, true ) === $items;
 	}
 
@@ -427,7 +434,7 @@ final class OrderItemCostInputs {
 			if ( '' === $stored ) {
 				return $filtered_save ? $item->get_cogs_value() : 0.0;
 			}
-			if ( is_numeric( $stored ) && ! ( $filtered_load && $filtered_save ) ) {
+			if ( is_numeric( $stored ) ) {
 				return (float) $stored;
 			}
 		}
@@ -476,7 +483,7 @@ final class OrderItemCostInputs {
 			}
 		}
 
-		// Keep standard deductions for recovery even when an order adjustment makes inference unsafe.
+		// An order adjustment can explain the difference between the sale and the recorded total.
 		if ( self::has_order_adjustment( $order ) ) {
 			return array( 'standard' => $standard );
 		}

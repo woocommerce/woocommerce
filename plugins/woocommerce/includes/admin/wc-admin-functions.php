@@ -480,7 +480,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 					}
 				}
 				if ( null !== $original_cost_inputs && $line_changed ) {
-					$new_fields[ $item_id ] = array_filter( $item->get_meta_data(), static fn( $field ) => ! $field->id );
+					$new_fields[ $item_id ] = array( $item, array_filter( $item->get_meta_data(), static fn( $field ) => ! $field->id ) );
 				}
 			}
 
@@ -600,7 +600,7 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 					}
 				}
 				if ( null !== $original_cost_inputs && $line_changed ) {
-					$new_fields[ $item_id ] = array_filter( $item->get_meta_data(), static fn( $field ) => ! $field->id );
+					$new_fields[ $item_id ] = array( $item, array_filter( $item->get_meta_data(), static fn( $field ) => ! $field->id ) );
 				}
 			}
 
@@ -623,10 +623,9 @@ function wc_save_order_items( $order_id, $items, $items_only = false ) {
 		$order->add_order_note( sprintf( __( 'Adjusted stock: %s', 'woocommerce' ), implode( ', ', $qty_change_order_notes ) ), false, true, array( 'note_group' => OrderNoteGroup::PRODUCT_STOCK ) );
 	}
 
-	// Only new fields need a fresh read for the IDs assigned on save.
-	foreach ( $new_fields as $id => $fields ) {
-		$line = WC_Order_Factory::get_order_item( $id );
-		if ( $line instanceof WC_Order_Item ) {
+	// save_meta_data() assigns IDs directly to the new field objects.
+	foreach ( $new_fields as $id => list( $line, $fields ) ) {
+		if ( $fields ) {
 			$keys                    = ( $submitted_inputs[ $id ]['meta'] ?? array() ) + array_column( $fields, 'key', 'id' );
 			$submitted_inputs[ $id ] = OrderItemCostInputs::capture( $line, $keys );
 		}

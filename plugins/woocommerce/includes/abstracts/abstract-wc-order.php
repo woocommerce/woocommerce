@@ -58,7 +58,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	protected $item_read_failed = false;
 
 	/**
-	 * A missing refund prevents cost recovery but does not affect sales taxes or discounts.
+	 * A missing refund prevents cost calculation but does not affect sales taxes or discounts.
 	 *
 	 * @since 11.6.0
 	 * @var bool
@@ -396,6 +396,14 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				}
 				$this->rebuild_costs_from_items( true );
 			}
+
+			// A late failure invalidates unsaved costs from all calculation passes before this write.
+			if ( ! empty( $this->original_cost_inputs['failed'] ) ) {
+				foreach ( $this->original_cost_inputs['line_costs'] ?? array() as list( $line, $cost ) ) {
+					$line->discard_failed_editor_cost( $cost );
+				}
+			}
+			unset( $this->original_cost_inputs['line_costs'] );
 
 			if ( $this->get_id() ) {
 				$this->data_store->update( $this );
@@ -2369,7 +2377,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		// Recalculate totals and taxes.
 		if ( ! empty( $this->original_cost_inputs['rest_coupons'] ) ) {
 			// A cost filter on a new or edited line can use its discounted sales price.
-			unset( $this->original_cost_inputs['priced'], $this->original_cost_inputs['calculated'] );
+			unset( $this->original_cost_inputs['priced'] );
+			// Existing lines still need the units of explicit REST calculations after discounts.
+			$calculated = $this->original_cost_inputs['calculated'] ?? null;
+			if ( $calculated ) {
+				$calculated->exchangeArray( array_intersect_key( $calculated->getArrayCopy(), $this->original_cost_inputs['items'] ) );
+			}
 			$this->original_cost_inputs['before_discount'] = (float) $this->get_prop( 'cogs_total_value', 'edit' );
 		}
 		if ( $editor || ! empty( $this->original_cost_inputs['rest_coupons'] ) ) {
@@ -4118,7 +4131,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$this->original_cost_inputs['reprice'] = false;
 		}
 		$this->original_cost_inputs['preserve_next'] = empty( $this->original_cost_inputs['reprice'] );
-		$this->original_cost_inputs['line_costs']    = new ArrayObject();
 
 		try {
 			$this->calculate_cogs_total_value();
@@ -4127,13 +4139,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$this->original_cost_inputs['failed'] = true;
 			wc_get_logger()->error( 'Could not calculate order costs.', array( 'exception' => $e ) );
 		} finally {
-			// Discard unsaved cost changes only. Never write over a line that a callback already saved.
-			if ( ! empty( $this->original_cost_inputs['failed'] ) ) {
-				foreach ( $this->original_cost_inputs['line_costs'] as list( $line, $cost ) ) {
-					$line->discard_failed_editor_cost( $cost );
-				}
-			}
-			unset( $this->original_cost_inputs['preserve_next'], $this->original_cost_inputs['line_costs'] );
+			unset( $this->original_cost_inputs['preserve_next'] );
 		}
 	}
 
@@ -4204,7 +4210,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Get the original line identities and deductions for recovery when a refund calculation fails.
+	 * Get the lines and deductions recorded before the edit.
 	 *
 	 * @since 11.6.0
 	 */
@@ -4228,9 +4234,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		try {
-			if ( isset( $this->original_cost_inputs['line_costs'] ) ) {
-				$this->original_cost_inputs['line_costs'][ spl_object_id( $item ) ] ??= array( $item, $item->get_changes()['cogs_value'] ?? null );
-			}
+			$this->original_cost_inputs['line_costs'][ spl_object_id( $item ) ] ??= array( $item, $item->get_changes()['cogs_value'] ?? null );
 			if ( $item->calculate_cogs_value() ) {
 				// A later line adjustment must not revive a legacy deduction this calculation replaced.
 				if ( isset( $this->original_cost_inputs['refunds']['standard'][ $item->get_id() ] ) ) {
