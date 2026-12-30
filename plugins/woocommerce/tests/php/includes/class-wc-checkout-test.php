@@ -455,6 +455,35 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Checkout places an unpaid non-zero on-hold order without marking it paid.
+	 */
+	public function test_process_order_without_payment_places_on_hold_order_unpaid(): void {
+		$order = wc_create_order();
+		$order->set_total( 10 );
+		$order->set_status( OrderStatus::ON_HOLD );
+		$order->save();
+
+		add_filter(
+			'woocommerce_checkout_no_payment_needed_redirect',
+			function () {
+				throw new RuntimeException( 'Stop the test before checkout sends its redirect.' );
+			}
+		);
+
+		try {
+			$this->sut->process_order_without_payment( $order->get_id() );
+			$this->fail( 'Checkout should reach its no-payment redirect.' );
+		} catch ( RuntimeException $exception ) {
+			$this->assertSame( 'Stop the test before checkout sends its redirect.', $exception->getMessage() );
+		}
+
+		$reloaded_order = wc_get_order( $order->get_id() );
+		$this->assertSame( OrderStatus::ON_HOLD, $reloaded_order->get_status(), 'The order should stay on-hold.' );
+		$this->assertFalse( $reloaded_order->is_paid(), 'The order should not be marked paid.' );
+		$this->assertNull( $reloaded_order->get_date_paid(), 'The order should not have a paid date.' );
+	}
+
+	/**
 	 * @testdox Checkout allows extensions to complete a pending non-zero order without payment.
 	 */
 	public function test_process_order_without_payment_allows_pending_non_zero_order(): void {
