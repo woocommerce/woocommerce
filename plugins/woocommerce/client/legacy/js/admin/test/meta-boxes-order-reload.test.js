@@ -39,6 +39,23 @@ describe( 'Order item recovery after a failed reload', () => {
 		expect( document.activeElement.textContent ).toBe( 'Reload order items' );
 	} );
 
+	test( 'discards stale refund rows if reloading after deletion fails', () => {
+		jest.spyOn( window, 'confirm' ).mockReturnValue( true );
+		jest.spyOn( window, 'alert' ).mockImplementation( () => {} );
+		const request = jest.spyOn( $, 'ajax' ).mockImplementation( () => {} );
+		$( '.inside' ).append(
+			'<table><tr class="refund" data-order_refund_id="1"><td><a class="delete_refund">Delete</a></td></tr></table>'
+		);
+		$( '.delete_refund' ).trigger( 'click' );
+		request.mock.calls[ 0 ][ 0 ].success( {
+			success: false,
+			data: { error: 'Could not save order costs' },
+		} );
+		request.mock.calls[ 1 ][ 0 ].error();
+		expect( $( '.refund' ) ).toHaveLength( 0 );
+		expect( document.activeElement.textContent ).toBe( 'Reload order items' );
+	} );
+
 	test( 'retries the reload without resubmitting stale fields', () => {
 		jest.spyOn( window, 'alert' ).mockImplementation( () => {} );
 		const request = jest.spyOn( $, 'ajax' ).mockImplementation( () => {} );

@@ -1229,7 +1229,7 @@ jQuery( function ( $ ) {
 							if ( response && response.success === false && response.data && response.data.error ) {
 								window.alert( response.data.error );
 							}
-							wc_meta_boxes_order_items.reload_items();
+							wc_meta_boxes_order_items.reload_items( true );
 						}
 					});
 				}
