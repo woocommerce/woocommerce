@@ -675,9 +675,17 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 
 			$quantity = (int) $quantity;
 
-			// The store sells whole items (`C62`) only.
-			if ( isset( $line_item['item']['quantity_unit'] ) && $this->version()->reads_quantity_unit() && 'C62' !== ( $line_item['item']['quantity_unit']['unit'] ?? null ) ) {
-				return $this->ucp_error( 'quantity_unit_mismatch', __( 'This item is sold by the piece. Resubmit the quantity as a count of whole items.', 'woocommerce' ), 'recoverable', 200, $path . '.item.quantity_unit' );
+			if ( isset( $line_item['item']['quantity_unit'] ) && $this->version()->reads_quantity_unit() ) {
+				$quantity_unit = $line_item['item']['quantity_unit'];
+
+				if ( ! is_array( $quantity_unit ) || ! is_string( $quantity_unit['unit'] ?? null ) || ! is_int( $quantity_unit['scale'] ?? 0 ) ) {
+					return $this->ucp_error( 'VALIDATION_ERROR', __( 'quantity_unit requires a string unit, and scale must be an integer.', 'woocommerce' ), 'recoverable', 400, $path . '.item.quantity_unit' );
+				}
+
+				// The store sells whole items only: `C62` at scale 0.
+				if ( 'C62' !== $quantity_unit['unit'] || 0 !== ( $quantity_unit['scale'] ?? 0 ) ) {
+					return $this->ucp_error( 'quantity_unit_mismatch', __( 'This item is sold by the piece. Resubmit the quantity as a count of whole items.', 'woocommerce' ), 'recoverable', 200, $path . '.item.quantity_unit' );
+				}
 			}
 
 			$item_key = isset( $line_item['id'] ) && is_scalar( $line_item['id'] ) ? (string) $line_item['id'] : '';

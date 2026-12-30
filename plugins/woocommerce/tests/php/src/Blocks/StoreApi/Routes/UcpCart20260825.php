@@ -35,9 +35,9 @@ class UcpCart20260825 extends UcpCart {
 	}
 
 	/**
-	 * @testdox A line asserting a unit other than whole items is refused, and one asserting whole items is accepted.
+	 * @testdox A line asserting anything but whole items at scale 0 is refused, and one asserting whole items is accepted.
 	 */
-	public function test_quantity_unit_must_count_whole_items(): void {
+	public function test_quantity_unit(): void {
 		$line                          = $this->line_item( 0, 2 );
 		$line['item']['quantity_unit'] = array(
 			'unit'         => 'KGM',
@@ -50,6 +50,23 @@ class UcpCart20260825 extends UcpCart {
 		$this->assertSame( 200, $refused->get_status() );
 		$this->assertSame( 'quantity_unit_mismatch', $refused->get_data()['messages'][0]['code'] );
 		$this->assertSame( '$.line_items[0].item.quantity_unit', $refused->get_data()['messages'][0]['path'] );
+
+		$line['item']['quantity_unit'] = array(
+			'unit'         => 'C62',
+			'scale'        => 2,
+			'display_text' => 'each',
+		);
+
+		$scaled = $this->request( 'POST', '/carts', array( 'line_items' => array( $line ) ) );
+
+		$this->assertSame( 'quantity_unit_mismatch', $scaled->get_data()['messages'][0]['code'] );
+
+		$line['item']['quantity_unit'] = 'C62';
+
+		$malformed = $this->request( 'POST', '/carts', array( 'line_items' => array( $line ) ) );
+
+		$this->assertSame( 400, $malformed->get_status() );
+		$this->assertSame( '$.line_items[0].item.quantity_unit', $malformed->get_data()['messages'][0]['path'] );
 
 		$line['item']['quantity_unit'] = array(
 			'unit'         => 'C62',

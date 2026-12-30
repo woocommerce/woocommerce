@@ -670,6 +670,22 @@ class UcpCart extends UcpCartTestCase {
 	}
 
 	/**
+	 * @testdox A line item's quantity unit is not read under 2026-04-08.
+	 */
+	public function test_quantity_unit(): void {
+		$line                          = $this->line_item( 0, 2 );
+		$line['item']['quantity_unit'] = array(
+			'unit'         => 'KGM',
+			'scale'        => 2,
+			'display_text' => 'kg',
+		);
+
+		$response = $this->request( 'POST', '/carts', array( 'line_items' => array( $line ) ) );
+
+		$this->assertSame( 2, $response->get_data()['line_items'][0]['quantity'] );
+	}
+
+	/**
 	 * @testdox Malformed line items are refused in the envelope, with the offending path.
 	 */
 	public function test_update_cart_reports_invalid_line_items(): void {
