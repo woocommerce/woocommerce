@@ -3,7 +3,7 @@
  */
 import { __ } from '@wordpress/i18n';
 import { optionsStore } from '@woocommerce/data';
-import { dispatch, resolveSelect } from '@wordpress/data';
+import { dispatch, resolveSelect, select } from '@wordpress/data';
 import { getQuery } from '@woocommerce/navigation';
 
 /**
@@ -51,41 +51,74 @@ const isTrackingAllowed = async () => {
 };
 
 /**
+ * Reads the current tracking permission synchronously from optionsStore when available.
+ *
+ * @param {boolean | undefined} fallback Prefetched permission to use while unresolved.
+ * @return {boolean | undefined} Current permission, or undefined if unresolved.
+ */
+const getResolvedTrackingAllowed = (
+	fallback?: boolean
+): boolean | undefined => {
+	const storeSelectors = select( optionsStore ) as
+		| { getOption?: ( optionName: string ) => unknown }
+		| undefined;
+	const liveOption = storeSelectors?.getOption?.(
+		ALLOW_TRACKING_OPTION_NAME
+	);
+
+	if ( liveOption !== undefined ) {
+		return liveOption === 'yes';
+	}
+
+	return fallback;
+};
+
+/**
  * Saves the passed in page id to the exit page list in Localstorage.
  *
  * @param {string} pageId of page exited early.
+ * @return {boolean} True when this call added a new entry for pageId.
  */
-const saveExitPage = ( pageId: string ) => {
-	if ( ! window.localStorage ) {
-		return;
-	}
+const saveExitPage = ( pageId: string ): boolean => {
+	try {
+		if ( ! window.localStorage ) {
+			return false;
+		}
 
-	let items = getExitPageData();
+		let items = getExitPageData();
 
-	if ( ! items.find( ( pageExitedId ) => pageExitedId === pageId ) ) {
+		if ( items.includes( pageId ) ) {
+			return false;
+		}
+
 		items.push( pageId );
-	}
-	items = items.slice( -10 ); // Upper limit.
+		items = items.slice( -10 ); // Upper limit.
 
-	window.localStorage.setItem(
-		CUSTOMER_EFFORT_SCORE_EXIT_PAGE_KEY,
-		JSON.stringify( items )
-	);
+		window.localStorage.setItem(
+			CUSTOMER_EFFORT_SCORE_EXIT_PAGE_KEY,
+			JSON.stringify( items )
+		);
+
+		return true;
+	} catch {
+		return false;
+	}
 };
 
 /**
  * Adds the page to the exit page list in Localstorage.
  *
  * @param {string} pageId of page exited early.
+ * @return {Promise<boolean>} True when this call added a new entry for pageId.
  */
-export const addExitPage = async ( pageId: string ) => {
+export const addExitPage = async ( pageId: string ): Promise< boolean > => {
 	const allowTracking = await isTrackingAllowed();
 
 	if ( ! allowTracking ) {
-		return;
+		return false;
 	}
 
-	saveExitPage( pageId );
+	return saveExitPage( pageId );
 };
 
 /**
@@ -151,6 +184,8 @@ export const addCustomerEffortScoreExitPageListener = (
 
 	// Pre-fetch the tracking option so that it is available synchronously on pagehide.
 	let cachedAllowTracking: boolean | undefined;
+	let recordedByThisPage = false;
+	let exitAttemptId = 0;
 	void isTrackingAllowed().then(
 		( allowTracking ) => {
 			cachedAllowTracking = allowTracking;
@@ -160,18 +195,38 @@ export const addCustomerEffortScoreExitPageListener = (
 
 	const listeners: ExitPageListeners = {
 		pageHide: () => {
-			if ( hasUnsavedChanges() ) {
-				if ( cachedAllowTracking === true ) {
-					saveExitPage( pageId );
-				} else if ( cachedAllowTracking === undefined ) {
-					void addExitPage( pageId );
-				}
+			recordedByThisPage = false;
+
+			if ( ! hasUnsavedChanges() ) {
+				return;
+			}
+
+			const allowTracking =
+				getResolvedTrackingAllowed( cachedAllowTracking );
+
+			if ( allowTracking === true ) {
+				recordedByThisPage = saveExitPage( pageId );
+			} else if ( allowTracking === undefined ) {
+				const attemptId = ++exitAttemptId;
+				void addExitPage( pageId ).then(
+					( saved ) => {
+						if ( saved && attemptId === exitAttemptId ) {
+							recordedByThisPage = true;
+						}
+					},
+					() => {}
+				);
 			}
 		},
 		pageShow: ( event: PageTransitionEvent ) => {
-			if ( event.persisted ) {
+			if ( ! event.persisted ) {
+				return;
+			}
+			if ( recordedByThisPage ) {
 				removeExitPage( pageId );
 			}
+			recordedByThisPage = false;
+			++exitAttemptId;
 		},
 	};
 

@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { dispatch, resolveSelect } from '@wordpress/data';
+import { dispatch, resolveSelect, select } from '@wordpress/data';
 
 /**
  * Internal dependencies
@@ -19,6 +19,7 @@ jest.mock( '@wordpress/data', () => ( {
 	...jest.requireActual( '@wordpress/data' ),
 	useSelect: jest.fn(),
 	dispatch: jest.fn(),
+	select: jest.fn(),
 	resolveSelect: jest.fn().mockReturnValue( {
 		getOption: jest.fn().mockResolvedValue( 'yes' ),
 	} ),
@@ -69,6 +70,7 @@ describe( 'customerEffortScoreExitPageListener', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
 		window.localStorage.clear();
+		( select as jest.Mock ).mockReturnValue( undefined );
 		( resolveSelect as jest.Mock ).mockReturnValue( {
 			getOption: jest.fn().mockResolvedValue( 'yes' ),
 		} );
@@ -173,5 +175,87 @@ describe( 'customerEffortScoreExitPageListener', () => {
 		).toBeNull();
 
 		removeListenerSpy.mockRestore();
+	} );
+
+	it( 'should not throw out of pagehide when localStorage contains malformed JSON', async () => {
+		window.localStorage.setItem( 'customer-effort-score-exit-page', '{bad' );
+
+		addCustomerEffortScoreExitPageListener(
+			'settings_change',
+			() => true
+		);
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect( () => {
+			window.dispatchEvent(
+				new Event( 'pagehide' ) as PageTransitionEvent
+			);
+		} ).not.toThrow();
+	} );
+
+	it( 'should read updated tracking permission synchronously on pagehide', async () => {
+		let liveOption = 'yes';
+		( select as jest.Mock ).mockReturnValue( {
+			getOption: () => liveOption,
+		} );
+
+		addCustomerEffortScoreExitPageListener(
+			'settings_change',
+			() => true
+		);
+		await Promise.resolve();
+		await Promise.resolve();
+
+		liveOption = 'no';
+		window.dispatchEvent(
+			new Event( 'pagehide' ) as PageTransitionEvent
+		);
+		expect(
+			window.localStorage.getItem( 'customer-effort-score-exit-page' )
+		).toBeNull();
+
+		( resolveSelect as jest.Mock ).mockReturnValue( {
+			getOption: jest.fn().mockResolvedValue( 'no' ),
+		} );
+		addCustomerEffortScoreExitPageListener(
+			'settings_change',
+			() => true
+		);
+		await Promise.resolve();
+		await Promise.resolve();
+
+		liveOption = 'yes';
+		window.dispatchEvent(
+			new Event( 'pagehide' ) as PageTransitionEvent
+		);
+		expect(
+			window.localStorage.getItem( 'customer-effort-score-exit-page' )
+		).toEqual( JSON.stringify( [ 'settings_change' ] ) );
+	} );
+
+	it( 'should not remove another tab exit entry on bfcache pageshow when this page did not record one', async () => {
+		addCustomerEffortScoreExitPageListener(
+			'settings_change',
+			() => false
+		);
+		await Promise.resolve();
+		await Promise.resolve();
+
+		window.dispatchEvent(
+			new Event( 'pagehide' ) as PageTransitionEvent
+		);
+		window.localStorage.setItem(
+			'customer-effort-score-exit-page',
+			JSON.stringify( [ 'settings_change' ] )
+		);
+
+		const persistedShow = new Event( 'pageshow' );
+		Object.defineProperty( persistedShow, 'persisted', { value: true } );
+		window.dispatchEvent( persistedShow );
+
+		expect(
+			window.localStorage.getItem( 'customer-effort-score-exit-page' )
+		).toEqual( JSON.stringify( [ 'settings_change' ] ) );
 	} );
 } );
