@@ -461,7 +461,9 @@ describe( 'SelectControl', () => {
 				// In browser, the <Button> in <List> component is automatically "selected" when <Control> lost focus.
 				// I was not able to produce the same behaviour with unit test, but a click on the currently
 				// selected option should be sufficient to simulate the logic in this test.
-				await userEvent.click( getByRole( 'option', { selected: true } ) );
+				await userEvent.click(
+					getByRole( 'option', { selected: true } )
+				);
 				expect( onChangeMock ).toHaveBeenCalledTimes( 0 );
 			} );
 

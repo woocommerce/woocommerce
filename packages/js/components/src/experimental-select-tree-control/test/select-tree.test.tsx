@@ -181,16 +181,17 @@ describe( 'SelectTree', () => {
 		expect( combobox.value ).toBe( 'Item 1' );
 	} );
 	it( 'correctly selects existing item in multiple mode by typing and pressing Enter', async () => {
-		const { findByRole, getAllByText } = render(
-			<TestComponent multiple />
-		);
+		const { findByRole, getByRole } = render( <TestComponent multiple /> );
 		const combobox = ( await findByRole( 'combobox' ) ) as HTMLInputElement;
 		await act( () => {
-			fireEvent.focus( combobox );
+			combobox.focus();
 		} );
 		await userEvent.keyboard( 'Item 1' );
 		await userEvent.keyboard( '{Enter}' );
 		expect( combobox.value ).toBe( '' ); // input is cleared
-		expect( getAllByText( 'Item 1' )[ 0 ] ).toBeInTheDocument(); // item is selected (turns into a token)
+		// item is selected (turns into a token)
+		expect(
+			getByRole( 'button', { name: 'Remove Item 1' } )
+		).toBeInTheDocument();
 	} );
 } );

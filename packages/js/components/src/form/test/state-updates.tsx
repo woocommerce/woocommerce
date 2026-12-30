@@ -569,7 +569,9 @@ describe( 'Form state updates', () => {
 			)
 		);
 
-		await userEvent.click( screen.getByRole( 'button', { name: 'Apply patch' } ) );
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Apply patch' } )
+		);
 
 		const nextValues = { ...initialNameValues(), firstName: 'Updated' };
 		expect( renderedValues() ).toBe( JSON.stringify( nextValues ) );
