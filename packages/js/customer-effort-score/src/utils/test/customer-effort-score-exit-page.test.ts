@@ -258,4 +258,115 @@ describe( 'customerEffortScoreExitPageListener', () => {
 			window.localStorage.getItem( 'customer-effort-score-exit-page' )
 		).toEqual( JSON.stringify( [ 'settings_change' ] ) );
 	} );
+
+	it( 'should not write an exit entry when unresolved permission resolves after persisted pageshow', async () => {
+		const resolvers: Array< ( value: string ) => void > = [];
+		( resolveSelect as jest.Mock ).mockReturnValue( {
+			getOption: jest.fn(
+				() =>
+					new Promise< string >( ( resolve ) => {
+						resolvers.push( resolve );
+					} )
+			),
+		} );
+
+		addCustomerEffortScoreExitPageListener(
+			'settings_change',
+			() => true
+		);
+
+		window.dispatchEvent(
+			new Event( 'pagehide' ) as PageTransitionEvent
+		);
+
+		const persistedShow = new Event( 'pageshow' );
+		Object.defineProperty( persistedShow, 'persisted', { value: true } );
+		window.dispatchEvent( persistedShow );
+
+		resolvers.forEach( ( resolve ) => resolve( 'yes' ) );
+		await Promise.resolve();
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(
+			window.localStorage.getItem( 'customer-effort-score-exit-page' )
+		).toBeNull();
+	} );
+
+	it( 'should write and then remove an exit entry when unresolved permission resolves before persisted pageshow', async () => {
+		const resolvers: Array< ( value: string ) => void > = [];
+		( resolveSelect as jest.Mock ).mockReturnValue( {
+			getOption: jest.fn(
+				() =>
+					new Promise< string >( ( resolve ) => {
+						resolvers.push( resolve );
+					} )
+			),
+		} );
+
+		addCustomerEffortScoreExitPageListener(
+			'settings_change',
+			() => true
+		);
+
+		window.dispatchEvent(
+			new Event( 'pagehide' ) as PageTransitionEvent
+		);
+
+		resolvers.forEach( ( resolve ) => resolve( 'yes' ) );
+		await Promise.resolve();
+		await Promise.resolve();
+		await Promise.resolve();
+
+		expect(
+			window.localStorage.getItem( 'customer-effort-score-exit-page' )
+		).toEqual( JSON.stringify( [ 'settings_change' ] ) );
+
+		const persistedShow = new Event( 'pageshow' );
+		Object.defineProperty( persistedShow, 'persisted', { value: true } );
+		window.dispatchEvent( persistedShow );
+
+		expect(
+			window.localStorage.getItem( 'customer-effort-score-exit-page' )
+		).toEqual( '[]' );
+	} );
+
+	it( 'should keep another tab exit entry on persisted pageshow when unresolved permission resolves after another tab wrote it', async () => {
+		const resolvers: Array< ( value: string ) => void > = [];
+		( resolveSelect as jest.Mock ).mockReturnValue( {
+			getOption: jest.fn(
+				() =>
+					new Promise< string >( ( resolve ) => {
+						resolvers.push( resolve );
+					} )
+			),
+		} );
+
+		addCustomerEffortScoreExitPageListener(
+			'settings_change',
+			() => true
+		);
+
+		window.dispatchEvent(
+			new Event( 'pagehide' ) as PageTransitionEvent
+		);
+
+		window.localStorage.setItem(
+			'customer-effort-score-exit-page',
+			JSON.stringify( [ 'settings_change' ] )
+		);
+
+		resolvers.forEach( ( resolve ) => resolve( 'yes' ) );
+		await Promise.resolve();
+		await Promise.resolve();
+		await Promise.resolve();
+
+		const persistedShow = new Event( 'pageshow' );
+		Object.defineProperty( persistedShow, 'persisted', { value: true } );
+		window.dispatchEvent( persistedShow );
+
+		expect(
+			window.localStorage.getItem( 'customer-effort-score-exit-page' )
+		).toEqual( JSON.stringify( [ 'settings_change' ] ) );
+	} );
 } );

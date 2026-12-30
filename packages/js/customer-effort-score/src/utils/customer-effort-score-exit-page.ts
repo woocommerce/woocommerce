@@ -109,16 +109,15 @@ const saveExitPage = ( pageId: string ): boolean => {
  * Adds the page to the exit page list in Localstorage.
  *
  * @param {string} pageId of page exited early.
- * @return {Promise<boolean>} True when this call added a new entry for pageId.
  */
-export const addExitPage = async ( pageId: string ): Promise< boolean > => {
+export const addExitPage = async ( pageId: string ): Promise< void > => {
 	const allowTracking = await isTrackingAllowed();
 
 	if ( ! allowTracking ) {
-		return false;
+		return;
 	}
 
-	return saveExitPage( pageId );
+	saveExitPage( pageId );
 };
 
 /**
@@ -208,10 +207,10 @@ export const addCustomerEffortScoreExitPageListener = (
 				recordedByThisPage = saveExitPage( pageId );
 			} else if ( allowTracking === undefined ) {
 				const attemptId = ++exitAttemptId;
-				void addExitPage( pageId ).then(
-					( saved ) => {
-						if ( saved && attemptId === exitAttemptId ) {
-							recordedByThisPage = true;
+				void isTrackingAllowed().then(
+					( allowed ) => {
+						if ( allowed && attemptId === exitAttemptId ) {
+							recordedByThisPage = saveExitPage( pageId );
 						}
 					},
 					() => {}
