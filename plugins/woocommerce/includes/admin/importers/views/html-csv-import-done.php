@@ -54,13 +54,19 @@ if ( ! defined( 'ABSPATH' ) ) {
 			);
 		}
 
+		$warning_summaries = array(
+			'woocommerce_product_importer_image_alt_text_kept'     => __( 'Some image alt text was kept', 'woocommerce' ),
+			'woocommerce_product_importer_image_alt_text_replaced' => __( 'Some image alt text was replaced', 'woocommerce' ),
+			'woocommerce_product_importer_image_alt_text_skipped'  => __( 'Some image alt text was skipped', 'woocommerce' ),
+		);
+		$warning_results   = array();
 		foreach ( $errors as $entry ) {
 			$error_data = $entry instanceof WP_Error ? $entry->get_error_data() : null;
 			if ( is_array( $error_data ) && 'warning' === ( $error_data['severity'] ?? '' ) ) {
-				$results[] = __( 'Some linked product fields were skipped', 'woocommerce' );
-				break;
+				$warning_results[] = $warning_summaries[ $entry->get_error_code() ] ?? __( 'Some linked product fields were skipped', 'woocommerce' );
 			}
 		}
+		$results = array_merge( $results, array_unique( $warning_results ) );
 
 		if ( 0 < $failed || 0 < $skipped || $errors ) {
 			$results[] = '<a href="#" class="woocommerce-importer-done-view-errors">' . __( 'View import log', 'woocommerce' ) . '</a>';

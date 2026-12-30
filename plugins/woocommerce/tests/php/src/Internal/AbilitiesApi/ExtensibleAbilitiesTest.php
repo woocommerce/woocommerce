@@ -1155,7 +1155,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return the items of an order item type that an extension registers in custom_lines, with their type and order item fields.
+	 * @testdox Should return the items of an order item type that an extension registers in custom_lines, with their type and order item fields but not their name.
 	 */
 	public function test_custom_order_item_types_are_returned_with_their_fields(): void {
 		$this->add_test_filter( 'woocommerce_order_type_to_group', static fn( array $groups ) => $groups + array( 'test_credit' => 'test_credit_lines' ) );
@@ -1176,14 +1176,14 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						'field'         => 'credit_code',
 						'output_schema' => array( 'type' => 'string' ),
 						'object_types'  => array( 'include' => array( 'test_credit' ) ),
-						'get_callback'  => static fn() => 'GC-1',
+						'get_callback'  => static fn() => '***-1',
 					)
 				);
 			}
 		);
 		$order  = wc_create_order();
 		$credit = new TestCreditOrderItem();
-		$credit->set_name( 'Gift card GC-1' );
+		$credit->set_name( 'GC-1' );
 		$order->add_item( $credit );
 		$order->save();
 
@@ -1200,11 +1200,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				array(
 					'id'         => $credit->get_id(),
 					'type'       => 'test_credit',
-					'name'       => 'Gift card GC-1',
 					'extensions' => array(
 						'test-ext' => array(
 							'gift'        => 'item-' . $credit->get_id(),
-							'credit_code' => 'GC-1',
+							'credit_code' => '***-1',
 						),
 					),
 				),
@@ -1427,7 +1426,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$resources = new \ReflectionProperty( ExtensibleAbilitiesRuntime::class, 'resources' );
 		$resources->setAccessible( true );
 
-		$covered = array_merge( array_keys( $this->provide_list_abilities() ), array( 'order', 'order_item', 'shipping_method', 'shipping_zone' ) );
+		// Marketing channels have no ID to key prime entries by, so their ability does not prime them.
+		$covered = array_merge( array_keys( $this->provide_list_abilities() ), array( 'marketing_channel', 'order', 'order_item', 'shipping_method', 'shipping_zone' ) );
 
 		$this->assertEqualsCanonicalizing( array_keys( $resources->getValue() ), $covered, 'Add the new resource to provide_list_abilities().' );
 	}
