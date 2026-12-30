@@ -10,7 +10,7 @@ use Automattic\WooCommerce\Utilities\FeaturesUtil;
  *
  * Each difference is a method here that answers for it; no other code compares version dates.
  *
- * @since 11.6.0
+ * @since 11.5.0
  */
 class ProtocolVersion {
 	/**
