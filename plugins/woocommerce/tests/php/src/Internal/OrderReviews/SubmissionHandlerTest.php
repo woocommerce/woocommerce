@@ -1350,17 +1350,22 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A billing email with an ampersand is stored verbatim and the review is found on a resubmit.
+	 * @testdox The billing email $email is stored verbatim and the review is found on a resubmit.
+	 * @testWith ["a+b@example.test"]
+	 *           ["a&b@example.test"]
+	 *           ["o'neil&b@example.test"]
+	 *
+	 * @param string $email Billing email to run the flow with.
 	 */
-	public function test_ampersand_in_billing_email_is_preserved_and_review_is_found(): void {
-		$built   = $this->make_order_with_email( 'a&b@example.test' );
+	public function test_billing_email_is_preserved_and_review_is_found( string $email ): void {
+		$built   = $this->make_order_with_email( $email );
 		$product = $built['product_ids'][0];
 		$item    = $built['item_ids'][0];
 
 		$first  = $this->submit_review( $built['order'], $product, $item, 4, 'First take.' );
 		$second = $this->submit_review( $built['order'], $product, $item, 5, 'Second take.' );
 
-		$this->assertSame( 'a&b@example.test', get_comment( (int) $first['comment_id'] )->comment_author_email );
+		$this->assertSame( $email, get_comment( (int) $first['comment_id'] )->comment_author_email );
 		$this->assertSame( 'already_reviewed', $second['error'] ?? null );
 	}
 
