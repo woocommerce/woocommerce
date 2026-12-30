@@ -956,7 +956,7 @@ class WC_REST_Orders_V1_Controller extends WC_REST_Posts_Controller {
 		$item = $this->$method( $posted, $action );
 
 		if ( $item instanceof WC_Order_Item && isset( $this->preparing_order_costs['calculated'] ) && $item->has_cogs() ) {
-			$item->track_editor_item_costs( $this->preparing_order_costs['calculated'] );
+			$item->track_editor_item_costs( $this->preparing_order_costs['calculated'], 'update' === $action ? $order : null );
 		}
 
 		/**

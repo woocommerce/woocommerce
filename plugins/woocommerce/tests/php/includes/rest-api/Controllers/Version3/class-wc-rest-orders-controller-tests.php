@@ -2178,6 +2178,50 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A v1 addition can cache the original line before a callback recalculates its cost.
+	 *
+	 * @testWith [1]
+	 *           [2]
+	 *
+	 * @param int $quantity Quantity priced on the updated line.
+	 */
+	public function test_rest_legacy_cost_after_addition( int $quantity ): void {
+		$this->toggle_cot_feature_and_usage( false );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product );
+		$order->calculate_totals();
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_action(
+			'woocommerce_rest_set_order_item',
+			static function ( $item ) use ( $id ) {
+				if ( $item->get_id() === $id ) {
+					$item->calculate_cogs_value();
+				}
+			}
+		);
+		$request = new WP_REST_Request( 'PUT', '/wc/v1/orders/' . $order->get_id() );
+		$request->set_param(
+			'line_items',
+			array(
+				array( 'product_id' => $product->get_id() ),
+				array(
+					'id'       => $id,
+					'quantity' => $quantity,
+				),
+			)
+		);
+		$this->assertSame( 200, $this->server->dispatch( $request )->get_status() );
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( 2 * (float) $order->get_total(), (float) $saved->get_total() );
+		$this->assertSame( $quantity, $saved->get_items()[ $id ]->get_quantity() );
+		$this->assertSame( 10.0 * $quantity, $saved->get_items()[ $id ]->get_cogs_value() );
+		$this->assertSame( 10.0 * ( 1 + $quantity ), $saved->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox REST keeps an explicit recalculation saved on a separate copy of a cached line.
 	 */
 	public function test_rest_separate_item_recalculation(): void {

@@ -4108,8 +4108,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			if ( ! $item || $active !== $costs ) {
 				return;
 			}
-			$item->sync_saved_cost_inputs( $line, $meta );
-			if ( null === $inputs || OrderItemCostInputs::capture( $item, $meta ) !== $inputs ) {
+			// REST can save a separate line before totals. Copy only its calculated cost into the cached sale.
+			if ( null === $this->rest_item_costs ) {
+				$item->sync_saved_cost_inputs( $line, $meta );
+			}
+			$priced = $this->rest_item_costs ? $line : $item;
+			if ( null === $inputs || OrderItemCostInputs::capture( $priced, $meta ) !== $inputs ) {
 				return;
 			}
 			$item->set_cogs_value( $line->get_cogs_value( 'edit' ) );
