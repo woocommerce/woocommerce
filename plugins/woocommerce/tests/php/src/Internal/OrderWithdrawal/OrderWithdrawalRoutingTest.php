@@ -173,6 +173,58 @@ class OrderWithdrawalRoutingTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A withdrawal slug matching a WordPress query variable must not prevent posts from loading.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $pretty_permalink Whether to use the post's pretty permalink.
+	 */
+	public function test_public_query_var_slug_preserves_post_requests( bool $pretty_permalink ): void {
+		update_option( OrderWithdrawalEndpoint::ENDPOINT_OPTION, 'name' );
+		$this->refresh_endpoint_rewrites();
+		$post_id = self::factory()->post->create(
+			array(
+				'post_status' => 'publish',
+				'post_name'   => 'existing-post',
+			)
+		);
+
+		$this->go_to( $pretty_permalink ? get_permalink( $post_id ) : home_url( '/?name=existing-post' ) );
+
+		$this->assertSame( 200, $this->status_code, 'A post request must not be rejected as a withdrawal request.' );
+		$this->assertFalse( is_404(), 'The post should not use the 404 template.' );
+		$this->assertSame( $post_id, get_queried_object_id(), 'The requested post should be returned.' );
+	}
+
+	/**
+	 * @testdox A withdrawal slug matching a WordPress query variable still validates My Account endpoints.
+	 *
+	 * @testWith ["", false, false]
+	 *           ["invalid", true, false]
+	 *           ["0", true, false]
+	 *           ["invalid/?name=", true, false]
+	 *           ["", false, true]
+	 *           ["invalid", true, true]
+	 *
+	 * @param string $value     Endpoint value.
+	 * @param bool   $not_found Whether the URL must return 404.
+	 * @param bool   $plain     Whether to use plain permalinks.
+	 */
+	public function test_public_query_var_slug_validates_withdrawal_requests( string $value, bool $not_found, bool $plain ): void {
+		update_option( OrderWithdrawalEndpoint::ENDPOINT_OPTION, 'name' );
+		$this->refresh_endpoint_rewrites( $plain ? '' : '/%postname%/' );
+		$url = $plain
+			? home_url( '/?page_id=' . wc_get_page_id( 'myaccount' ) . '&name=' . $value )
+			: trailingslashit( wc_get_page_permalink( 'myaccount' ) ) . 'name/' . $value;
+
+		$this->go_to( $url );
+
+		$this->assertSame( $not_found ? 404 : 200, $this->status_code, 'Withdrawal validation should still apply when the slug matches a WordPress query variable.' );
+		$this->assertSame( $not_found, is_404(), 'Only non-empty withdrawal values should produce a 404.' );
+	}
+
+	/**
 	 * Regenerate endpoint rewrites after changing permalink or endpoint settings.
 	 *
 	 * @param string $structure Permalink structure.

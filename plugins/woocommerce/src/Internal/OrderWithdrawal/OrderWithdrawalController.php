@@ -156,6 +156,28 @@ final class OrderWithdrawalController implements RegisterHooksInterface {
 
 		// Request parameters can hide a trailing path in the parsed query vars.
 		parse_str( $wp->matched_query, $matched_query_vars );
+
+		// WC_Query also maps native WordPress query vars to endpoint keys outside My Account.
+		if ( in_array( $slug, ( new \WP() )->public_query_vars, true ) ) {
+			$account_page_id   = wc_get_page_id( 'myaccount' );
+			$account_page_path = $account_page_id > 0 ? get_page_uri( $account_page_id ) : null;
+			$is_account_page   = false;
+			foreach ( array( $matched_query_vars, $wp->query_vars ) as $vars ) {
+				if (
+					$account_page_id > 0 &&
+					( (int) ( $vars['page_id'] ?? 0 ) === $account_page_id ||
+						( $account_page_path && ( $vars['pagename'] ?? '' ) === $account_page_path ) )
+				) {
+					$is_account_page = true;
+					break;
+				}
+			}
+
+			if ( ! $is_account_page ) {
+				return;
+			}
+		}
+
 		foreach ( array_unique( array( OrderWithdrawalEndpoint::ENDPOINT_KEY, $slug ) ) as $var ) {
 			$values = array(
 				$matched_query_vars[ $var ] ?? '',
