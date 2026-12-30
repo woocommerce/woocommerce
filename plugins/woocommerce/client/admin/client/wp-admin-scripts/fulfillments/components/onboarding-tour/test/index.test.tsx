@@ -1,8 +1,9 @@
 /**
  * External dependencies
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useUserPreferences } from '@woocommerce/data';
+import { getQuery } from '@woocommerce/navigation';
 import { recordEvent } from '@woocommerce/tracks';
 
 /**
@@ -14,11 +15,16 @@ jest.mock( '@woocommerce/data', () => ( {
 	useUserPreferences: jest.fn(),
 } ) );
 
+jest.mock( '@woocommerce/navigation', () => ( {
+	getQuery: jest.fn(),
+} ) );
+
 jest.mock( '@woocommerce/tracks', () => ( {
 	recordEvent: jest.fn(),
 } ) );
 
 type MockTourConfig = {
+	placement: string;
 	steps: Array< {
 		referenceElements: { desktop: string };
 		meta: { name: string; heading: string };
@@ -27,6 +33,8 @@ type MockTourConfig = {
 	options: {
 		callbacks: {
 			onStepView: ( index: number ) => void;
+			onNextStep: ( index: number ) => void;
+			onPreviousStep: ( index: number ) => void;
 			onMinimize: ( index: number ) => void;
 		};
 	};
@@ -71,11 +79,16 @@ const onToggle = jest.fn();
 const onShowOrder = jest.fn();
 const onHideOrder = jest.fn();
 
-const mockPreferences = ( hasShownTour?: string, isRequesting = false ) => {
+const mockPreferences = (
+	hasShownTour?: string,
+	isRequesting = false,
+	snoozedUntil?: number
+) => {
 	( useUserPreferences as jest.Mock ).mockReturnValue( {
 		updateUserPreferences,
 		isRequesting,
 		order_fulfillments_tour_shown: hasShownTour,
+		order_fulfillments_tour_snoozed_until: snoozedUntil,
 	} );
 };
 
@@ -117,6 +130,7 @@ describe( 'OnboardingTour', () => {
 		mockConfig = undefined;
 		document.body.innerHTML = '';
 		mockPreferences( '' );
+		( getQuery as jest.Mock ).mockReturnValue( {} );
 	} );
 
 	it.each( [
@@ -160,7 +174,7 @@ describe( 'OnboardingTour', () => {
 		[ 'legacy posts table', 'status-wc-processing', 'no_fulfillments' ],
 		[ 'orders table', 'status-processing', 'partially_fulfilled' ],
 	] )(
-		'starts on the first order left to fulfill in the %s (%s, %s)',
+		'starts on the first listed order when one is left to fulfill in the %s (%s, %s)',
 		( _case, rowClass, status ) => {
 			renderTour(
 				orderRow( 1, 'status-completed', 'fulfilled' ) +
@@ -171,12 +185,46 @@ describe( 'OnboardingTour', () => {
 
 			expect( screen.getByText( HEADING ) ).toBeInTheDocument();
 			expect( mockConfig?.steps[ 1 ].referenceElements.desktop ).toBe(
-				'a.fulfillments-trigger[data-order-id="3"]'
+				'a.fulfillments-trigger[data-order-id="1"]'
 			);
 			expect( onToggle ).toHaveBeenCalledWith( true );
 			expect( recordEvent ).toHaveBeenCalledWith(
 				'fulfillment_tour_started'
 			);
+		}
+	);
+
+	it( 'does not start on its own while it is postponed', () => {
+		mockPreferences( '', false, Date.now() + 60000 );
+		renderTour( UNFULFILLED_ROW );
+
+		expect( screen.queryByText( HEADING ) ).not.toBeInTheDocument();
+	} );
+
+	it.each( [
+		[ 'it was postponed', '', UNFULFILLED_ROW, true ],
+		[
+			'nothing listed is left to fulfill',
+			'',
+			orderRow( 1, 'status-completed', 'fulfilled' ),
+			true,
+		],
+		[ 'it was already closed', 'yes', UNFULFILLED_ROW, false ],
+		[ 'no orders are listed', '', '', false ],
+	] )(
+		'respects a request from Home when %s',
+		( _case, hasShownTour, rows, isStarting ) => {
+			( getQuery as jest.Mock ).mockReturnValue( {
+				fulfillments_tour: '1',
+			} );
+			mockPreferences( hasShownTour, false, Date.now() + 60000 );
+			renderTour( rows );
+
+			expect( screen.queryAllByText( HEADING ) ).toHaveLength(
+				isStarting ? 1 : 0
+			);
+			// Already postponed, so saving again would repeat on every render.
+			expect( updateUserPreferences ).not.toHaveBeenCalled();
 		}
 	);
 
@@ -212,6 +260,33 @@ describe( 'OnboardingTour', () => {
 		onHideOrder.mockClear();
 		onStepView?.( 1 );
 		expect( onHideOrder ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'moves the card beside the order as part of the step change', () => {
+		renderTour( UNFULFILLED_ROW );
+		const callbacks = mockConfig?.options.callbacks;
+
+		act( () => callbacks?.onNextStep( 1 ) );
+		expect( mockConfig?.placement ).toBe( 'bottom' );
+
+		act( () => callbacks?.onNextStep( 2 ) );
+		expect( mockConfig?.placement ).toBe( 'left' );
+
+		act( () => callbacks?.onPreviousStep( 1 ) );
+		expect( mockConfig?.placement ).toBe( 'bottom' );
+	} );
+
+	it( 'is postponed when it was requested but the status column is hidden', () => {
+		( getQuery as jest.Mock ).mockReturnValue( {
+			fulfillments_tour: '1',
+		} );
+		renderTour( UNFULFILLED_ROW, false );
+
+		expect( screen.queryByText( HEADING ) ).not.toBeInTheDocument();
+		expect( updateUserPreferences ).toHaveBeenCalledTimes( 1 );
+		expect( updateUserPreferences ).toHaveBeenCalledWith( {
+			order_fulfillments_tour_snoozed_until: expect.any( Number ),
+		} );
 	} );
 
 	it( 'keeps the same step callback across re-renders', () => {

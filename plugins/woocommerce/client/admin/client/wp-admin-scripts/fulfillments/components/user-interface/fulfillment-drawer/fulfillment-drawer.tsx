@@ -59,7 +59,11 @@ const FulfillmentDrawer: React.FC< Props > = ( {
 					} );
 				} );
 			}
-		} else if ( ! isOpen && previousFocusRef.current?.isConnected ) {
+		} else if (
+			! isOpen &&
+			! isInert &&
+			previousFocusRef.current?.isConnected
+		) {
 			// Restore focus to the previously focused element
 			previousFocusRef.current.focus();
 		}
@@ -147,6 +151,9 @@ const FulfillmentDrawer: React.FC< Props > = ( {
 					event.currentTarget.scrollLeft = 0;
 				} }
 			>
+				{ isInert && (
+					<div className="woocommerce-fulfillment-drawer__tour-anchor" />
+				) }
 				<div
 					ref={ drawerRef }
 					className={ [

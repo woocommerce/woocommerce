@@ -60,7 +60,7 @@ class FulfillmentsRenderer {
 		// Hook into the order status text to append the fulfillment status.
 		add_filter( 'woocommerce_order_details_status', array( $this, 'render_fulfillment_status_text' ), 10, 2 );
 		add_filter( 'woocommerce_order_tracking_status', array( $this, 'render_fulfillment_status_text' ), 10, 2 );
-		// Let the onboarding tour remember the users who have closed it.
+		// Let the onboarding tour remember the users who have closed or postponed it.
 		add_filter( 'woocommerce_admin_get_user_data_fields', array( $this, 'add_user_data_fields' ) );
 	}
 
@@ -92,7 +92,7 @@ class FulfillmentsRenderer {
 	}
 
 	/**
-	 * Register the user preference that keeps the onboarding tour from showing again.
+	 * Register the user preferences that keep the onboarding tour from showing again, or for a while.
 	 *
 	 * @since 11.6.0
 	 *
@@ -105,6 +105,7 @@ class FulfillmentsRenderer {
 		}
 
 		$user_data_fields[] = 'order_fulfillments_tour_shown';
+		$user_data_fields[] = 'order_fulfillments_tour_snoozed_until';
 		return $user_data_fields;
 	}
 

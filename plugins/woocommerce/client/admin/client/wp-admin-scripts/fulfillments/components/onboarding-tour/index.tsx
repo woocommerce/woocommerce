@@ -13,27 +13,37 @@ import { ExternalLink } from '@wordpress/components';
 import { createInterpolateElement } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { TourKit, TourKitTypes } from '@woocommerce/components';
-import { useUserPreferences } from '@woocommerce/data';
+import { getQuery } from '@woocommerce/navigation';
 import { recordEvent } from '@woocommerce/tracks';
 
 /**
  * Internal dependencies
  */
 import './style.scss';
+import '../../../../guided-tours/order-fulfillments-tour/card.scss';
+import {
+	START_TOUR_QUERY_ARG,
+	useOrderFulfillmentsTour,
+} from '~/guided-tours/order-fulfillments-tour/use-order-fulfillments-tour';
 
 const COLUMN_HEADER_SELECTOR =
 	'.wp-list-table thead .column-fulfillment_status';
+
+const TRIGGER_SELECTOR = '.wp-list-table a.fulfillments-trigger';
 
 const DRAWER_STEP_INDEX = 2;
 
 const FORWARD_BUTTON_SELECTOR =
 	'.woocommerce-fulfillments-tour .woocommerce-tour-kit-step-navigation button:last-child';
 
-// Setting effects replaces the TourKit defaults, so they are repeated here.
+// Setting effects replaces the TourKit defaults, so they are repeated here,
+// except that the page is locked without being dimmed, and only scrolls when
+// the target is out of view.
 // Kept outside the component because TourKit scrolls again whenever the
 // autoScroll object changes.
 const TOUR_EFFECTS: TourKitTypes.WooOptions[ 'effects' ] = {
 	spotlight: {
+		styles: { outline: 'none' },
 		interactivity: {
 			enabled: true,
 			rootElementSelector: '#wpwrap',
@@ -42,7 +52,7 @@ const TOUR_EFFECTS: TourKitTypes.WooOptions[ 'effects' ] = {
 	arrowIndicator: true,
 	autoScroll: {
 		behavior: 'auto',
-		block: 'center',
+		block: 'nearest',
 	},
 	liveResize: {
 		mutation: true,
@@ -52,9 +62,11 @@ const TOUR_EFFECTS: TourKitTypes.WooOptions[ 'effects' ] = {
 };
 
 /**
- * Find the first listed order that is paid for and not completely fulfilled.
+ * Find the order to show, which is the first one listed.
+ *
+ * @param isRequested Whether the merchant asked for the tour. Otherwise it needs an order that is paid for and not completely fulfilled.
  */
-const findOrderToFulfill = (): number | null => {
+const findOrderToShow = ( isRequested: boolean ): number | null => {
 	const header = document.querySelector< HTMLElement >(
 		COLUMN_HEADER_SELECTOR
 	);
@@ -64,7 +76,7 @@ const findOrderToFulfill = (): number | null => {
 	}
 
 	// The orders table and the legacy posts table prefix the row class differently.
-	const badge = document.querySelector< HTMLElement >(
+	const orderToFulfill = document.querySelector(
 		[ 'tr.status-processing', 'tr.status-wc-processing' ]
 			.map(
 				( row ) =>
@@ -73,7 +85,12 @@ const findOrderToFulfill = (): number | null => {
 			.join( ',' )
 	);
 
-	return parseInt( badge?.dataset.orderId ?? '', 10 ) || null;
+	if ( ! isRequested && ! orderToFulfill ) {
+		return null;
+	}
+
+	const trigger = document.querySelector< HTMLElement >( TRIGGER_SELECTOR );
+	return parseInt( trigger?.dataset.orderId ?? '', 10 ) || null;
 };
 
 const getSteps = ( orderId: number ): TourKitTypes.WooStep[] => [
@@ -110,8 +127,9 @@ const getSteps = ( orderId: number ): TourKitTypes.WooStep[] => [
 		},
 	},
 	{
-		// The wrapper stays in place while the panel inside it slides in.
-		referenceElements: { desktop: '.woocommerce-fulfillment-drawer' },
+		referenceElements: {
+			desktop: '.woocommerce-fulfillment-drawer__tour-anchor',
+		},
 		meta: {
 			name: 'fulfillment-drawer',
 			heading: __( 'Fulfill the order from here', 'woocommerce' ),
@@ -157,33 +175,30 @@ export default function OnboardingTour( {
 	onHideOrder,
 }: Props ) {
 	const [ orderId, setOrderId ] = useState< number | null >( null );
+	const [ isDrawerStep, setIsDrawerStep ] = useState( false );
 	const hasStarted = useRef( false );
-	const {
-		updateUserPreferences,
-		isRequesting,
-		order_fulfillments_tour_shown: hasShownTour,
-	} = useUserPreferences();
-
-	// The value is undefined when the user could not be loaded, and it could not be saved then either.
-	const shouldStart =
-		canStart &&
-		! isRequesting &&
-		hasShownTour !== undefined &&
-		hasShownTour !== 'yes';
+	const { isPending, isSnoozed, markAsShown, snooze } =
+		useOrderFulfillmentsTour();
+	const isRequested = START_TOUR_QUERY_ARG in getQuery();
+	const shouldStart = canStart && isPending && ( isRequested || ! isSnoozed );
 
 	useEffect( () => {
 		if ( ! shouldStart || hasStarted.current ) {
 			return;
 		}
-		const orderToFulfill = findOrderToFulfill();
-		if ( ! orderToFulfill ) {
+		const orderToShow = findOrderToShow( isRequested );
+		if ( ! orderToShow ) {
+			// Home would otherwise keep offering a tour that cannot run here.
+			if ( isRequested && ! isSnoozed ) {
+				snooze();
+			}
 			return;
 		}
 		hasStarted.current = true;
-		setOrderId( orderToFulfill );
+		setOrderId( orderToShow );
 		onToggle( true );
 		recordEvent( 'fulfillment_tour_started' );
-	}, [ shouldStart, onToggle ] );
+	}, [ shouldStart, isRequested, isSnoozed, snooze, onToggle ] );
 
 	const steps = useMemo(
 		() => ( orderId ? getSteps( orderId ) : [] ),
@@ -198,11 +213,9 @@ export default function OnboardingTour( {
 				onHideOrder();
 			}
 			// React reuses the buttons between steps, which would leave the focus on "Previous".
-			setTimeout( () =>
-				document
-					.querySelector< HTMLElement >( FORWARD_BUTTON_SELECTOR )
-					?.focus()
-			);
+			document
+				.querySelector< HTMLElement >( FORWARD_BUTTON_SELECTOR )
+				?.focus();
 		},
 		[ orderId, onShowOrder, onHideOrder ]
 	);
@@ -211,10 +224,14 @@ export default function OnboardingTour( {
 		return null;
 	}
 
+	// Runs with the step change, so that the card is never drawn in the wrong place.
+	const updatePlacement = ( stepIndex: number ) =>
+		setIsDrawerStep( stepIndex === DRAWER_STEP_INDEX );
+
 	const closeTour = ( stepIndex: number, source: string ) => {
 		setOrderId( null );
 		onToggle( false );
-		void updateUserPreferences( { order_fulfillments_tour_shown: 'yes' } );
+		markAsShown();
 		recordEvent(
 			source === 'done-btn'
 				? 'fulfillment_tour_completed'
@@ -225,6 +242,7 @@ export default function OnboardingTour( {
 
 	const config: TourKitTypes.WooConfig = {
 		steps,
+		placement: isDrawerStep ? 'left' : 'bottom',
 		closeHandler: ( _steps, stepIndex, source ) =>
 			closeTour( stepIndex, source ),
 		options: {
@@ -232,6 +250,8 @@ export default function OnboardingTour( {
 			effects: TOUR_EFFECTS,
 			callbacks: {
 				onStepView,
+				onNextStep: updatePlacement,
+				onPreviousStep: updatePlacement,
 				// Escape minimizes the tour, which renders nothing in WooCommerce, so close it instead.
 				onMinimize: ( stepIndex ) => closeTour( stepIndex, 'esc-key' ),
 			},

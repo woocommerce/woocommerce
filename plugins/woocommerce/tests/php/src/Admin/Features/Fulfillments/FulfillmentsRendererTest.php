@@ -145,16 +145,16 @@ class FulfillmentsRendererTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should add the tour preference to the user fields and keep the existing ones.
+	 * @testdox Should add the tour preferences to the user fields and keep the existing ones.
 	 */
-	public function test_register_adds_the_tour_preference_to_the_user_fields(): void {
+	public function test_register_adds_the_tour_preferences_to_the_user_fields(): void {
 		remove_all_filters( 'woocommerce_admin_get_user_data_fields' );
 		$this->renderer->register();
 
 		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Test code.
 		$fields = apply_filters( 'woocommerce_admin_get_user_data_fields', array( 'existing_field' ) );
 
-		$this->assertSame( array( 'existing_field', 'order_fulfillments_tour_shown' ), $fields );
+		$this->assertSame( array( 'existing_field', 'order_fulfillments_tour_shown', 'order_fulfillments_tour_snoozed_until' ), $fields );
 	}
 
 	/**

@@ -5,3 +5,9 @@ body:has(.woocommerce-fulfillments-tour) {
 		pointer-events: none;
 	}
 }
+
+// Keeps what the tour scrolls to clear of the admin bar.
+.wp-list-table .column-fulfillment_status,
+.wp-list-table .fulfillments-trigger {
+	scroll-margin-block: 48px;
+}

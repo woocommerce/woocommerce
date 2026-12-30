@@ -13,10 +13,10 @@ import { deleteOption, setOption } from '../../utils/options';
 
 const FEATURE_OPTION = 'woocommerce_feature_fulfillments_enabled';
 
-const ORDERS_LIST_PATH =
+const ORDERS_LIST_URL =
 	process.env.DISABLE_HPOS === '1'
-		? 'wp-admin/edit.php?post_type=shop_order'
-		: 'wp-admin/admin.php?page=wc-orders';
+		? /edit\.php\?post_type=shop_order/
+		: /admin\.php\?page=wc-orders/;
 
 // The tour shows once per user, and other specs mark it as seen for the shared
 // admin, so this test runs as its own admin.
@@ -77,7 +77,14 @@ testAsNewAdmin(
 
 		await page.goto( 'wp-login.php' );
 		await logIn( page, newAdmin.username, newAdmin.password );
-		await page.goto( ORDERS_LIST_PATH );
+		await page.goto( 'wp-admin/admin.php?page=wc-admin' );
+
+		await testAsNewAdmin.step( 'offers the tour on Home', async () => {
+			await expect( heading( 'Fulfillment made simple' ) ).toBeVisible();
+			await expect( button( 'Get started' ) ).toBeFocused();
+			await page.keyboard.press( 'Enter' );
+			await expect( page ).toHaveURL( ORDERS_LIST_URL );
+		} );
 
 		await testAsNewAdmin.step( 'points at the status column', async () => {
 			await expect(

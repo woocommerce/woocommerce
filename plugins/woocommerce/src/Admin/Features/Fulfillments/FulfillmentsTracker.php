@@ -43,6 +43,8 @@ use WC_Tracks;
  *    - fulfillment_import_failed_rows_downloaded : Merchant downloads the failed rows.        (Frontend only)
  *
  * 7. Onboarding Tour:
+ *    - fulfillment_tour_invite_viewed : The tooltip that offers the tour shows on Home.  (Frontend only)
+ *    - fulfillment_tour_invite_closed : Merchant accepts, postpones or closes the offer. (Frontend only)
  *    - fulfillment_tour_started   : The tour opens on the orders list.                  (Frontend only)
  *    - fulfillment_tour_completed : Merchant finishes the last step.                    (Frontend only)
  *    - fulfillment_tour_dismissed : Merchant closes the tour before finishing it.       (Frontend only)

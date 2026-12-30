@@ -189,13 +189,48 @@ describe( 'FulfillmentDrawer Accessibility', () => {
 		expect( onClose ).not.toHaveBeenCalled();
 		expect( dialog ).not.toHaveFocus();
 		expect( dialog ).toHaveAttribute( 'inert' );
+		expect(
+			document.querySelector(
+				'.woocommerce-fulfillment-drawer__tour-anchor'
+			)
+		).toBeInTheDocument();
 
 		rerender( <FulfillmentDrawer { ...props } isInert={ false } /> );
 
 		expect( dialog ).toHaveFocus();
 		expect( dialog ).not.toHaveAttribute( 'inert' );
+		expect(
+			document.querySelector(
+				'.woocommerce-fulfillment-drawer__tour-anchor'
+			)
+		).not.toBeInTheDocument();
 		fireEvent.keyDown( document, { key: 'Escape' } );
 		expect( onClose ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'should not take focus back when it closes while it is inert', () => {
+		render( <button>Order</button> );
+		render( <button>Tour</button> );
+		const order = screen.getByRole( 'button', { name: 'Order' } );
+		const tour = screen.getByRole( 'button', { name: 'Tour' } );
+
+		order.focus();
+		const { rerender } = render(
+			<FulfillmentDrawer { ...defaultProps } />
+		);
+		rerender( <FulfillmentDrawer { ...defaultProps } isOpen={ false } /> );
+		expect( order ).toHaveFocus();
+
+		rerender( <FulfillmentDrawer { ...defaultProps } isInert={ true } /> );
+		tour.focus();
+		rerender(
+			<FulfillmentDrawer
+				{ ...defaultProps }
+				isOpen={ false }
+				isInert={ true }
+			/>
+		);
+		expect( tour ).toHaveFocus();
 	} );
 
 	describe( 'Focus trapping', () => {
