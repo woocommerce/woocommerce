@@ -23,6 +23,7 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 
 		$bootstrap = \WC_Unit_Tests_Bootstrap::instance();
 		require_once $bootstrap->plugin_dir . '/includes/import/class-wc-product-csv-importer.php';
+		require_once $bootstrap->plugin_dir . '/includes/export/class-wc-product-csv-exporter.php';
 		require_once $bootstrap->plugin_dir . '/includes/admin/importers/class-wc-product-csv-importer-controller.php';
 	}
 
@@ -3226,6 +3227,51 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 		$updated = wc_get_product( $variation->get_id() );
 		$this->assertSame( '=IMPORT-40274-DASH-VAR', $updated->get_sku(), 'The SKU is saved without the apostrophe' );
 		$this->assertSame( $parent->get_id(), $updated->get_parent_id(), 'The escaped parent SKU resolves to the parent' );
+	}
+
+	/**
+	 * @testdox Should import text the exporter escaped with a leading apostrophe as it was before the export.
+	 * @testWith ["=Gift box"]
+	 *           ["+Gift box"]
+	 *           ["-20% Gift box"]
+	 *           ["@Gift box"]
+	 *
+	 * @param string $text Text to export and import.
+	 */
+	public function test_import_restores_text_escaped_by_exporter( string $text ): void {
+		$cell    = ( new WC_Product_CSV_Exporter() )->format_data( $text );
+		$columns = array( 'name', 'short_description', 'description', 'purchase_note', 'shipping_class_id', 'attributes:name1', 'meta:gift_note' );
+		$csv     = 'type,attributes:value1,' . implode( ',', $columns ) . "\n"
+			. 'simple,Red,' . implode( ',', array_fill( 0, count( $columns ), $cell ) ) . "\n";
+
+		$data = $this->import_csv_rows( $csv, array(), false );
+
+		$this->assertCount( 1, $data['imported'], 'The product should be imported.' );
+		$product = wc_get_product( $data['imported'][0] );
+		$this->assertSame( $text, $product->get_name( 'edit' ), 'The name should be unchanged.' );
+		$this->assertSame( $text, $product->get_short_description( 'edit' ), 'The short description should be unchanged.' );
+		$this->assertSame( $text, $product->get_description( 'edit' ), 'The description should be unchanged.' );
+		$this->assertSame( $text, $product->get_purchase_note( 'edit' ), 'The purchase note should be unchanged.' );
+		$this->assertSame( $text, get_term( $product->get_shipping_class_id( 'edit' ) )->name, 'The shipping class should be unchanged.' );
+		$this->assertSame( $text, current( $product->get_attributes( 'edit' ) )->get_name(), 'The attribute name should be unchanged.' );
+		$this->assertSame( $text, $product->get_meta( 'gift_note' ), 'The meta value should be unchanged.' );
+	}
+
+	/**
+	 * @testdox Should only remove a leading apostrophe from a description when the exporter added it.
+	 * @testWith ["\tIndented", "\tIndented"]
+	 *           ["\rNew line", "\nNew line"]
+	 *           ["'Gift' box", "'Gift' box"]
+	 *
+	 * @param string $text     Text to export and import.
+	 * @param string $expected Saved description, where a carriage return becomes a newline.
+	 */
+	public function test_import_restores_description_escaped_by_exporter( string $text, string $expected ): void {
+		$cell = ( new WC_Product_CSV_Exporter() )->format_data( $text );
+		$data = $this->import_csv_rows( "type,name,description\nsimple,Gift box,\"{$cell}\"\n", array(), false );
+
+		$this->assertCount( 1, $data['imported'], 'The product should be imported.' );
+		$this->assertSame( $expected, wc_get_product( $data['imported'][0] )->get_description( 'edit' ), 'The description should not gain or lose an apostrophe.' );
 	}
 
 	/**
