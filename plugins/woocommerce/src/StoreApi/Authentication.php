@@ -12,6 +12,16 @@ use Automattic\WooCommerce\Utilities\FeaturesUtil;
  */
 class Authentication {
 	/**
+	 * Whether a Store API request is currently being rate limited.
+	 *
+	 * Set while identifying a request's rate-limit group so that nested internal requests dispatched during
+	 * that identification do not re-enter the rate limiting flow and re-invoke the identifier filter.
+	 *
+	 * @var bool
+	 */
+	private static $is_rate_limiting = false;
+
+	/**
 	 * Hook into WP lifecycle events. This is hooked by the StoreAPI class on `rest_api_init`.
 	 */
 	public function init() {
@@ -240,6 +250,12 @@ class Authentication {
 	 * @return mixed
 	 */
 	public function handle_rest_request_before_callbacks( $result, $handler, $request ) {
+		// A nested request dispatched while we are identifying the rate-limit group must not re-enter this flow
+		// and re-invoke the identifier filter.
+		if ( self::$is_rate_limiting ) {
+			return $result;
+		}
+
 		if ( ! $this->is_request_to_store_api() || ! $request instanceof \WP_REST_Request || ! RouteUtils::is_store_api_route( $request->get_route() ) || current_user_can( 'edit_posts' ) ) {
 			return $result;
 		}
@@ -264,9 +280,11 @@ class Authentication {
 		}
 
 		try {
+			self::$is_rate_limiting = true;
 			return $this->apply_rate_limiting( $result );
 		} finally {
 			remove_filter( 'woocommerce_store_api_rate_limit_options', $options_filter, 1 );
+			self::$is_rate_limiting = false;
 		}
 	}
 
@@ -394,9 +412,13 @@ class Authentication {
 		/**
 		 * Filters the rate limiting identifier.
 		 *
+		 * The filter runs once per request. Nested Store API requests dispatched while the identifier is being
+		 * resolved are skipped and do not re-invoke this filter.
+		 *
 		 * @param string $id The rate limiting identifier.
 		 *
 		 * @since 9.8.0
+		 * @since 11.6.0 No longer re-invoked by nested requests dispatched during rate limit identification.
 		 */
 		$id = apply_filters( 'woocommerce_store_api_rate_limit_id', $id );
 
