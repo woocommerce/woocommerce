@@ -66,6 +66,7 @@ export async function refreshOrderFulfillmentStatus( orderId: number ) {
 				span.textContent = status.label;
 				marker.replaceChildren( span );
 			}
+			marker.setAttribute( 'data-fulfillment-status', order_status );
 			// Set the style attribute of the marker.
 			marker.setAttribute(
 				'style',

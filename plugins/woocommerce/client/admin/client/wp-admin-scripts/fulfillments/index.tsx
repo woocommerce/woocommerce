@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { useCallback, useLayoutEffect, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from '@wordpress/element';
 import { getQuery } from '@woocommerce/navigation';
 import { recordEvent } from '@woocommerce/tracks';
@@ -11,10 +11,13 @@ import { recordEvent } from '@woocommerce/tracks';
  */
 import './style.scss';
 import FulfillmentDrawer from './components/user-interface/fulfillment-drawer/fulfillment-drawer';
+import OnboardingTour from './components/onboarding-tour';
 
 function FulfillmentsController() {
 	const [ isOpen, setIsOpen ] = useState( false );
 	const [ orderId, setOrderId ] = useState< number | null >( null );
+	const [ isTourOpen, setIsTourOpen ] = useState( false );
+	const clearOrderTimeout = useRef< ReturnType< typeof setTimeout > >();
 	const query = getQuery();
 	const isOrderDetailsPage =
 		Object.prototype.hasOwnProperty.call( query, 'id' ) ||
@@ -27,7 +30,7 @@ function FulfillmentsController() {
 	}, [] );
 
 	const selectOrderRow = useCallback(
-		( button: HTMLButtonElement ) => {
+		( button: HTMLElement ) => {
 			const targetRow = button.closest( 'tr' );
 			deselectOrderRow();
 			targetRow?.classList.add( 'is-selected' );
@@ -35,10 +38,50 @@ function FulfillmentsController() {
 		[ deselectOrderRow ]
 	);
 
+	const showOrder = useCallback( ( id: number ) => {
+		// Reopening right after closing must not lose the order to the pending cleanup.
+		clearTimeout( clearOrderTimeout.current );
+		setOrderId( id );
+		setIsOpen( true );
+	}, [] );
+
+	const closeFulfillmentDrawer = useCallback( () => {
+		deselectOrderRow();
+		setIsOpen( false );
+		clearTimeout( clearOrderTimeout.current );
+		clearOrderTimeout.current = setTimeout( () => {
+			setOrderId( null );
+		}, 300 );
+	}, [ deselectOrderRow ] );
+
+	const showOrderInTour = useCallback(
+		( id: number ) => {
+			const trigger = document.querySelector< HTMLElement >(
+				`.fulfillments-trigger[data-order-id="${ id }"]`
+			);
+			if ( trigger ) {
+				selectOrderRow( trigger );
+			}
+			showOrder( id );
+		},
+		[ selectOrderRow, showOrder ]
+	);
+
+	const toggleTour = useCallback( ( isStarting: boolean ) => {
+		if ( ! isStarting ) {
+			// The drawer returns the focus to where it was, and the tour's own buttons are about to go away.
+			document
+				.querySelector< HTMLElement >(
+					'.type-shop_order.is-selected a.fulfillments-trigger'
+				)
+				?.focus( { preventScroll: true } );
+		}
+		setIsTourOpen( isStarting );
+	}, [] );
+
 	const openFulfillmentDrawer = useCallback(
 		( id: number ) => {
-			setOrderId( id );
-			setIsOpen( true );
+			showOrder( id );
 			recordEvent( 'fulfillment_modal_opened', {
 				source: isOrderDetailsPage
 					? 'order_detail_page'
@@ -46,7 +89,7 @@ function FulfillmentsController() {
 				order_id: id,
 			} );
 		},
-		[ setOrderId, setIsOpen, isOrderDetailsPage ]
+		[ showOrder, isOrderDetailsPage ]
 	);
 
 	useLayoutEffect( () => {
@@ -74,18 +117,23 @@ function FulfillmentsController() {
 	}, [ selectOrderRow, openFulfillmentDrawer ] );
 
 	return (
-		<FulfillmentDrawer
-			hasBackdrop={ isOrderDetailsPage }
-			isOpen={ isOpen }
-			orderId={ orderId }
-			onClose={ () => {
-				deselectOrderRow();
-				setIsOpen( false );
-				setTimeout( () => {
-					setOrderId( null );
-				}, 300 );
-			} }
-		/>
+		<>
+			<FulfillmentDrawer
+				hasBackdrop={ isOrderDetailsPage }
+				isOpen={ isOpen }
+				isInert={ isTourOpen }
+				orderId={ orderId }
+				onClose={ closeFulfillmentDrawer }
+			/>
+			{ ! isOrderDetailsPage && (
+				<OnboardingTour
+					canStart={ ! isOpen }
+					onToggle={ toggleTour }
+					onShowOrder={ showOrderInTour }
+					onHideOrder={ closeFulfillmentDrawer }
+				/>
+			) }
+		</>
 	);
 }
 

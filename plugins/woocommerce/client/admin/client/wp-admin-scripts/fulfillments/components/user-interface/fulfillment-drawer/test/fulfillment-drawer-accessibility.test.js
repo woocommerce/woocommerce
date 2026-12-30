@@ -177,6 +177,27 @@ describe( 'FulfillmentDrawer Accessibility', () => {
 		document.body.style.overflow = originalBodyOverflow;
 	} );
 
+	it( 'should leave focus and the keyboard alone while it is inert', () => {
+		const onClose = jest.fn();
+		const props = { ...defaultProps, onClose };
+		const { rerender } = render(
+			<FulfillmentDrawer { ...props } isInert={ true } />
+		);
+
+		const dialog = screen.getByRole( 'dialog' );
+		fireEvent.keyDown( document, { key: 'Escape' } );
+		expect( onClose ).not.toHaveBeenCalled();
+		expect( dialog ).not.toHaveFocus();
+		expect( dialog ).toHaveAttribute( 'inert' );
+
+		rerender( <FulfillmentDrawer { ...props } isInert={ false } /> );
+
+		expect( dialog ).toHaveFocus();
+		expect( dialog ).not.toHaveAttribute( 'inert' );
+		fireEvent.keyDown( document, { key: 'Escape' } );
+		expect( onClose ).toHaveBeenCalledTimes( 1 );
+	} );
+
 	describe( 'Focus trapping', () => {
 		it( 'should wrap focus from last to first element on Tab', () => {
 			render( <FulfillmentDrawer { ...defaultProps } /> );
