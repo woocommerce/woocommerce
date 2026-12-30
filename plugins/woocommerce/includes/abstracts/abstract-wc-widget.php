@@ -391,23 +391,43 @@ abstract class WC_Widget extends WP_Widget {
 	/**
 	 * Get the URL of the term or terms being viewed in a taxonomy.
 	 *
-	 * A request can name several terms ("a,b" or "a+b"), which have no term link, so those are kept as a query arg.
+	 * A request can name several terms ("a,b" or "a+b"), which have no term link, so those are put back into
+	 * the taxonomy's permalink structure, or into a query arg when pretty permalinks are off.
 	 *
-	 * @since  11.5.0
+	 * @since 11.5.0
+	 *
 	 * @param  string $taxonomy Taxonomy, also used as the query var.
 	 * @return string
 	 */
 	protected function get_queried_terms_url( $taxonomy ) {
+		global $wp_rewrite;
+
 		$slugs = get_query_var( $taxonomy );
 
 		// Multiple slugs would be sanitized into a single, possibly different, term slug by get_term_link().
-		if ( is_string( $slugs ) && false !== strpbrk( $slugs, ',+' ) ) {
-			return add_query_arg( $taxonomy, $slugs, home_url( '/' ) );
+		if ( is_string( $slugs ) && false === strpbrk( $slugs, ',+' ) ) {
+			$link = get_term_link( $slugs, $taxonomy );
+
+			if ( ! is_wp_error( $link ) ) {
+				return $link;
+			}
 		}
 
-		$link = get_term_link( $slugs, $taxonomy );
+		if ( is_array( $slugs ) ) {
+			$slugs = implode( ',', array_filter( $slugs, 'is_scalar' ) );
+		}
 
-		return is_wp_error( $link ) ? add_query_arg( $taxonomy, $slugs, home_url( '/' ) ) : $link;
+		$slugs       = rawurlencode( rawurldecode( (string) $slugs ) );
+		$permastruct = $wp_rewrite->get_extra_permastruct( $taxonomy );
+
+		if ( $permastruct ) {
+			// Path query vars are not decoded by WordPress, so the separators must stay literal to be split into terms.
+			$slugs = str_replace( array( '%2C', '%2B' ), array( ',', '+' ), $slugs );
+
+			return home_url( user_trailingslashit( str_replace( "%{$taxonomy}%", $slugs, $permastruct ), 'category' ) );
+		}
+
+		return add_query_arg( $taxonomy, $slugs, home_url( '/' ) );
 	}
 
 	/**
