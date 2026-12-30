@@ -159,6 +159,8 @@ woocommerce.get("orders/723/fulfillments").parsed_response
 
 On create, `meta_data` is itself a required parameter (it must contain at least the `_items` entry). Omitting the `meta_data` wrapper returns a `400` with the code `rest_missing_callback_param`.
 
+To change an existing fulfillment, including fulfilling a draft, use the update endpoint. A create request with an `id` returns a `400` with the code `woocommerce_rest_fulfillment_exists`.
+
 ```http
 POST /wp-json/wc/v3/orders/<id>/fulfillments
 ```

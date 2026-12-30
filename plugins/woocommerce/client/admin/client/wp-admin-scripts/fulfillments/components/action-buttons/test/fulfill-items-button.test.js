@@ -45,28 +45,33 @@ describe( 'FulfillItemsButton component', () => {
 		expect( screen.getByText( 'Fulfill items' ) ).toBeInTheDocument();
 	} );
 
-	it( 'should call saveFulfillment when button is clicked', async () => {
-		const mockSaveFulfillment = jest.fn( () => Promise.resolve() );
-		useDispatch.mockReturnValue( { saveFulfillment: mockSaveFulfillment } );
+	it.each( [
+		{
+			name: 'create a new fulfillment',
+			id: undefined,
+			action: 'saveFulfillment',
+			extraArgs: [],
+		},
+		{
+			name: 'update a saved draft',
+			id: 456,
+			action: 'updateFulfillment',
+			extraArgs: [ '' ],
+		},
+	] )( 'should $name when clicked', async ( { id, action, extraArgs } ) => {
+		const actions = {
+			saveFulfillment: jest.fn( () => Promise.resolve() ),
+			updateFulfillment: jest.fn( () => Promise.resolve() ),
+		};
+		useDispatch.mockReturnValue( actions );
 
 		const mockFulfillment = {
-			id: 456,
+			id,
 			meta_data: [
 				{
 					id: 1,
 					key: '_items',
-					value: [
-						{
-							id: 1,
-							name: 'Item 1',
-							quantity: 2,
-						},
-						{
-							id: 2,
-							name: 'Item 2',
-							quantity: 3,
-						},
-					],
+					value: [ { id: 1, name: 'Item 1', quantity: 2 } ],
 				},
 			],
 		};
@@ -81,13 +86,18 @@ describe( 'FulfillItemsButton component', () => {
 		fireEvent.click( screen.getByText( 'Fulfill items' ) );
 
 		await waitFor( () => {
-			expect( mockSaveFulfillment ).toHaveBeenCalledWith(
+			expect( actions[ action ] ).toHaveBeenCalledWith(
 				123,
 				mockFulfillment,
-				true
+				true,
+				...extraArgs
 			);
 		} );
 
+		const calls = Object.values( actions ).flatMap(
+			( mock ) => mock.mock.calls
+		);
+		expect( calls ).toHaveLength( 1 );
 		expect( mockFulfillment.is_fulfilled ).toBe( true );
 		expect( mockFulfillment.status ).toBe( 'fulfilled' );
 	} );
@@ -154,7 +164,6 @@ describe( 'FulfillItemsButton component', () => {
 			} );
 
 			const mockFulfillment = {
-				id: 456,
 				meta_data: [
 					{
 						id: 1,
