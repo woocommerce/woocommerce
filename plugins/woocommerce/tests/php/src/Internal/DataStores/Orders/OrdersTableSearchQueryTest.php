@@ -19,16 +19,17 @@ class OrdersTableSearchQueryTest extends \WC_Unit_Test_Case {
 	use HPOSToggleTrait;
 
 	/**
-	 * Billing first name, last name, company, city and item name of the orders searched by the tests.
+	 * Billing first name, last name, company, city, item name and shipping first and last name of the orders searched by the tests.
 	 */
 	private const ORDERS = array(
-		'John Smith'   => array( 'John', 'Smith', '', '', 'Logitech G502 Mouse' ),
-		'John Brown'   => array( 'John', 'Brown', '', '', 'Logitech Keyboard' ),
-		'Anna Smith'   => array( 'Anna', 'Smith', '', '', 'Razer G502 Clone' ),
-		'Ti Nguyen'    => array( 'Ti', 'Nguyen', '', '', 'Hoodie with Logo' ),
-		'Will Jones'   => array( 'Will', 'Jones', '', '', 'Beanie' ),
-		'Carla Mendes' => array( 'Carla', 'Mendes', 'acme_corp', 'London', 'Desk Lamp' ),
-		'Hanako Sato'  => array( 'Hanako', 'Sato', '𠮷野家', 'Tokyo', 'Bento Box' ),
+		'John Smith'   => array( 'John', 'Smith', '', '', 'Logitech G502 Mouse', '', '' ),
+		'John Brown'   => array( 'John', 'Brown', '', '', 'Logitech Keyboard', '', '' ),
+		'Anna Smith'   => array( 'Anna', 'Smith', '', '', 'Razer G502 Clone', '', '' ),
+		'Ti Nguyen'    => array( 'Ti', 'Nguyen', '', '', 'Hoodie with Logo', '', '' ),
+		'Will Jones'   => array( 'Will', 'Jones', '', '', 'Beanie', '', '' ),
+		'Carla Mendes' => array( 'Carla', 'Mendes', 'acme_corp', 'London', 'Desk Lamp', '', '' ),
+		'Hanako Sato'  => array( 'Hanako', 'Sato', '𠮷野家', 'Tokyo', 'Bento Box', '', '' ),
+		'Marta Quinn'  => array( 'Marta', 'Quinn', '', '', 'Floor Fan', 'Pablo', 'Reyes' ),
 	);
 
 	/**
@@ -86,12 +87,14 @@ class OrdersTableSearchQueryTest extends \WC_Unit_Test_Case {
 		add_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
 		OrderHelper::toggle_cot_feature_and_usage( true );
 
-		foreach ( self::ORDERS as $name => list( $first_name, $last_name, $company, $city, $item_name ) ) {
+		foreach ( self::ORDERS as $name => list( $first_name, $last_name, $company, $city, $item_name, $shipping_first_name, $shipping_last_name ) ) {
 			$order = new WC_Order();
 			$order->set_billing_first_name( $first_name );
 			$order->set_billing_last_name( $last_name );
 			$order->set_billing_company( $company );
 			$order->set_billing_city( $city );
+			$order->set_shipping_first_name( $shipping_first_name );
+			$order->set_shipping_last_name( $shipping_last_name );
 			$item = new WC_Order_Item_Product();
 			$item->set_name( $item_name );
 			$order->add_item( $item );
@@ -180,6 +183,8 @@ class OrdersTableSearchQueryTest extends \WC_Unit_Test_Case {
 	 *           ["acme_corp London", ["Carla Mendes"]]
 	 *           ["𠮷野家 Tokyo", ["Hanako Sato"]]
 	 *           ["John Logitech", []]
+	 *           ["Marta Reyes", []]
+	 *           ["Pablo Reyes", ["Marta Quinn"]]
 	 *
 	 * @param string   $search         Search term.
 	 * @param string[] $expected_names Billing names of the expected orders.

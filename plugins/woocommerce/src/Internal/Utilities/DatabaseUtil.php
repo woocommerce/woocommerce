@@ -440,8 +440,7 @@ $on_duplicate_clause
 				'SELECT @@innodb_ft_min_token_size AS min_token_size, @@innodb_ft_max_token_size AS max_token_size,
 					@@innodb_ft_enable_stopword AS enable_stopword, @@innodb_ft_server_stopword_table AS server_stopword_table,
 					@@innodb_ft_user_stopword_table AS user_stopword_table,
-					( SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND TABLE_NAME IN ( %s, %s ) AND ENGINE = %s ) AS innodb_tables',
-				$wpdb->dbname,
+					( SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ( %s, %s ) AND ENGINE = %s ) AS innodb_tables',
 				$wpdb->prefix . 'wc_order_addresses',
 				$wpdb->prefix . 'woocommerce_order_items',
 				'InnoDB'
