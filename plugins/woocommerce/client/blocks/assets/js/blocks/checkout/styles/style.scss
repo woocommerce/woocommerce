@@ -216,13 +216,15 @@
 	margin: 0 auto;
 }
 
-// Keep specificity at (0,1,0) so this removes the shared radio-space reservation
-// without overriding theme-defined padding on .wc-block-components-radio-control__option.
+// Keep specificity at (0,1,1): beats the shared (0,1,0) radio-control rule even
+// though wc-blocks-style-checkout prints before wc-blocks-packages-style, while
+// still losing to theme rules such as .wc-block-components-radio-control
+// .wc-block-components-radio-control__option (0,2,0).
 :where(
 	.wp-block-woocommerce-checkout
 		.wc-block-components-shipping-rates-control__package
 		.wc-block-components-radio-control
 )
-	.wc-block-components-radio-control__option {
+	label.wc-block-components-radio-control__option {
 	padding-left: $gap;
 }
