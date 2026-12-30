@@ -70,27 +70,24 @@ class WC_Tax_Class_Lookup_Test extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Large neighbouring IDs each find their own tax class.
+	 *
+	 * The rows are seeded into the cache rather than the table, because InnoDB does not roll back
+	 * AUTO_INCREMENT, and IDs this large would carry over into every later test.
 	 */
 	public function test_large_adjacent_ids_find_their_own_tax_class(): void {
-		global $wpdb;
-
-		$wpdb->insert(
-			$wpdb->wc_tax_rate_classes,
-			array(
-				'tax_rate_class_id' => '9007199254740992',
-				'name'              => 'Large A',
-				'slug'              => 'large-a',
-			)
+		$ids  = array(
+			'a' => '9007199254740992',
+			'b' => '9007199254740993',
 		);
-		$wpdb->insert(
-			$wpdb->wc_tax_rate_classes,
-			array(
-				'tax_rate_class_id' => '9007199254740993',
-				'name'              => 'Large B',
-				'slug'              => 'large-b',
-			)
-		);
-		wp_cache_delete( 'tax-rate-classes', 'taxes' );
+		$rows = array();
+		foreach ( $ids as $suffix => $id ) {
+			$row                    = new stdClass();
+			$row->tax_rate_class_id = $id;
+			$row->name              = 'Large ' . $suffix;
+			$row->slug              = 'large-' . $suffix;
+			$rows[]                 = $row;
+		}
+		wp_cache_set( 'tax-rate-classes', $rows, 'taxes' );
 
 		$this->assertSame( 'large-a', WC_Tax::get_tax_class_by( 'id', '9007199254740992' )['slug'] );
 		$this->assertSame( 'large-b', WC_Tax::get_tax_class_by( 'id', '9007199254740993' )['slug'] );
@@ -101,6 +98,7 @@ class WC_Tax_Class_Lookup_Test extends WC_Unit_Test_Case {
 	 *
 	 * @testWith ["name"]
 	 *           ["slug"]
+	 *           ["id"]
 	 *
 	 * @param string $field The field to delete by.
 	 */
@@ -109,8 +107,9 @@ class WC_Tax_Class_Lookup_Test extends WC_Unit_Test_Case {
 
 		$rate_001 = $this->insert_rate( '001' );
 		$rate_1   = $this->insert_rate( '1' );
+		$item     = 'id' === $field ? $this->get_tax_class_id( '1' ) : '1';
 
-		$this->assertTrue( WC_Tax::delete_tax_class_by( $field, '1' ) );
+		$this->assertTrue( WC_Tax::delete_tax_class_by( $field, $item ) );
 
 		$remaining_rates = $wpdb->get_col( "SELECT tax_rate_id FROM {$wpdb->prefix}woocommerce_tax_rates" );
 		$this->assertContains( (string) $rate_001, $remaining_rates, 'The rate of the class named 001 should be kept.' );

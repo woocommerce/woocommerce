@@ -228,9 +228,8 @@ class WC_REST_Tax_Classes_V1_Controller extends WC_REST_Controller {
 			return new WP_Error( 'woocommerce_rest_tax_class_invalid_slug', __( 'Invalid slug.', 'woocommerce' ), array( 'status' => 404 ) );
 		}
 
-		// The class row removed below matches the resolved slug exactly, so it is the one the
-		// request named. The class reported back, and the rates dropped with it, come from this
-		// loose lookup instead.
+		// The lookup matches the resolved slug exactly, so the class reported back, the row removed
+		// below and the rates dropped with it all belong to the class the request named.
 		$tax_class = WC_Tax::get_tax_class_by( 'slug', $slug );
 
 		if ( ! is_array( $tax_class ) ) {

@@ -29,7 +29,7 @@ trait TaxClassAbilityTrait {
 	}
 
 	/**
-	 * Get a stored tax class by its exact slug. WC_Tax::get_tax_class_by() compares loosely and would take the class 07 for 7.
+	 * Get a stored tax class by its exact slug, as the full stored row.
 	 *
 	 * @param string $slug Tax class slug.
 	 * @return \stdClass|null

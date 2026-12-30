@@ -251,17 +251,23 @@ class WC_REST_Tax_Classes_Controller_Test extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Deleting a numeric slug deletes that class row, not one that merely compares equal to it.
+	 * @testdox Deleting a numeric slug deletes that class and its rates, not one that merely compares equal to it.
 	 *
-	 * The class lookup filters with wp_list_filter(), which compares with ==, and PHP compares two
-	 * numeric strings numerically, so '1' and '01' match each other. The rate cleanup inside
-	 * delete_tax_class_by() and the class named in the response both still follow that loose
-	 * lookup, so this covers the class row only. The digit is sent percent-encoded, because a plain
-	 * '1' reaches the same class on the route this replaced and so would test nothing.
+	 * PHP compares two numeric strings numerically, so '1' == '01'. The class row, the class named in
+	 * the response and the rates removed must all belong to '1'. The digit is sent percent-encoded,
+	 * because a plain '1' reaches the same class on the route this replaced and so would test nothing.
 	 */
 	public function test_delete_uses_the_resolved_slug_rather_than_a_loose_match(): void {
 		WC_Tax::create_tax_class( '01' );
 		WC_Tax::create_tax_class( '1' );
+		$rate_id = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country' => 'US',
+				'tax_rate'         => '10.0000',
+				'tax_rate_name'    => 'Tax 01',
+				'tax_rate_class'   => '01',
+			)
+		);
 
 		$response = $this->do_rest_request( 'taxes/classes/%31', 'DELETE', null, array( 'force' => true ) );
 
@@ -270,8 +276,10 @@ class WC_REST_Tax_Classes_Controller_Test extends WC_REST_Unit_Test_Case {
 		$kept_named = in_array( '1', $slugs, true );
 
 		$this->assertEquals( 200, $response->get_status(), 'The class the request names should be deletable.' );
+		$this->assertSame( '1', $response->get_data()['slug'], 'The response should name the deleted class.' );
 		$this->assertTrue( $kept_equal, 'The class that merely compares equal should survive.' );
 		$this->assertFalse( $kept_named, 'The class the request named should be gone.' );
+		$this->assertSame( '01', WC_Tax::_get_tax_rate( $rate_id )['tax_rate_class'] ?? null, 'The rate of the class that merely compares equal should survive.' );
 	}
 
 	/**
