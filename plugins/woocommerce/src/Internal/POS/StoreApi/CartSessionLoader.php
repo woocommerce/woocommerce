@@ -75,6 +75,7 @@ class CartSessionLoader {
 		// phpcs:ignore WooCommerceStoreApi.StoreApi.CartTokenSource.ServerSuperglobalWrite -- A Store API token minted here for the session the validated POS token names; restore() puts the original back.
 		$_SERVER['HTTP_CART_TOKEN'] = CartTokenUtils::get_cart_token_with_expiration( $session['session_id'], $session['expiration'] );
 
+		// Runs last: a handler class another callback picked would ignore the token and load the cookie session.
 		add_filter( 'woocommerce_session_handler', array( self::class, 'session_handler_class' ), PHP_INT_MAX );
 
 		// Anything that called wc_load_cart() earlier left a cookie or user session in memory, which load_cart()

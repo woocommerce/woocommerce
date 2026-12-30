@@ -11,6 +11,8 @@ defined( 'ABSPATH' ) || exit;
  * What a POS cart and checkout do differently from the web ones, as callbacks on existing filters.
  *
  * Every callback returns the value it was given unless a POS Store API route is being handled.
+ * They run at the default priority, like core's own callbacks on these filters, so a later callback
+ * of an extension can adjust a rule.
  *
  * @since 11.6.0
  * @internal
@@ -28,16 +30,16 @@ final class Policies {
 	 * @since 11.6.0
 	 */
 	public static function register(): void {
-		add_filter( 'woocommerce_cart_needs_shipping', array( self::class, 'handle_cart_needs_shipping' ), PHP_INT_MAX );
-		add_filter( 'woocommerce_cart_needs_shipping_address', array( self::class, 'handle_cart_needs_shipping' ), PHP_INT_MAX );
-		add_filter( 'woocommerce_product_is_in_stock', array( self::class, 'handle_product_stock_check' ), PHP_INT_MAX );
-		add_filter( 'woocommerce_product_backorders_allowed', array( self::class, 'handle_product_stock_check' ), PHP_INT_MAX );
-		add_filter( 'woocommerce_customer_taxable_address', array( self::class, 'handle_customer_taxable_address' ), PHP_INT_MAX );
-		add_filter( 'woocommerce_order_get_tax_location', array( self::class, 'handle_order_get_tax_location' ), PHP_INT_MAX );
-		add_filter( 'woocommerce_checkout_registration_required', array( self::class, 'handle_checkout_registration' ), PHP_INT_MAX );
-		add_filter( 'woocommerce_checkout_registration_enabled', array( self::class, 'handle_checkout_registration' ), PHP_INT_MAX );
-		add_filter( 'woocommerce_valid_order_statuses_for_payment', array( self::class, 'handle_valid_order_statuses_for_payment' ), PHP_INT_MAX );
-		add_filter( 'woocommerce_order_needs_payment', array( self::class, 'handle_order_needs_payment' ), PHP_INT_MAX, 3 );
+		add_filter( 'woocommerce_cart_needs_shipping', array( self::class, 'handle_cart_needs_shipping' ) );
+		add_filter( 'woocommerce_cart_needs_shipping_address', array( self::class, 'handle_cart_needs_shipping' ) );
+		add_filter( 'woocommerce_product_is_in_stock', array( self::class, 'handle_product_stock_check' ) );
+		add_filter( 'woocommerce_product_backorders_allowed', array( self::class, 'handle_product_stock_check' ) );
+		add_filter( 'woocommerce_customer_taxable_address', array( self::class, 'handle_customer_taxable_address' ) );
+		add_filter( 'woocommerce_order_get_tax_location', array( self::class, 'handle_order_get_tax_location' ) );
+		add_filter( 'woocommerce_checkout_registration_required', array( self::class, 'handle_checkout_registration' ) );
+		add_filter( 'woocommerce_checkout_registration_enabled', array( self::class, 'handle_checkout_registration' ) );
+		add_filter( 'woocommerce_valid_order_statuses_for_payment', array( self::class, 'handle_valid_order_statuses_for_payment' ) );
+		add_filter( 'woocommerce_order_needs_payment', array( self::class, 'handle_order_needs_payment' ), 10, 3 );
 	}
 
 	/**

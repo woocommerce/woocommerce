@@ -102,6 +102,59 @@ class PoliciesTest extends PosStoreApiTestCase {
 	}
 
 	/**
+	 * @testdox Should let a later callback of an extension change a POS rule, and pass an earlier callback's value on outside a POS request.
+	 */
+	public function test_extension_callback_can_override_a_pos_rule(): void {
+		( new FixtureData() )->shipping_add_flat_rate();
+		$product = ( new FixtureData() )->get_simple_product(
+			array(
+				'regular_price' => 10,
+				'weight'        => 10,
+			)
+		);
+		$this->log_in_as_operator();
+		$token = $this->add_to_pos_cart( $product )->get_headers()['Cart-Token'];
+
+		add_filter( 'woocommerce_cart_needs_shipping', '__return_true', 20 );
+		$pos_cart = $this->pos_request( 'GET', '/cart', $token )->get_data();
+		remove_filter( 'woocommerce_cart_needs_shipping', '__return_true', 20 );
+
+		$this->assertTrue( $pos_cart['needs_shipping'], 'A callback after the POS one must have the last word in a POS request.' );
+		$this->assertNotEmpty( $pos_cart['shipping_rates'] );
+
+		add_filter(
+			'woocommerce_cart_needs_shipping',
+			static function () {
+				return 'set-before-pos';
+			},
+			9
+		);
+
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Documented in WC_Cart::needs_shipping().
+		$this->assertSame( 'set-before-pos', apply_filters( 'woocommerce_cart_needs_shipping', true ), 'Outside a POS request the POS callback must return what it was given.' );
+	}
+
+	/**
+	 * @testdox Should register the POS callback on $hook at the default priority.
+	 * @testWith ["woocommerce_cart_needs_shipping", "handle_cart_needs_shipping"]
+	 *           ["woocommerce_cart_needs_shipping_address", "handle_cart_needs_shipping"]
+	 *           ["woocommerce_product_is_in_stock", "handle_product_stock_check"]
+	 *           ["woocommerce_product_backorders_allowed", "handle_product_stock_check"]
+	 *           ["woocommerce_customer_taxable_address", "handle_customer_taxable_address"]
+	 *           ["woocommerce_order_get_tax_location", "handle_order_get_tax_location"]
+	 *           ["woocommerce_checkout_registration_required", "handle_checkout_registration"]
+	 *           ["woocommerce_checkout_registration_enabled", "handle_checkout_registration"]
+	 *           ["woocommerce_valid_order_statuses_for_payment", "handle_valid_order_statuses_for_payment"]
+	 *           ["woocommerce_order_needs_payment", "handle_order_needs_payment"]
+	 *
+	 * @param string $hook   Filter name.
+	 * @param string $method Policies method hooked to it.
+	 */
+	public function test_pos_rules_run_at_the_default_priority( string $hook, string $method ): void {
+		$this->assertSame( 10, has_filter( $hook, array( Policies::class, $method ) ) );
+	}
+
+	/**
 	 * Add a product to the web cart through the web add-item route.
 	 *
 	 * @param \WC_Product $product  Product to add.
