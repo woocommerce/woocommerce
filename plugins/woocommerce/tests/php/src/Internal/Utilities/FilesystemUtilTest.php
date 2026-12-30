@@ -418,6 +418,76 @@ class FilesystemUtilTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox 'validate_upload_file_path' accepts a file in a symlinked directory, but throws when '..' after the link leads outside the allowed locations.
+	 */
+	public function test_validate_upload_file_path_failure_on_traversal_through_symlink(): void {
+		$outside_dir = sys_get_temp_dir() . '/wc-fsutil-outside-' . wp_generate_uuid4();
+		wp_mkdir_p( $outside_dir . '/linked' );
+		array_push( $this->temp_dirs, $outside_dir . '/linked', $outside_dir );
+		$linked_file  = $this->make_temp_file( $outside_dir . '/linked' );
+		$outside_file = $this->make_temp_file( $outside_dir );
+
+		$link = wp_get_upload_dir()['basedir'] . '/wc-fsutil-link-' . wp_generate_uuid4();
+		if ( ! @symlink( $outside_dir . '/linked', $link ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Failure is handled below.
+			$this->markTestSkipped( 'Symlinks are not supported in this environment.' );
+		}
+		$this->temp_files[] = $link;
+
+		FilesystemUtil::validate_upload_file_path( $link . '/' . basename( $linked_file ) );
+
+		// The OS follows the link before applying '..', so this opens the file outside uploads.
+		$path = $link . '/../' . basename( $outside_file );
+		$this->assertFileExists( $path );
+
+		$this->expectException( 'Exception' );
+		FilesystemUtil::validate_upload_file_path( $path );
+	}
+
+	/**
+	 * @testdox 'validate_upload_file_path' does not resolve a '..' path on disk when its text is outside the allowed locations.
+	 */
+	public function test_validate_upload_file_path_does_not_resolve_traversal_outside_allowed_directories(): void {
+		$outside_dir = sys_get_temp_dir() . '/wc-fsutil-outside-' . wp_generate_uuid4();
+		$file        = $this->make_temp_file( $outside_dir );
+		$path        = $outside_dir . '/../' . basename( $outside_dir ) . '/' . basename( $file );
+		$is_cached   = fn() => array() !== preg_grep( '#' . preg_quote( basename( $outside_dir ), '#' ) . '#', array_keys( realpath_cache_get() ) );
+
+		// realpath() can't be mocked here, but PHP caches every path that it resolves.
+		clearstatcache( true );
+		$thrown = null;
+		try {
+			FilesystemUtil::validate_upload_file_path( $path );
+		} catch ( \Exception $e ) {
+			$thrown = $e;
+		}
+
+		$this->assertInstanceOf( \Exception::class, $thrown );
+		$this->assertFalse( $is_cached(), 'A path outside the allowed directories was resolved on disk.' );
+
+		realpath( $path );
+		$this->assertTrue( $is_cached(), 'The realpath cache must be enabled for this test to be meaningful.' );
+	}
+
+	/**
+	 * @testdox 'validate_upload_file_path' accepts a file in an uploads directory configured with '..' in its path.
+	 */
+	public function test_validate_upload_file_path_success_with_traversal_in_upload_dir(): void {
+		$this->expectNotToPerformAssertions();
+
+		$basedir = wp_get_upload_dir()['basedir'];
+		$path    = $this->make_temp_file( $basedir );
+		add_filter(
+			'upload_dir',
+			function ( $uploads ) use ( $basedir ) {
+				$uploads['basedir'] = $basedir . '/../' . basename( $basedir );
+				return $uploads;
+			}
+		);
+
+		FilesystemUtil::validate_upload_file_path( wp_get_upload_dir()['basedir'] . '/' . basename( $path ) );
+	}
+
+	/**
 	 * @testdox 'resolve_upload_file_path' resolves a path relative to ABSPATH.
 	 */
 	public function test_resolve_upload_file_path_relative_to_abspath(): void {

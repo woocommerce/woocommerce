@@ -377,6 +377,9 @@ class FilesystemUtil {
 	 * @return bool True if the file is inside the directory.
 	 */
 	private static function file_is_in_directory( string $file_path, string $directory ): bool {
+		$original_path = $file_path;
+		$has_traversal = 1 === preg_match( '#(^|[/\\\\])\.\.([/\\\\]|$)#', $file_path );
+
 		// Extract protocol if it exists.
 		$protocol = '';
 		if ( preg_match( '#^([a-z0-9]+://)#i', $file_path, $matches ) ) {
@@ -388,6 +391,23 @@ class FilesystemUtil {
 		$file_path = preg_replace( '/^file:\\/\\//', $protocol, $file_path );
 		$file_path = preg_replace( '/^file:\\/\\//', '', $file_path );
 
-		return 0 === stripos( wp_normalize_path( $file_path ), trailingslashit( wp_normalize_path( $directory ) ) );
+		// The directory itself can be configured with '..', so resolve it the same way as the file path.
+		$text_directory = $has_traversal ? str_replace( 'file://', '', (string) new URL( $directory ) ) : $directory;
+
+		if ( 0 !== stripos( wp_normalize_path( $file_path ), trailingslashit( wp_normalize_path( $text_directory ) ) ) ) {
+			return false;
+		}
+
+		if ( ! $has_traversal ) {
+			return true;
+		}
+
+		// The filesystem resolves '..' after following symlinks, so the textual check above could approve a file
+		// outside the directory. Compare real locations too, but only now: realpath() must not run on arbitrary paths.
+		$real_file      = realpath( $original_path );
+		$real_directory = realpath( $directory );
+
+		return false !== $real_file && false !== $real_directory &&
+			0 === strpos( wp_normalize_path( $real_file ), trailingslashit( wp_normalize_path( $real_directory ) ) );
 	}
 }
