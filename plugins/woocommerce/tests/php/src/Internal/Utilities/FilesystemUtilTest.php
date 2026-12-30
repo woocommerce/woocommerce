@@ -332,6 +332,92 @@ class FilesystemUtilTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Absolute paths outside both ABSPATH and the uploads directory.
+	 *
+	 * @return array<string, array<string>>
+	 */
+	public function provider_paths_outside_allowed_directories(): array {
+		return array(
+			'outside root'       => array( '/outside-root/x.csv' ),
+			'double slash'       => array( '//host/share/x.csv' ),
+			'double backslash'   => array( '\\\\host\\share\\x.csv' ),
+			'backslash prefixed' => array( '\\\\?\\UNC\\host\\share\\x.csv' ),
+			'phar stream'        => array( 'phar:///outside-root/x.phar/x.csv' ),
+			'drive backslash'    => array( 'C:\\outside-root\\x.csv' ),
+			'drive slash'        => array( 'C:/outside-root/x.csv' ),
+			'traversal'          => array( ABSPATH . '../outside-root/x.csv' ),
+		);
+	}
+
+	/**
+	 * Replace the memoized direct filesystem with a mock that records every
+	 * path passed to is_readable(). Recording keeps the check visible even
+	 * when the code under test catches exceptions.
+	 *
+	 * @param array $checked_paths Receives the checked paths.
+	 * @return void
+	 */
+	private function mock_direct_filesystem( array &$checked_paths ): void {
+		require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-base.php';
+		require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-direct.php';
+
+		$mock = $this->createMock( WP_Filesystem_Direct::class );
+		$mock->method( 'abspath' )->willReturn( ABSPATH );
+		$mock->method( 'is_readable' )->willReturnCallback(
+			function ( $path ) use ( &$checked_paths ) {
+				$checked_paths[] = $path;
+				return false;
+			}
+		);
+
+		$property = new \ReflectionProperty( FilesystemUtil::class, 'cached_direct_filesystem' );
+		$property->setAccessible( true );
+		$property->setValue( null, $mock );
+	}
+
+	/**
+	 * @testdox 'validate_upload_file_path' checks the location before reading the file.
+	 * @dataProvider provider_paths_outside_allowed_directories
+	 *
+	 * @param string $path A path outside the allowed directories.
+	 */
+	public function test_validate_upload_file_path_checks_location_first( string $path ): void {
+		$checked_paths = array();
+		$this->mock_direct_filesystem( $checked_paths );
+
+		$thrown = null;
+		try {
+			FilesystemUtil::validate_upload_file_path( $path );
+		} catch ( \Exception $e ) {
+			$thrown = $e;
+		}
+
+		$this->assertInstanceOf( \Exception::class, $thrown );
+		$this->assertSame( array(), $checked_paths );
+	}
+
+	/**
+	 * @testdox 'resolve_upload_file_path' does not read a path outside the allowed directories.
+	 * @dataProvider provider_paths_outside_allowed_directories
+	 *
+	 * @param string $path A path outside the allowed directories.
+	 */
+	public function test_resolve_upload_file_path_checks_location_first( string $path ): void {
+		$checked_paths = array();
+		$this->mock_direct_filesystem( $checked_paths );
+
+		$this->assertSame( ABSPATH . $path, FilesystemUtil::resolve_upload_file_path( $path ) );
+
+		$upload_basedir = wp_get_upload_dir()['basedir'];
+		foreach ( $checked_paths as $checked_path ) {
+			$this->assertTrue(
+				0 === strpos( $checked_path, ABSPATH ) || 0 === strpos( $checked_path, $upload_basedir ),
+				"Read a path outside the allowed directories: $checked_path"
+			);
+		}
+	}
+
+	/**
 	 * @testdox 'resolve_upload_file_path' resolves a path relative to ABSPATH.
 	 */
 	public function test_resolve_upload_file_path_relative_to_abspath(): void {
