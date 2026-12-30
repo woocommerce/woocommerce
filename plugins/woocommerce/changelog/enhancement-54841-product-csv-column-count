@@ -1,0 +1,4 @@
+Significance: minor
+Type: enhancement
+
+Show the first product CSV row with a different column count from the header before importing.
