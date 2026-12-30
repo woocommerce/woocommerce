@@ -403,7 +403,11 @@ woocommerce.get("orders/723/fulfillments/2").parsed_response
 
 ## Update a fulfillment
 
-Any `meta_data` entries not included in the request are removed from the fulfillment, so send the full set of metadata you want the fulfillment to have. As a safeguard against accidental data loss, if the request's `meta_data` is non-empty but every entry is malformed (no valid key), the existing metadata is left untouched rather than cleared.
+Only the `meta_data` entries included in the request are updated; all other metadata is kept. To remove an entry, send its `key` with a `value` of `null`. Before WooCommerce 11.6, entries not included in the request were removed.
+
+When the tracking number or provider changes, also update or remove `_tracking_url` and `_provider_name`, so customers don't see details from the previous shipment.
+
+Changing a fulfillment to fulfilled sets `_date_fulfilled` to the current time, and changing it back clears it, unless the request includes a valid date.
 
 ```http
 PUT /wp-json/wc/v3/orders/<id>/fulfillments/<fulfillment_id>
@@ -725,9 +729,9 @@ woocommerce.get("orders/723/fulfillments/2/metadata").parsed_response
 
 ## Update fulfillment metadata
 
-Like updating a fulfillment, this replaces the full metadata set: any existing meta keys not present in the request body are removed.
+Like updating a fulfillment, this updates only the metadata entries included in the request and keeps the rest. To remove an entry, send its `key` with a `value` of `null`. Before WooCommerce 11.6, entries not included in the request were removed.
 
-The metadata must be wrapped in an object under the `meta_data` key. The endpoint requires the `meta_data` parameter, so sending a bare array returns a `400 rest_missing_callback_param` error. Because the request replaces the full set, keep `_items` in the payload. The metadata update and delete endpoints cannot remove `_items`; saving without it fails with "The fulfillment should contain at least one item."
+The metadata must be wrapped in an object under the `meta_data` key. The endpoint requires the `meta_data` parameter, so sending a bare array returns a `400 rest_missing_callback_param` error. The metadata update and delete endpoints cannot remove `_items`; trying to do so fails with "The fulfillment should contain at least one item."
 
 ```http
 PUT /wp-json/wc/v3/orders/<id>/fulfillments/<fulfillment_id>/metadata
