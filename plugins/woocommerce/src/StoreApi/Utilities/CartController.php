@@ -1006,6 +1006,38 @@ class CartController {
 			);
 		}
 
+		// Removing a coupon recalculates totals, so auto-apply would otherwise run on a half-updated cart.
+		$cart->with_auto_apply_suspended(
+			function () use ( $cart, $coupon, $coupon_code, $applied_coupons ) {
+				$applied_coupons   = $this->get_coupons_kept_alongside( $coupon, $applied_coupons );
+				$applied_coupons[] = $coupon_code;
+				$cart->set_applied_coupons( $applied_coupons );
+			}
+		);
+
+		/**
+		 * Fires after a coupon has been applied to the cart.
+		 *
+		 * @since 2.6.0
+		 *
+		 * @internal Matches action name in WooCommerce core.
+		 *
+		 * @param string $coupon_code The coupon code that was applied.
+		 */
+		do_action( 'woocommerce_applied_coupon', $coupon_code );
+	}
+
+	/**
+	 * Remove the applied coupons that cannot stay on the cart alongside a coupon being applied, and return the rest.
+	 *
+	 * @throws RouteException When an individual-use coupon on the cart blocks the coupon being applied.
+	 * @param \WC_Coupon $coupon          The coupon being applied.
+	 * @param string[]   $applied_coupons Codes of the coupons on the cart.
+	 * @return string[]
+	 */
+	private function get_coupons_kept_alongside( \WC_Coupon $coupon, array $applied_coupons ): array {
+		$cart = $this->get_cart_instance();
+
 		// Prevents new coupons being added if individual use coupons are already in the cart.
 		$individual_use_coupons = $this->get_cart_coupons(
 			function ( $code ) {
@@ -1031,6 +1063,15 @@ class CartController {
 			 * @return boolean
 			 */
 			if ( false === apply_filters( 'woocommerce_apply_with_individual_use_coupon', false, $coupon, $individual_use_coupon, $applied_coupons ) ) {
+				// The customer can't remove an auto-apply coupon, so it yields instead of blocking theirs.
+				if ( $individual_use_coupon->get_auto_apply() ) {
+					$cart->remove_coupon( $code );
+
+					// $applied_coupons is written back to the cart below, so the coupon has to leave it too.
+					$applied_coupons = array_diff( $applied_coupons, array( $code ) );
+					continue;
+				}
+
 				throw new RouteException(
 					'woocommerce_rest_cart_coupon_error',
 					sprintf(
@@ -1065,19 +1106,7 @@ class CartController {
 			$applied_coupons = array_diff( $applied_coupons, $coupons_to_remove );
 		}
 
-		$applied_coupons[] = $coupon_code;
-		$cart->set_applied_coupons( $applied_coupons );
-
-		/**
-		 * Fires after a coupon has been applied to the cart.
-		 *
-		 * @since 2.6.0
-		 *
-		 * @internal Matches action name in WooCommerce core.
-		 *
-		 * @param string $coupon_code The coupon code that was applied.
-		 */
-		do_action( 'woocommerce_applied_coupon', $coupon_code );
+		return $applied_coupons;
 	}
 
 	/**

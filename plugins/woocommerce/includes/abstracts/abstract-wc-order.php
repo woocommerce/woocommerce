@@ -1672,32 +1672,41 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					continue;
 				}
 
-				// Hold coupon for when global coupon usage limit is present.
-				if ( 0 < $coupon->get_usage_limit() ) {
-					$held_key = $this->hold_coupon( $coupon );
-					if ( $held_key ) {
-						$held_keys[ $coupon->get_id() ] = $held_key;
-					}
-				}
-
-				// Hold coupon for when usage limit per customer is enabled.
-				if ( 0 < $coupon->get_usage_limit_per_user() ) {
-
-					if ( ! isset( $user_ids_and_emails ) ) {
-						$user_alias          = get_current_user_id() ? wp_get_current_user()->ID : sanitize_email( $billing_email );
-						$user_ids_and_emails = $this->get_billing_and_current_user_ids_and_aliases( $billing_email );
+				try {
+					// Hold coupon for when global coupon usage limit is present.
+					if ( 0 < $coupon->get_usage_limit() ) {
+						$held_key = $this->hold_coupon( $coupon );
+						if ( $held_key ) {
+							$held_keys[ $coupon->get_id() ] = $held_key;
+						}
 					}
 
-					$coupon_data_store = $coupon->get_data_store();
-					$coupon_aliases    = $user_ids_and_emails;
-					if ( $coupon_data_store instanceof WC_Data_Store && $coupon_data_store->has_callable( 'add_recorded_user_ids_to_aliases' ) ) {
-						$coupon_aliases = $coupon_data_store->add_recorded_user_ids_to_aliases( $coupon, $user_ids_and_emails );
-					}
-					$held_key_for_user = $this->hold_coupon_for_users( $coupon, $coupon_aliases, $user_alias );
+					// Hold coupon for when usage limit per customer is enabled.
+					if ( 0 < $coupon->get_usage_limit_per_user() ) {
 
-					if ( $held_key_for_user ) {
-						$held_keys_for_user[ $coupon->get_id() ] = $held_key_for_user;
+						if ( ! isset( $user_ids_and_emails ) ) {
+							$user_alias          = get_current_user_id() ? wp_get_current_user()->ID : sanitize_email( $billing_email );
+							$user_ids_and_emails = $this->get_billing_and_current_user_ids_and_aliases( $billing_email );
+						}
+
+						$coupon_data_store = $coupon->get_data_store();
+						$coupon_aliases    = $user_ids_and_emails;
+						if ( $coupon_data_store instanceof WC_Data_Store && $coupon_data_store->has_callable( 'add_recorded_user_ids_to_aliases' ) ) {
+							$coupon_aliases = $coupon_data_store->add_recorded_user_ids_to_aliases( $coupon, $user_ids_and_emails );
+						}
+						$held_key_for_user = $this->hold_coupon_for_users( $coupon, $coupon_aliases, $user_alias );
+
+						if ( $held_key_for_user ) {
+							$held_keys_for_user[ $coupon->get_id() ] = $held_key_for_user;
+						}
 					}
+				} catch ( Exception $e ) {
+					// The customer cannot remove an auto-apply coupon, so take it off the cart, or every retry fails the same way.
+					if ( $coupon->get_auto_apply() && WC()->cart instanceof WC_Cart ) {
+						WC()->cart->remove_coupon_rejected_at_checkout( $coupon->get_code(), true );
+					}
+
+					throw $e;
 				}
 			}
 		} catch ( Exception $e ) {

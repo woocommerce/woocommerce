@@ -134,9 +134,13 @@ DELETE /cart/coupons/:code
 curl --request DELETE https://example-store.com/wp-json/wc/store/v1/cart/coupons/20off
 ```
 
+A coupon the store applies automatically can't be removed. The request returns a `403` error with the code `woocommerce_rest_cart_coupon_not_removable`. Check the coupon's `is_removable` property before offering to remove it.
+
 ## Delete All Cart Coupons
 
 Delete/remove all coupons from the cart.
+
+Coupons the store applies automatically are applied again straight away while the cart still qualifies for them, so they stay on the cart.
 
 ```http
 DELETE /cart/coupons/
