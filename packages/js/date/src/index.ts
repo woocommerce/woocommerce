@@ -6,7 +6,6 @@ import { getTimezoneOffset } from 'date-fns-tz';
 import { getSettings as getDateSettings } from '@wordpress/date';
 import { find, memoize } from 'lodash';
 import { __ } from '@wordpress/i18n';
-import { parse } from 'qs';
 
 type Query = {
 	[ key: string ]: string | undefined;
@@ -901,8 +900,8 @@ const getDateParamsFromQueryMemoized = memoize<
 				before: beforeMoment,
 			};
 		}
-		const queryDefaults = parse(
-			defaultDateRange.replace( /&amp;/g, '&' )
+		const queryDefaults = Object.fromEntries(
+			new URLSearchParams( defaultDateRange.replace( /&amp;/g, '&' ) )
 		);
 
 		if ( typeof queryDefaults.period !== 'string' ) {
