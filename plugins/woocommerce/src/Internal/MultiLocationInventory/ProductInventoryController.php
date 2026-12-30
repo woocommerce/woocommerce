@@ -8,13 +8,14 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Internal\MultiLocationInventory;
 
 use Automattic\WooCommerce\Internal\Locations\LocationsController;
+use Automattic\WooCommerce\Internal\Utilities\DatabaseUtil;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
  * Controls the multi_location_inventory feature: creates its tables when the feature is turned on,
- * keeps them up to date, and seeds the default POS location.
+ * keeps them up to date, seeds the default POS location, and deletes stock rows that are no longer needed.
  *
  * The tables are not in WC_Install::get_schema(), because most stores do not need them. Uninstall
  * runs without this class loaded, so list every table in WC_Install::get_tables() as well.
@@ -51,16 +52,25 @@ class ProductInventoryController {
 	private $pos_location_seeder;
 
 	/**
+	 * Database utility.
+	 *
+	 * @var DatabaseUtil
+	 */
+	private $database_util;
+
+	/**
 	 * Dependency injection.
 	 *
 	 * @internal
 	 *
 	 * @param LocationsController $locations_controller Locations controller.
 	 * @param PosLocationSeeder   $pos_location_seeder  POS location seeder.
+	 * @param DatabaseUtil        $database_util        Database utility.
 	 */
-	final public function init( LocationsController $locations_controller, PosLocationSeeder $pos_location_seeder ): void {
+	final public function init( LocationsController $locations_controller, PosLocationSeeder $pos_location_seeder, DatabaseUtil $database_util ): void {
 		$this->locations_controller = $locations_controller;
 		$this->pos_location_seeder  = $pos_location_seeder;
+		$this->database_util        = $database_util;
 	}
 
 	/**
@@ -71,6 +81,40 @@ class ProductInventoryController {
 		// Fires after every WooCommerce install and update.
 		add_action( 'woocommerce_installed', array( $this, 'maybe_install' ) );
 		add_action( 'admin_init', array( $this, 'maybe_finish_install' ) );
+		add_action( 'woocommerce_delete_location', array( $this, 'delete_stock_for_location' ) );
+		add_action( 'delete_post', array( $this, 'handle_delete_post' ), 10, 2 );
+	}
+
+	/**
+	 * Get the wc_product_inventory table name.
+	 */
+	public function get_table_name(): string {
+		global $wpdb;
+		return $wpdb->prefix . 'wc_product_inventory';
+	}
+
+	/**
+	 * Get the CREATE TABLE statement.
+	 *
+	 * The product_id column is the product or variation that manages the stock, as in wc_reserved_stock
+	 * (see WC_Product::get_stock_managed_by_id()). A NULL low_stock_amount means the store default.
+	 */
+	public function get_database_schema(): string {
+		global $wpdb;
+
+		$collate    = $wpdb->has_cap( 'collation' ) ? $wpdb->get_charset_collate() : '';
+		$table_name = $this->get_table_name();
+
+		return "CREATE TABLE {$table_name} (
+	id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+	product_id bigint(20) unsigned NOT NULL,
+	location_id bigint(20) unsigned NOT NULL,
+	quantity decimal(19,6) NOT NULL DEFAULT 0,
+	low_stock_amount decimal(19,6) NULL DEFAULT NULL,
+	PRIMARY KEY  (id),
+	UNIQUE KEY product_location (product_id, location_id),
+	KEY location (location_id, product_id)
+) $collate;";
 	}
 
 	/**
@@ -86,7 +130,7 @@ class ProductInventoryController {
 	 * @return string[]
 	 */
 	public function get_table_names(): array {
-		return $this->locations_controller->get_table_names();
+		return array_merge( $this->locations_controller->get_table_names(), array( $this->get_table_name() ) );
 	}
 
 	/**
@@ -109,6 +153,7 @@ class ProductInventoryController {
 	 */
 	public function create_tables(): void {
 		$this->locations_controller->create_tables();
+		$this->database_util->dbdelta( $this->get_database_schema() );
 
 		if ( ! $this->tables_exist() ) {
 			throw new \Exception( 'Could not create the multi-location inventory tables.' );
@@ -214,6 +259,70 @@ class ProductInventoryController {
 	public function on_feature_enabled_changed( $feature_id, $enabled ): void {
 		if ( $enabled && self::FEATURE_ID === $feature_id ) {
 			$this->maybe_install();
+		}
+	}
+
+	/**
+	 * Delete the stock rows of a location that is being deleted. If the location still has stock, throw,
+	 * which cancels the delete of the location too. Runs even when the feature is off, so that stock is
+	 * not lost, and a dormant ledger does not keep rows for a location that no longer exists.
+	 *
+	 * @param mixed $location_id Id of the location.
+	 * @throws \Exception When the location has stock that is not zero, or when a query fails.
+	 */
+	public function delete_stock_for_location( $location_id ): void {
+		global $wpdb;
+
+		$location_id = absint( $location_id );
+		if ( 0 === $location_id || ! $this->tables_exist() ) {
+			return;
+		}
+
+		$table = $this->get_table_name();
+		// Lock the rows, so that another request cannot add stock between this check and the delete.
+		$has_stock = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT 1 FROM {$table} WHERE location_id = %d AND quantity <> 0 LIMIT 1 FOR UPDATE", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
+				$location_id
+			)
+		);
+		if ( '' !== $wpdb->last_error ) {
+			throw new \Exception( esc_html__( 'Failed to check the stock for this location.', 'woocommerce' ) );
+		}
+		if ( $has_stock ) {
+			throw new \Exception( esc_html__( 'This location still has stock. Set its stock to zero before you delete it.', 'woocommerce' ) );
+		}
+
+		if ( false === $wpdb->delete( $table, array( 'location_id' => $location_id ), array( '%d' ) ) ) {
+			throw new \Exception( esc_html__( 'Failed to delete the stock for this location.', 'woocommerce' ) );
+		}
+	}
+
+	/**
+	 * Handle the delete_post hook: delete the stock rows of a product or variation that is
+	 * permanently deleted. Trashing does not fire this hook, so a restored product keeps its stock.
+	 * Runs even when the feature is off, like delete_stock_for_location().
+	 *
+	 * @internal
+	 *
+	 * @param mixed $post_id Id of the post being deleted.
+	 * @param mixed $post    The post being deleted.
+	 */
+	public function handle_delete_post( $post_id, $post = null ): void {
+		global $wpdb;
+
+		$post_type = $post instanceof \WP_Post ? $post->post_type : get_post_type( $post_id );
+		$post_id   = absint( $post_id );
+		if ( 0 === $post_id || ! in_array( $post_type, array( 'product', 'product_variation' ), true ) || ! $this->tables_exist() ) {
+			return;
+		}
+
+		// The post is deleted whatever happens here, so log a failure instead of throwing.
+		if ( false === $wpdb->delete( $this->get_table_name(), array( 'product_id' => $post_id ), array( '%d' ) ) ) {
+			wc_get_logger()->error(
+				sprintf( 'Could not delete the stock rows of deleted product %d.', $post_id ),
+				array( 'source' => 'multi-location-inventory' )
+			);
 		}
 	}
 }
