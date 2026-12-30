@@ -282,7 +282,6 @@ trait OrderAbilityTrait {
 							'type'        => 'string',
 							'description' => __( 'Order item type that an extension registers, such as gift_card.', 'woocommerce' ),
 						),
-						'name' => array( 'type' => 'string' ),
 					),
 					self::get_custom_order_item_types()
 				),
@@ -663,7 +662,8 @@ trait OrderAbilityTrait {
 
 	/**
 	 * Format the shipping, fee, coupon, tax and custom lines of an order. Custom lines are the items of the types that
-	 * extensions register. Tax lines have no extension fields.
+	 * extensions register. They leave out the name, because an extension can keep a secret in it, such as a full gift
+	 * card code. Tax lines have no extension fields.
 	 *
 	 * @param \WC_Order $order Order object.
 	 * @return array|\WP_Error A WP_Error when an extension field fails or returns a value its schema does not allow.
@@ -713,7 +713,6 @@ trait OrderAbilityTrait {
 					return array(
 						'id'   => $item->get_id(),
 						'type' => $item->get_type(),
-						'name' => $item->get_name(),
 					);
 				},
 			),

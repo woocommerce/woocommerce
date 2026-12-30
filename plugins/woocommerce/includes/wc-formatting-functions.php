@@ -1490,7 +1490,7 @@ function wc_format_datetime( $date, $format = '' ) {
 	if ( ! $format ) {
 		$format = wc_date_format();
 	}
-	if ( ! is_a( $date, 'WC_DateTime' ) ) {
+	if ( ! $date instanceof WC_DateTime ) {
 		return '';
 	}
 	return $date->date_i18n( $format );

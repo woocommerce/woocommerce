@@ -6,7 +6,6 @@ import { getTimezoneOffset } from 'date-fns-tz';
 import { getSettings as getDateSettings } from '@wordpress/date';
 import { find, memoize } from 'lodash';
 import { __ } from '@wordpress/i18n';
-import { parse } from 'qs';
 
 type Query = {
 	[ key: string ]: string | undefined;
@@ -525,9 +524,9 @@ export function getStoreTimeZoneMoment() {
 
 	// Named IANA zone (e.g. `America/New_York`). Resolve the current UTC
 	// offset with `date-fns-tz` (which uses the browser `Intl` API) rather
-	// than `moment-timezone`'s `.tz()`: the admin build externalises
-	// `moment-timezone` to the global `window.moment`, so a plugin replacing
-	// `window.moment` strips `.tz` and crashes Analytics (#64020).
+	// than `moment-timezone`'s `.tz()`: the admin build externalises `moment`
+	// to the global `window.moment`, so a plugin replacing `window.moment`
+	// can strip `.tz` and crash Analytics (#64020).
 	const offsetInMinutes = getTimezoneOffset( timeZone ) / 60000;
 
 	if ( Number.isNaN( offsetInMinutes ) ) {
@@ -901,8 +900,8 @@ const getDateParamsFromQueryMemoized = memoize<
 				before: beforeMoment,
 			};
 		}
-		const queryDefaults = parse(
-			defaultDateRange.replace( /&amp;/g, '&' )
+		const queryDefaults = Object.fromEntries(
+			new URLSearchParams( defaultDateRange.replace( /&amp;/g, '&' ) )
 		);
 
 		if ( typeof queryDefaults.period !== 'string' ) {
