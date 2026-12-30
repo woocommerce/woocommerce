@@ -874,7 +874,7 @@ class WC_Tax {
 			return null;
 		}
 
-		// Build the maps once, rather than looking up each candidate with get_tax_class_by().
+		// Exact-match lookup maps, built once for all the candidates below.
 		$slugs      = array_flip( self::get_tax_class_slugs() );
 		$owners     = wp_list_pluck( self::get_tax_rate_classes(), 'slug', 'name' );
 		$value      = (string) $tax_class;
