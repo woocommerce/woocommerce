@@ -1,0 +1,4 @@
+Significance: minor
+Type: enhancement
+
+Show why rows were skipped in the fulfillments CSV import summary, not just how many.

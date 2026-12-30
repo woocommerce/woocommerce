@@ -406,15 +406,18 @@ class FulfillmentsTracker {
 		WC_Tracks::record_event(
 			'fulfillment_import_completed',
 			array(
-				'source'          => $source,
-				'created'         => (int) ( $counts['created'] ?? 0 ),
-				'updated'         => (int) ( $counts['updated'] ?? 0 ),
-				'skipped'         => (int) ( $counts['skipped'] ?? 0 ),
-				'failed'          => (int) ( $counts['failed'] ?? 0 ),
-				'notified'        => (int) ( $counts['notified'] ?? 0 ),
-				'total_rows'      => $total_rows,
-				'notify_customer' => $notify_customer,
-				'update_existing' => $update_existing,
+				'source'            => $source,
+				'created'           => (int) ( $counts['created'] ?? 0 ),
+				'updated'           => (int) ( $counts['updated'] ?? 0 ),
+				'skipped'           => (int) ( $counts['skipped'] ?? 0 ),
+				'failed'            => (int) ( $counts['failed'] ?? 0 ),
+				'notified'          => (int) ( $counts['notified'] ?? 0 ),
+				'skipped_duplicate' => (int) ( $counts['skipped_duplicate'] ?? 0 ),
+				'skipped_existing'  => (int) ( $counts['skipped_existing'] ?? 0 ),
+				'skipped_unchanged' => (int) ( $counts['skipped_unchanged'] ?? 0 ),
+				'total_rows'        => $total_rows,
+				'notify_customer'   => $notify_customer,
+				'update_existing'   => $update_existing,
 			)
 		);
 	}
