@@ -163,17 +163,11 @@ function SelectControl< ItemType = DefaultItemType >( {
 	const { getSelectedItemProps, getDropdownProps, setActiveIndex } =
 		useMultipleSelection( { selectedItems } );
 
-	useEffect( () => {
-		if ( multiple ) {
-			return;
-		}
-
-		setInputValue( getItemLabel( singleSelectedItem ) );
-	}, [ getItemLabel, multiple, singleSelectedItem ] );
-
 	const disabledItems = useRef( new Set< ItemType | null >() );
+	const isEnabled = ( item: ItemType ) => ! disabledItems.current.has( item );
+	const blurredItem = useRef< ItemType >();
 	// React can replay a selection when another update was pending, and Downshift
-	// then reports it again. Every user action resets this to report only once.
+	// then applies it again. Every user action resets this to select only once.
 	const isSelectionReported = useRef( false );
 
 	const {
@@ -187,6 +181,8 @@ function SelectControl< ItemType = DefaultItemType >( {
 		selectItem,
 		openMenu,
 		closeMenu,
+		setHighlightedIndex,
+		setInputValue: setDownshiftInputValue,
 	} = useCombobox< ItemType | null >( {
 		id: instanceId,
 		initialSelectedItem: singleSelectedItem,
@@ -195,22 +191,15 @@ function SelectControl< ItemType = DefaultItemType >( {
 		isItemDisabled: ( item ) => disabledItems.current.has( item ),
 		selectedItem: multiple ? null : singleSelectedItem,
 		itemToString: getItemLabel,
-		onSelectedItemChange: ( { selectedItem } ) => {
+		onSelectedItemChange: ( { selectedItem, highlightedIndex: index } ) => {
+			isSelectionReported.current = true;
 			if ( selectedItem ) {
-				if ( isSelectionReported.current ) {
-					return;
-				}
-				isSelectionReported.current = true;
-				if ( ! multiple ) {
-					speak(
-						sprintf(
-							// translators: %s: name of the selected item.
-							__( '%s has been selected.', 'woocommerce' ),
-							getItemLabel( selectedItem )
-						)
-					);
-				}
 				onSelect( selectedItem );
+				if ( ! multiple ) {
+					// Downshift only notices that `selected` did not follow the selection on
+					// its next update, so trigger one to restore the text.
+					setHighlightedIndex( index as number );
+				}
 			} else if ( singleSelectedItem ) {
 				onRemove( singleSelectedItem );
 			}
@@ -222,13 +211,22 @@ function SelectControl< ItemType = DefaultItemType >( {
 			}
 		},
 		stateReducer: ( state, actionAndChanges ) => {
-			const { changes, type } = actionAndChanges;
+			const { type } = actionAndChanges;
+			let { changes } = actionAndChanges;
 			let newChanges;
 			switch ( type ) {
 				case selectControlStateChangeTypes.InputClick:
 					// Clicking the input must not toggle the menu.
 					return state;
 				case selectControlStateChangeTypes.InputBlur:
+					if ( actionAndChanges.selectItem && blurredItem.current ) {
+						// `onBlur` may have changed the items that Downshift selects from.
+						changes = {
+							...changes,
+							selectedItem: blurredItem.current,
+							inputValue: getItemLabel( blurredItem.current ),
+						};
+					}
 					// Set input back to selected item if there is a selected item, blank otherwise.
 					newChanges = {
 						...changes,
@@ -244,7 +242,29 @@ function SelectControl< ItemType = DefaultItemType >( {
 								: '',
 					};
 					break;
-				case selectControlStateChangeTypes.InputKeyDownArrowUp: // Alt+Up selects.
+				case selectControlStateChangeTypes.ControlledPropUpdatedSelectedItem:
+					if ( multiple ) {
+						// The text is a new search, not the label of the selected item.
+						changes = { ...changes, inputValue: state.inputValue };
+					}
+					break;
+				case selectControlStateChangeTypes.InputKeyDownArrowDown:
+				case selectControlStateChangeTypes.InputKeyDownArrowUp:
+					if (
+						! actionAndChanges.altKey &&
+						changes.highlightedIndex === -1
+					) {
+						// Downshift highlights nothing when the selected item is not listed.
+						changes = {
+							...changes,
+							highlightedIndex:
+								type ===
+								selectControlStateChangeTypes.InputKeyDownArrowDown
+									? filteredItems.findIndex( isEnabled )
+									: filteredItems.findLastIndex( isEnabled ),
+						};
+					}
+				// falls through because Alt+Up selects.
 				case selectControlStateChangeTypes.InputKeyDownEnter:
 				case selectControlStateChangeTypes.FunctionSelectItem:
 				case selectControlStateChangeTypes.ItemClick:
@@ -258,12 +278,33 @@ function SelectControl< ItemType = DefaultItemType >( {
 				default:
 					break;
 			}
-			return stateReducer( state, {
+			const nextState = stateReducer( state, {
 				...actionAndChanges,
 				changes: newChanges ?? changes,
 			} );
+			const isReplay =
+				isSelectionReported.current &&
+				'selectedItem' in nextState &&
+				nextState.selectedItem !== state.selectedItem;
+			return isReplay
+				? {
+						...nextState,
+						selectedItem: state.selectedItem,
+						inputValue: state.inputValue,
+					}
+				: nextState;
 		},
 	} );
+
+	useEffect( () => {
+		if ( ! multiple ) {
+			setDownshiftInputValue( getItemLabel( singleSelectedItem ) );
+		}
+	}, [ getItemLabel, multiple, setDownshiftInputValue, singleSelectedItem ] );
+
+	if ( ! isOpen ) {
+		disabledItems.current.clear();
+	}
 
 	// Downshift only takes disabled items through `isItemDisabled`, but custom
 	// menus mark them with the `disabled` option of `getItemProps`.
@@ -289,24 +330,15 @@ function SelectControl< ItemType = DefaultItemType >( {
 		};
 	};
 
-	// Downshift does not report input text that comes from the `selected` prop.
+	// Only a rendered menu tells which items are disabled, so opening it can highlight one.
 	useEffect( () => {
-		if ( multiple ) {
-			return;
-		}
-
-		const itemLabel = getItemLabel( singleSelectedItem );
-		if ( itemLabel !== inputValue ) {
-			onInputChange( itemLabel, {
-				isOpen,
-				highlightedIndex,
-				selectedItem: singleSelectedItem,
-			} );
+		if ( disabledItems.current.has( filteredItems[ highlightedIndex ] ) ) {
+			setHighlightedIndex( filteredItems.findIndex( isEnabled ) );
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ singleSelectedItem ] );
+	}, [ highlightedIndex, isOpen ] );
 
-	// Downshift leaves announcing the results and removed items to its users.
+	// Downshift leaves announcements to its users.
 	const debouncedSpeak = useDebounce( speak, 200 );
 	const resultCount = filteredItems.length;
 	const previousResultCount = useRef( resultCount );
@@ -346,6 +378,18 @@ function SelectControl< ItemType = DefaultItemType >( {
 					// translators: %s: name of the removed item.
 					__( '%s has been removed.', 'woocommerce' ),
 					getItemLabel( removedItem )
+				)
+			);
+		} else if (
+			singleSelectedItem &&
+			getItemLabel( singleSelectedItem ) !==
+				getItemLabel( previousSelectedItems.current[ 0 ] ?? null )
+		) {
+			speak(
+				sprintf(
+					// translators: %s: name of the selected item.
+					__( '%s has been selected.', 'woocommerce' ),
+					getItemLabel( singleSelectedItem )
 				)
 			);
 		}
@@ -429,10 +473,14 @@ function SelectControl< ItemType = DefaultItemType >( {
 					},
 					onBlur: ( event: React.FocusEvent ) => {
 						isSelectionReported.current = false;
+						blurredItem.current = filteredItems[ highlightedIndex ];
 						if ( isEventOutside( event ) ) {
 							setIsFocused( false );
 							onBlur( { inputValue } );
 						}
+					},
+					onChange: () => {
+						isSelectionReported.current = false;
 					},
 					placeholder,
 					disabled,

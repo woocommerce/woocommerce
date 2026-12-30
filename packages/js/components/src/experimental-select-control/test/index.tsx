@@ -4,12 +4,12 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { speak } from '@wordpress/a11y';
-import { createElement, useState } from '@wordpress/element';
+import { createElement, StrictMode, useState } from '@wordpress/element';
 
 /**
  * Internal dependencies
  */
-import { SelectControl } from '../';
+import { SelectControl, selectControlStateChangeTypes } from '../';
 import type { SelectControlProps } from '../select-control';
 import type { DefaultItemType } from '../types';
 
@@ -109,7 +109,12 @@ describe( 'SelectControl', () => {
 
 		userEvent.click( screen.getByRole( 'combobox' ) );
 		expect( screen.queryAllByRole( 'option' ) ).toHaveLength( 0 );
-		expect( stateReducer ).not.toHaveBeenCalled();
+		expect( stateReducer ).not.toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining( {
+				type: selectControlStateChangeTypes.InputClick,
+			} )
+		);
 	} );
 
 	it( 'should keep the menu open when an opening focus is followed by a click', () => {
@@ -232,7 +237,56 @@ describe( 'SelectControl', () => {
 		expect( speak ).toHaveBeenCalledWith( 'Orange has been removed.' );
 	} );
 
-	it( 'should select once when a click directly follows a mouse move', () => {
+	it.each( [ 'mousemove', 'mouseout' ] )(
+		'should select once when a click directly follows a %s',
+		( mouseEvent ) => {
+			const onSelect = jest.fn();
+			render(
+				<Controlled
+					initial={ [] }
+					onSelect={ onSelect }
+					stateReducer={ ( state, { changes } ) => ( {
+						...changes,
+						isOpen: true,
+					} ) }
+				/>
+			);
+
+			userEvent.type( screen.getByRole( 'combobox' ), '{arrowdown}' );
+			const option = screen.getByRole( 'option', { name: 'Pear' } );
+			fireEvent.mouseMove( option );
+			// One `act` keeps the mouse update pending when the click arrives.
+			act( () => {
+				[ mouseEvent, 'click' ].forEach( ( type ) =>
+					option.dispatchEvent(
+						new MouseEvent( type, { bubbles: true } )
+					)
+				);
+			} );
+			expect( onSelect ).toHaveBeenCalledTimes( 1 );
+
+			fireEvent.click( screen.getByRole( 'option', { name: 'Pear' } ) );
+			expect( onSelect ).toHaveBeenCalledTimes( 2 );
+		}
+	);
+
+	it( 'should keep a single selection when a click directly follows a mouse move', () => {
+		render( <Controlled /> );
+
+		const input = screen.getByRole( 'combobox' );
+		userEvent.type( input, '{arrowdown}' );
+		const option = screen.getByRole( 'option', { name: 'Pear' } );
+		act( () => {
+			[ 'mousemove', 'click' ].forEach( ( type ) =>
+				option.dispatchEvent(
+					new MouseEvent( type, { bubbles: true } )
+				)
+			);
+		} );
+		expect( input ).toHaveValue( 'Pear' );
+	} );
+
+	it( 'should select once while an update from the previous selection is pending', async () => {
 		const onSelect = jest.fn();
 		render(
 			<Controlled
@@ -244,21 +298,209 @@ describe( 'SelectControl', () => {
 				} ) }
 			/>
 		);
-
 		userEvent.type( screen.getByRole( 'combobox' ), '{arrowdown}' );
-		const option = screen.getByRole( 'option', { name: 'Pear' } );
-		// One `act` keeps the mouse move pending when the click arrives.
-		act( () => {
-			[ 'mousemove', 'click' ].forEach( ( type ) =>
+
+		// `act` would flush the pending update before the click.
+		const environment = globalThis as {
+			IS_REACT_ACT_ENVIRONMENT?: boolean;
+		};
+		environment.IS_REACT_ACT_ENVIRONMENT = false;
+		for ( const name of [ 'Pear', 'Orange' ] ) {
+			const option = screen.getByRole( 'option', { name } );
+			for ( const type of [ 'mousemove', 'click' ] ) {
 				option.dispatchEvent(
 					new MouseEvent( type, { bubbles: true } )
-				)
-			);
-		} );
-		expect( onSelect ).toHaveBeenCalledTimes( 1 );
+				);
+				await Promise.resolve();
+			}
+			await new Promise( ( resolve ) => setTimeout( resolve, 20 ) );
+		}
+		environment.IS_REACT_ACT_ENVIRONMENT = true;
+		expect( onSelect.mock.calls ).toEqual( [
+			[ items[ 1 ] ],
+			[ items[ 2 ] ],
+		] );
+	} );
 
-		fireEvent.click( screen.getByRole( 'option', { name: 'Pear' } ) );
-		expect( onSelect ).toHaveBeenCalledTimes( 2 );
+	it( 'should report each selection that a custom reducer makes from typed text', () => {
+		const onSelect = jest.fn();
+		render(
+			<Controlled
+				initial={ [] }
+				onSelect={ onSelect }
+				stateReducer={ ( state, { type, changes } ) => {
+					const match = items.find(
+						( item ) => item.label === changes.inputValue
+					);
+					return type === selectControlStateChangeTypes.InputChange &&
+						match
+						? { ...changes, selectedItem: match, inputValue: '' }
+						: changes;
+				} }
+			/>
+		);
+
+		const input = screen.getByRole( 'combobox' );
+		fireEvent.change( input, { target: { value: 'Pear' } } );
+		fireEvent.change( input, { target: { value: 'Orange' } } );
+		expect( onSelect.mock.calls ).toEqual( [
+			[ items[ 1 ] ],
+			[ items[ 2 ] ],
+		] );
+	} );
+
+	it( 'should keep all text typed after selecting one of multiple items', () => {
+		render( <Controlled initial={ [] } /> );
+
+		const input = screen.getByRole( 'combobox' );
+		userEvent.type( input, 'pe{arrowdown}{enter}' );
+		// A click would hide a late reset of the text.
+		userEvent.type( input, 'apple', { skipClick: true } );
+		expect( input ).toHaveValue( 'apple' );
+	} );
+
+	it.each( [
+		[ '{arrowdown}', 'Apple' ],
+		[ '{arrowup}', 'Orange' ],
+	] )(
+		'should highlight an item when %s opens a menu without the selected item',
+		( key, expected ) => {
+			render(
+				<Controlled
+					initial={ items[ 1 ] }
+					getFilteredItems={ () => [ items[ 0 ], items[ 2 ] ] }
+				/>
+			);
+
+			const input = screen.getByRole( 'combobox' );
+			userEvent.type( input, `${ key }{enter}` );
+			expect( input ).toHaveValue( expected );
+		}
+	);
+
+	it.each( [
+		[ 'replaces', [ items[ 2 ] ] ],
+		[ 'clears', [] ],
+	] )(
+		'should select the highlighted item on blur when onBlur %s the items',
+		( _, nextItems ) => {
+			const onSelect = jest.fn();
+			const WithBlur = () => {
+				const [ current, setCurrent ] = useState( items );
+				return (
+					<Controlled
+						items={ current }
+						onSelect={ onSelect }
+						onBlur={ () => setCurrent( nextItems ) }
+					/>
+				);
+			};
+			render( <WithBlur /> );
+
+			userEvent.type( screen.getByRole( 'combobox' ), '{arrowdown}' );
+			userEvent.tab();
+			expect( onSelect.mock.calls ).toEqual( [ [ items[ 0 ] ] ] );
+		}
+	);
+
+	it( 'should restore the text and announce nothing when a selection is rejected', () => {
+		( speak as jest.Mock ).mockClear();
+		render( <Controlled initial={ items[ 1 ] } onSelect={ () => {} } /> );
+
+		const input = screen.getByRole( 'combobox' );
+		userEvent.clear( input );
+		userEvent.click( screen.getByRole( 'option', { name: 'Apple' } ) );
+		expect( input ).toHaveValue( 'Pear' );
+		expect( speak ).not.toHaveBeenCalledWith( 'Apple has been selected.' );
+	} );
+
+	it.each( [
+		[ 'opens', '{arrowdown}' ],
+		[ 'reopens', '{arrowdown}{esc}{arrowdown}' ],
+	] )( 'should skip a disabled first item when the menu %s', ( _, keys ) => {
+		const onSelect = jest.fn();
+		render(
+			<Controlled onSelect={ onSelect }>
+				{ ( {
+					items: menuItems,
+					getItemProps,
+					getMenuProps,
+					isOpen,
+				} ) => (
+					<ul { ...getMenuProps() }>
+						{ isOpen &&
+							menuItems.map( ( item, index ) => (
+								<li
+									key={ item.value }
+									{ ...getItemProps( {
+										item,
+										index,
+										disabled: index === 0,
+									} ) }
+								>
+									{ item.label }
+								</li>
+							) ) }
+					</ul>
+				) }
+			</Controlled>
+		);
+
+		userEvent.type( screen.getByRole( 'combobox' ), `${ keys }{enter}` );
+		expect( onSelect.mock.calls ).toEqual( [ [ items[ 1 ] ] ] );
+	} );
+
+	it( 'should highlight an item that was enabled while the menu was closed', () => {
+		const renderControl = ( disabled: boolean ) => (
+			<Controlled>
+				{ ( {
+					items: menuItems,
+					getItemProps,
+					getMenuProps,
+					isOpen,
+				} ) => (
+					<ul { ...getMenuProps() }>
+						{ isOpen &&
+							menuItems.map( ( item, index ) => (
+								<li
+									key={ item.value }
+									{ ...getItemProps( {
+										item,
+										index,
+										disabled: disabled && index === 0,
+									} ) }
+								>
+									{ item.label }
+								</li>
+							) ) }
+					</ul>
+				) }
+			</Controlled>
+		);
+		const { rerender } = render( renderControl( true ) );
+
+		const input = screen.getByRole( 'combobox' );
+		userEvent.type( input, '{arrowdown}{esc}' );
+		rerender( renderControl( false ) );
+		userEvent.type( input, '{arrowdown}' );
+		expect(
+			screen.getByRole( 'option', { name: 'Apple' } )
+		).toHaveAttribute( 'aria-selected', 'true' );
+	} );
+
+	it( 'should report the initial text once in strict mode', () => {
+		const onInputChange = jest.fn();
+		render(
+			<StrictMode>
+				<Controlled
+					initial={ items[ 1 ] }
+					onInputChange={ onInputChange }
+				/>
+			</StrictMode>
+		);
+		expect( onInputChange.mock.calls.map( ( [ v ] ) => v ) ).toEqual( [
+			'Pear',
+		] );
 	} );
 
 	it( 'should announce the number of results', () => {
