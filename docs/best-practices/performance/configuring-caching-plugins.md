@@ -16,7 +16,12 @@ Oftentimes if using caching plugins they'll already exclude these pages. Otherwi
 
 These pages need to stay dynamic since they display information specific to the current customer and their cart.
 
-In WooCommerce 11.4.2, when an **All Products block**, **Cart block**, or **Checkout block** loads shopper cart data into a page, WooCommerce marks the page as unsuitable for shared caching if the shopper has a WooCommerce session or items in their cart. A shopper can still have a session after emptying their cart. Configure your caching plugin or hosting cache to respect WooCommerce’s cache-control headers.
+In WooCommerce 11.4.2, WooCommerce marks a page as unsuitable for shared caching when both conditions apply:
+
+- An **All Products**, **Cart**, or **Checkout** block loads shopper cart data into the page.
+- The shopper has an active WooCommerce session **or** items in their cart.
+
+A WooCommerce session can remain active after the shopper empties their cart. Configure your caching plugin or hosting cache to respect WooCommerce’s cache-control headers. Continue excluding Cart, My Account, and Checkout pages from caching.
 
 ## Excluding WooCommerce session from the cache
 
