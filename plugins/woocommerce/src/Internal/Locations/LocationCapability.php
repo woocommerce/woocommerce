@@ -12,10 +12,10 @@ defined( 'ABSPATH' ) || exit;
 /**
  * The things a location can do. A location has zero or more capabilities.
  *
- * Capabilities describe roles, not kinds of place, because one place often has several roles:
- * a shop can sell in person and also be a collection point for online orders, and a stockroom
- * can hold stock and also have a till. Add a constant here, and to ALL, when a feature needs a
- * new role, such as order pickup or shipping from a warehouse.
+ * Capabilities describe what a location can do, not what kind of place it is, because one place
+ * often does several things: a shop can sell in person and also be a collection point for online
+ * orders, and a stockroom can hold stock and also have a till. Add a constant here, and to ALL,
+ * when a feature needs a new capability, such as order pickup or shipping from a warehouse.
  *
  * Capabilities are stored as one row per (location, capability) pair in the
  * wc_location_capabilities table, so "find every location that can do X" is an

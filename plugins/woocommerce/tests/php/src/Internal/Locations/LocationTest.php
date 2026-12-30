@@ -91,6 +91,81 @@ class LocationTest extends WC_Unit_Test_Case {
 
 
 	/**
+	 * @testdox set_country() accepts a known code in any case, and an empty value.
+	 */
+	public function test_set_country_accepts_known_code_and_empty_value(): void {
+		$location = new Location();
+
+		$location->set_country( ' gb ' );
+		$this->assertSame( 'GB', $location->get_country() );
+
+		$location->set_country( '' );
+		$this->assertSame( '', $location->get_country() );
+	}
+
+	/**
+	 * @testdox set_country() rejects "$country" and keeps the current country.
+	 *
+	 * @dataProvider provide_invalid_countries
+	 *
+	 * @param string $country Invalid country.
+	 */
+	public function test_set_country_rejects_invalid_value( string $country ): void {
+		$add_long_code = function ( $countries ) {
+			$countries['LONG'] = 'Code that does not fit the column';
+			return $countries;
+		};
+		$location      = new Location();
+		$location->set_country( 'GB' );
+
+		add_filter( 'woocommerce_countries', $add_long_code );
+		$countries      = WC()->countries;
+		WC()->countries = new \WC_Countries();
+		$caught         = null;
+		try {
+			$location->set_country( $country );
+		} catch ( \WC_Data_Exception $e ) {
+			$caught = $e;
+		} finally {
+			WC()->countries = $countries;
+			remove_filter( 'woocommerce_countries', $add_long_code );
+		}
+
+		$this->assertNotNull( $caught, 'An invalid country must throw.' );
+		$this->assertSame( 'woocommerce_location_invalid_country', $caught->getErrorCode() );
+		$this->assertSame( 'GB', $location->get_country() );
+	}
+
+	/**
+	 * Countries that set_country() must reject.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public function provide_invalid_countries(): array {
+		return array(
+			'country name'                => array( 'Germany' ),
+			'unknown code'                => array( 'XX' ),
+			'known code that is too long' => array( 'LONG' ),
+		);
+	}
+
+	/**
+	 * @testdox A saved country that is no longer in the country list is kept when the location is read and saved.
+	 */
+	public function test_saved_country_that_is_no_longer_listed_is_kept(): void {
+		global $wpdb;
+		$id = $this->create_location()->get_id();
+		$wpdb->update( $wpdb->prefix . 'wc_locations', array( 'country' => 'XX' ), array( 'id' => $id ) );
+
+		$location = new Location( $id );
+		$this->assertSame( 'XX', $location->get_country() );
+
+		$location->set_name( 'Renamed' );
+		$location->save();
+		$this->assertSame( 'XX', ( new Location( $id ) )->get_country() );
+	}
+
+	/**
 	 * @testdox get_location_ids_with_capability() returns active locations with that capability only.
 	 */
 	public function test_get_location_ids_with_capability(): void {

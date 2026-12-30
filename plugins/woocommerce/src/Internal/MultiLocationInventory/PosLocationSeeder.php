@@ -74,7 +74,12 @@ class PosLocationSeeder {
 		$location->set_address_2( (string) get_option( 'woocommerce_store_address_2', '' ) );
 		$location->set_city( (string) get_option( 'woocommerce_store_city', '' ) );
 		$location->set_postcode( (string) get_option( 'woocommerce_store_postcode', '' ) );
-		$location->set_country( (string) ( $base['country'] ?? '' ) );
+		try {
+			$location->set_country( (string) ( $base['country'] ?? '' ) );
+		} catch ( \WC_Data_Exception $e ) {
+			// Leave the country empty. Otherwise setup would fail again on each admin page load.
+			wc_get_logger()->warning( $e->getMessage(), array( 'source' => 'multi-location-inventory' ) );
+		}
 		$location->set_state( (string) ( $base['state'] ?? '' ) );
 		$location->save();
 
