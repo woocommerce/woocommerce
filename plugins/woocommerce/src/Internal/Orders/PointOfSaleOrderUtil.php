@@ -7,7 +7,6 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Orders;
 
-use Automattic\WooCommerce\Utilities\PointOfSaleUtil;
 use WC_Abstract_Order;
 
 /**
@@ -16,6 +15,19 @@ use WC_Abstract_Order;
  * @internal Just for internal use.
  */
 class PointOfSaleOrderUtil {
+	/**
+	 * Check if the order is a POS (Point of Sale) order.
+	 *
+	 * This method determines if an order was created via the POS REST API
+	 * by checking the 'created_via' property of the order.
+	 *
+	 * @param WC_Abstract_Order $order Order instance.
+	 * @return bool True if the order is a POS order, false otherwise.
+	 */
+	public static function is_pos_order( WC_Abstract_Order $order ): bool {
+		return 'pos-rest-api' === $order->get_created_via();
+	}
+
 	/**
 	 * Check if the order was paid at POS, regardless of where it was created.
 	 *
@@ -30,7 +42,7 @@ class PointOfSaleOrderUtil {
 	 * @since 10.6.0
 	 */
 	public static function is_order_paid_at_pos( WC_Abstract_Order $order ): bool {
-		if ( PointOfSaleUtil::is_pos_order( $order ) ) {
+		if ( self::is_pos_order( $order ) ) {
 			return true;
 		}
 

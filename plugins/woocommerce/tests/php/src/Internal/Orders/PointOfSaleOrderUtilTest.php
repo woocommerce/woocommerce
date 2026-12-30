@@ -15,6 +15,27 @@ use WC_Unit_Test_Case;
 class PointOfSaleOrderUtilTest extends WC_Unit_Test_Case {
 
 	/**
+	 * @testdox is_pos_order returns correct value based on created_via property
+	 */
+	public function test_is_pos_order_returns_value_based_on_created_via_property() {
+		$order = new WC_Order();
+
+		$order->set_created_via( 'pos-rest-api' );
+		$this->assertTrue( PointOfSaleOrderUtil::is_pos_order( $order ), 'Order created via POS REST API should be identified as POS order' );
+
+		$order->set_created_via( 'checkout' );
+		$this->assertFalse( PointOfSaleOrderUtil::is_pos_order( $order ), 'Order created via checkout should not be identified as POS order' );
+
+		$order->set_created_via( 'admin' );
+		$order->save();
+		$this->assertFalse( PointOfSaleOrderUtil::is_pos_order( $order ), 'Order created via admin should not be identified as POS order' );
+
+		$order->set_created_via( '' );
+		$order->save();
+		$this->assertFalse( PointOfSaleOrderUtil::is_pos_order( $order ), 'Order with empty created_via should not be identified as POS order' );
+	}
+
+	/**
 	 * @testdox is_order_paid_at_pos returns true for POS-created orders.
 	 */
 	public function test_is_order_paid_at_pos_returns_true_for_pos_created_order(): void {

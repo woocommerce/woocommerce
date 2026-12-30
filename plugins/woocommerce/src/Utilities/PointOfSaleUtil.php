@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Utilities;
 
+use Automattic\WooCommerce\Internal\Orders\PointOfSaleOrderUtil;
 use Automattic\WooCommerce\Internal\POS\StoreApi\Context;
 use WC_Order;
 
@@ -35,6 +36,6 @@ final class PointOfSaleUtil {
 	 * @param mixed $order The order to check. Refunds and values that are not orders return false.
 	 */
 	public static function is_pos_order( $order ): bool {
-		return $order instanceof WC_Order && 'pos-rest-api' === $order->get_created_via();
+		return $order instanceof WC_Order && PointOfSaleOrderUtil::is_pos_order( $order );
 	}
 }
