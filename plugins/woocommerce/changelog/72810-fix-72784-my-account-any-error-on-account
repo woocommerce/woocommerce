@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Keep the name and email a customer typed on My account > Account details when saving fails, instead of clearing them.
+Keep the name and email a customer typed on My account > Account details when saving fails, instead of resetting them.
