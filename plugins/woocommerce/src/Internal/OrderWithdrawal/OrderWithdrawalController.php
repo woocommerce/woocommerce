@@ -157,14 +157,10 @@ final class OrderWithdrawalController implements RegisterHooksInterface {
 		// Request parameters can hide a trailing path in the parsed query vars.
 		parse_str( $wp->matched_query, $matched_query_vars );
 		foreach ( array_unique( array( OrderWithdrawalEndpoint::ENDPOINT_KEY, $slug ) ) as $var ) {
-			// phpcs:disable WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Read-only route validation must inspect raw values before sanitization discards invalid input.
 			$values = array(
 				$matched_query_vars[ $var ] ?? '',
 				$wp->query_vars[ $var ] ?? '',
-				wp_unslash( $_GET[ $var ] ?? '' ),
-				wp_unslash( $_POST[ $var ] ?? '' ),
 			);
-			// phpcs:enable WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 
 			foreach ( $values as $value ) {
 				if ( '' !== $value ) {
