@@ -486,7 +486,7 @@ class FulfillmentsCsvImporter {
 	 * A chunk-level problem returns `error` and writes nothing.
 	 *
 	 * Each row has `row`, `order_number`, `status` (created, updated, skipped or failed) and
-	 * `message`; a failed row adds `code`. `order_id` is set once the order resolves, and
+	 * `message`; a failed or skipped row adds `code`. `order_id` is set once the order resolves, and
 	 * `fulfillment_id` when the row matches or saves a fulfillment. A created or updated row
 	 * adds `notified`: whether the notification action ran without an error, which is not
 	 * proof that an email was sent. Messages are plain text and can quote CSV values.
@@ -507,7 +507,7 @@ class FulfillmentsCsvImporter {
 	 *                                                    an error either way.
 	 * }
 	 * @return array{
-	 *     counts?: array{created:int, updated:int, skipped:int, failed:int, notified:int},
+	 *     counts?: array<string, int>,
 	 *     rows?: array<int, array<string, mixed>>,
 	 *     seen_tracking_pairs?: array<string, true>,
 	 *     consumed?: int,
@@ -591,7 +591,13 @@ class FulfillmentsCsvImporter {
 		}
 
 		$statuses    = array_count_values( array_column( $rows, 'status' ) );
-		$skip_counts = self::count_skips_by_code( $rows );
+		$skip_counts = array_fill_keys( self::SKIP_COUNT_KEYS, 0 );
+		foreach ( $rows as $result_row ) {
+			$key = self::SKIP_COUNT_KEYS[ $result_row['code'] ?? '' ] ?? '';
+			if ( '' !== $key && self::STATUS_SKIPPED === $result_row['status'] ) {
+				++$skip_counts[ $key ];
+			}
+		}
 		return array(
 			'counts'              => array(
 				self::STATUS_CREATED => $statuses[ self::STATUS_CREATED ] ?? 0,
@@ -968,28 +974,6 @@ class FulfillmentsCsvImporter {
 	private static function restore_filter_stack( int $depth ): void {
 		global $wp_current_filter;
 		array_splice( $wp_current_filter, $depth );
-	}
-
-	/**
-	 * Count a chunk's skipped rows per skip code, as one flat key each.
-	 *
-	 * @param array<int, array<string, mixed>> $rows Row results of the chunk.
-	 * @return array<string, int> Count key => number of rows.
-	 */
-	private static function count_skips_by_code( array $rows ): array {
-		$counts = array_fill_keys( array_values( self::SKIP_COUNT_KEYS ), 0 );
-
-		foreach ( $rows as $row ) {
-			if ( self::STATUS_SKIPPED !== ( $row['status'] ?? '' ) ) {
-				continue;
-			}
-			$key = self::SKIP_COUNT_KEYS[ $row['code'] ?? '' ] ?? '';
-			if ( '' !== $key ) {
-				++$counts[ $key ];
-			}
-		}
-
-		return $counts;
 	}
 
 	/**

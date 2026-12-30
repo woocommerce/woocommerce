@@ -256,13 +256,15 @@ describe( 'ImporterSummaryPanel', () => {
 		} );
 	} );
 
-	it( 'shows zero for a reason the response left out', () => {
-		renderSummary( { skipped: 3, skipped_duplicate: 3 } );
+	it( 'lists only the reasons that skipped a row', () => {
+		renderSummary( {
+			skipped: 3,
+			skipped_duplicate: 3,
+			skipped_existing: 0,
+		} );
 
 		expect( skipReasons() ).toEqual( {
 			'Duplicate in this file': '3',
-			'Tracking number already used': '0',
-			'Nothing to change': '0',
 		} );
 	} );
 

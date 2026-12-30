@@ -829,9 +829,12 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 			 * Fires once after a fulfillments CSV import has processed its last row.
 			 *
 			 * @since 11.5.0
+			 * @since 11.6.0 Added the skipped_duplicate, skipped_existing and skipped_unchanged counts.
 			 *
 			 * @param array $counts  Number of rows per result: created, updated, skipped and failed,
-			 *                       plus notified, the rows whose notification action ran.
+			 *                       plus notified, the rows whose notification action ran, and
+			 *                       skipped_duplicate, skipped_existing and skipped_unchanged,
+			 *                       which split the skipped rows by reason and are part of skipped.
 			 * @param int   $user_id User who ran the import.
 			 */
 			do_action( 'woocommerce_fulfillments_csv_import_completed', $session->counts(), $session->user_id() );

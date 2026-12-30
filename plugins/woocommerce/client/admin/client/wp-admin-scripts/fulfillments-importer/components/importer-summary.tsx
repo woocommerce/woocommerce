@@ -100,11 +100,8 @@ const SKIP_REASONS: Array< {
 
 const ImporterSummaryPanel: React.FC< Props > = ( { summary } ) => {
 	const { created, updated, skipped, failed, notified, rows } = summary;
-	// A session that started before these counters existed reports a skipped total
-	// with no reasons, and a breakdown of zeros under it would read as wrong.
-	const countedSkips = SKIP_REASONS.reduce(
-		( total, reason ) => total + ( summary[ reason.key ] ?? 0 ),
-		0
+	const countedReasons = SKIP_REASONS.filter(
+		( reason ) => ( summary[ reason.key ] ?? 0 ) > 0
 	);
 	const [ visibleCount, setVisibleCount ] = useState( ROWS_PER_PAGE );
 
@@ -212,13 +209,13 @@ const ImporterSummaryPanel: React.FC< Props > = ( { summary } ) => {
 				counts={ { created, updated, skipped, failed, notified } }
 			/>
 
-			{ countedSkips > 0 && (
+			{ countedReasons.length > 0 && (
 				<div className="woocommerce-fulfillment-importer-summary__skips">
 					<h3 className="woocommerce-fulfillment-importer-summary__skip-heading">
 						{ __( 'Why rows were skipped', 'woocommerce' ) }
 					</h3>
 					<dl className="woocommerce-fulfillment-importer-summary__skip-reasons">
-						{ SKIP_REASONS.map( ( reason ) => (
+						{ countedReasons.map( ( reason ) => (
 							<div
 								key={ reason.key }
 								className="woocommerce-fulfillment-importer-summary__skip-reason"
