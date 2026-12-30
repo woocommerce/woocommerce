@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 /**
  * Object cache that keeps a copy of each value it reads for the rest of the request, like
  * persistent object cache drop-ins. A read with $force = true goes to the shared cache.
+ * incr() and decr() are not covered: they change the shared cache only.
  */
 class RequestLocalObjectCache extends \WP_Object_Cache {
 
@@ -50,7 +51,7 @@ class RequestLocalObjectCache extends \WP_Object_Cache {
 			$this->local[ $group ][ $key ] = $value;
 		}
 
-		return $value;
+		return is_object( $value ) ? clone $value : $value;
 	}
 
 	/**
@@ -82,11 +83,15 @@ class RequestLocalObjectCache extends \WP_Object_Cache {
 	 * @return bool Whether the value was set.
 	 */
 	public function set( $key, $data, $group = 'default', $expire = 0 ) {
-		$group                         = empty( $group ) ? 'default' : $group;
-		$this->local[ $group ][ $key ] = $data;
+		$group = empty( $group ) ? 'default' : $group;
+		if ( ! parent::set( $key, $data, $group, $expire ) ) {
+			return false;
+		}
+
+		$this->local[ $group ][ $key ] = is_object( $data ) ? clone $data : $data;
 		$this->log_operation( 'set', $key, $group );
 
-		return parent::set( $key, $data, $group, $expire );
+		return true;
 	}
 
 	/**
@@ -144,6 +149,19 @@ class RequestLocalObjectCache extends \WP_Object_Cache {
 		$this->local = array();
 
 		return parent::flush();
+	}
+
+	/**
+	 * Clear a group in the shared cache and the request-local copy.
+	 *
+	 * @param string $group The group.
+	 *
+	 * @return true Always returns true.
+	 */
+	public function flush_group( $group ) {
+		unset( $this->local[ $group ] );
+
+		return parent::flush_group( $group );
 	}
 
 	/**

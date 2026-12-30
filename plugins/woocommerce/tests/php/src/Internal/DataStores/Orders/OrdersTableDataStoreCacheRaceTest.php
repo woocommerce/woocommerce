@@ -382,6 +382,28 @@ class OrdersTableDataStoreCacheRaceTest extends \HposTestCase {
 	}
 
 	/**
+	 * @testdox A read of an order that has no cache version and no overlapping write still caches the order data.
+	 */
+	public function test_read_without_version_or_overlapping_write_caches_order_data(): void {
+		global $wpdb;
+
+		$order = new \WC_Order();
+		$order->set_status( 'on-hold' );
+		$order->save();
+		$order_id = $order->get_id();
+
+		$this->sut->clear_cached_data( array( $order_id ) );
+		wp_cache_delete( $this->get_version_key( 'orders_data', $order_id ), 'orders_data' );
+		$this->read_order_data( $order_id );
+
+		$queries_before = $wpdb->num_queries;
+		$order_data     = $this->read_order_data( $order_id );
+
+		$this->assertSame( 'wc-on-hold', $order_data[ $order_id ]->status );
+		$this->assertSame( $queries_before, $wpdb->num_queries, 'The second read should be served from the cache.' );
+	}
+
+	/**
 	 * @testdox Clearing an order's cache changes its version before deleting its entries.
 	 *
 	 * A read that stores its entry between the two must see the new version, or it keeps an outdated entry.
