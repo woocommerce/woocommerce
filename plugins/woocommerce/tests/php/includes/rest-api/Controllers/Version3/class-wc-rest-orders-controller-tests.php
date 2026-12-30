@@ -1953,6 +1953,48 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Saving bookkeeping on another copy before REST writes the submitted fields keeps the final configuration.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $existing Whether the order already has this field.
+	 */
+	public function test_rest_cost_after_earlier_copy_save( bool $existing ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$field = array(
+			'key'   => 'Batch',
+			'value' => '456',
+		);
+		if ( $existing ) {
+			$field['id'] = wc_add_order_item_meta( $id, 'Batch', '123' );
+		}
+		add_action(
+			'woocommerce_rest_set_order_item',
+			static function ( $item ) {
+				$copy = $item->get_order()->get_item( $item->get_id() );
+				$copy->update_meta_data( '_synced', '1' );
+				$copy->save();
+			}
+		);
+		add_filter( 'woocommerce_calculated_order_item_cogs_value', static fn( $cost, $item ) => '456' === $item->get_meta( 'Batch' ) ? 70 : $cost, 10, 2 );
+		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
+		$line    = array(
+			'id'        => $id,
+			'meta_data' => array( $field ),
+		);
+		$request->set_param( 'line_items', array( $line ) );
+		$this->assertSame( 200, $this->server->dispatch( $request )->get_status() );
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( '456', $saved->get_items()[ $id ]->get_meta( 'Batch' ) );
+		$this->assertSame( 70.0, $saved->get_cogs_total_value() );
+	}
+
+	/**
 	 * @testdox A converted product added with a REST coupon is priced after the discount.
 	 */
 	public function test_rest_converted_coupon_addition(): void {
@@ -2275,14 +2317,17 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A load filter does not cause v1 to fetch the parent order for each submitted item.
+	 * @testdox A filtered item cost does not cause v1 to fetch the parent order for each submitted item.
 	 *
 	 * @testWith [true]
 	 *           [false]
+	 *           [true, true]
+	 *           [false, true]
 	 *
 	 * @param bool $completed Whether to track historical costs during this edit.
+	 * @param bool $getter    Whether to transform costs with a getter instead of a load filter.
 	 */
-	public function test_rest_legacy_filtered_cost_parent_reads( bool $completed ): void {
+	public function test_rest_legacy_filtered_cost_parent_reads( bool $completed, bool $getter = false ): void {
 		$this->toggle_cot_feature_and_usage( false );
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
@@ -2292,7 +2337,7 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 			$items[] = array( 'id' => $order->add_product( $product ) );
 		}
 		$order->calculate_totals();
-		add_filter( 'woocommerce_load_order_item_cogs_value', 'floatval' );
+		add_filter( $getter ? 'woocommerce_order_item_get_cogs_value' : 'woocommerce_load_order_item_cogs_value', static fn( $cost ) => $cost * 2 );
 		$reads = array();
 		foreach ( array( array( $items[0] ), $items ) as $rows ) {
 			$request = new WP_REST_Request( 'PUT', '/wc/v1/orders/' . $order->get_id() );

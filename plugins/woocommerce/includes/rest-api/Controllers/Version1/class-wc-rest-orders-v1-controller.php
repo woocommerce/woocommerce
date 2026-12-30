@@ -968,7 +968,7 @@ class WC_REST_Orders_V1_Controller extends WC_REST_Posts_Controller {
 		// Save or add to order
 		if ( 'create' === $action ) {
 			$order->add_item( $item );
-		} elseif ( $item instanceof WC_Order_Item && $order instanceof WC_Order && has_filter( 'woocommerce_load_order_item_cogs_value' ) ) {
+		} elseif ( $item instanceof WC_Order_Item && $order instanceof WC_Order && ( has_filter( 'woocommerce_load_order_item_cogs_value' ) || has_filter( 'woocommerce_order_item_get_cogs_value' ) ) ) {
 			$item->with_editor_order( $order, array( $item, 'save' ) );
 		} else {
 			$item->save();

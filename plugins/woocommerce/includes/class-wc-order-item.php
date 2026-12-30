@@ -184,36 +184,76 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	}
 
 	/**
+	 * Snapshot only loaded metadata. A later write to the cached item must take precedence.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param WC_Order_Item $copy Separate copy just saved.
+	 */
+	public function get_saved_cost_metadata( WC_Order_Item $copy ): array {
+		if ( ! $this->meta_data || null === $copy->meta_data ) {
+			return array();
+		}
+
+		$cached = array();
+		$saved  = array();
+		foreach ( $this->meta_data as $meta ) {
+			if ( $meta->id && ! $meta->get_changes() ) {
+				$cached[ $meta->id ] = $meta->get_data();
+			}
+		}
+		foreach ( $copy->meta_data as $meta ) {
+			if ( $meta->id ) {
+				$saved[ $meta->id ] = $meta->get_data();
+			}
+		}
+		return $cached === $saved ? array() : array( $cached, $saved );
+	}
+
+	/**
 	 * Temporarily read saved values during cost calculation without marking sales fields for storage.
 	 *
 	 * @internal
 	 * @since 11.6.0
-	 * @param array         $fields Product, fee or shipping fields saved by a separate copy.
-	 * @param WC_Order_Item $copy   Separate copy saved by an editor callback.
-	 * @param array         $keys   Submitted metadata indexed by ID.
+	 * @param array $fields   Product, fee or shipping fields saved by a separate copy.
+	 * @param array $metadata Cached and saved fields at the time the copy was written.
+	 * @param array $keys     Submitted metadata indexed by ID.
 	 * @return Closure Restore the original fields without running any more filters.
 	 */
-	public function use_saved_cost_fields( array $fields, WC_Order_Item $copy, array $keys ): Closure {
+	public function use_saved_cost_fields( array $fields, array $metadata, array $keys ): Closure {
 		$inputs   = OrderItemCostInputs::capture( $this, array(), true );
 		$previous = array_intersect_key( $this->data, $inputs, $fields );
 		$original = array();
-		if ( $keys && $this->meta_data && null !== $copy->meta_data ) {
-			$saved = array_column( $copy->meta_data, null, 'id' );
+		$added    = array();
+		if ( $keys && $metadata && $this->meta_data ) {
+			list( $cached, $saved ) = $metadata;
+			$replaced               = array();
 			foreach ( $this->meta_data as $key => $meta ) {
-				if ( ! isset( $keys[ $meta->id ] ) || $meta->get_changes() ) {
+				if ( ! isset( $keys[ $meta->id ] ) || $meta->get_changes() || ( $cached[ $meta->id ] ?? null ) !== $meta->get_data() || ( $saved[ $meta->id ] ?? null ) === $meta->get_data() ) {
 					continue;
 				}
 				$original[ $key ] = $meta;
 				if ( isset( $saved[ $meta->id ] ) ) {
-					$this->meta_data[ $key ] = clone $saved[ $meta->id ];
+					$this->meta_data[ $key ] = new WC_Meta_Data( $saved[ $meta->id ] );
 				} else {
+					$replaced[ $meta->key ] = true;
 					unset( $this->meta_data[ $key ] );
+				}
+			}
+			// Replacing a unique field deletes its old ID and inserts a new row.
+			foreach ( array_diff_key( $saved, $cached ) as $row ) {
+				if ( isset( $replaced[ $row['key'] ] ) ) {
+					$this->meta_data[] = new WC_Meta_Data( $row );
+					$added[]           = array_key_last( $this->meta_data );
 				}
 			}
 		}
 		$this->data = array_intersect_key( $fields, $previous ) + $this->data;
-		return function () use ( $previous, $original ) {
+		return function () use ( $previous, $original, $added ) {
 			$this->data = $previous + $this->data;
+			foreach ( $added as $key ) {
+				unset( $this->meta_data[ $key ] );
+			}
 			foreach ( $original as $key => $meta ) {
 				$this->meta_data[ $key ] = $meta;
 			}

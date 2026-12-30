@@ -1793,6 +1793,7 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	 *           ["woocommerce_order_after_calculate_totals", false, 2]
 	 *           ["woocommerce_order_after_calculate_totals", false, 1, "added"]
 	 *           ["woocommerce_order_after_calculate_totals", true, 1, "priced"]
+	 *           ["woocommerce_order_before_calculate_totals", true, 1, "replace"]
 	 *
 	 * @param string $hook     When the configuration is changed.
 	 * @param bool   $copy     Whether a separate copy is saved.
@@ -1816,7 +1817,11 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 				if ( 'priced' === $field ) {
 					$line->calculate_cogs_value();
 				}
-				$line->update_meta_data( 'Engraving', 'Sam' );
+				if ( 'replace' === $field ) {
+					$line->add_meta_data( 'Engraving', 'Sam', true );
+				} else {
+					$line->update_meta_data( 'Engraving', 'Sam' );
+				}
 				if ( $copy ) {
 					$line->save();
 				}
