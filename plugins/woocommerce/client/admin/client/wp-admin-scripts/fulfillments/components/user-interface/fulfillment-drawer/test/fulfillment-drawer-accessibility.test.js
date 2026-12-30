@@ -132,6 +132,18 @@ describe( 'FulfillmentDrawer Accessibility', () => {
 		expect( onClose ).toHaveBeenCalled();
 	} );
 
+	it( 'should stay open when a modal handled the Escape key', () => {
+		const onClose = jest.fn();
+		render( <FulfillmentDrawer { ...defaultProps } onClose={ onClose } /> );
+		const preventDefault = ( event ) => event.preventDefault();
+		document.body.addEventListener( 'keydown', preventDefault );
+
+		fireEvent.keyDown( document.body, { key: 'Escape' } );
+
+		document.body.removeEventListener( 'keydown', preventDefault );
+		expect( onClose ).not.toHaveBeenCalled();
+	} );
+
 	it( 'should have close button with proper aria-label', () => {
 		render( <FulfillmentDrawer { ...defaultProps } /> );
 

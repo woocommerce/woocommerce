@@ -647,6 +647,8 @@ woocommerce.delete("orders/723/fulfillments/2", notify_customer: true).parsed_re
 
 Deleting a fulfilled fulfillment with `notify_customer=true` triggers the `woocommerce_fulfillment_deleted_notification` action.
 
+Requests for a deleted fulfillment or its metadata return a `400` with the message "Fulfillment not found."
+
 ## Get fulfillment metadata
 
 ```http
@@ -1276,6 +1278,7 @@ Common error codes for the fulfillments endpoints:
 
 -   `woocommerce_rest_order_invalid_id` - The order ID does not exist.
 -   `woocommerce_rest_order_id_missing` - The order ID is required but was not supplied.
+-   `woocommerce_rest_fulfillment_not_found` - The fulfillment to change has been deleted.
 -   `rest_missing_callback_param` - A required parameter was omitted, for example a missing `tracking_number`.
 -   `woocommerce_rest_tracking_number_missing` - The `tracking_number` parameter was supplied but is empty.
 -   Standard authentication/authorization errors. Creating, updating, and deleting fulfillments requires the `manage_woocommerce` capability. A customer who owns the order (but lacks `manage_woocommerce`) has read-only access: they can list and retrieve the order's fulfillments and metadata, but write requests return an authorization error.

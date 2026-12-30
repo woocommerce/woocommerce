@@ -1,14 +1,19 @@
 /**
  * External dependencies
  */
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import apiFetch from '@wordpress/api-fetch';
+import { select } from '@wordpress/data';
 
 /**
  * Internal dependencies
  */
 import '../../../test-helper/global-mock';
 import FulfillmentEditor from '../fulfillment-editor';
+import { FulfillmentDrawerProvider } from '../../../context/drawer-context';
+import { store, FULFILLMENT_DELETED_MESSAGE } from '../../../data/store';
 
+jest.mock( '@wordpress/api-fetch' );
 jest.mock( '@wordpress/components', () => ( {
 	Button: ( { onClick, children } ) => (
 		<button data-testid="button" onClick={ onClick }>
@@ -16,6 +21,11 @@ jest.mock( '@wordpress/components', () => ( {
 		</button>
 	),
 	Icon: ( { icon } ) => <span data-testid="icon">{ icon }</span>,
+	Modal: ( { title, children } ) => (
+		<div role="dialog" aria-label={ title }>
+			{ children }
+		</div>
+	),
 } ) );
 jest.mock(
 	'../../action-buttons/edit-fulfillment-button',
@@ -26,9 +36,18 @@ jest.mock(
 			</button>
 		)
 );
-jest.mock( '../../action-buttons/fulfill-items-button', () => () => (
-	<button data-testid="fulfill-items-button">Fulfill items</button>
-) );
+jest.mock(
+	'../../action-buttons/fulfill-items-button',
+	() =>
+		( { setError } ) => (
+			<button
+				data-testid="fulfill-items-button"
+				onClick={ () => setError( global.mockSaveError ) }
+			>
+				Fulfill items
+			</button>
+		)
+);
 jest.mock( '../../action-buttons/cancel-link', () => ( { onClick } ) => (
 	<button data-testid="cancel-link" onClick={ onClick }>
 		Cancel
@@ -283,5 +302,69 @@ describe( 'FulfillmentEditor', () => {
 
 		// Verify the component renders without errors when expanded
 		expect( screen.getByText( 'Fulfillment #1' ) ).toBeInTheDocument();
+	} );
+
+	it( 'shows other errors without a dialog', () => {
+		global.mockSaveError = 'Failed to update fulfillment';
+		render( <FulfillmentEditor { ...mockProps } expanded={ true } /> );
+
+		fireEvent.click( screen.getByTestId( 'fulfill-items-button' ) );
+
+		expect(
+			screen.getByText( 'Failed to update fulfillment' )
+		).toBeInTheDocument();
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+	} );
+
+	const openDeletedDialog = async ( orderId ) => {
+		const { fulfillment } = mockProps;
+		const order = { ...mockProps.order, id: orderId };
+		apiFetch.mockImplementation( async ( { path } ) =>
+			path.endsWith( '/fulfillments' )
+				? [ fulfillment ]
+				: { ...order, refunds: [], meta_data: [] }
+		);
+		global.mockSaveError = FULFILLMENT_DELETED_MESSAGE;
+		render(
+			<FulfillmentDrawerProvider orderId={ orderId }>
+				<FulfillmentEditor { ...mockProps } expanded={ true } />
+			</FulfillmentDrawerProvider>
+		);
+		await waitFor( () =>
+			expect( select( store ).readFulfillments( orderId ) ).toEqual( [
+				fulfillment,
+			] )
+		);
+		fireEvent.click( screen.getByTestId( 'fulfill-items-button' ) );
+		expect( screen.getByRole( 'dialog' ) ).toHaveTextContent(
+			FULFILLMENT_DELETED_MESSAGE
+		);
+	};
+
+	it( 'shows a dialog for a deleted fulfillment and loads the latest ones when it is closed', async () => {
+		await openDeletedDialog( 1 );
+		apiFetch.mockImplementation( async ( { path } ) =>
+			path.endsWith( '/fulfillments' )
+				? []
+				: { ...mockProps.order, refunds: [], meta_data: [] }
+		);
+
+		fireEvent.click( screen.getByText( 'Refresh fulfillments' ) );
+
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+		await waitFor( () =>
+			expect( select( store ).readFulfillments( 1 ) ).toEqual( [] )
+		);
+	} );
+
+	it( 'shows an error when the latest fulfillments cannot be loaded', async () => {
+		await openDeletedDialog( 2 );
+		apiFetch.mockImplementation( () => Promise.reject( {} ) );
+
+		fireEvent.click( screen.getByText( 'Refresh fulfillments' ) );
+
+		expect(
+			await screen.findByText( 'Failed to load fulfillments' )
+		).toBeInTheDocument();
 	} );
 } );
