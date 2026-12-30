@@ -7,6 +7,7 @@ use Automattic\WooCommerce\Internal\Orders\OrderReceivedAccess;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Helper_Customer;
 use WC_Order;
+use WC_Privacy_Erasers;
 use WC_Unit_Test_Case;
 
 /**
@@ -237,6 +238,77 @@ class OrderReceivedAccessTest extends WC_Unit_Test_Case {
 		$this->assertTrue( $this->sut->email_unlocks_order( $order, strtoupper( $order->get_billing_email() ) ) );
 		$this->assertFalse( $this->sut->email_unlocks_order( $order, 'someone-else@example.com' ) );
 		$this->assertFalse( $this->sut->email_unlocks_order( $order, '' ) );
+	}
+
+	/**
+	 * Create an order whose personal data has been removed.
+	 *
+	 * @param int $age Seconds since the order was placed.
+	 * @return WC_Order
+	 */
+	private function create_anonymized_order( int $age = HOUR_IN_SECONDS ): WC_Order {
+		$order = $this->create_order();
+		$order->set_date_created( time() - $age );
+		$order->save();
+		WC_Privacy_Erasers::remove_order_personal_data( $order );
+
+		return wc_get_order( $order->get_id() );
+	}
+
+	/**
+	 * @testdox None of the rules that skip the email step show an anonymized order to a guest.
+	 */
+	public function test_guest_cannot_view_anonymized_order(): void {
+		$new_order = $this->create_anonymized_order( 0 );
+		$this->assertTrue( $this->sut->is_within_grace_period( $new_order ), 'Baseline: the order is within the grace period.' );
+		$this->assertFalse( $this->sut->current_user_can_view_order( $new_order, $new_order->get_order_key() ), 'The grace period must not show the order.' );
+
+		$order = $this->create_anonymized_order();
+		$key   = $order->get_order_key();
+		WC()->session->set( 'store_api_draft_order', $order->get_id() );
+		$this->assertFalse( $this->sut->current_user_can_view_order( $order, $key ), 'The session draft must not show the order.' );
+
+		add_filter( 'woocommerce_order_email_verification_required', '__return_false' );
+		$this->assertFalse( $this->sut->current_user_can_view_order( $order, $key ), 'Turning off the email step must not show the order.' );
+
+		$order->set_billing_email( '' );
+		$order->save();
+		$this->assertFalse( $this->sut->current_user_can_view_order( $order, $key ), 'A missing billing email must not show the order.' );
+	}
+
+	/**
+	 * @testdox An anonymized order that was linked to an account does not show to that account.
+	 */
+	public function test_linked_customer_cannot_view_anonymized_order(): void {
+		$customer = WC_Helper_Customer::create_customer();
+		$order    = $this->create_anonymized_order();
+		$order->set_customer_id( $customer->get_id() );
+		$order->save();
+		wp_set_current_user( $customer->get_id() );
+
+		$this->assertFalse( $this->sut->current_user_can_view_order( $order, $order->get_order_key() ) );
+	}
+
+	/**
+	 * @testdox The placeholder email does not unlock an anonymized order, and the visitor is still asked for an email.
+	 */
+	public function test_placeholder_email_does_not_unlock_anonymized_order(): void {
+		$order = $this->create_anonymized_order();
+
+		$this->assertNotSame( '', $order->get_billing_email(), 'Baseline: an anonymized order has a placeholder email.' );
+		$this->assertFalse( $this->sut->email_unlocks_order( $order, $order->get_billing_email() ) );
+		$this->assertTrue( $this->sut->guest_can_unlock_order( $order, $order->get_order_key() ), 'The email form must show as it does for any other guest order.' );
+	}
+
+	/**
+	 * @testdox A user who can read private orders sees an anonymized order, but still needs the order key.
+	 */
+	public function test_store_staff_can_view_anonymized_order(): void {
+		$order = $this->create_anonymized_order();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+
+		$this->assertTrue( $this->sut->current_user_can_view_order( $order, $order->get_order_key() ) );
+		$this->assertFalse( $this->sut->current_user_can_view_order( $order, 'wrong' ) );
 	}
 
 	/**

@@ -336,6 +336,7 @@ final class OrderUtil {
 	 * `woocommerce_order_received_verify_known_shoppers` filter returns false, and for a guest order that is within the
 	 * grace period, is the session's checkout draft, has no billing email, is viewed by a user who can `read_private_shop_orders`,
 	 * or when `woocommerce_order_email_verification_required` returns false. It does not check an email address that a guest submitted.
+	 * An order whose personal data has been removed is shown only to a user who can `read_private_shop_orders`.
 	 *
 	 * @since 11.5.0
 	 *
@@ -354,6 +355,7 @@ final class OrderUtil {
 	 * guest order that has a billing email, while guest checkout is on. When this and
 	 * {@see self::current_user_can_view_order()} are both false, the order details stay hidden. For an order that
 	 * belongs to a customer, the visitor must log in. Use it when custom code sends logged out visitors to a login page.
+	 * It does not mean that an email will match: no email unlocks an order whose personal data has been removed.
 	 *
 	 * @since 11.5.0
 	 *

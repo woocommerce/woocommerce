@@ -12,6 +12,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Automattic\WooCommerce\Internal\Utilities\ActionSchedulerUtil;
 use Automattic\WooCommerce\Internal\Utilities\FilesystemUtil;
+use Automattic\WooCommerce\Internal\Utilities\OrderAnonymizationUtil;
 
 /**
  * Download handler class.
@@ -187,6 +188,10 @@ class WC_Download_Handler {
 		$order = $download->get_order_id() ? wc_get_order( $download->get_order_id() ) : false;
 
 		if ( ! $order || ! $order->is_download_permitted() ) {
+			self::download_error( __( 'Invalid order.', 'woocommerce' ), '', 403 );
+		}
+
+		if ( OrderAnonymizationUtil::is_anonymized( $order ) ) {
 			self::download_error( __( 'Invalid order.', 'woocommerce' ), '', 403 );
 		}
 	}
