@@ -69,6 +69,34 @@ class WC_Tax_Class_Lookup_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Large neighbouring IDs each find their own tax class.
+	 */
+	public function test_large_adjacent_ids_find_their_own_tax_class(): void {
+		global $wpdb;
+
+		$wpdb->insert(
+			$wpdb->wc_tax_rate_classes,
+			array(
+				'tax_rate_class_id' => '9007199254740992',
+				'name'              => 'Large A',
+				'slug'              => 'large-a',
+			)
+		);
+		$wpdb->insert(
+			$wpdb->wc_tax_rate_classes,
+			array(
+				'tax_rate_class_id' => '9007199254740993',
+				'name'              => 'Large B',
+				'slug'              => 'large-b',
+			)
+		);
+		wp_cache_delete( 'tax-rate-classes', 'taxes' );
+
+		$this->assertSame( 'large-a', WC_Tax::get_tax_class_by( 'id', '9007199254740992' )['slug'] );
+		$this->assertSame( 'large-b', WC_Tax::get_tax_class_by( 'id', '9007199254740993' )['slug'] );
+	}
+
+	/**
 	 * @testdox Deleting a tax class removes its own rates and leaves a numerically equal class and its rates alone.
 	 *
 	 * @testWith ["name"]

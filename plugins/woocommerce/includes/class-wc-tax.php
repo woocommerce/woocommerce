@@ -1090,7 +1090,8 @@ class WC_Tax {
 			}
 
 			if ( 'id' === $field ) {
-				if ( is_numeric( $item ) && (float) $tax_class->tax_rate_class_id === (float) $item ) {
+				// PHP compares two numeric values as numbers: whole IDs as integers, so large IDs keep their precision.
+				if ( is_numeric( $item ) && $tax_class->tax_rate_class_id == $item ) { // phpcs:ignore Universal.Operators.StrictComparisons.LooseEqual
 					return $tax_class;
 				}
 			} elseif ( (string) $tax_class->{$field} === (string) $item ) {
