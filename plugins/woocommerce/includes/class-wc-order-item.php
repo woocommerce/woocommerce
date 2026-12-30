@@ -184,7 +184,24 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	}
 
 	/**
-	 * Refresh the saved cost inputs without marking them dirty or replacing pending edits.
+	 * Temporarily read saved values during cost calculation without marking sales fields for storage.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param array $fields Product, fee or shipping fields saved by a separate copy.
+	 * @return Closure Restore the original fields without running any more filters.
+	 */
+	public function use_saved_cost_fields( array $fields ): Closure {
+		$inputs     = OrderItemCostInputs::capture( $this, array(), true );
+		$previous   = array_intersect_key( $this->data, $inputs, $fields );
+		$this->data = array_intersect_key( $fields, $previous ) + $this->data;
+		return function () use ( $previous ) {
+			$this->data = $previous + $this->data;
+		};
+	}
+
+	/**
+	 * Refresh the saved cost metadata without marking it dirty or replacing pending edits.
 	 *
 	 * @internal
 	 * @since 11.6.0
@@ -192,9 +209,6 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	 * @param array         $fields Submitted metadata indexed by ID.
 	 */
 	public function sync_saved_cost_inputs( WC_Order_Item $copy, array $fields = array() ): void {
-		$inputs     = OrderItemCostInputs::capture( $this, array(), true );
-		$this->data = array_replace( $this->data, array_intersect_key( $copy->get_changes(), $inputs, $this->data ) );
-
 		if ( ! $fields || ! $this->meta_data || null === $copy->meta_data ) {
 			return;
 		}
@@ -246,7 +260,7 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 		if ( ! $this->get_order_id() || ( ! has_filter( 'woocommerce_load_order_item_cogs_value' ) && $this->get_cogs_value( 'edit' ) === $value ) ) {
 			return false;
 		}
-		$order = $this->editor_order;
+		$order = $this->editor_order ?? ( $this->copy_source ? $this->copy_source->get() : null );
 		if ( ! $order || $this->get_order_id( 'edit' ) !== $order->get_id() ) {
 			$order = $this->get_order();
 		}

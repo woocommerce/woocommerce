@@ -2767,7 +2767,7 @@ class WC_Order extends WC_Abstract_Order {
 		$items    = array();
 		$custom   = array();
 		foreach ( $this->get_items() as $item ) {
-			$items[ $item->get_id() ] = $before['rest_products'][ $item->get_id() ] ?? $item;
+			$items[ $item->get_id() ] = $item;
 		}
 		foreach ( $refunds as $refund ) {
 			$refund_items = $refund->get_items();

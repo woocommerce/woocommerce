@@ -80,11 +80,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	private $rest_item_costs;
 
 	/**
-	 * Products saved through a separate copy while REST prepares a cached order.
+	 * Changes saved on separate copies, visible only while calculating costs.
 	 *
-	 * @var WC_Order_Item_Product[]
+	 * @var array
 	 */
-	private $rest_saved_products = array();
+	private $saved_cost_fields = array();
 
 	/**
 	 * Snapshot for the current editor save. The original items and refunds stay fixed.
@@ -314,7 +314,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->preserved_cost_inputs  = null;
 		$this->added_item_calculation = null;
 		$this->rest_item_costs        = null;
-		$this->rest_saved_products    = array();
+		$this->saved_cost_fields      = array();
 
 		foreach ( $this->items as $group => $items ) {
 			foreach ( $items as $key => $item ) {
@@ -3093,8 +3093,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->original_cost_inputs = $original;
 		$this->rest_item_costs      = null;
 		try {
-			$this->original_cost_inputs['rest_products'] = $this->rest_saved_products;
-			$this->rest_saved_products                   = array();
 			$this->track_loaded_item_costs();
 			$this->calculate_totals( true );
 			if ( $coupons ) {
@@ -3108,6 +3106,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		} finally {
 			$this->finish_editor_cost_calculation();
+			$this->saved_cost_fields    = array();
 			$this->original_cost_inputs = $previous;
 		}
 	}
@@ -3146,6 +3145,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			return empty( $this->original_cost_inputs['failed'] );
 		} finally {
 			$this->finish_editor_cost_calculation();
+			$this->saved_cost_fields    = array();
 			$this->original_cost_inputs = $previous;
 		}
 	}
@@ -3255,6 +3255,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			wc_get_logger()->error( 'Could not rebuild order costs.', array( 'exception' => $e ) );
 		} finally {
 			$this->finish_editor_cost_calculation();
+			$this->saved_cost_fields    = array();
 			$this->original_cost_inputs = $previous;
 		}
 
@@ -4118,18 +4119,18 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			if ( ! $item || $active !== $costs ) {
 				return;
 			}
-			// REST can save a separate line before totals. Copy only its calculated cost into the cached sale.
-			if ( null === $this->rest_item_costs ) {
-				$item->sync_saved_cost_inputs( $line, $meta );
-			} elseif ( $line instanceof WC_Order_Item_Product ) {
-				if ( OrderItemCostInputs::capture( $line, array() ) !== OrderItemCostInputs::capture( $item, array() ) ) {
-					$this->rest_saved_products[ $id ] = $line;
-				} else {
-					unset( $this->rest_saved_products[ $id ] );
-				}
+			$item->sync_saved_cost_inputs( $line, $meta );
+			$cached  = OrderItemCostInputs::capture( $item, array(), true );
+			$changes = array_intersect_key( $line->get_changes(), $cached );
+			if ( $changes ) {
+				$previous                       = $this->saved_cost_fields[ $id ]['fields'] ?? array();
+				$this->saved_cost_fields[ $id ] = array(
+					'item'   => $item,
+					'cached' => $cached,
+					'fields' => $changes + $previous,
+				);
 			}
-			$priced = $this->rest_item_costs ? $line : $item;
-			if ( null === $inputs || OrderItemCostInputs::capture( $priced, $meta ) !== $inputs ) {
+			if ( null === $inputs || OrderItemCostInputs::capture( $line, $meta ) !== $inputs ) {
 				return;
 			}
 			$item->set_cogs_value( $line->get_cogs_value( 'edit' ) );
@@ -4151,7 +4152,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * Check the items save_items() will persist without calling item filters again.
 	 */
 	private function get_editor_item_inputs(): array {
-		$inputs = array();
+		// Pricing a new line can save a separate copy of an earlier line.
+		$inputs = array( 'saved' => $this->saved_cost_fields );
 		foreach ( $this->items as $group => $lines ) {
 			foreach ( $lines as $key => $item ) {
 				// Loading an existing coupon during calculation is not a late cost edit.
@@ -4188,16 +4190,32 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @param bool $late Whether callbacks changed items after the first cost check.
 	 */
 	private function rebuild_costs_from_items( bool $late = false ): void {
-		$already_repriced = $late && ! empty( $this->original_cost_inputs['reprice'] );
-		// A later change on the cached line takes precedence over the copy saved during REST preparation.
-		foreach ( $this->original_cost_inputs['rest_products'] ?? array() as $id => $product ) {
-			$cached = $this->get_item( $id, false );
-			if ( ! $cached || OrderItemCostInputs::capture( $cached, array() ) !== ( $this->original_cost_inputs['items'][ $id ]['inputs'] ?? null ) ) {
-				unset( $this->original_cost_inputs['rest_products'][ $id ] );
-			} elseif ( OrderItemCostInputs::capture( $product, array() ) !== ( $this->original_cost_inputs['calculated'][ $id ]['inputs'] ?? null ) ) {
-				$this->original_cost_inputs['reprice'] = true;
+		// A saved copy can have a different product, quantity or shipping method. It must not change tax or sales calculations.
+		$restore = array();
+		try {
+			foreach ( $this->saved_cost_fields as $id => $saved ) {
+				$item = $saved['item'];
+				if ( OrderItemCostInputs::capture( $item, array(), true ) !== $saved['cached'] ) {
+					unset( $this->saved_cost_fields[ $id ] );
+					continue;
+				}
+				$restore[] = $item->use_saved_cost_fields( $saved['fields'] );
+			}
+			$this->calculate_editor_costs( $late );
+		} finally {
+			foreach ( $restore as $restore_fields ) {
+				$restore_fields();
 			}
 		}
+	}
+
+	/**
+	 * Compare the final cost inputs with the original sale.
+	 *
+	 * @param bool $late Whether callbacks changed items after the first cost check.
+	 */
+	private function calculate_editor_costs( bool $late ): void {
+		$already_repriced = $late && ! empty( $this->original_cost_inputs['reprice'] );
 		// Totals hooks can change submitted configuration after the editor has saved each row.
 		if ( ! empty( $this->original_cost_inputs['submitted'] ) ) {
 			foreach ( $this->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $item ) {
@@ -4364,12 +4382,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		try {
 			$this->original_cost_inputs['line_costs'][ spl_object_id( $item ) ] ??= array( $item, $item->get_changes()['cogs_value'] ?? null );
-			// Keep REST's cached sales fields out of the calculation when another copy saved a product edit.
-			$line = $this->original_cost_inputs['rest_products'][ $item->get_id() ] ?? $item;
-			if ( $line->calculate_cogs_value() ) {
-				if ( $line !== $item ) {
-					$item->set_cogs_value( $line->get_cogs_value( 'edit' ) );
-				}
+			if ( $item->calculate_cogs_value() ) {
 				// A later line adjustment must not revive a legacy deduction this calculation replaced.
 				if ( isset( $this->original_cost_inputs['refunds']['standard'][ $item->get_id() ] ) ) {
 					$this->original_cost_inputs['refunds']['repriced'][ $item->get_id() ] = true;
@@ -4377,7 +4390,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				return true;
 			}
 
-			if ( ! $this->is_missing_item_cost( $line, $this->original_cost_inputs ) ) {
+			if ( ! $this->is_missing_item_cost( $item, $this->original_cost_inputs ) ) {
 				return false;
 			}
 		} catch ( Throwable $e ) {

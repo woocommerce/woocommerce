@@ -2185,6 +2185,7 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	 *           [3, "refund"]
 	 *           [1, "replace"]
 	 *           [2, "quantity"]
+	 *           [2, "totals"]
 	 *
 	 * @param int    $quantity Quantity priced on the updated line.
 	 * @param string $edit     How the original product changes.
@@ -2221,6 +2222,17 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 			$product->set_cogs_value( 12 );
 			$product->save();
 			$update['product_id'] = $added->get_id();
+		} elseif ( 'totals' === $edit ) {
+			add_action(
+				'woocommerce_order_before_calculate_totals',
+				static function ( $taxes, $current ) use ( $id ) {
+					$copy = $current->get_item( $id );
+					$copy->calculate_cogs_value();
+					$copy->save();
+				},
+				10,
+				2
+			);
 		} elseif ( 'quantity' !== $edit ) {
 			add_action(
 				'woocommerce_rest_set_order_item',
@@ -2248,14 +2260,41 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A load filter does not cause v1 to fetch the parent order for each submitted item.
+	 */
+	public function test_rest_legacy_filtered_cost_parent_reads(): void {
+		$this->toggle_cot_feature_and_usage( false );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$items   = array();
+		for ( $i = 0; $i < 5; ++$i ) {
+			$items[] = array( 'id' => $order->add_product( $product ) );
+		}
+		$order->calculate_totals();
+		add_filter( 'woocommerce_load_order_item_cogs_value', 'floatval' );
+		$reads = array();
+		foreach ( array( array( $items[0] ), $items ) as $rows ) {
+			$request = new WP_REST_Request( 'PUT', '/wc/v1/orders/' . $order->get_id() );
+			$request->set_param( 'line_items', $rows );
+			$before = did_filter( 'woocommerce_order_class' );
+			$this->assertSame( 200, $this->server->dispatch( $request )->get_status() );
+			$reads[] = did_filter( 'woocommerce_order_class' ) - $before;
+		}
+		$this->assertLessThanOrEqual( $reads[0], $reads[1] );
+	}
+
+	/**
 	 * @testdox REST keeps an explicit recalculation saved on a separate copy of a cached line.
 	 *
 	 * @testWith [false]
 	 *           [true]
+	 *           [true, 3]
 	 *
 	 * @param bool $reprice Whether a second line also changes quantity.
+	 * @param int  $quantity Quantity saved on the copy.
 	 */
-	public function test_rest_separate_item_recalculation( bool $reprice ): void {
+	public function test_rest_separate_item_recalculation( bool $reprice, int $quantity = 2 ): void {
 		$this->enable_cogs_feature();
 		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
 		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
@@ -2268,10 +2307,10 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$product->save();
 		add_filter(
 			'woocommerce_rest_pre_insert_shop_order_object',
-			static function ( $current ) use ( $id, $reprice ) {
+			static function ( $current ) use ( $id, $reprice, $quantity ) {
 				$copy = $current->get_item( $id );
 				if ( $reprice ) {
-					$copy->set_quantity( 2 );
+					$copy->set_quantity( $quantity );
 				}
 				$copy->calculate_cogs_value();
 				$copy->save();
@@ -2283,7 +2322,10 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 			'id'    => $id,
 			'total' => '90',
 		);
-		$lines   = array( $line );
+		if ( 3 === $quantity ) {
+			$line['quantity'] = 2;
+		}
+		$lines = array( $line );
 		if ( $reprice ) {
 			$lines[] = array(
 				'id'       => $second,
@@ -2293,8 +2335,8 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$request->set_param( 'line_items', $lines );
 		$this->assertSame( 200, $this->server->dispatch( $request )->get_status() );
 		$saved = new WC_Order( $order->get_id() );
-		$this->assertSame( $reprice ? 20.0 : 10.0, $saved->get_items()[ $id ]->get_cogs_value() );
-		$this->assertSame( $reprice ? 50.0 : 10.0, $saved->get_cogs_total_value() );
+		$this->assertSame( $reprice ? 10.0 * $quantity : 10.0, $saved->get_items()[ $id ]->get_cogs_value() );
+		$this->assertSame( $reprice ? 30.0 + 10.0 * $quantity : 10.0, $saved->get_cogs_total_value() );
 	}
 
 	/**
@@ -2512,12 +2554,15 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	 *           [true, true]
 	 *           [false, true]
 	 *           [true, false, true]
+	 *           [true, false, false, true]
+	 *           [false, false, false, true]
 	 *
 	 * @param bool $enabled    Whether the store tracks costs.
 	 * @param bool $external   A tax provider saves its own tax row.
 	 * @param bool $unreadable The order loses access to the tax row during calculation.
+	 * @param bool $pickup     A callback saves a separate copy of the shipping line before tax.
 	 */
-	public function test_rest_tax_change_independent_of_cogs( bool $enabled, bool $external = false, bool $unreadable = false ): void {
+	public function test_rest_tax_change_independent_of_cogs( bool $enabled, bool $external = false, bool $unreadable = false, bool $pickup = false ): void {
 		if ( $enabled ) {
 			$this->enable_cogs_feature();
 		} else {
@@ -2543,6 +2588,12 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
 		$order->set_billing_country( $unreadable ? 'NL' : 'BE' );
 		$id = $order->add_product( $product );
+		if ( $pickup ) {
+			update_option( 'woocommerce_default_country', 'BE' );
+			$shipping = new WC_Order_Item_Shipping();
+			$shipping->set_method_id( 'flat_rate' );
+			$order->add_item( $shipping );
+		}
 		$order->calculate_totals();
 		$this->assertEquals( $unreadable ? 109 : 100, $order->get_total() );
 		if ( $enabled ) {
@@ -2550,6 +2601,18 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 			$product->save();
 		}
 
+		if ( $pickup ) {
+			add_action(
+				'woocommerce_order_before_calculate_taxes',
+				static function ( $args, $current ) use ( $shipping ) {
+					$copy = $current->get_item( $shipping->get_id() );
+					$copy->set_method_id( 'local_pickup' );
+					$copy->save();
+				},
+				10,
+				2
+			);
+		}
 		if ( $external ) {
 			add_action(
 				'woocommerce_order_before_calculate_taxes',
