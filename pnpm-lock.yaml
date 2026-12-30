@@ -1003,9 +1003,18 @@ importers:
 
   packages/js/customer-effort-score:
     dependencies:
+      '@woocommerce/data':
+        specifier: workspace:*
+        version: link:../data
       '@woocommerce/experimental':
         specifier: workspace:*
         version: link:../experimental
+      '@woocommerce/navigation':
+        specifier: workspace:*
+        version: link:../navigation
+      '@woocommerce/tracks':
+        specifier: workspace:*
+        version: link:../tracks
       '@wordpress/components':
         specifier: catalog:wp-min
         version: 30.6.5(@emotion/is-prop-valid@1.4.0)(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@10.2.2)
@@ -1037,9 +1046,6 @@ importers:
       '@types/jest':
         specifier: catalog:types
         version: 30.0.0
-      '@woocommerce/data':
-        specifier: workspace:*
-        version: link:../data
       '@woocommerce/eslint-config':
         specifier: workspace:*
         version: link:../../../tools/eslint-config
@@ -1049,12 +1055,12 @@ importers:
       '@woocommerce/internal-js-tests':
         specifier: workspace:*
         version: link:../internal-js-tests
-      '@woocommerce/navigation':
-        specifier: workspace:*
-        version: link:../navigation
-      '@woocommerce/tracks':
-        specifier: workspace:*
-        version: link:../tracks
+      '@wordpress/api-fetch':
+        specifier: catalog:wp-min
+        version: 7.33.1
+      '@wordpress/data-controls':
+        specifier: catalog:wp-min
+        version: 4.33.1(@types/react@18.3.28)(react@18.3.1)
       css-loader:
         specifier: catalog:tooling
         version: 6.11.0(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
@@ -1212,9 +1218,6 @@ importers:
 
   packages/js/date:
     dependencies:
-      '@types/d3-time-format':
-        specifier: ^2.3.4
-        version: 2.3.4
       '@wordpress/date':
         specifier: catalog:wp-min
         version: 5.33.1
@@ -1234,6 +1237,9 @@ importers:
       '@babel/core':
         specifier: catalog:tooling
         version: 7.29.7(supports-color@10.2.2)
+      '@types/d3-time-format':
+        specifier: ^2.3.4
+        version: 2.3.4
       '@types/jest':
         specifier: catalog:types
         version: 30.0.0
@@ -2729,6 +2735,9 @@ importers:
       '@woocommerce/navigation':
         specifier: workspace:*
         version: link:../../../../packages/js/navigation
+      '@woocommerce/notices':
+        specifier: workspace:*
+        version: link:../../../../packages/js/notices
       '@woocommerce/number':
         specifier: workspace:*
         version: link:../../../../packages/js/number
@@ -2858,6 +2867,12 @@ importers:
       lodash:
         specifier: ^4.18.1
         version: 4.18.1
+      moment:
+        specifier: ^2.29.4
+        version: 2.31.0
+      prop-types:
+        specifier: ^15.8.1
+        version: 15.8.1
       qrcode.react:
         specifier: ^3.1.0
         version: 3.2.0(react@18.3.1)
@@ -2973,9 +2988,6 @@ importers:
       '@woocommerce/internal-js-tests':
         specifier: workspace:*
         version: link:../../../../packages/js/internal-js-tests
-      '@woocommerce/notices':
-        specifier: workspace:*
-        version: link:../../../../packages/js/notices
       '@wordpress/babel-preset-default':
         specifier: next
         version: 8.55.1-next.v.202609171837.0(supports-color@10.2.2)
@@ -3045,18 +3057,12 @@ importers:
       mini-css-extract-plugin:
         specifier: catalog:tooling
         version: 2.9.4(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@5.2.7)(webpack@5.112.2)
-      moment:
-        specifier: ^2.29.4
-        version: 2.31.0
       postcss:
         specifier: catalog:tooling
         version: 8.5.26
       postcss-loader:
         specifier: catalog:tooling
         version: 4.3.0(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@5.2.7)(webpack@5.112.2)
-      prop-types:
-        specifier: ^15.8.1
-        version: 15.8.1
       raw-loader:
         specifier: 4.0.x
         version: 4.0.2(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@5.2.7)(webpack@5.112.2)
