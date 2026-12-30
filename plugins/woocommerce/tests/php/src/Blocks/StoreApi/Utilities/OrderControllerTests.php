@@ -6,7 +6,6 @@ namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Utilities;
 use WC_Helper_Order;
 use WC_Helper_Product;
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Internal\StoreApi\CheckoutRequirements;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\CouponHelper;
@@ -369,102 +368,6 @@ class OrderControllerTests extends \WC_Unit_Test_Case {
 		$order->save();
 
 		$this->sut->validate_order_before_payment( $order );
-	}
-
-	/**
-	 * An order controller whose requirements lift the billing email and the address checks.
-	 *
-	 * @param bool $email_required     Whether a billing email is required.
-	 * @param bool $validate_addresses Whether the addresses are validated.
-	 */
-	private function create_controller_with_requirements( bool $email_required, bool $validate_addresses ): OrderController {
-		return new OrderController( new CheckoutRequirements( true, $email_required, $validate_addresses ) );
-	}
-
-	/**
-	 * @testdox validate_order_before_payment() allows an order with no email when the requirements do not require one.
-	 */
-	public function test_validate_order_before_payment_allows_a_missing_email_when_not_required(): void {
-		$order = $this->create_order_with_full_shipping_address();
-		$order->set_billing_email( '' );
-
-		$this->assertNull( $this->create_controller_with_requirements( false, true )->validate_order_before_payment( $order ) );
-	}
-
-	/**
-	 * @testdox validate_order_before_payment() refuses a given email that is not valid, even when an email is not required.
-	 */
-	public function test_validate_order_before_payment_validates_a_given_email_when_not_required(): void {
-		add_filter( 'woocommerce_order_get_billing_email', fn() => 'not-an-email' );
-
-		$this->expectException( RouteException::class );
-		$this->expectExceptionMessage( 'The provided email address (not-an-email) is not valid' );
-
-		$this->create_controller_with_requirements( false, true )->validate_order_before_payment( $this->create_order_with_full_shipping_address() );
-	}
-
-	/**
-	 * @testdox validate_order_before_payment() still validates the addresses when only the email is not required.
-	 */
-	public function test_validate_order_before_payment_validates_addresses_when_only_the_email_is_not_required(): void {
-		$order = $this->create_order_with_full_shipping_address();
-		$order->set_billing_email( '' );
-		$order->set_billing_country( 'Invalid' );
-
-		$this->expectException( RouteException::class );
-		$this->expectExceptionMessage( 'Sorry, we do not allow orders from the provided country (Invalid)' );
-
-		$this->create_controller_with_requirements( false, true )->validate_order_before_payment( $order );
-	}
-
-	/**
-	 * @testdox validate_order_before_payment() skips the country and required field checks when the requirements say so.
-	 */
-	public function test_validate_order_before_payment_skips_addresses_when_not_validated(): void {
-		$order = WC_Helper_Order::create_order();
-		$order->set_billing_country( 'Invalid' );
-		$order->set_billing_first_name( '' );
-		$order->set_shipping_country( 'Invalid' );
-		$items = $order->get_items();
-		WC()->cart->add_to_cart( reset( $items )->get_product()->get_id() );
-		$this->assertTrue( WC()->cart->needs_shipping(), 'The shipping address should be one that is normally validated' );
-
-		$this->assertNull( $this->create_controller_with_requirements( true, false )->validate_order_before_payment( $order ) );
-	}
-
-	/**
-	 * @testdox validate_order_before_payment() still requires an email when only the addresses are not validated.
-	 */
-	public function test_validate_order_before_payment_requires_an_email_when_only_addresses_are_not_validated(): void {
-		$order = $this->create_order_with_full_shipping_address();
-		$order->set_billing_email( '' );
-
-		$this->expectException( RouteException::class );
-		$this->expectExceptionMessage( 'A valid email address is required' );
-
-		$this->create_controller_with_requirements( true, false )->validate_order_before_payment( $order );
-	}
-
-	/**
-	 * @testdox validate_existing_order_before_payment() requires an email and valid addresses whatever the requirements say.
-	 * @testWith ["email", "A valid email address is required"]
-	 *           ["address", "Sorry, we do not allow orders from the provided country (Invalid)"]
-	 *
-	 * @param string $invalid What is wrong with the order.
-	 * @param string $message Message of the refusal.
-	 */
-	public function test_validate_existing_order_before_payment_ignores_the_requirements( string $invalid, string $message ): void {
-		$order = $this->create_order_with_full_shipping_address();
-		if ( 'email' === $invalid ) {
-			$order->set_billing_email( '' );
-		} else {
-			$order->set_billing_country( 'Invalid' );
-		}
-
-		$this->expectException( RouteException::class );
-		$this->expectExceptionMessage( $message );
-
-		$this->create_controller_with_requirements( false, false )->validate_existing_order_before_payment( $order );
 	}
 
 	/**

@@ -3,11 +3,12 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\POS\StoreApi\Routes;
 
-use Automattic\WooCommerce\Internal\StoreApi\CheckoutRequirements;
+use Automattic\WooCommerce\Internal\POS\StoreApi\PosOrderController;
 use Automattic\WooCommerce\StoreApi\Exceptions\InvalidCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
+use Automattic\WooCommerce\StoreApi\SchemaController;
+use Automattic\WooCommerce\StoreApi\Schemas\V1\AbstractSchema;
 use Automattic\WooCommerce\StoreApi\Utilities\CheckoutTrait;
-use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\ProcessCheckoutTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\ProtectCheckoutTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\UnexpectedErrorResponse;
@@ -60,11 +61,16 @@ class Checkout extends AbstractPosRoute {
 	private $order = null; // @phpstan-ignore property.unusedType (ProcessCheckoutTrait assigns the order.)
 
 	/**
-	 * What the request being handled requires of its order. Null until the request's cart has been looked at.
+	 * Constructor. The order is checked by the POS order controller, which requires less than the web one.
 	 *
-	 * @var CheckoutRequirements|null
+	 * @param SchemaController $schema_controller Schema Controller instance.
+	 * @param AbstractSchema   $schema            Schema class for this route.
 	 */
-	private ?CheckoutRequirements $checkout_requirements = null;
+	public function __construct( SchemaController $schema_controller, AbstractSchema $schema ) {
+		parent::__construct( $schema_controller, $schema );
+
+		$this->order_controller = new PosOrderController();
+	}
 
 	/**
 	 * Get the path of this REST route.
@@ -134,7 +140,6 @@ class Checkout extends AbstractPosRoute {
 	 */
 	protected function get_route_post_response( \WP_REST_Request $request ) {
 		$this->reset_request_state();
-		$this->set_checkout_requirements_from_cart();
 
 		try {
 			$this->throw_if_payment_requested( $request );
@@ -213,43 +218,14 @@ class Checkout extends AbstractPosRoute {
 	}
 
 	/**
-	 * Decide what this request's order must have, and give the answer to the order controller.
+	 * A POS order is paid for after checkout, so it is placed without a payment method.
 	 *
-	 * A POS order is paid for after checkout and handed over at the counter, so it needs no payment method and
-	 * no address. It needs a billing email only for a downloadable product, whose download links go to that email.
-	 * The cart answers that, because the order is built from it later in the request.
+	 * Used by the shared checkout code in place of the trait's own method.
 	 *
 	 * @since 11.6.0
 	 */
-	private function set_checkout_requirements_from_cart(): void {
-		$this->checkout_requirements = new CheckoutRequirements( false, $this->cart_has_downloadable_product(), false );
-		$this->order_controller      = new OrderController( $this->checkout_requirements );
-	}
-
-	/**
-	 * Whether the cart of the request holds a downloadable product.
-	 *
-	 * @since 11.6.0
-	 */
-	private function cart_has_downloadable_product(): bool {
-		foreach ( $this->cart_controller->get_cart_instance()->get_cart() as $cart_item ) {
-			$product = $cart_item['data'] ?? null;
-
-			if ( $product instanceof \WC_Product && $product->is_downloadable() ) {
-				return true;
-			}
-		}
-
+	private function is_payment_method_required(): bool {
 		return false;
-	}
-
-	/**
-	 * The requirements of the request being handled. Used by the shared checkout code in place of the trait's own method.
-	 *
-	 * Before a request has set them, they are the web checkout's.
-	 */
-	private function get_checkout_requirements(): CheckoutRequirements {
-		return $this->checkout_requirements ?? new CheckoutRequirements();
 	}
 
 	/**

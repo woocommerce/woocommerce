@@ -723,7 +723,7 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should require a billing email for a cart with a downloadable product, and place the order once it has one.
+	 * @testdox Should require a valid billing email for a cart with a downloadable product, and place the order once it has one.
 	 */
 	public function test_downloadable_product_needs_a_billing_email(): void {
 		$download = ( new FixtureData() )->get_simple_product(
@@ -736,19 +736,21 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$token    = (string) $this->pos_add_items( array( array( 'id' => $this->product->get_id() ), array( 'id' => $download->get_id() ) ) )->get_headers()['Cart-Token'];
 
 		$refused = $this->pos_checkout( $token );
+		$invalid = $this->pos_checkout( $token, array( 'billing_address' => array( 'email' => 'not-an-email' ) ) );
 		$placed  = $this->pos_checkout( $token, array( 'billing_address' => array( 'email' => 'ada@example.com' ) ) );
 
 		$this->assertSame( 400, $refused->get_status() );
 		$this->assertSame( 'woocommerce_rest_missing_email_address', $refused->get_data()['code'] );
+		$this->assertSame( 400, $invalid->get_status(), 'An email that is not one must be refused.' );
 		$this->assertSame( 200, $placed->get_status(), (string) wp_json_encode( $placed->get_data() ) );
 		$this->assertSame( 'ada@example.com', wc_get_order( $placed->get_data()['order_id'] )->get_billing_email() );
 		$this->assertSame( array( $placed->get_data()['order_id'] ), $this->get_order_ids(), 'The second attempt must reuse the order of the first.' );
 	}
 
 	/**
-	 * @testdox Should decide whether a billing email is required from the cart of each request, not from the request before it.
+	 * @testdox Should decide whether a billing email is required from the order of each request, not from the request before it.
 	 */
-	public function test_billing_email_requirement_follows_the_cart_of_each_request(): void {
+	public function test_billing_email_requirement_follows_the_order_of_each_request(): void {
 		$download = ( new FixtureData() )->get_simple_product(
 			array(
 				'regular_price' => 10,

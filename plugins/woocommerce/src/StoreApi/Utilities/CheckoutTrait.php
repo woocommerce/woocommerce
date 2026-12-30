@@ -10,7 +10,6 @@ use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFieldsSchema\DocumentO
 use Automattic\WooCommerce\Admin\Features\Features;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
-use Automattic\WooCommerce\Internal\StoreApi\CheckoutRequirements;
 use WC_Customer;
 
 /**
@@ -292,7 +291,7 @@ trait CheckoutTrait {
 		} else {
 			$order_needs_payment = $order->needs_payment();
 			if ( $order_needs_payment && 'POST' === $request->get_method() ) {
-				if ( $this->get_checkout_requirements()->is_payment_method_required() ) {
+				if ( $this->is_payment_method_required() ) {
 					throw new RouteException(
 						'woocommerce_rest_checkout_missing_payment_method',
 						esc_html__( 'No payment method provided.', 'woocommerce' ),
@@ -364,14 +363,15 @@ trait CheckoutTrait {
 	}
 
 	/**
-	 * What this route requires of an order before it is placed.
+	 * Whether an order that needs payment can only be placed with a payment method.
 	 *
-	 * A route with other requirements defines its own method, and gives the same object to its order controller.
+	 * Private, so that a class extending a checkout route cannot change the answer. A route that takes payment
+	 * separately uses this trait itself and defines its own method.
 	 *
 	 * @since 11.6.0
 	 */
-	private function get_checkout_requirements(): CheckoutRequirements {
-		return new CheckoutRequirements();
+	private function is_payment_method_required(): bool {
+		return true;
 	}
 
 	/**

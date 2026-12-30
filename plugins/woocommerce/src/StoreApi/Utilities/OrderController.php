@@ -5,7 +5,6 @@ namespace Automattic\WooCommerce\StoreApi\Utilities;
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Internal\Customers\SearchService as CustomerSearchService;
-use Automattic\WooCommerce\Internal\StoreApi\CheckoutRequirements;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
 use Automattic\WooCommerce\Enums\OrderItemType;
@@ -79,20 +78,10 @@ class OrderController {
 	private CheckoutFields $additional_fields_controller;
 
 	/**
-	 * What validate_order_before_payment() requires of an order.
-	 *
-	 * @var CheckoutRequirements
-	 */
-	private CheckoutRequirements $checkout_requirements;
-
-	/**
 	 * Constructor.
-	 *
-	 * @param CheckoutRequirements|null $checkout_requirements What validate_order_before_payment() requires of an order. Defaults to the web checkout's requirements.
 	 */
-	public function __construct( ?CheckoutRequirements $checkout_requirements = null ) {
+	public function __construct() {
 		$this->additional_fields_controller = Package::container()->get( CheckoutFields::class );
-		$this->checkout_requirements        = $checkout_requirements ?? new CheckoutRequirements();
 	}
 
 	/**
@@ -358,14 +347,9 @@ class OrderController {
 		$chosen_shipping_methods = wc()->session->get( 'chosen_shipping_methods', [] );
 
 		$this->validate_coupons( $order );
-		// Only a missing email can be allowed. One that is given is always validated.
-		if ( $this->checkout_requirements->is_billing_email_required() || '' !== $order->get_billing_email() ) {
-			$this->validate_email( $order );
-		}
+		$this->validate_email( $order );
 		$this->validate_selected_shipping_methods( $needs_shipping, $chosen_shipping_methods );
-		if ( $this->checkout_requirements->should_validate_addresses() ) {
-			$this->validate_addresses( $order, $needs_shipping );
-		}
+		$this->validate_addresses( $order, $needs_shipping );
 		$this->validate_shipping_was_not_skipped_for_missing_address( $needs_shipping );
 
 		// Perform custom validations.
