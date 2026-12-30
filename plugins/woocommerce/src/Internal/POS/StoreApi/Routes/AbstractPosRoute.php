@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Internal\POS\StoreApi\Routes;
 
 use Automattic\WooCommerce\Internal\POS\StoreApi\CartSessionLoader;
 use Automattic\WooCommerce\Internal\POS\StoreApi\CartToken;
+use Automattic\WooCommerce\Internal\POS\StoreApi\Context;
 use Automattic\WooCommerce\Internal\POS\StoreApi\OperatorSwap;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Routes\V1\AbstractCartRoute;
@@ -17,8 +18,8 @@ defined( 'ABSPATH' ) || exit;
  * Base of the POS Store API routes.
  *
  * Reuses the Store API cart route's cart handling, error handling and schemas. Owns what POS does
- * differently: the namespace, the permission check, no nonce, the POS cart token and session, and
- * the swap to a guest around the handler.
+ * differently: the namespace, the permission check, no nonce, the POS cart token and session, the
+ * swap to a guest around the handler, and the POS context around the permission check and the handler.
  *
  * @since 11.6.0
  * @internal
@@ -79,15 +80,38 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	 *
 	 * @return true|\WP_Error
 	 */
-	public function check_permission() {
-		if ( current_user_can( 'manage_woocommerce' ) ) {
-			return true;
-		}
+	final public function check_permission() {
+		return Context::run(
+			static function () {
+				if ( current_user_can( 'manage_woocommerce' ) ) {
+					return true;
+				}
 
-		return new \WP_Error(
-			'woocommerce_pos_cannot_access',
-			__( 'Sorry, you are not allowed to use Point of Sale.', 'woocommerce' ),
-			array( 'status' => rest_authorization_required_code() )
+				return new \WP_Error(
+					'woocommerce_pos_cannot_access',
+					__( 'Sorry, you are not allowed to use Point of Sale.', 'woocommerce' ),
+					array( 'status' => rest_authorization_required_code() )
+				);
+			}
+		);
+	}
+
+	/**
+	 * Callback of every POS route: get the route response inside the POS context.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return \WP_REST_Response
+	 */
+	final public function get_response( \WP_REST_Request $request ) {
+		return Context::run(
+			function () use ( $request ) {
+				return $this->get_pos_response( $request );
+			}
 		);
 	}
 
@@ -106,7 +130,7 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	 *
 	 * @return \WP_REST_Response
 	 */
-	public function get_response( \WP_REST_Request $request ) {
+	protected function get_pos_response( \WP_REST_Request $request ) {
 		return OperatorSwap::run_as_guest(
 			function () use ( $request ) {
 				$this->cart_session         = null;

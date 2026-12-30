@@ -21,7 +21,7 @@ use Automattic\WooCommerce\StoreApi\StoreApi;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Registers the POS Store API: the `wc/internal/pos/v1` routes and the request context they rely on.
+ * Registers the POS Store API: the `wc/internal/pos/v1` routes and the cart and checkout rules they rely on.
  *
  * @since 11.6.0
  * @internal
@@ -52,7 +52,6 @@ class PosStoreApi implements RegisterHooksInterface {
 	 * @since 11.6.0
 	 */
 	public function register(): void {
-		Context::register();
 		CartFees::register();
 		Policies::register();
 		add_action( 'rest_api_init', array( $this, 'handle_rest_api_init' ) );

@@ -117,7 +117,7 @@ class Batch extends AbstractPosRoute {
 	 *
 	 * @return \WP_REST_Response
 	 */
-	public function get_response( \WP_REST_Request $request ) {
+	protected function get_pos_response( \WP_REST_Request $request ) {
 		$steps = array();
 
 		foreach ( (array) $request['requests'] as $step ) {

@@ -4,7 +4,6 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi;
 
 use Automattic\WooCommerce\Internal\POS\StoreApi\CartToken;
-use Automattic\WooCommerce\Internal\POS\StoreApi\Context;
 use Automattic\WooCommerce\Internal\POS\StoreApi\PosStoreApi;
 use Automattic\WooCommerce\StoreApi\SchemaController;
 use Automattic\WooCommerce\StoreApi\StoreApi;
@@ -29,8 +28,6 @@ abstract class PosStoreApiTestCase extends WC_Unit_Test_Case {
 	 */
 	public function setUp(): void {
 		parent::setUp();
-
-		Context::register();
 
 		$this->wc_globals_backup = array(
 			'session'  => WC()->session,
@@ -60,7 +57,8 @@ abstract class PosStoreApiTestCase extends WC_Unit_Test_Case {
 		$wp_rest_server = null;
 
 		unset( $_SERVER['HTTP_CART_TOKEN'] );
-		ProbeRoute::$handler = null;
+		ProbeRoute::$handler       = null;
+		ProbeRoute::$after_handler = null;
 
 		WC()->session  = $this->wc_globals_backup['session'];
 		WC()->customer = $this->wc_globals_backup['customer'];

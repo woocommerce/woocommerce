@@ -18,6 +18,13 @@ class ProbeRoute extends AbstractPosRoute {
 	public static $handler = null;
 
 	/**
+	 * Runs after the handler of a POST request, where the route base catches nothing. Receives the request.
+	 *
+	 * @var callable|null
+	 */
+	public static $after_handler = null;
+
+	/**
 	 * Get the path of this REST route.
 	 *
 	 * @return string
@@ -66,5 +73,16 @@ class ProbeRoute extends AbstractPosRoute {
 	 */
 	protected function get_route_post_response( \WP_REST_Request $request ) {
 		return $this->get_route_response( $request );
+	}
+
+	/**
+	 * Run the after-handler callback of a POST request.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 */
+	protected function cart_updated( \WP_REST_Request $request ) {
+		if ( null !== self::$after_handler ) {
+			( self::$after_handler )( $request );
+		}
 	}
 }

@@ -140,30 +140,27 @@ class CartTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should give the token-less steps of one outer dispatch the same cart, as a batch needs.
+	 * @testdox Should give the token-less steps of one batch the same cart, and the next token-less request another one.
 	 */
-	public function test_nested_calls_without_a_token_share_one_cart(): void {
+	public function test_batch_steps_without_a_token_share_one_cart(): void {
 		$this->log_in_as_operator();
-		register_rest_route(
-			'wc/internal/pos/v1',
-			'/test-steps',
-			array(
-				'methods'             => 'GET',
-				'permission_callback' => '__return_true',
-				'callback'            => function () {
-					$steps = array();
-					for ( $i = 0; $i < 2; $i++ ) {
-						$steps[] = $this->get_response_session_id( rest_get_server()->dispatch( new \WP_REST_Request( 'GET', '/wc/internal/pos/v1/cart' ) ) );
-					}
-					return new \WP_REST_Response( $steps );
-				},
-			)
+		$step = array(
+			'method' => 'GET',
+			'path'   => '/wc/internal/pos/v1/cart',
 		);
 
-		$steps = $this->pos_request( 'GET', '/test-steps' )->get_data();
+		$batch = $this->pos_request( 'POST', '/batch', '', array( 'requests' => array( $step, $step ) ) );
+		$next  = $this->pos_request( 'GET', '/cart' );
 
+		$steps = array_map(
+			static function ( array $response ): ?string {
+				return CartToken::get_session( (string) ( $response['headers']['Cart-Token'] ?? '' ) )['session_id'] ?? null;
+			},
+			$batch->get_data()['responses']
+		);
 		$this->assertNotNull( $steps[0] );
 		$this->assertSame( $steps[0], $steps[1] );
+		$this->assertNotSame( $steps[0], $this->get_response_session_id( $next ) );
 	}
 
 	/**

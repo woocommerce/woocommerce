@@ -6,11 +6,10 @@ namespace Automattic\WooCommerce\Internal\POS\StoreApi;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Tells whether the REST route being handled right now is a POS Store API route.
+ * Tells whether a POS Store API route is doing its work right now.
  *
- * Follows the REST server's dispatches instead of reading the URL, so it is true only between the
- * moment a `wc/internal/pos/` route is matched and the moment its response is ready. Dispatches can
- * nest (the POS batch route dispatches its steps), so the answer always describes the innermost one.
+ * The POS routes run their permission check and their handler through run(), which marks the context
+ * for exactly as long as the callback runs. Calls can nest: the POS batch route runs its steps inside its own.
  *
  * @since 11.6.0
  * @internal
@@ -18,124 +17,60 @@ defined( 'ABSPATH' ) || exit;
 final class Context {
 
 	/**
-	 * Path prefix shared by every POS Store API route, whatever its version.
-	 */
-	private const ROUTE_PREFIX = '/wc/internal/pos/';
-
-	/**
-	 * One entry per REST dispatch in progress, outermost first: true when it is a POS route.
-	 *
-	 * @var bool[]
-	 */
-	private static array $dispatches = array();
-
-	/**
-	 * Number of outermost dispatches seen so far in this PHP process.
+	 * Number of run() calls in progress.
 	 *
 	 * @var int
 	 */
-	private static int $outer_dispatch_count = 0;
+	private static int $depth = 0;
 
 	/**
-	 * Start following REST dispatches.
+	 * Number of outermost run() calls started so far in this PHP process.
+	 *
+	 * @var int
+	 */
+	private static int $outer_run_count = 0;
+
+	/**
+	 * Run a callback as the work of a POS Store API route. The context ends with it, also when it throws.
 	 *
 	 * @since 11.6.0
+	 *
+	 * @template T
+	 * @param callable(): T $callback The work of the route.
+	 * @return T
 	 */
-	public static function register(): void {
-		add_filter( 'rest_request_before_callbacks', array( self::class, 'handle_rest_request_before_callbacks' ), PHP_INT_MIN, 3 );
-		add_filter( 'rest_request_after_callbacks', array( self::class, 'handle_rest_request_after_callbacks' ), PHP_INT_MAX );
+	public static function run( callable $callback ) {
+		if ( 0 === self::$depth ) {
+			++self::$outer_run_count;
+		}
+
+		++self::$depth;
+
+		try {
+			return $callback();
+		} finally {
+			--self::$depth;
+		}
 	}
 
 	/**
-	 * Whether a matched POS Store API route is being handled right now.
+	 * Whether a POS Store API route is doing its work right now.
 	 *
 	 * @since 11.6.0
 	 */
 	public static function is_pos_request(): bool {
-		if ( true !== end( self::$dispatches ) ) {
-			return false;
-		}
-
-		self::forget_ended_dispatches();
-
-		return true === end( self::$dispatches );
+		return self::$depth > 0;
 	}
 
 	/**
-	 * Identifies the outermost REST dispatch in progress, or 0 when there is none.
+	 * Identifies the outermost run() call in progress, or 0 when there is none.
 	 *
-	 * Steps of one batch share it, which lets them share state they must not share with another request.
+	 * The steps of one batch run inside the batch route's call and share its id, which lets them share
+	 * state they must not share with another request.
 	 *
 	 * @since 11.6.0
 	 */
-	public static function get_outer_dispatch_id(): int {
-		self::forget_ended_dispatches();
-
-		return count( self::$dispatches ) > 0 ? self::$outer_dispatch_count : 0;
-	}
-
-	/**
-	 * Handle the rest_request_before_callbacks hook: a route was matched and is about to be handled.
-	 *
-	 * @internal
-	 *
-	 * @param mixed $response Response so far, passed through unchanged.
-	 * @param mixed $handler  Route handler matched for the request.
-	 * @param mixed $request  Request being dispatched.
-	 * @return mixed
-	 */
-	public static function handle_rest_request_before_callbacks( $response, $handler, $request ) {
-		self::forget_ended_dispatches( 1 );
-
-		if ( 0 === count( self::$dispatches ) ) {
-			++self::$outer_dispatch_count;
-		}
-
-		self::$dispatches[] = is_array( $handler )
-			&& isset( $handler['callback'] )
-			&& $request instanceof \WP_REST_Request
-			&& 0 === stripos( $request->get_route(), self::ROUTE_PREFIX );
-
-		return $response;
-	}
-
-	/**
-	 * Handle the rest_request_after_callbacks hook: the innermost dispatch has its response.
-	 *
-	 * @internal
-	 *
-	 * @param mixed $response Response, passed through unchanged.
-	 * @return mixed
-	 */
-	public static function handle_rest_request_after_callbacks( $response ) {
-		self::forget_ended_dispatches();
-		array_pop( self::$dispatches );
-
-		return $response;
-	}
-
-	/**
-	 * Drop the entries of dispatches that are no longer running.
-	 *
-	 * A dispatch that ends with an uncaught error never reaches its after-callbacks hook, so its entry
-	 * would stay. The call stack tells how many dispatches are really in progress.
-	 *
-	 * @param int $without_entry Dispatches in progress that have no entry yet.
-	 */
-	private static function forget_ended_dispatches( int $without_entry = 0 ): void {
-		if ( array() === self::$dispatches ) {
-			return;
-		}
-
-		$running = 0;
-		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- Reads the call stack to count the dispatches in progress, not for debugging.
-		foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS ) as $frame ) {
-			// Both hooks this class follows are fired by this method, once per dispatch.
-			if ( 'respond_to_request' === $frame['function'] && is_a( $frame['class'] ?? '', \WP_REST_Server::class, true ) ) {
-				++$running;
-			}
-		}
-
-		self::$dispatches = array_slice( self::$dispatches, 0, max( 0, $running - $without_entry ) );
+	public static function get_outer_run_id(): int {
+		return self::$depth > 0 ? self::$outer_run_count : 0;
 	}
 }

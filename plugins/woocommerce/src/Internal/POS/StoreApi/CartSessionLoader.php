@@ -36,11 +36,11 @@ class CartSessionLoader {
 	private ?array $new_session = null;
 
 	/**
-	 * The outermost REST dispatch `$new_session` was created in.
+	 * Id of the outermost POS context `$new_session` was created in.
 	 *
 	 * @var int
 	 */
-	private int $new_session_dispatch_id = 0;
+	private int $new_session_run_id = 0;
 
 	/**
 	 * Load the cart of the session the request's POS cart token names, or of a new guest session when it has none.
@@ -163,14 +163,14 @@ class CartSessionLoader {
 	 * @return array{session_id: string, expiration: int}
 	 */
 	private function get_new_session(): array {
-		$dispatch_id = Context::get_outer_dispatch_id();
+		$run_id = Context::get_outer_run_id();
 
-		if ( null === $this->new_session || 0 === $dispatch_id || $dispatch_id !== $this->new_session_dispatch_id ) {
-			$this->new_session             = array(
+		if ( null === $this->new_session || 0 === $run_id || $run_id !== $this->new_session_run_id ) {
+			$this->new_session        = array(
 				'session_id' => wc_rand_hash( 't_', 30 ),
 				'expiration' => CartToken::get_new_expiration(),
 			);
-			$this->new_session_dispatch_id = $dispatch_id;
+			$this->new_session_run_id = $run_id;
 		}
 
 		return $this->new_session;

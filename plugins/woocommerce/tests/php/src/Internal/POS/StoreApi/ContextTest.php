@@ -4,317 +4,396 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi;
 
 use Automattic\WooCommerce\Internal\POS\StoreApi\Context;
+use Automattic\WooCommerce\Internal\POS\StoreApi\OperatorSwap;
+use Automattic\WooCommerce\Tests\Internal\POS\StoreApi\Routes\ProbeRoute;
 use Automattic\WooCommerce\Utilities\PointOfSaleUtil;
-use WC_Unit_Test_Case;
 
 /**
- * Tests for the Context class.
+ * Tests for the Context class and its use by the POS route base.
  */
-class ContextTest extends WC_Unit_Test_Case {
+class ContextTest extends PosStoreApiTestCase {
 
-	private const POS_PROBE = '/wc/internal/pos/v1/probe';
+	private const POS_PROBE = '/wc/internal/pos/v1/test-probe';
 	private const WEB_PROBE = '/wc-test/v1/probe';
 
 	/**
-	 * What each probe route saw, in the order the observations were made.
+	 * What was seen at each observed moment, in order: a label, whether the context was on, and its outer run id.
 	 *
 	 * @var array<int, array{string, bool, int}>
 	 */
 	private array $observations = array();
 
 	/**
-	 * Set up a REST server holding only the probe routes.
+	 * Register a POS probe route and a web probe route, and log in as an operator.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 
-		Context::register();
-
 		$this->observations = array();
+		$this->log_in_as_operator();
 
-		add_action(
-			'rest_api_init',
-			function () {
-				foreach ( array( 'wc/internal/pos/v1', 'wc-test/v1' ) as $namespace ) {
-					register_rest_route(
-						$namespace,
-						'/probe',
-						array(
-							'methods'             => 'GET',
-							'callback'            => array( $this, 'probe_callback' ),
-							'permission_callback' => array( $this, 'probe_permission_callback' ),
-						)
-					);
-				}
+		$this->register_probe_route(
+			function ( ProbeRoute $route, \WP_REST_Request $request ) {
+				return $this->probe( $request );
 			}
 		);
 
-		global $wp_rest_server;
-		$wp_rest_server = new \Spy_REST_Server();
-		self::with_rest_route_context(
-			'/wc/store/v1',
-			static function () use ( $wp_rest_server ) {
-				// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Core hook, fired to build the test server.
-				do_action( 'rest_api_init', $wp_rest_server );
-			}
+		register_rest_route(
+			'wc-test/v1',
+			'/probe',
+			array(
+				'methods'             => 'GET, POST',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					return new \WP_REST_Response( $this->probe( $request ) );
+				},
+				'permission_callback' => '__return_true',
+			)
 		);
 	}
 
 	/**
-	 * Tear down the REST server.
+	 * @testdox Should be off outside run(), on inside it, and off again once the callback returned.
 	 */
-	public function tearDown(): void {
-		global $wp_rest_server;
-		$wp_rest_server = null;
-
-		parent::tearDown();
-	}
-
-	/**
-	 * Permission callback of the probe routes: records what it sees and can refuse the request.
-	 *
-	 * @param \WP_REST_Request $request Request.
-	 * @return bool
-	 */
-	public function probe_permission_callback( \WP_REST_Request $request ): bool {
-		$this->observe( 'permission ' . $request->get_route() );
-
-		return 'yes' !== $request->get_param( 'deny' );
-	}
-
-	/**
-	 * Callback of the probe routes: records what it sees before and after dispatching the nested routes.
-	 *
-	 * @param \WP_REST_Request $request Request.
-	 * @return \WP_REST_Response
-	 */
-	public function probe_callback( \WP_REST_Request $request ): \WP_REST_Response {
-		$this->observe( 'callback ' . $request->get_route() );
-
-		if ( 'yes' === $request->get_param( 'throw' ) ) {
-			throw new \Error( 'The handler failed.' );
-		}
-
-		$nested = array_filter( explode( ',', (string) $request->get_param( 'nested' ) ) );
-		if ( $nested ) {
-			$next = new \WP_REST_Request( 'GET', array_shift( $nested ) );
-			$next->set_param( 'nested', implode( ',', $nested ) );
-			$next->set_param( 'throw', $request->get_param( 'throw_nested' ) );
-			try {
-				rest_get_server()->dispatch( $next );
-			} catch ( \Error $e ) {
-				$this->observe( 'caught ' . $request->get_route() );
-			}
-
-			$this->observe( 'resumed ' . $request->get_route() );
-		}
-
-		return new \WP_REST_Response( array() );
-	}
-
-	/**
-	 * @testdox Should be false when no REST route is being handled.
-	 */
-	public function test_is_false_outside_a_dispatch(): void {
+	public function test_run_marks_the_context_for_the_callback_only(): void {
 		$this->assertFalse( Context::is_pos_request() );
-		$this->assertSame( 0, Context::get_outer_dispatch_id() );
+		$this->assertSame( 0, Context::get_outer_run_id() );
+
+		$seen = Context::run(
+			static function () {
+				return array( Context::is_pos_request(), PointOfSaleUtil::is_pos_request(), Context::get_outer_run_id() > 0 );
+			}
+		);
+
+		$this->assertSame( array( true, true, true ), $seen );
+		$this->assertFalse( Context::is_pos_request() );
+		$this->assertFalse( PointOfSaleUtil::is_pos_request() );
+		$this->assertSame( 0, Context::get_outer_run_id() );
 	}
 
 	/**
-	 * @testdox Should be true during the permission check and the callback of a POS route, and false again afterwards.
+	 * @testdox Should end the context when the callback throws, at every level of nesting.
 	 */
-	public function test_is_true_while_a_pos_route_is_handled(): void {
-		$this->dispatch( self::POS_PROBE );
+	public function test_run_ends_the_context_when_the_callback_throws(): void {
+		$after_inner = null;
 
+		try {
+			Context::run(
+				static function () use ( &$after_inner ) {
+					try {
+						Context::run(
+							static function () {
+								throw new \Error( 'Failure inside the inner call.' );
+							}
+						);
+					} catch ( \Error $error ) {
+						$after_inner = Context::is_pos_request();
+					}
+
+					throw new \Error( 'Failure inside the outer call.' );
+				}
+			);
+			$this->fail( 'The error should reach the caller.' );
+		} catch ( \Error $error ) {
+			$this->assertSame( 'Failure inside the outer call.', $error->getMessage() );
+		}
+
+		$this->assertTrue( $after_inner, 'The outer call is still running after the inner one threw.' );
+		$this->assertFalse( Context::is_pos_request() );
+		$this->assertSame( 0, Context::get_outer_run_id() );
+	}
+
+	/**
+	 * @testdox Should give nested calls the id of the outermost call, and a new id to the next outermost call.
+	 */
+	public function test_outer_run_id_is_shared_by_nested_calls_only(): void {
+		$get_ids = static function () {
+			return array( Context::get_outer_run_id(), Context::run( array( Context::class, 'get_outer_run_id' ) ), Context::get_outer_run_id() );
+		};
+
+		$first  = Context::run( $get_ids );
+		$second = Context::run( $get_ids );
+
+		$this->assertCount( 1, array_unique( $first ), 'A nested call shares the id, and the outer call keeps it afterwards.' );
+		$this->assertCount( 1, array_unique( $second ) );
+		$this->assertGreaterThan( $first[0], $second[0] );
+	}
+
+	/**
+	 * @testdox Should be on during the permission check and the handler of a POS route, and off before, between and after them.
+	 */
+	public function test_is_on_while_a_pos_route_checks_permission_and_handles(): void {
+		add_filter(
+			'user_has_cap',
+			function ( $allcaps, $caps ) {
+				if ( in_array( 'manage_woocommerce', (array) $caps, true ) ) {
+					$this->observe( 'permission' );
+				}
+
+				return $allcaps;
+			},
+			10,
+			2
+		);
+		foreach ( array( 'rest_request_before_callbacks', 'rest_dispatch_request', 'rest_request_after_callbacks' ) as $hook ) {
+			add_filter(
+				$hook,
+				function ( $value ) use ( $hook ) {
+					$this->observe( $hook );
+
+					return $value;
+				}
+			);
+		}
+
+		$response = $this->pos_request( 'GET', '/test-probe' );
+
+		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame(
 			array(
-				array( 'permission ' . self::POS_PROBE, true ),
-				array( 'callback ' . self::POS_PROBE, true ),
+				array( 'rest_request_before_callbacks', false ),
+				array( 'permission', true ),
+				array( 'rest_dispatch_request', false ),
+				array( 'handler ' . self::POS_PROBE, true ),
+				array( 'rest_request_after_callbacks', false ),
 			),
 			$this->seen()
 		);
-		$this->assertFalse( Context::is_pos_request(), 'The context must end with the dispatch.' );
+		$this->assertFalse( Context::is_pos_request() );
 	}
 
 	/**
-	 * @testdox Should stay false on a web route whose URL and query arguments only look like a POS request.
+	 * @testdox Should stay off on a web route whose URL and query arguments only look like a POS request.
 	 */
-	public function test_is_false_for_a_web_route_that_looks_like_pos(): void {
+	public function test_is_off_for_a_web_route_that_looks_like_pos(): void {
 		$_SERVER['REQUEST_URI'] = '/wp-json/wc/internal/pos/v1/cart';
 		$_GET['rest_route']     = '/wc/internal/pos/v1/cart';
 
 		try {
-			$this->dispatch( self::WEB_PROBE, array( 'arg' => '/wc/internal/pos/v1/cart' ) );
+			$this->dispatch( 'GET', self::WEB_PROBE, array( 'arg' => '/wc/internal/pos/v1/cart' ) );
 		} finally {
 			unset( $_GET['rest_route'] );
 		}
 
-		$this->assertSame(
-			array(
-				array( 'permission ' . self::WEB_PROBE, false ),
-				array( 'callback ' . self::WEB_PROBE, false ),
-			),
-			$this->seen()
-		);
+		$this->assertSame( array( array( 'handler ' . self::WEB_PROBE, false ) ), $this->seen() );
 	}
 
 	/**
-	 * @testdox Should describe the innermost route while dispatches nest, and the outer one again once it resumes.
+	 * @testdox Should be off for a route that sits in the POS namespace but is not a POS route.
 	 */
-	public function test_follows_nested_dispatches(): void {
-		$this->dispatch( self::POS_PROBE, array( 'nested' => self::WEB_PROBE . ',' . self::POS_PROBE ) );
+	public function test_is_off_for_a_foreign_route_in_the_pos_namespace(): void {
+		register_rest_route(
+			'wc/internal/pos/v1',
+			'/foreign',
+			array(
+				'methods'             => 'GET',
+				'callback'            => function ( \WP_REST_Request $request ) {
+					return new \WP_REST_Response( $this->probe( $request ) );
+				},
+				'permission_callback' => '__return_true',
+			)
+		);
+
+		$this->dispatch( 'GET', '/wc/internal/pos/v1/foreign' );
+
+		$this->assertSame( array( array( 'handler /wc/internal/pos/v1/foreign', false ) ), $this->seen() );
+	}
+
+	/**
+	 * @testdox Should be off after a POS request that was refused or matched no route.
+	 * @testWith ["customer", "/test-probe", 403]
+	 *           ["shop_manager", "/missing", 404]
+	 *
+	 * @param string $role   Role of the user sending the request.
+	 * @param string $path   Path under the POS namespace.
+	 * @param int    $status Expected response status.
+	 */
+	public function test_is_off_after_a_failed_pos_request( string $role, string $path, int $status ): void {
+		$this->log_in_as_operator( $role );
+
+		$response = $this->pos_request( 'GET', $path );
+
+		$this->assertSame( $status, $response->get_status() );
+		$this->assertSame( array(), $this->observations, 'The handler must not run.' );
+		$this->assertFalse( Context::is_pos_request() );
+		$this->assertSame( 0, Context::get_outer_run_id() );
+	}
+
+	/**
+	 * @testdox Should be off after a POS route threw an uncaught error, and right again for the requests that follow.
+	 */
+	public function test_is_off_after_a_pos_route_threw(): void {
+		$operator_id = get_current_user_id();
+		$this->throw_after_the_handler();
+
+		try {
+			$this->pos_request( 'POST', '/test-probe' );
+			$this->fail( 'The route should have thrown.' );
+		} catch ( \Error $error ) {
+			$failed_id = $this->observations[0][2];
+		}
+
+		$this->assertFalse( Context::is_pos_request() );
+		$this->assertFalse( PointOfSaleUtil::is_pos_request() );
+		$this->assertSame( 0, Context::get_outer_run_id() );
+		$this->assertSame( $operator_id, get_current_user_id(), 'The operator must be put back.' );
+
+		ProbeRoute::$after_handler = null;
+		$this->observations        = array();
+		$this->dispatch( 'GET', self::WEB_PROBE );
+		$this->pos_request( 'GET', '/test-probe' );
 
 		$this->assertSame(
 			array(
-				array( 'permission ' . self::POS_PROBE, true ),
-				array( 'callback ' . self::POS_PROBE, true ),
-				array( 'permission ' . self::WEB_PROBE, false ),
-				array( 'callback ' . self::WEB_PROBE, false ),
-				array( 'permission ' . self::POS_PROBE, true ),
-				array( 'callback ' . self::POS_PROBE, true ),
-				array( 'resumed ' . self::WEB_PROBE, false ),
+				array( 'handler ' . self::WEB_PROBE, false ),
+				array( 'handler ' . self::POS_PROBE, true ),
+			),
+			$this->seen()
+		);
+		$this->assertGreaterThan( $failed_id, $this->observations[1][2], 'The next POS request must not share the id of the failed one.' );
+		$this->assertFalse( Context::is_pos_request() );
+	}
+
+	/**
+	 * @testdox Should run the steps of a batch in one context, and end it when a step throws an uncaught error.
+	 */
+	public function test_batch_steps_share_a_context_that_ends_when_a_step_throws(): void {
+		$operator_id = get_current_user_id();
+		$step        = array(
+			'method' => 'GET',
+			'path'   => self::POS_PROBE,
+		);
+		$this->throw_after_the_handler();
+
+		try {
+			$this->pos_request( 'POST', '/batch', '', array( 'requests' => array( $step, $step, array( 'path' => self::POS_PROBE ), $step ) ) );
+			$this->fail( 'The step should have thrown.' );
+		} catch ( \Error $error ) {
+			$this->assertCount( 3, $this->observations, 'The step after the one that threw must not run.' );
+		}
+
+		$this->assertSame( array( true, true, true ), array_column( $this->observations, 1 ) );
+		$this->assertCount( 1, array_unique( array_column( $this->observations, 2 ) ), 'The steps of one batch share one id.' );
+		$this->assertFalse( Context::is_pos_request() );
+		$this->assertSame( 0, Context::get_outer_run_id() );
+		$this->assertSame( $operator_id, get_current_user_id() );
+		$this->assertSame( 0, OperatorSwap::get_operator_id() );
+
+		$batch_id                  = $this->observations[0][2];
+		ProbeRoute::$after_handler = null;
+		$this->observations        = array();
+		$this->dispatch( 'GET', self::WEB_PROBE );
+		$this->pos_request( 'POST', '/batch', '', array( 'requests' => array( $step ) ) );
+
+		$this->assertSame(
+			array(
+				array( 'handler ' . self::WEB_PROBE, false ),
+				array( 'handler ' . self::POS_PROBE, true ),
+			),
+			$this->seen()
+		);
+		$this->assertGreaterThan( $batch_id, $this->observations[1][2], 'The next batch must not share the id of the failed one.' );
+	}
+
+	/**
+	 * @testdox Should be on in a POS route dispatched by a web route, and off again in the web route, also when the POS route threw.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $pos_route_throws Whether the POS route throws an uncaught error.
+	 */
+	public function test_is_off_in_a_web_route_once_its_nested_pos_route_ended( bool $pos_route_throws ): void {
+		if ( $pos_route_throws ) {
+			$this->throw_after_the_handler();
+		}
+
+		$this->dispatch( 'POST', self::WEB_PROBE, array( 'nested' => self::POS_PROBE ) );
+
+		$this->assertSame(
+			array(
+				array( 'handler ' . self::WEB_PROBE, false ),
+				array( 'handler ' . self::POS_PROBE, true ),
+				array( ( $pos_route_throws ? 'caught ' : 'resumed ' ) . self::WEB_PROBE, false ),
+			),
+			$this->seen()
+		);
+		$this->assertFalse( Context::is_pos_request() );
+	}
+
+	/**
+	 * @testdox Should stay on in everything a POS handler runs, a web route it dispatches included.
+	 */
+	public function test_stays_on_in_a_web_route_dispatched_by_a_pos_handler(): void {
+		$this->dispatch( 'POST', self::POS_PROBE, array( 'nested' => self::WEB_PROBE ) );
+
+		$this->assertSame(
+			array(
+				array( 'handler ' . self::POS_PROBE, true ),
+				array( 'handler ' . self::WEB_PROBE, true ),
 				array( 'resumed ' . self::POS_PROBE, true ),
 			),
 			$this->seen()
 		);
+		$this->assertCount( 1, array_unique( array_column( $this->observations, 2 ) ) );
 		$this->assertFalse( Context::is_pos_request() );
 	}
 
 	/**
-	 * @testdox Should give nested dispatches the id of their outermost dispatch, and a new one to the next request.
-	 */
-	public function test_outer_dispatch_id_is_shared_by_nested_dispatches_only(): void {
-		$this->dispatch( self::POS_PROBE, array( 'nested' => self::POS_PROBE ) );
-		$first = array_unique( array_column( $this->observations, 2 ) );
-
-		$this->observations = array();
-		$this->dispatch( self::POS_PROBE );
-		$second = array_unique( array_column( $this->observations, 2 ) );
-
-		$this->assertCount( 1, $first, 'Nested dispatches should share one id.' );
-		$this->assertCount( 1, $second );
-		$this->assertGreaterThan( 0, $first[0] );
-		$this->assertNotSame( $first[0], $second[0], 'A new outermost dispatch should get a new id.' );
-	}
-
-	/**
-	 * @testdox Should be false after a POS request that was refused or matched no route.
-	 * @testWith ["/wc/internal/pos/v1/probe", 401]
-	 *           ["/wc/internal/pos/v1/missing", 404]
+	 * The work of both probe routes: record what the handler sees, before and after dispatching a nested route.
 	 *
-	 * @param string $route  Route to dispatch.
-	 * @param int    $status Expected response status.
+	 * @param \WP_REST_Request $request Request.
+	 * @return array<string, mixed>
 	 */
-	public function test_is_false_after_a_failed_pos_dispatch( string $route, int $status ): void {
-		$response = $this->dispatch( $route, array( 'deny' => 'yes' ) );
+	private function probe( \WP_REST_Request $request ): array {
+		$this->observe( 'handler ' . $request->get_route() );
 
-		$this->assertSame( $status, $response->get_status() );
-		$this->assertFalse( Context::is_pos_request() );
-		$this->assertSame( 0, Context::get_outer_dispatch_id() );
-	}
-
-	/**
-	 * @testdox Should be false after a POS handler threw an uncaught error, outside REST and in the web request that follows.
-	 */
-	public function test_is_false_after_a_pos_handler_threw(): void {
-		try {
-			$this->dispatch( self::POS_PROBE, array( 'throw' => 'yes' ) );
-			$this->fail( 'The handler should have thrown.' );
-		} catch ( \Error $e ) {
-			$failed_id = $this->observations[1][2];
+		$nested = (string) $request->get_param( 'nested' );
+		if ( '' !== $nested ) {
+			try {
+				rest_get_server()->dispatch( new \WP_REST_Request( $request->get_method(), $nested ) );
+				$this->observe( 'resumed ' . $request->get_route() );
+			} catch ( \Error $error ) {
+				$this->observe( 'caught ' . $request->get_route() );
+			}
 		}
 
-		$this->assertFalse( Context::is_pos_request(), 'Outside a dispatch.' );
-		$this->assertFalse( PointOfSaleUtil::is_pos_request() );
-		$this->assertSame( 0, Context::get_outer_dispatch_id() );
-
-		$this->observations = array();
-		$this->dispatch( self::WEB_PROBE );
-
-		$this->assertSame(
-			array(
-				array( 'permission ' . self::WEB_PROBE, false ),
-				array( 'callback ' . self::WEB_PROBE, false ),
-			),
-			$this->seen()
-		);
-		$this->assertGreaterThan( $failed_id, $this->observations[0][2], 'The next request must not share the id of the failed one.' );
-		$this->assertFalse( Context::is_pos_request() );
-		$this->assertSame( 0, Context::get_outer_dispatch_id() );
+		return array();
 	}
 
 	/**
-	 * @testdox Should describe the outer route again after it caught the error of a nested POS dispatch.
+	 * Make the POS probe route throw where the route base catches nothing, after the handler of a POST request.
 	 */
-	public function test_is_false_in_a_web_route_that_caught_a_nested_pos_error(): void {
-		$this->dispatch(
-			self::WEB_PROBE,
-			array(
-				'nested'       => self::POS_PROBE,
-				'throw_nested' => 'yes',
-			)
-		);
-
-		$this->assertSame(
-			array(
-				array( 'permission ' . self::WEB_PROBE, false ),
-				array( 'callback ' . self::WEB_PROBE, false ),
-				array( 'permission ' . self::POS_PROBE, true ),
-				array( 'callback ' . self::POS_PROBE, true ),
-				array( 'caught ' . self::WEB_PROBE, false ),
-				array( 'resumed ' . self::WEB_PROBE, false ),
-			),
-			$this->seen()
-		);
-		$this->assertFalse( Context::is_pos_request() );
-		$this->assertSame( 0, Context::get_outer_dispatch_id() );
+	private function throw_after_the_handler(): void {
+		ProbeRoute::$after_handler = static function () {
+			throw new \Error( 'The route failed.' );
+		};
 	}
 
 	/**
-	 * @testdox Should expose the same answer through the public PointOfSaleUtil check.
-	 */
-	public function test_public_check_matches_the_context(): void {
-		$seen = array();
-		add_filter(
-			'rest_request_after_callbacks',
-			static function ( $response ) use ( &$seen ) {
-				$seen[] = PointOfSaleUtil::is_pos_request();
-				return $response;
-			}
-		);
-
-		$this->dispatch( self::POS_PROBE );
-		$seen[] = PointOfSaleUtil::is_pos_request();
-		$this->dispatch( self::WEB_PROBE );
-
-		$this->assertSame( array( true, false, false ), $seen, 'True only while the POS route is handled.' );
-	}
-
-	/**
-	 * Dispatch a GET request to a route.
+	 * Dispatch a request without ending the HTTP request, so that routes can nest.
 	 *
+	 * @param string                $method HTTP method.
 	 * @param string                $route  Route.
 	 * @param array<string, string> $params Query parameters.
 	 * @return \WP_REST_Response
 	 */
-	private function dispatch( string $route, array $params = array() ): \WP_REST_Response {
-		$request = new \WP_REST_Request( 'GET', $route );
+	private function dispatch( string $method, string $route, array $params = array() ): \WP_REST_Response {
+		$request = new \WP_REST_Request( $method, $route );
 		$request->set_query_params( $params );
 
 		return rest_get_server()->dispatch( $request );
 	}
 
 	/**
-	 * Record what a probe sees.
+	 * Record what is seen at a moment.
 	 *
-	 * @param string $label Where the observation is made.
+	 * @param string $label The moment.
 	 */
 	private function observe( string $label ): void {
-		$this->observations[] = array( $label, Context::is_pos_request(), Context::get_outer_dispatch_id() );
+		$this->observations[] = array( $label, Context::is_pos_request(), Context::get_outer_run_id() );
 	}
 
 	/**
-	 * The observations without the dispatch ids.
+	 * The observations without the run ids.
 	 *
 	 * @return array<int, array{string, bool}>
 	 */
