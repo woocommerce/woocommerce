@@ -2833,6 +2833,25 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Wrap every formatting callback in a closure, as an extension can.
+	 */
+	private function wrap_formatting_callbacks(): void {
+		add_filter(
+			'woocommerce_product_importer_formatting_callbacks',
+			function ( $callbacks ) {
+				return array_map(
+					function ( $callback ) {
+						return function ( $value ) use ( $callback ) {
+							return call_user_func( $callback, $value );
+						};
+					},
+					$callbacks
+				);
+			}
+		);
+	}
+
+	/**
 	 * @testdox Should update the product matched by SKU when a row's ID does not exist on the site and existing products are being updated.
 	 */
 	public function test_import_falls_back_to_sku_when_id_does_not_exist_40274(): void {
@@ -3238,10 +3257,17 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 	 *           ["'Gift box"]
 	 *           ["'=Gift box"]
 	 *           ["''=Gift box"]
+	 *           ["=Gift box", true]
+	 *           ["'=Gift box", true]
+	 *           ["''=Gift box", true]
 	 *
-	 * @param string $text Text to export and import.
+	 * @param string $text           Text to export and import.
+	 * @param bool   $wrap_callbacks Whether an extension wraps the formatting callbacks.
 	 */
-	public function test_import_restores_exported_text( string $text ): void {
+	public function test_import_restores_exported_text( string $text, bool $wrap_callbacks = false ): void {
+		if ( $wrap_callbacks ) {
+			$this->wrap_formatting_callbacks();
+		}
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 
 		$columns = array( 'name', 'short_description', 'description', 'button_text', 'sku', 'category_ids', 'tag_ids', 'brand_ids', 'shipping_class_id', 'attributes:name1', 'attributes:value1', 'meta:gift_note' );
@@ -3296,9 +3322,18 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should match exported products and their links by SKU when a SKU starts with an apostrophe.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $wrap_callbacks Whether an extension wraps the formatting callbacks.
 	 */
-	public function test_import_restores_exported_links_by_sku(): void {
-		$skus = array( 'LINK-72790-A', "'=LINK-72790-B", '-LINK-72790-C' );
+	public function test_import_restores_exported_links_by_sku( bool $wrap_callbacks ): void {
+		if ( $wrap_callbacks ) {
+			$this->wrap_formatting_callbacks();
+		}
+
+		// The first and last SKUs swap places in the upsells, so both lists cover a different position.
+		$skus = array( "'=LINK-72790-A", '-LINK-72790-B', 'LINK-72790-C' );
 		$ids  = array();
 		foreach ( $skus as $sku ) {
 			$linked = WC_Helper_Product::create_simple_product();
@@ -3501,17 +3536,7 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 	 * @testdox Should let code outside the importer call the SKU formatting callback.
 	 */
 	public function test_import_sku_callback_is_callable_from_outside_the_importer_40274(): void {
-		$wrap_callbacks = function ( $callbacks ) {
-			return array_map(
-				function ( $callback ) {
-					return function ( $value ) use ( $callback ) {
-						return call_user_func( $callback, $value );
-					};
-				},
-				$callbacks
-			);
-		};
-		add_filter( 'woocommerce_product_importer_formatting_callbacks', $wrap_callbacks );
+		$this->wrap_formatting_callbacks();
 
 		$data = $this->import_csv_rows( "Type,SKU,Name\nsimple,'-IMPORT-40274-WRAPPED,Wrapped callbacks\n", null, false );
 

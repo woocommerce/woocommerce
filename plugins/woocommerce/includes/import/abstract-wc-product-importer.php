@@ -1176,13 +1176,15 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 
 	/**
 	 * The exporter prepends a ' to escape fields that start with =, +, -, @, a tab or a carriage return.
-	 * Remove one prepended ' character. Any others belong to the text, so call this once per value.
+	 * Remove one prepended ' character. Any others belong to the text.
 	 *
 	 * @since 3.5.2
 	 * @param  string $value A string that may or may not have been escaped with '.
 	 * @return string
 	 */
 	protected function unescape_data( $value ) {
-		return preg_match( "/^'+[=+\-@\t\r]/", $value ) ? substr( $value, 1 ) : $value;
+		$apostrophes = strspn( $value, "'" );
+
+		return $apostrophes && strspn( $value, "=+-@\t\r", $apostrophes, 1 ) ? substr( $value, 1 ) : $value;
 	}
 }

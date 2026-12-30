@@ -141,7 +141,9 @@ class WC_Product_CSV_Exporter extends WC_CSV_Batch_Exporter {
 	 * @return mixed
 	 */
 	private function protect_apostrophe( $data ) {
-		return is_string( $data ) ? preg_replace( "/^'+[=+\-@\t\r]/", "'$0", $data ) : $data;
+		$apostrophes = is_string( $data ) ? strspn( $data, "'" ) : 0;
+
+		return $apostrophes && strspn( $data, "=+-@\t\r", $apostrophes, 1 ) ? "'" . $data : $data;
 	}
 
 	/**
