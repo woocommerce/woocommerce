@@ -149,7 +149,7 @@ final class Experimental_Abtest {
 	/**
 	 * Perform the request for a experiment assignment of a provided A/B test from WP.com.
 	 *
-	 * @param array $args Arguments to pass to the request for A/B test.
+	 * @param array $args Query parameters for the A/B test request, already URL-encoded.
 	 * @return array|\WP_Error A/B test variation error on failure.
 	 */
 	public function request_assignment( $args ) {
@@ -157,10 +157,11 @@ final class Experimental_Abtest {
 		if ( $this->as_auth_wpcom_user && class_exists( Jetpack_Connection_Manager::class ) ) {
 			$jetpack_connection_manager = new Jetpack_Connection_Manager();
 			if ( $jetpack_connection_manager->is_user_connected() ) {
+				// The third parameter holds HTTP request options, so $args must go in the URL.
 				$response = Jetpack_Connection_client::wpcom_json_api_request_as_user(
-					'/experiments/0.1.0/assignments/' . $this->platform,
+					add_query_arg( $args, '/experiments/0.1.0/assignments/' . $this->platform ),
 					'2',
-					$args
+					array( 'method' => 'GET' )
 				);
 			}
 		}
