@@ -1,3 +1,4 @@
-Significance: patch
-Type: dev
-Comment: UCP: serve protocol version 2026-08-25 with the fulfillment extension on the checkout routes, behind the hidden multi-version feature flag; no change in behavior with the flag off.
+Significance: minor
+Type: add
+
+Let AI shopping agents show the store's shipping methods and let the customer choose one.
