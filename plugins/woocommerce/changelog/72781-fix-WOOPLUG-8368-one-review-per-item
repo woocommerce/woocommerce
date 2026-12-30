@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Save only one review per product when the Review Order form is sent several times at once.

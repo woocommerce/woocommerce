@@ -6,6 +6,8 @@ namespace Automattic\WooCommerce\Tests\Internal\OrderReviews;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\OrderReviews\ItemEligibility;
 use Automattic\WooCommerce\Internal\OrderReviews\SubmissionHandler;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
+use ReflectionProperty;
 use WC_Helper_Product;
 use WC_Order;
 use WC_Unit_Test_Case;
@@ -93,6 +95,14 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 			$_POST   = array();
 			$_SERVER = $this->server;
 			ItemEligibility::reset_cache();
+
+			// The tests share one order, and its lock lasts until the request ends.
+			$unlock_property = new ReflectionProperty( OrderController::class, 'unlock_orders_on_shutdown' );
+			$unlock_property->setAccessible( true );
+			$unlock_orders = $unlock_property->getValue();
+			if ( $unlock_orders ) {
+				$unlock_orders();
+			}
 		} finally {
 			parent::tearDown();
 		}

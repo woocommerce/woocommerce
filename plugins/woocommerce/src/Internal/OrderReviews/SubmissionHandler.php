@@ -8,6 +8,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Internal\OrderReviews;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use WC_Comments;
 use WC_Order;
 
@@ -161,6 +162,13 @@ class SubmissionHandler {
 				400
 			);
 		}
+
+		// Submissions for the same order take turns, so each one sees the reviews saved before it.
+		if ( ! OrderController::lock_order( $order->get_id() ) ) {
+			wp_send_json_error( array( 'message' => __( 'Your reviews are still being saved. Please try again in a moment.', 'woocommerce' ) ), 409 );
+		}
+		// The submission before this one may have recorded that every product is reviewed.
+		$order->read_meta_data( true );
 
 		$results = $this->process_rows( $order, $rows_in, (string) $author_name );
 

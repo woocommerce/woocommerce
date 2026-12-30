@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\Tests\Internal\OrderReviews;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\OrderReviews\ItemEligibility;
 use Automattic\WooCommerce\Internal\OrderReviews\SubmissionHandler;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use WC_Helper_Product;
 use WC_Order;
 use WC_Unit_Test_Case;
@@ -2322,6 +2323,84 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 			)
 		);
 		$this->assertSame( 0, $total );
+	}
+
+	/**
+	 * @testdox A review saved by another request during the wait for the order counts as already submitted.
+	 */
+	public function test_sees_a_review_saved_while_waiting_for_the_order(): void {
+		$built      = $this->make_order( 1 );
+		$product_id = $built['product_ids'][0];
+		$order_id   = $built['order']->get_id();
+
+		$save_competing_review = function ( $query ) use ( &$save_competing_review, $product_id, $order_id ) {
+			if ( false !== strpos( $query, OrderController::ORDER_LOCK_OPTION_PREFIX . $order_id ) ) {
+				remove_filter( 'query', $save_competing_review );
+				wp_insert_comment(
+					array(
+						'comment_post_ID'  => $product_id,
+						'comment_type'     => 'review',
+						'comment_content'  => 'Saved first.',
+						'comment_approved' => 1,
+						'comment_meta'     => array(
+							'rating' => 4,
+							ItemEligibility::ORDER_META_KEY => $order_id,
+							ItemEligibility::VARIATION_META_KEY => 0,
+						),
+					)
+				);
+				$same_order = wc_get_order( $order_id );
+				$same_order->update_meta_data( SubmissionHandler::COMPLETED_META_KEY, '1700000000' );
+				$same_order->save();
+			}
+			return $query;
+		};
+		add_filter( 'query', $save_competing_review );
+
+		$row = $this->submit_review( $built['order'], $product_id, $built['item_ids'][0], 5, 'Saved second.' );
+
+		$this->assertSame( 'already_reviewed', $row['error'] ?? '' );
+		$this->assertSame( 1, $this->count_reviews( $product_id ) );
+		$completed_at = wc_get_order( $order_id )->get_meta( SubmissionHandler::COMPLETED_META_KEY, false );
+		$this->assertSame( array( '1700000000' ), array_column( array_map( fn( $meta ) => $meta->get_data(), array_values( $completed_at ) ), 'value' ) );
+	}
+
+	/**
+	 * @testdox Nothing is saved while another request keeps the order locked.
+	 */
+	public function test_refuses_when_the_order_stays_locked(): void {
+		global $wpdb;
+
+		$built = $this->make_order( 1 );
+		$order = $built['order'];
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- another request's lock.
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order->get_id(),
+				'option_value' => number_format( microtime( true ) + 60, 6, '.', '' ),
+				'autoload'     => 'no',
+			)
+		);
+		$_POST = array(
+			'order_id' => $order->get_id(),
+			'key'      => $order->get_order_key(),
+			'_wcnonce' => wp_create_nonce( SubmissionHandler::ACTION ),
+			'reviews'  => array(
+				array(
+					'product_id'    => $built['product_ids'][0],
+					'order_item_id' => $built['item_ids'][0],
+					'rating'        => 5,
+					'text'          => 'Great.',
+				),
+			),
+		);
+
+		$response = $this->dispatch_once();
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'Your reviews are still being saved. Please try again in a moment.', $response['message'] );
+		$this->assertSame( 0, $this->count_reviews( $built['product_ids'][0] ) );
 	}
 
 	/**
