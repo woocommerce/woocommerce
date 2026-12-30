@@ -727,12 +727,6 @@ parameters:
 			path: includes/abstracts/abstract-wc-order.php
 
 		-
-			message: '#^Parameter \#1 \$object_or_string of function is_a expects object, string\|WC_Coupon given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/abstracts/abstract-wc-order.php
-
-		-
 			message: '#^Parameter \#1 \$price of function wc_price expects float, string given\.$#'
 			identifier: argument.type
 			count: 1
@@ -8612,12 +8606,6 @@ parameters:
 
 		-
 			message: '#^Parameter \#2 \$product_type of static method WC_Product_Factory\:\:get_product_classname\(\) expects string, array\|string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/class-wc-ajax.php
-
-		-
-			message: '#^Parameter \#2 \$qty of method WC_Abstract_Order\:\:add_product\(\) expects int, float\|int given\.$#'
 			identifier: argument.type
 			count: 1
 			path: includes/class-wc-ajax.php
@@ -44806,12 +44794,6 @@ parameters:
 			path: src/Blocks/BlockTypes/ProductBestSellers.php
 
 		-
-			message: '#^Expected 3 @param tags, found 1\.$#'
-			identifier: paramTag.count
-			count: 1
-			path: src/Blocks/BlockTypes/ProductButton.php
-
-		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductButton\:\:dequeue_add_to_cart_scripts\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -58805,12 +58787,6 @@ parameters:
 			identifier: missingType.return
 			count: 1
 			path: src/Internal/StockNotifications/Emails/CustomerStockNotificationVerifyEmail.php
-
-		-
-			message: '#^Cannot call method get_name\(\) on WC_Product\|false\|null\.$#'
-			identifier: method.nonObject
-			count: 2
-			path: src/Internal/StockNotifications/Emails/EmailActionController.php
 
 		-
 			message: '#^Access to property \$id on an unknown class Automattic\\WooCommerce\\Internal\\StockNotifications\\Emails\\WC_Email\.$#'

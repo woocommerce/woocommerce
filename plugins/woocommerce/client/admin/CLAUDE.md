@@ -265,19 +265,6 @@ Watch mode automatically rebuilds when source files change.
 
 6. **Commit** only after tests pass and linting is clean
 
-### Pre-commit Checks
-
-The repository uses lint-staged for pre-commit checks:
-
-**SCSS files:**
-
-- Runs `pnpm lint:css-fix` on staged `.scss` files
-
-**JS/TS files:**
-
-- Runs `pnpm lint:js-pre-commit` on staged `.(t|j)s?(x)` files
-- Runs `pnpm test-staged` to test affected files
-
 ## Architectural Patterns
 
 ### Data Layer / UI Separation (Monorepo Pattern)
@@ -417,7 +404,6 @@ components/
 - `@testing-library/react` - For rendering and testing React components
 - `@testing-library/user-event` - For simulating user interactions
 - `@testing-library/jest-dom` - For additional Jest matchers
-- `@wordpress/jest-preset-default` - WordPress-specific Jest preset
 
 ### Test Coverage
 

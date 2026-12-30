@@ -30,7 +30,6 @@
 		"jest": "catalog:tooling",
 		"ts-jest": "catalog:tooling",
 		"ts-node": "^10.9.2",
-		"tslib": "^2.6.2",
 		"typescript": "catalog:tooling"
 	},
 	"engines": {

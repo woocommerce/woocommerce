@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Scheduled action abilities now require POST instead of DELETE for REST cancellations and reject empty `include` lists in queries.
