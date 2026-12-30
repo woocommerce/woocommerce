@@ -3,17 +3,16 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Mocks;
 
-use Automattic\WooCommerce\Internal\StoreApi\CheckoutRequirements;
 use Automattic\WooCommerce\StoreApi\Routes\V1\Checkout;
 use Automattic\WooCommerce\StoreApi\Utilities\CheckoutTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\DraftOrderTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\ProcessCheckoutTrait;
 
 /**
- * Checkout route that places orders with its own requirements, which do not include a payment method.
+ * Checkout route that places orders without requiring a payment method.
  *
- * The private methods of the traits belong to the class that uses them, so this class uses the traits itself for
- * its own get_checkout_requirements() to be the one they call.
+ * It uses the traits itself, as a route of its own does: their private methods belong to the class that uses
+ * them, so only then is this class's is_payment_method_required() the one the shared checkout code calls.
  */
 class CheckoutRouteWithoutRequiredPaymentMethod extends Checkout {
 	use DraftOrderTrait;
@@ -38,9 +37,9 @@ class CheckoutRouteWithoutRequiredPaymentMethod extends Checkout {
 	}
 
 	/**
-	 * What this route requires of an order before it is placed.
+	 * Used by the shared checkout code in place of the trait's own method.
 	 */
-	private function get_checkout_requirements(): CheckoutRequirements {
-		return new CheckoutRequirements( false );
+	private function is_payment_method_required(): bool {
+		return false;
 	}
 }

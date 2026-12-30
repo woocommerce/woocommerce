@@ -12,6 +12,7 @@ use Automattic\WooCommerce\StoreApi\Formatters\HtmlFormatter;
 use Automattic\WooCommerce\StoreApi\Formatters\CurrencyFormatter;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\CheckoutSchema;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
+use Automattic\WooCommerce\Tests\Blocks\StoreApi\Mocks\CheckoutRouteSubclassWithoutRequiredPaymentMethod;
 use Automattic\WooCommerce\Tests\Blocks\StoreApi\Mocks\CheckoutRouteWithoutRequiredPaymentMethod;
 use Automattic\WooCommerce\StoreApi\Routes\V1\Checkout as CheckoutRoute;
 use Automattic\WooCommerce\StoreApi\Routes\V1\CheckoutOrder as CheckoutOrderRoute;
@@ -455,19 +456,35 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * Replace the checkout route with one whose requirements do not include a payment method.
+	 * Replace the checkout route with another class.
+	 *
+	 * @param string $route_class Class of the route.
+	 *
+	 * @phpstan-param class-string<CheckoutRoute> $route_class
 	 */
-	private function register_checkout_route_without_required_payment_method(): void {
+	private function replace_checkout_route( string $route_class ): void {
 		$schema_controller = new SchemaController( $this->mock_extend );
-		$route             = new CheckoutRouteWithoutRequiredPaymentMethod( $schema_controller, $schema_controller->get( 'checkout' ) );
+		$route             = new $route_class( $schema_controller, $schema_controller->get( 'checkout' ) );
 		register_rest_route( $route->get_namespace(), $route->get_path(), $route->get_args(), true );
+	}
+
+	/**
+	 * @testdox A class extending the web checkout route cannot lift the payment method requirement.
+	 */
+	public function test_checkout_subclass_cannot_lift_the_payment_method_requirement(): void {
+		$this->replace_checkout_route( CheckoutRouteSubclassWithoutRequiredPaymentMethod::class );
+		$fired = $this->record_checkout_step_hooks();
+
+		$response = $this->place_order_with_fallback_addresses( array( 'payment_method' => '' ) );
+
+		$this->assert_refused_before_order_processed( $response, 'woocommerce_rest_checkout_missing_payment_method', $fired );
 	}
 
 	/**
 	 * @testdox An order is placed as pending with no payment method by a route that does not require one.
 	 */
 	public function test_checkout_without_payment_method_is_placed_when_route_does_not_require_one(): void {
-		$this->register_checkout_route_without_required_payment_method();
+		$this->replace_checkout_route( CheckoutRouteWithoutRequiredPaymentMethod::class );
 		$fired   = $this->record_checkout_step_hooks();
 		$gateway = new class() extends WC_Gateway_BACS {
 			/**
@@ -508,7 +525,7 @@ class Checkout extends \WP_Test_REST_TestCase {
 	 * @testdox A payment method that is given is used, or refused when it is not available, by a route that does not require one.
 	 */
 	public function test_checkout_given_payment_method_is_used_when_route_does_not_require_one(): void {
-		$this->register_checkout_route_without_required_payment_method();
+		$this->replace_checkout_route( CheckoutRouteWithoutRequiredPaymentMethod::class );
 
 		add_filter( 'woocommerce_available_payment_gateways', '__return_empty_array' );
 		$refused = $this->place_order_with_fallback_addresses();
