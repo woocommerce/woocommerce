@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add an "Image alt text" column to product CSV exports, so alt text can be edited and imported back.

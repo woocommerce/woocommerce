@@ -513,6 +513,7 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		$this->assertSame( $before, $_POST ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- test fixture.
 		$this->assertSame( $built['product_ids'], array_column( $seen, 0 ) );
 		$this->assertSame( array_map( 'strval', $built['product_ids'] ), array_column( $seen, 'comment_post_ID' ) );
+		$this->assertSame( array( '0', '0' ), array_column( $seen, 'comment_parent' ) );
 		$this->assertSame( array( 'Jane Doe', 'Jane Doe' ), array_column( $seen, 'author' ) );
 		$this->assertSame( array( 'A\\B is good.', 'Fine.' ), array_column( $seen, 'comment' ) );
 		$this->assertSame( array( '5', '5' ), array_column( $seen, 'rating' ) );

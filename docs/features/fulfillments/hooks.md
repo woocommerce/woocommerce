@@ -258,7 +258,7 @@ When the last row of an import has been processed, the importer releases the sta
 
 | Hook | Parameters | Purpose |
 | --- | --- | --- |
-| `woocommerce_fulfillments_csv_import_completed` | `array $counts`, `int $user_id` | React when a CSV import finishes. `$counts` has the number of `created`, `updated`, `skipped` and `failed` rows, and `notified`, the rows whose customer notification action ran. `$user_id` is the user who ran the import. |
+| `woocommerce_fulfillments_csv_import_completed` | `array $counts`, `int $user_id` | React when a CSV import finishes. `$counts` has the number of `created`, `updated`, `skipped` and `failed` rows, and `notified`, the rows whose customer notification action ran. `skipped_duplicate`, `skipped_existing` and `skipped_unchanged` split the `skipped` rows by reason, so do not add them to `skipped`. `$user_id` is the user who ran the import. |
 
 ```php
 add_action( 'woocommerce_fulfillments_csv_import_completed', function( $counts, $user_id ) {
