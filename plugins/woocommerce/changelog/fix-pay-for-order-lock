@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop charging shoppers twice when the payment for an existing order is submitted twice at the same time.

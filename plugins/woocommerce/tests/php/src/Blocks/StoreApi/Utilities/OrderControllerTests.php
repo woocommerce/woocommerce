@@ -1018,6 +1018,92 @@ class OrderControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A lock taken without a lifetime lasts ORDER_LOCK_TTL seconds.
+	 */
+	public function test_order_lock_defaults_to_the_standard_lifetime(): void {
+		$order_id = 321;
+		$before   = microtime( true );
+
+		$this->assertTrue( OrderController::lock_order( $order_id, 0 ) );
+
+		$this->assertEqualsWithDelta( $before + OrderController::ORDER_LOCK_TTL, $this->get_order_lock_expiry( $order_id ), 2 );
+	}
+
+	/**
+	 * @testdox A payment lock lasts ORDER_LOCK_PAYMENT_TTL seconds, so it cannot be taken over once ORDER_LOCK_TTL has passed.
+	 */
+	public function test_order_lock_for_payment_lasts_the_payment_lifetime(): void {
+		$order_id = 654;
+		$before   = microtime( true );
+
+		$this->assertTrue( OrderController::lock_order_for_payment( $order_id, 0 ) );
+
+		$this->assertGreaterThan( OrderController::ORDER_LOCK_TTL, OrderController::ORDER_LOCK_PAYMENT_TTL, 'The payment lifetime must outlast the standard one.' );
+		$this->assertEqualsWithDelta( $before + OrderController::ORDER_LOCK_PAYMENT_TTL, $this->get_order_lock_expiry( $order_id ), 2 );
+	}
+
+	/**
+	 * @testdox A payment lock extends a lock the request already holds.
+	 */
+	public function test_order_lock_for_payment_extends_a_lock_the_request_holds(): void {
+		$order_id = 657;
+		$before   = microtime( true );
+
+		$this->assertTrue( OrderController::lock_order( $order_id, 0 ) );
+		$this->assertTrue( OrderController::lock_order_for_payment( $order_id, 0 ), 'The owner should keep the lock.' );
+
+		$this->assertEqualsWithDelta( $before + OrderController::ORDER_LOCK_PAYMENT_TTL, $this->get_order_lock_expiry( $order_id ), 2 );
+	}
+
+	/**
+	 * @testdox Renewing a payment lock with lock_order() does not shorten it.
+	 */
+	public function test_order_lock_renewal_does_not_shorten_a_payment_lock(): void {
+		$order_id = 655;
+
+		$this->assertTrue( OrderController::lock_order_for_payment( $order_id, 0 ) );
+		$first_expiry = $this->get_order_lock_expiry( $order_id );
+
+		$this->assertTrue( OrderController::lock_order( $order_id, 0 ), 'The owner should keep the lock.' );
+
+		$this->assertGreaterThan( $first_expiry, $this->get_order_lock_expiry( $order_id ), 'A renewal must never move the release time back.' );
+	}
+
+	/**
+	 * @testdox A payment lock is refused while another request holds the order.
+	 */
+	public function test_order_lock_for_payment_rejects_another_owner(): void {
+		global $wpdb;
+
+		$order_id = 658;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order_id,
+				'option_value' => number_format( microtime( true ) + 60, 6, '.', '' ),
+				'autoload'     => 'no',
+			),
+			array( '%s', '%s', '%s' )
+		);
+
+		$this->assertFalse( OrderController::lock_order_for_payment( $order_id, 0 ), 'The active lock should prevent acquisition.' );
+	}
+
+	/**
+	 * Get the release time stored in an order's lock row.
+	 *
+	 * @param int $order_id Order ID.
+	 * @return float The stored release time, or 0.0 when the order is not locked.
+	 */
+	private function get_order_lock_expiry( int $order_id ): float {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		return (float) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", OrderController::ORDER_LOCK_OPTION_PREFIX . $order_id ) );
+	}
+
+	/**
 	 * Get the registered order-lock shutdown callback.
 	 *
 	 * @return \Closure|null

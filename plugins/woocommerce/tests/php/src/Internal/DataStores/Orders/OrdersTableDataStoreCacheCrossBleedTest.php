@@ -392,6 +392,26 @@ class OrdersTableDataStoreCacheCrossBleedTest extends \HposTestCase {
 	}
 
 	/**
+	 * @testdox clear_cached_data() clears an order's meta cache entry even when its data cache entry is already gone.
+	 */
+	public function test_clear_cached_data_clears_meta_when_data_entry_is_already_gone(): void {
+		$order = new WC_Order();
+		$order->add_meta_data( 'custom_meta_key', 'custom_value', true );
+		$order->save();
+		$order_id = $order->get_id();
+		wc_get_order( $order_id );
+
+		$cache_engine = wc_get_container()->get( WPCacheEngine::class );
+		$this->assertNotNull( $cache_engine->get_cached_object( (string) $order_id, 'orders_meta' ), 'Baseline: reading the order caches its meta.' );
+		// Code that wrote the order directly already cleared the data entry from a persistent cache, so deleting it again returns false.
+		$cache_engine->delete_cached_object( (string) $order_id, 'orders_data' );
+
+		$this->sut->clear_cached_data( array( $order_id ) );
+
+		$this->assertNull( $cache_engine->get_cached_object( (string) $order_id, 'orders_meta' ), 'The meta cache entry must be cleared too.' );
+	}
+
+	/**
 	 * @testdox A corrupt (non-array) meta cache entry is discarded, re-read from the database, and logged, without fataling the order read.
 	 */
 	public function test_corrupt_meta_cache_entry_is_discarded_and_reread(): void {
