@@ -702,7 +702,18 @@ class OrderController {
 			} else {
 				$error_code = 'woocommerce_rest_cart_coupon_errors';
 
+				$counted_coupon_ids = $this->get_counted_coupon_ids( $order );
+				$coupon_ids         = array();
+
+				foreach ( $coupons as $coupon ) {
+					$coupon_ids[ $coupon->get_code() ] = $coupon->get_id();
+				}
+
 				foreach ( $coupon_errors as $coupon_code => $message ) {
+					// The re-sync below only drops the coupon line, so give back a use this order counted.
+					if ( in_array( $coupon_ids[ $coupon_code ] ?? 0, $counted_coupon_ids, true ) ) {
+						$order->remove_coupon( $coupon_code );
+					}
 					wc()->cart->remove_coupon( $coupon_code );
 				}
 
@@ -744,6 +755,27 @@ class OrderController {
 
 			throw new RouteException( $error_code, $error_message, 409, array( 'removed_coupons' => $coupon_errors ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
 		}
+	}
+
+	/**
+	 * Get the IDs of the coupons whose usage this order counted.
+	 *
+	 * A coupon added to the order after its usage was counted has no entry in `_coupon_usage_identities`,
+	 * so it has no use to give back. Reads the stored order, as the counting runs on its own order instance.
+	 *
+	 * @param \WC_Order $order Order object.
+	 * @return int[] Coupon IDs.
+	 */
+	private function get_counted_coupon_ids( \WC_Order $order ): array {
+		$stored_order = $order->get_id() ? wc_get_order( $order->get_id() ) : null;
+
+		if ( ! $stored_order instanceof \WC_Order || ! $stored_order->get_recorded_coupon_usage_counts() ) {
+			return array();
+		}
+
+		$identities = $stored_order->get_meta( '_coupon_usage_identities' );
+
+		return is_array( $identities ) ? array_map( 'intval', array_keys( $identities ) ) : array();
 	}
 
 	/**
