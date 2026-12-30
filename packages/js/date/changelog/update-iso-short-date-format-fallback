@@ -1,4 +1,4 @@
 Significance: minor
 Type: update
 
-Fall back to YYYY-MM-DD in getShortDateFormat() for stores outside the US when the date format has no usable translation.
+Fall back to YYYY-MM-DD in getShortDateFormat() for stores outside the US and its territories when the date format has no usable translation.

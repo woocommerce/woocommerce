@@ -1553,6 +1553,13 @@ describe( 'getShortDateFormat', () => {
 			[ 'US', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
 			[ 'US:CA', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
 			[ 'US:CA', 'MM/DD/RRRR', 'MM/DD/YYYY' ],
+			// US territories are separate countries in WooCommerce.
+			[ 'AS', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'GU', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'MP', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'PR', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'UM', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'VI', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
 			[ '', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
 			// Usable translations win whatever the store country is.
 			[ 'DE:DE-BE', 'DD.MM.YYYY', 'DD.MM.YYYY' ],
