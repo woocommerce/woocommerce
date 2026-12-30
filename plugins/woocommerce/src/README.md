@@ -28,7 +28,7 @@ This directory is home to new WooCommerce class files under the `Automattic\WooC
 
 Ideally, all the new code for WooCommerce should consist of classes following the PSR-4 naming and living in this directory, and the code in [the `includes` directory](https://github.com/woocommerce/woocommerce/tree/trunk/plugins/woocommerce/includes/README.md) should receive the minimum amount of changes required for bug fixing. This will not always be possible but that should be the rule of thumb.
 
-A [PSR-11](https://www.php-fig.org/psr/psr-11/) container is in place for registering and resolving the classes in this directory by using the [dependency injection](https://en.wikipedia.org/wiki/Dependency_injection) pattern. There are tools in place to interact with legacy code (and code outside the `src` directory in general) in a way that makes it easy to write unit tests.
+A container with the `get` and `has` methods of [PSR-11](https://www.php-fig.org/psr/psr-11/) is in place for registering and resolving the classes in this directory by using the [dependency injection](https://en.wikipedia.org/wiki/Dependency_injection) pattern. There are tools in place to interact with legacy code (and code outside the `src` directory in general) in a way that makes it easy to write unit tests.
 
 ## A note on `@internal` annotations
 
@@ -66,7 +66,7 @@ composer update
 
 ## The container
 
-WooCommerce uses a [PSR-11](https://www.php-fig.org/psr/psr-11/) compatible container for retrieving instances of all the classes in this directory by using the [dependency injection](https://en.wikipedia.org/wiki/Dependency_injection) pattern. This container is very simple: explicit class registration is not needed, any class in the `Automattic\WooCommerce` namespace can be retrieved and reflection is used to locate and instantiate classes and their dependencies.
+WooCommerce uses a container for retrieving instances of all the classes in this directory by using the [dependency injection](https://en.wikipedia.org/wiki/Dependency_injection) pattern. The container has the `get` and `has` methods of [PSR-11](https://www.php-fig.org/psr/psr-11/), but it does not implement `\Psr\Container\ContainerInterface`. It is very simple: explicit class registration is not needed, any class in the `Automattic\WooCommerce` namespace can be retrieved and reflection is used to locate and instantiate classes and their dependencies.
 
 The container assumes that all the retrieved classes are single-instance classes: the class will be instantiated the first time it's requested, and further requests will serve a cached version of the created instance. Thus for data-only classes for which multiple instances may be needed, instances should be created directly with `new` instead.
 
@@ -92,8 +92,8 @@ class TheClassWithDependencies {
     private $service2;
 
     public function init( Service1Class $service1, Service2Class $service2 ) {
-        $this->$service1 = $service1;
-        $this->$service2 = $service2;
+        $this->service1 = $service1;
+        $this->service2 = $service2;
     }
 
     public function method_that_needs_service_1() {
@@ -104,7 +104,7 @@ class TheClassWithDependencies {
 
 Whenever the container is about to resolve `TheClassWithDependencies` it will also resolve `Service1Class` and `Service2Class` and pass them as method arguments to the requested class. If these service classes have method arguments too then those will also be appropriately resolved recursively.
 
-A "lazy" approach is also possible if needed: you can specify the container itself as a method argument (using `\Psr\Container\ContainerInterface` as type hint), and use its `get` method to obtain the required instance at the appropriate time:
+A "lazy" approach is also possible if needed: you can specify the container itself as a method argument (using `\Automattic\WooCommerce\Container` as type hint), and use its `get` method to obtain the required instance at the appropriate time:
 
 ```php
 use TheService1Namespace\Service1;
@@ -112,8 +112,8 @@ use TheService1Namespace\Service1;
 class TheClassWithDependencies {
     private $container;
 
-    public function init( \Psr\Container\ContainerInterface $container ) {
-        $this->$container = $container;
+    public function init( \Automattic\WooCommerce\Container $container ) {
+        $this->container = $container;
     }
 
     public function method_that_needs_service_1() {
