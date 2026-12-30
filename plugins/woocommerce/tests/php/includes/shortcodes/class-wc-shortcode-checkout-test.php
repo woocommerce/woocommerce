@@ -683,6 +683,33 @@ class WC_Shortcode_Checkout_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The pay page should escape total labels and sanitize total values.
+	 */
+	public function test_pay_page_escapes_total_labels_and_sanitizes_total_values(): void {
+		$this->enable_gateways( array( WC_Gateway_Cheque::ID ) );
+
+		$order = $this->create_pending_order( 'admin', WC_Gateway_Cheque::ID );
+		$order->set_payment_method_title( '<strong>Cheque</strong><img src=x onerror="alert(\'value\')">' );
+
+		$fee = new WC_Order_Item_Fee();
+		$fee->set_name( '<img src=x onerror="alert(\'label\')">' );
+		$fee->set_amount( '1' );
+		$fee->set_total( '1' );
+
+		$order->add_item( $fee );
+		$order->calculate_totals();
+		$order->save();
+
+		$output = $this->render_pay_page( $order );
+
+		$this->assertStringContainsString( '&lt;img src=x onerror=', $output, 'Fee label markup should be rendered as text.' );
+		$this->assertStringNotContainsString( '<img src=x onerror="alert(\'label\')">', $output, 'Fee label markup should not be rendered as HTML.' );
+		$this->assertStringContainsString( '<strong>Cheque</strong>', $output, 'Allowed payment title markup should be preserved.' );
+		$this->assertMatchesRegularExpression( '/<td class="product-total"><span class="woocommerce-Price-amount amount"><bdi>/', $output, 'Bidirectional isolation of prices should be preserved.' );
+		$this->assertStringNotContainsString( 'alert(\'value\')', $output, 'Unsafe payment title attributes should be removed.' );
+	}
+
+	/**
 	 * @testdox The pay page should fall back to the default selection when the assigned method is no longer available.
 	 */
 	public function test_order_pay_falls_back_when_assigned_gateway_is_unavailable(): void {
