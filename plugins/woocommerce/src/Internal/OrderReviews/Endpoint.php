@@ -832,7 +832,7 @@ class Endpoint {
 	 * Whether the visitor reviews the order as a guest. That includes a signed-in
 	 * customer who opens the link of an order placed without an account.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param WC_Order $order The order being reviewed.
 	 * @return bool
