@@ -429,7 +429,7 @@ class WC_Query {
 		} elseif ( ! $q->is_post_type_archive( 'product' ) && ! $q->is_tax( get_object_taxonomies( 'product' ) ) ) {
 			// Only apply to product categories, the product post archive, the shop page, product tags, and product attribute taxonomies.
 			// A post_type list (e.g. ?post_type[]=product) isn't flagged as a post type archive by WP_Query.
-			$queries_products = in_array( 'product', (array) $q->get( 'post_type' ), true );
+			$queries_products = ! $q->is_singular() && in_array( 'product', (array) $q->get( 'post_type' ), true );
 
 			if ( $q->is_search() || $queries_products ) {
 				// Exclude products flagged as hidden from search (catalog_visibility = hidden or catalog),
@@ -438,13 +438,15 @@ class WC_Query {
 				// and the woocommerce_product_query_tax_query hook, which are scoped to product archives.
 				$product_visibility_terms = wc_get_product_visibility_term_ids();
 				$exclude_term_key         = $q->is_search() ? 'exclude-from-search' : 'exclude-from-catalog';
-				$exclude_term_id          = isset( $product_visibility_terms[ $exclude_term_key ] ) ? (int) $product_visibility_terms[ $exclude_term_key ] : 0;
+				$exclude_term_id          = (int) ( $product_visibility_terms[ $exclude_term_key ] ?? 0 );
 
 				if ( $exclude_term_id > 0 ) {
 					$existing_tax_query = $q->get( 'tax_query' );
 					$existing_tax_query = is_array( $existing_tax_query ) ? $existing_tax_query : array();
-					// Keep an OR group from an earlier callback as its own group so the exclusion is ANDed with it.
-					if ( ! $q->is_search() && isset( $existing_tax_query['relation'] ) && is_string( $existing_tax_query['relation'] ) && 'OR' === strtoupper( $existing_tax_query['relation'] ) ) {
+					$relation           = $existing_tax_query['relation'] ?? '';
+
+					// Keep the OR clauses together so the visibility check applies to the whole group.
+					if ( ! $q->is_search() && is_string( $relation ) && 'OR' === strtoupper( $relation ) ) {
 						$existing_tax_query = array( $existing_tax_query );
 					}
 					$existing_tax_query[] = array(

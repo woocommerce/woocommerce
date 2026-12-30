@@ -2,6 +2,8 @@
 
 declare( strict_types = 1 );
 
+use Automattic\WooCommerce\Enums\CatalogVisibility;
+
 /**
  * Tests for WC_Query.
  */
@@ -491,38 +493,16 @@ class WC_Query_Test extends \WC_Unit_Test_Case {
 	 * @testdox A non-search listing with a post_type list containing product excludes products hidden from the catalog.
 	 */
 	public function test_post_type_list_listing_excludes_products_hidden_from_catalog() {
-		$visible_product = WC_Helper_Product::create_simple_product();
-		$visible_product->set_catalog_visibility( 'visible' );
-		$visible_product->save();
+		$visible_product     = WC_Helper_Product::create_simple_product();
+		$hidden_product      = WC_Helper_Product::create_simple_product( true, array( 'catalog_visibility' => CatalogVisibility::HIDDEN ) );
+		$search_only_product = WC_Helper_Product::create_simple_product( true, array( 'catalog_visibility' => CatalogVisibility::SEARCH ) );
 
-		$hidden_product = WC_Helper_Product::create_simple_product();
-		$hidden_product->set_catalog_visibility( 'hidden' );
-		$hidden_product->save();
-
-		$search_only_product = WC_Helper_Product::create_simple_product();
-		$search_only_product->set_catalog_visibility( 'search' );
-		$search_only_product->save();
-
-		global $wp_the_query, $wp_query;
-		$previous_wp_the_query = $wp_the_query;
-		$previous_wp_query     = $wp_query;
-
-		$query        = new WP_Query();
-		$wp_the_query = $query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-		$wp_query     = $query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-
-		$query->query( array( 'post_type' => array( 'product' ) ) );
-		$found_ids = wp_list_pluck( $query->posts, 'ID' );
+		$this->go_to( '/?post_type[]=product' );
+		$found_ids = wp_list_pluck( $GLOBALS['wp_query']->posts, 'ID' );
 
 		$this->assertContains( $visible_product->get_id(), $found_ids, 'Visible products should be listed.' );
 		$this->assertNotContains( $hidden_product->get_id(), $found_ids, 'Hidden products should not be listed.' );
 		$this->assertNotContains( $search_only_product->get_id(), $found_ids, 'Search-only products should not be listed in a catalog listing.' );
-
-		$wp_the_query = $previous_wp_the_query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-		$wp_query     = $previous_wp_query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-		$visible_product->delete( true );
-		$hidden_product->delete( true );
-		$search_only_product->delete( true );
 	}
 
 	/**
@@ -531,22 +511,17 @@ class WC_Query_Test extends \WC_Unit_Test_Case {
 	public function test_post_type_list_listing_ands_visibility_exclusion_with_or_tax_query() {
 		$category_a = self::factory()->term->create( array( 'taxonomy' => 'product_cat' ) );
 		$category_b = self::factory()->term->create( array( 'taxonomy' => 'product_cat' ) );
-		$category_c = self::factory()->term->create( array( 'taxonomy' => 'product_cat' ) );
 
-		$visible_in_category = WC_Helper_Product::create_simple_product();
-		$visible_in_category->set_catalog_visibility( 'visible' );
-		$visible_in_category->set_category_ids( array( $category_a ) );
-		$visible_in_category->save();
-
+		$visible_in_category_a      = WC_Helper_Product::create_simple_product( true, array( 'category_ids' => array( $category_a ) ) );
+		$visible_in_category_b      = WC_Helper_Product::create_simple_product( true, array( 'category_ids' => array( $category_b ) ) );
 		$visible_outside_categories = WC_Helper_Product::create_simple_product();
-		$visible_outside_categories->set_catalog_visibility( 'visible' );
-		$visible_outside_categories->set_category_ids( array( $category_c ) );
-		$visible_outside_categories->save();
-
-		$hidden_in_category = WC_Helper_Product::create_simple_product();
-		$hidden_in_category->set_catalog_visibility( 'hidden' );
-		$hidden_in_category->set_category_ids( array( $category_b ) );
-		$hidden_in_category->save();
+		$hidden_in_category         = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'catalog_visibility' => CatalogVisibility::HIDDEN,
+				'category_ids'       => array( $category_b ),
+			)
+		);
 
 		// Hook at priority 5 so it runs before WC_Query::pre_get_posts (default priority 10).
 		$hook = function ( $q ) use ( $category_a, $category_b ) {
@@ -571,23 +546,14 @@ class WC_Query_Test extends \WC_Unit_Test_Case {
 		};
 		add_action( 'pre_get_posts', $hook, 5 );
 
-		global $wp_the_query, $wp_query;
-		$previous_wp_the_query = $wp_the_query;
-		$previous_wp_query     = $wp_query;
+		$this->go_to( '/?post_type[]=product' );
+		$found_ids = wp_list_pluck( $GLOBALS['wp_query']->posts, 'ID' );
 
-		$query        = new WP_Query();
-		$wp_the_query = $query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-		$wp_query     = $query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-
-		$query->query( array( 'post_type' => array( 'product' ) ) );
-		$found_ids = wp_list_pluck( $query->posts, 'ID' );
-
-		$this->assertContains( $visible_in_category->get_id(), $found_ids, 'Visible products in a matching category should be listed.' );
+		$this->assertContains( $visible_in_category_a->get_id(), $found_ids, 'Visible products in the first matching category should be listed.' );
+		$this->assertContains( $visible_in_category_b->get_id(), $found_ids, 'Visible products in the second matching category should be listed.' );
 		$this->assertNotContains( $visible_outside_categories->get_id(), $found_ids, 'Visible products outside the matching categories should not be listed.' );
 		$this->assertNotContains( $hidden_in_category->get_id(), $found_ids, 'Hidden products in a matching category should not be listed.' );
 
 		remove_action( 'pre_get_posts', $hook, 5 );
-		$wp_the_query = $previous_wp_the_query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-		$wp_query     = $previous_wp_query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 	}
 }
