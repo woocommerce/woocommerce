@@ -78,6 +78,23 @@ class PosLocationSeederTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox maybe_seed() leaves the country empty when WooCommerce does not know the store country.
+	 */
+	public function test_seed_with_unknown_store_country_leaves_country_empty(): void {
+		update_option( 'woocommerce_store_city', 'Testville' );
+		update_option( 'woocommerce_default_country', 'XX' );
+
+		$this->sut->maybe_seed();
+
+		$id = $this->locations_controller->get_default_location_id( LocationCapability::POS );
+		$this->assertGreaterThan( 0, $id );
+
+		$location = new Location( $id );
+		$this->assertSame( '', $location->get_country() );
+		$this->assertSame( 'Testville', $location->get_city() );
+	}
+
+	/**
 	 * @testdox maybe_seed() is idempotent and keeps the first snapshot when store settings change.
 	 */
 	public function test_seed_is_idempotent(): void {

@@ -288,12 +288,29 @@ class Location extends \WC_Data {
 	}
 
 	/**
-	 * Set country (normalised to uppercase ISO-2).
+	 * Set country. A new value must be empty or a two-letter code that WooCommerce knows, in any case.
+	 * A stored value is not checked, so a location keeps its country if a plugin that added it is turned off.
 	 *
-	 * @param string $value Value.
+	 * @param string $value Country code.
+	 * @throws \WC_Data_Exception When the country is not valid.
 	 */
 	public function set_country( string $value ): void {
-		$this->set_prop( 'country', strtoupper( substr( $value, 0, 2 ) ) );
+		$country = strtoupper( trim( $value ) );
+		if ( '' !== $country && $this->get_object_read() ) {
+			// WC()->countries is only set once WooCommerce has initialized.
+			$countries = WC()->countries instanceof \WC_Countries ? WC()->countries : new \WC_Countries();
+			if ( 2 !== strlen( $country ) || ! $countries->country_exists( $country ) ) {
+				throw new \WC_Data_Exception(
+					'woocommerce_location_invalid_country',
+					sprintf(
+						/* translators: %s: the invalid country code. */
+						esc_html__( 'Invalid location country: %s.', 'woocommerce' ),
+						esc_html( $country )
+					)
+				);
+			}
+		}
+		$this->set_prop( 'country', $country );
 	}
 
 	/**
