@@ -2331,6 +2331,35 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox handle_run reports the skipped rows of every chunk per reason.
+	 */
+	public function test_run_reports_skip_reasons_across_chunks(): void {
+		$first_order  = $this->make_order();
+		$second_order = $this->make_order();
+		$row          = "{$first_order},SKIP-1,ups\n";
+		$file         = $this->make_staged_file( "order_number,tracking_number,shipment_provider\n{$row}{$row}{$row}{$second_order},SKIP-2,ups\n" );
+		$session      = ImportSession::create( get_current_user_id(), $file, ',', array( 'order_number', 'tracking_number', 'shipment_provider' ), 4, false, true );
+
+		$first = $this->run_chunk( $session->token(), 0, 2 );
+		$last  = $this->run_chunk( $session->token(), $first['processed'], 2 );
+
+		$expected = array(
+			'created'           => 2,
+			'updated'           => 0,
+			'skipped'           => 2,
+			'failed'            => 0,
+			'notified'          => 0,
+			'skipped_duplicate' => 2,
+			'skipped_existing'  => 0,
+			'skipped_unchanged' => 0,
+		);
+		$this->assertSame( 1, $first['counts']['skipped_duplicate'] );
+		$this->assertTrue( $last['done'] );
+		$this->assertSame( $expected, $last['counts'] );
+		$this->assertSame( $expected, array_intersect_key( $last['summary'], $expected ) );
+	}
+
+	/**
 	 * @testdox handle_run records the completed event once with the counts and options of the import, also when the last chunk is sent again.
 	 */
 	public function test_run_records_the_completed_event_once(): void {

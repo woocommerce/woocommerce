@@ -237,25 +237,37 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	 */
 	private function get_schema_for_run(): array {
 		$counts = array(
-			'created'  => array(
+			'created'           => array(
 				'type'        => 'integer',
 				'description' => __( 'Rows that created a fulfillment.', 'woocommerce' ),
 			),
-			'updated'  => array(
+			'updated'           => array(
 				'type'        => 'integer',
 				'description' => __( 'Rows that updated a fulfillment.', 'woocommerce' ),
 			),
-			'skipped'  => array(
+			'skipped'           => array(
 				'type'        => 'integer',
 				'description' => __( 'Rows that changed nothing.', 'woocommerce' ),
 			),
-			'failed'   => array(
+			'failed'            => array(
 				'type'        => 'integer',
 				'description' => __( 'Rows that could not be imported.', 'woocommerce' ),
 			),
-			'notified' => array(
+			'notified'          => array(
 				'type'        => 'integer',
 				'description' => __( 'Rows whose customer notification action ran.', 'woocommerce' ),
+			),
+			'skipped_duplicate' => array(
+				'type'        => 'integer',
+				'description' => __( 'Skipped rows that repeat an order and tracking number already in this file.', 'woocommerce' ),
+			),
+			'skipped_existing'  => array(
+				'type'        => 'integer',
+				'description' => __( 'Skipped rows whose tracking number is already on a fulfillment, with updates off.', 'woocommerce' ),
+			),
+			'skipped_unchanged' => array(
+				'type'        => 'integer',
+				'description' => __( 'Skipped rows that would not have changed the fulfillment.', 'woocommerce' ),
 			),
 		);
 		$rows   = array(
@@ -287,7 +299,7 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 					),
 					'code'           => array(
 						'type'        => 'string',
-						'description' => __( 'Failure code, on failed rows only.', 'woocommerce' ),
+						'description' => __( 'Machine-readable reason, on failed and skipped rows.', 'woocommerce' ),
 					),
 					'order_id'       => array(
 						'type'        => 'integer',
@@ -880,9 +892,12 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 			 * Fires once after a fulfillments CSV import has processed its last row.
 			 *
 			 * @since 11.5.0
+			 * @since 11.6.0 Added the skipped_duplicate, skipped_existing and skipped_unchanged counts.
 			 *
 			 * @param array $counts  Number of rows per result: created, updated, skipped and failed,
-			 *                       plus notified, the rows whose notification action ran.
+			 *                       plus notified, the rows whose notification action ran, and
+			 *                       skipped_duplicate, skipped_existing and skipped_unchanged,
+			 *                       which split the skipped rows by reason and are part of skipped.
 			 * @param int   $user_id User who ran the import.
 			 */
 			do_action( 'woocommerce_fulfillments_csv_import_completed', $counts, $session->user_id() );
