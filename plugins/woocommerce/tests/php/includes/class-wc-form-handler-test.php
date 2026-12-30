@@ -233,24 +233,6 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		$original_order_locks     = $order_locks_property->getValue();
 		$order_locks              = $original_order_locks;
 		$order_locks[ $order_id ] = number_format( microtime( true ) + 60, 6, '.', '' );
-		$order_locks_property->setValue( null, $order_locks );
-
-		$inserted = $wpdb->insert(
-			$wpdb->options,
-			array(
-				'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order_id,
-				'option_value' => number_format( microtime( true ) + 120, 6, '.', '' ),
-				'autoload'     => 'no',
-			),
-			array( '%s', '%s', '%s' )
-		);
-		$this->assertSame( 1, $inserted, 'The competing request lock should be inserted.' );
-
-		$_GET['key']                       = $order->get_order_key();
-		$_POST['woocommerce_pay']          = '1';
-		$_POST['payment_method']           = WC_Gateway_BACS::ID;
-		$_REQUEST['woocommerce-pay-nonce'] = wp_create_nonce( 'woocommerce-pay' );
-		$wp->query_vars['order-pay']       = $order_id;
 
 		$processed = false;
 		add_action(
@@ -262,6 +244,25 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 
 		$ob_level = ob_get_level();
 		try {
+			$order_locks_property->setValue( null, $order_locks );
+
+			$inserted = $wpdb->insert(
+				$wpdb->options,
+				array(
+					'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order_id,
+					'option_value' => number_format( microtime( true ) + 120, 6, '.', '' ),
+					'autoload'     => 'no',
+				),
+				array( '%s', '%s', '%s' )
+			);
+			$this->assertSame( 1, $inserted, 'The competing request lock should be inserted.' );
+
+			$_GET['key']                       = $order->get_order_key();
+			$_POST['woocommerce_pay']          = '1';
+			$_POST['payment_method']           = WC_Gateway_BACS::ID;
+			$_REQUEST['woocommerce-pay-nonce'] = wp_create_nonce( 'woocommerce-pay' );
+			$wp->query_vars['order-pay']       = $order_id;
+
 			WC_Form_Handler::pay_action();
 		} finally {
 			$order_locks_property->setValue( null, $original_order_locks );

@@ -4835,46 +4835,47 @@ class Checkout extends \WP_Test_REST_TestCase {
 		$original_order_locks     = $order_locks_property->getValue();
 		$order_locks              = $original_order_locks;
 		$order_locks[ $order_id ] = number_format( microtime( true ) + 60, 6, '.', '' );
-		$order_locks_property->setValue( null, $order_locks );
-
-		$inserted = $wpdb->insert(
-			$wpdb->options,
-			array(
-				'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order_id,
-				'option_value' => number_format( microtime( true ) + 120, 6, '.', '' ),
-				'autoload'     => 'no',
-			),
-			array( '%s', '%s', '%s' )
-		);
-		$this->assertSame( 1, $inserted, 'The competing request lock should be inserted.' );
-
-		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout/' . $order_id );
-		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
-		$request->set_query_params(
-			array(
-				'key'           => $order->get_order_key(),
-				'billing_email' => $order->get_billing_email(),
-			)
-		);
-		$billing_address = array(
-			'first_name' => 'Test',
-			'last_name'  => 'User',
-			'address_1'  => '123 Test St',
-			'city'       => 'WooCity',
-			'state'      => 'NY',
-			'postcode'   => '12345',
-			'country'    => 'US',
-			'email'      => $order->get_billing_email(),
-		);
-		$request->set_body_params(
-			array(
-				'billing_address'  => $billing_address,
-				'shipping_address' => array_diff_key( $billing_address, array( 'email' => true ) ),
-				'payment_method'   => WC_Gateway_BACS::ID,
-			)
-		);
 
 		try {
+			$order_locks_property->setValue( null, $order_locks );
+
+			$inserted = $wpdb->insert(
+				$wpdb->options,
+				array(
+					'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order_id,
+					'option_value' => number_format( microtime( true ) + 120, 6, '.', '' ),
+					'autoload'     => 'no',
+				),
+				array( '%s', '%s', '%s' )
+			);
+			$this->assertSame( 1, $inserted, 'The competing request lock should be inserted.' );
+
+			$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout/' . $order_id );
+			$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+			$request->set_query_params(
+				array(
+					'key'           => $order->get_order_key(),
+					'billing_email' => $order->get_billing_email(),
+				)
+			);
+			$billing_address = array(
+				'first_name' => 'Test',
+				'last_name'  => 'User',
+				'address_1'  => '123 Test St',
+				'city'       => 'WooCity',
+				'state'      => 'NY',
+				'postcode'   => '12345',
+				'country'    => 'US',
+				'email'      => $order->get_billing_email(),
+			);
+			$request->set_body_params(
+				array(
+					'billing_address'  => $billing_address,
+					'shipping_address' => array_diff_key( $billing_address, array( 'email' => true ) ),
+					'payment_method'   => WC_Gateway_BACS::ID,
+				)
+			);
+
 			$response = rest_get_server()->dispatch( $request );
 		} finally {
 			$order_locks_property->setValue( null, $original_order_locks );
