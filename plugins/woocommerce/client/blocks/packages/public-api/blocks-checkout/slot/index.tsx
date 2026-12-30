@@ -3,14 +3,11 @@
  */
 import { CURRENT_USER_IS_ADMIN } from '@woocommerce/settings';
 import { Children, cloneElement } from '@wordpress/element';
-// It is very important to export this directly from the build module to avoid introducing side-effects
-// from importing the index of the @wordpress/components package.
-
 import {
 	createSlotFill as baseCreateSlotFill,
-	useSlot,
-	useSlotFills,
-} from 'wordpress-components-slotfill/build-module/slot-fill';
+	__experimentalUseSlot as useSlot,
+	__experimentalUseSlotFills as useSlotFills,
+} from 'wc-bundled-wordpress-components';
 
 /**
  * Internal dependencies
