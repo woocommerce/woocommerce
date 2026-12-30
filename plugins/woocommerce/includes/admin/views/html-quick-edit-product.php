@@ -6,6 +6,7 @@
  */
 
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
+use Automattic\WooCommerce\Internal\MultiLocationInventory\ProductStockAdmin;
 use Automattic\WooCommerce\Enums\CatalogVisibility;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
 
@@ -227,29 +228,36 @@ defined( 'ABSPATH' ) || exit;
 			</span>
 		</label>
 
-		<div class="stock_fields">
-			<?php if ( get_option( 'woocommerce_manage_stock' ) === 'yes' ) : ?>
-				<label class="stock_qty_field">
-					<span class="title"><?php esc_html_e( 'Stock qty', 'woocommerce' ); ?></span>
-					<span class="input-text-wrap">
-						<input type="number" name="_stock" class="text stock" step="any" value="">
-					</span>
-				</label>
-			<?php endif; ?>
-		</div>
+		<?php $product_stock_admin = wc_get_container()->get( ProductStockAdmin::class ); ?>
+		<?php if ( $product_stock_admin->is_active() ) : ?>
+			<div class="stock_fields wc-stock-table-wrapper">
+				<?php $product_stock_admin->render_quick_edit_table(); ?>
+			</div>
+		<?php else : ?>
+			<div class="stock_fields">
+				<?php if ( get_option( 'woocommerce_manage_stock' ) === 'yes' ) : ?>
+					<label class="stock_qty_field">
+						<span class="title"><?php esc_html_e( 'Stock qty', 'woocommerce' ); ?></span>
+						<span class="input-text-wrap">
+							<input type="number" name="_stock" class="text stock" step="any" value="">
+						</span>
+					</label>
+				<?php endif; ?>
+			</div>
 
-		<label class="alignleft backorder_field">
-			<span class="title"><?php esc_html_e( 'Backorders?', 'woocommerce' ); ?></span>
-			<span class="input-text-wrap">
-				<select class="backorders" name="_backorders">
-					<?php
-					foreach ( wc_get_product_backorder_options() as $key => $value ) {
-						echo '<option value="' . esc_attr( $key ) . '">' . esc_html( $value ) . '</option>';
-					}
-					?>
-				</select>
-			</span>
-		</label>
+			<label class="alignleft backorder_field">
+				<span class="title"><?php esc_html_e( 'Backorders?', 'woocommerce' ); ?></span>
+				<span class="input-text-wrap">
+					<select class="backorders" name="_backorders">
+						<?php
+						foreach ( wc_get_product_backorder_options() as $key => $value ) {
+							echo '<option value="' . esc_attr( $key ) . '">' . esc_html( $value ) . '</option>';
+						}
+						?>
+					</select>
+				</span>
+			</label>
+		<?php endif; ?>
 
 		<?php do_action( 'woocommerce_product_quick_edit_end' ); ?>
 

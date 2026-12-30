@@ -10,6 +10,7 @@ use Automattic\WooCommerce\Enums\CatalogVisibility;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
+use Automattic\WooCommerce\Internal\MultiLocationInventory\ProductStockAdmin;
 use Automattic\WooCommerce\Internal\Utilities\ProductUtil;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -356,6 +357,8 @@ class WC_Admin_List_Table_Products extends WC_Admin_List_Table {
 				. $cogs_value_html .
 			'</div>';
 		// phpcs:enable WordPress.Security.EscapeOutput.OutputNotEscaped
+
+		wc_get_container()->get( ProductStockAdmin::class )->render_inline_data( $product );
 	}
 
 	/**

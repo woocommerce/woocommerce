@@ -4,6 +4,7 @@
  */
 
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
+use Automattic\WooCommerce\Internal\MultiLocationInventory\ProductStockAdmin;
 use Automattic\WooCommerce\Enums\CatalogVisibility;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Utilities\I18nUtil;
@@ -318,44 +319,51 @@ if ( ! defined( 'ABSPATH' ) ) {
 				</span>
 			</label>
 
-			<div class="inline-edit-group">
-				<label class="alignleft stock_qty_field">
-					<span class="title"><?php _e( 'Stock qty', 'woocommerce' ); ?></span>
+			<?php $product_stock_admin = wc_get_container()->get( ProductStockAdmin::class ); ?>
+			<?php if ( $product_stock_admin->is_active() ) : ?>
+				<div class="wc-stock-table-wrapper">
+					<?php $product_stock_admin->render_bulk_edit_table(); ?>
+				</div>
+			<?php else : ?>
+				<div class="inline-edit-group">
+					<label class="alignleft stock_qty_field">
+						<span class="title"><?php esc_html_e( 'Stock qty', 'woocommerce' ); ?></span>
+						<span class="input-text-wrap">
+							<select class="change_stock change_to" name="change_stock">
+								<?php
+								$options = array(
+									''  => __( '— No change —', 'woocommerce' ),
+									'1' => __( 'Change to:', 'woocommerce' ),
+									'2' => __( 'Increase existing stock by:', 'woocommerce' ),
+									'3' => __( 'Decrease existing stock by:', 'woocommerce' ),
+								);
+								foreach ( $options as $key => $value ) {
+									echo '<option value="' . esc_attr( $key ) . '">' . esc_html( $value ) . '</option>';
+								}
+								?>
+							</select>
+						</span>
+					</label>
+					<label class="change-input">
+						<input type="text" name="_stock" class="text stock" placeholder="<?php esc_attr_e( 'Stock qty', 'woocommerce' ); ?>" step="any" value="">
+					</label>
+				</div>
+
+				<label>
+					<span class="title"><?php esc_html_e( 'Backorders?', 'woocommerce' ); ?></span>
 					<span class="input-text-wrap">
-						<select class="change_stock change_to" name="change_stock">
+						<select class="backorders" name="_backorders">
 							<?php
-							$options = array(
-								''  => __( '— No change —', 'woocommerce' ),
-								'1' => __( 'Change to:', 'woocommerce' ),
-								'2' => __( 'Increase existing stock by:', 'woocommerce' ),
-								'3' => __( 'Decrease existing stock by:', 'woocommerce' ),
-							);
-							foreach ( $options as $key => $value ) {
+							echo '<option value="">' . esc_html__( '— No Change —', 'woocommerce' ) . '</option>';
+
+							foreach ( wc_get_product_backorder_options() as $key => $value ) {
 								echo '<option value="' . esc_attr( $key ) . '">' . esc_html( $value ) . '</option>';
 							}
 							?>
 						</select>
 					</span>
 				</label>
-				<label class="change-input">
-					<input type="text" name="_stock" class="text stock" placeholder="<?php esc_attr_e( 'Stock qty', 'woocommerce' ); ?>" step="any" value="">
-				</label>
-			</div>
-
-			<label>
-				<span class="title"><?php _e( 'Backorders?', 'woocommerce' ); ?></span>
-				<span class="input-text-wrap">
-					<select class="backorders" name="_backorders">
-						<?php
-						echo '<option value="">' . esc_html__( '— No Change —', 'woocommerce' ) . '</option>';
-
-						foreach ( wc_get_product_backorder_options() as $key => $value ) {
-							echo '<option value="' . esc_attr( $key ) . '">' . esc_html( $value ) . '</option>';
-						}
-						?>
-					</select>
-				</span>
-			</label>
+			<?php endif; ?>
 
 		<?php endif; ?>
 
