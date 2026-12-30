@@ -186,6 +186,20 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 			return $posts;
 		};
 
+		$cache_prefix   = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
+		$count_key      = $cache_prefix . 'product_ids_entry_count';
+		$previous_cache = $GLOBALS['wp_object_cache'];
+		$recorded       = array();
+
+		$GLOBALS['wp_object_cache'] = $this->create_cache_spy(
+			$previous_cache,
+			$recorded,
+			array(
+				'prefix'    => $cache_prefix,
+				'count_key' => $count_key,
+			)
+		);
+
 		try {
 			$vars_1 = array_filter(
 				( new \WP_Query(
@@ -204,13 +218,14 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 				) )->query_vars
 			);
 
-			$count_key = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP ) . 'product_ids_entry_count';
-
 			$this->sut->get_filtered_price( $vars_1 );
 			$this->assertSame( 1, (int) wp_cache_get( $count_key ) );
+			$this->assertCount( 1, $recorded['published_keys'] );
+			$vars_1_key = $recorded['published_keys'][0];
 
 			$this->sut->get_filtered_price( $vars_2 );
 			$this->assertSame( 1, (int) wp_cache_get( $count_key ) );
+			$this->assertSame( array( $vars_1_key ), $recorded['published_keys'] );
 
 			add_filter( 'posts_pre_query', $counter );
 
@@ -221,7 +236,9 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 			$this->sut->get_stock_status_counts( $vars_2, array( 'instock', 'outofstock', 'onbackorder' ) );
 			$this->assertSame( 0, $query_count );
 			$this->assertSame( 1, (int) wp_cache_get( $count_key ) );
+			$this->assertSame( array( $vars_1_key ), $recorded['published_keys'] );
 		} finally {
+			$GLOBALS['wp_object_cache'] = $previous_cache;
 			remove_filter( 'posts_pre_query', $counter );
 			remove_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
 			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
