@@ -1,4 +1,0 @@
-Significance: minor
-Type: add
-
-UCP: Serve protocol version 2026-08-25 on the checkout routes, behind a feature flag.
