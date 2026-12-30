@@ -34,22 +34,14 @@ class OrderWithdrawalRoutingTest extends WC_Unit_Test_Case {
 	private $status_code = 0;
 
 	/**
-	 * Register a test endpoint and create its host page.
+	 * Register a test endpoint on the existing My Account page.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 
 		$this->original_rewrite = clone $GLOBALS['wp_rewrite'];
 		$this->sut              = wc_get_container()->get( OrderWithdrawalController::class );
-		$account_page_id        = self::factory()->post->create(
-			array(
-				'post_type'   => 'page',
-				'post_status' => 'publish',
-				'post_name'   => 'my-account',
-			)
-		);
 
-		update_option( 'woocommerce_myaccount_page_id', $account_page_id );
 		update_option( 'woocommerce_feature_order_withdrawal_enabled', 'yes' );
 		update_option( OrderWithdrawalEndpoint::ENDPOINT_OPTION, 'test-route' );
 		$this->sut->register_feature_hooks();
