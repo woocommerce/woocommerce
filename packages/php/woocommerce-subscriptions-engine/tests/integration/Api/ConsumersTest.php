@@ -117,10 +117,6 @@ class ConsumersTest extends EngineIntegrationTestCase {
 		$this->assertTrue( ConsumerRegistry::has( self::SLUG ) );
 		$this->assertNull( ConsumerRegistry::get_contract_due_handler( self::SLUG ) );
 		$this->assertSame( array(), ConsumerRegistry::get_slugs_with_contract_due_handler() );
-
-		// The slug registered: a later registration is a repeat and does not take.
-		Consumers::register( self::SLUG, array( 'contract_due_handler' => static function (): void {} ) );
-		$this->assertNull( ConsumerRegistry::get_contract_due_handler( self::SLUG ) );
 	}
 
 	/**

@@ -45,9 +45,10 @@ final class Consumers {
 	 * @param array<string, mixed> $config         `contract_due_handler`: `callable( ContractView $contract, array $context ): void`,
 	 *                                             called when a contract is due with `$context['due_at']` (UTC) and
 	 *                                             `$context['lock']`, the dispatcher's `ContractLock` (operation
-	 *                                             `engine_due_dispatch`). How the dispatcher handles the lock around
-	 *                                             the handler is documented on
-	 *                                             {@see \Automattic\WooCommerce\SubscriptionsEngine\Integration\Dispatch\DueDispatcher}.
+	 *                                             `engine_due_dispatch`). The dispatcher releases the lock when the
+	 *                                             handler returns, unless the handler already did, and keeps it until
+	 *                                             it expires when the handler throws; see
+	 *                                             {@see \Automattic\WooCommerce\SubscriptionsEngine\Integration\Dispatch\DueDispatcher::run_batch()}.
 	 */
 	public static function register( string $extension_slug, array $config = array() ): void {
 		if ( ! ArgumentValidator::is_slug( $extension_slug ) ) {

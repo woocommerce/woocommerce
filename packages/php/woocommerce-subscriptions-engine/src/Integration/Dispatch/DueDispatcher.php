@@ -160,8 +160,9 @@ final class DueDispatcher {
 	/**
 	 * Notify the owners of up to `$limit` due contracts. Each is locked on the due moment the
 	 * scan read (a lost lock is skipped), read, and passed to its handler with `due_at` and the
-	 * `lock`, released when the handler returns. A throwing handler keeps its lock until expiry;
-	 * failures are logged per contract and never stall the batch.
+	 * `lock`, released when the handler returns (a no-op when the handler released it itself).
+	 * A throwing handler keeps its lock until expiry; failures are logged per contract and never
+	 * stall the batch.
 	 *
 	 * @param DateTimeImmutable|null $now   The scan moment; defaults to now (UTC).
 	 * @param int                    $limit Maximum due contracts this tick; non-positive is a no-op.
