@@ -57,11 +57,34 @@ function SubscriptionsTable( props: {
 		};
 	} );
 
+	// Rows stack into cards on phones, where the header row is hidden, so each detail
+	// cell carries its column name. The label is only displayed on phones.
+	const rowsWithLabels = props.rows?.map( ( row ) =>
+		row.map( ( cell, index ) => {
+			const { key, label } = props.headers[ index ];
+			if ( key === 'name' || key === 'actions' || ! cell.display ) {
+				return cell;
+			}
+
+			return {
+				...cell,
+				display: (
+					<>
+						<span className="woocommerce-marketplace__my-subscriptions__cell-label">
+							{ label }
+						</span>
+						{ cell.display }
+					</>
+				),
+			};
+		} )
+	);
+
 	return (
 		<Table
 			className="woocommerce-marketplace__my-subscriptions__table"
 			headers={ headersWithClasses }
-			rows={ props.rows }
+			rows={ rowsWithLabels }
 		/>
 	);
 }
