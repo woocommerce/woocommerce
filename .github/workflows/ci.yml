@@ -697,13 +697,10 @@ jobs:
         with:
           ref: ${{ inputs.refName != '' && inputs.refName || '' }}
           sparse-checkout: |
-              package.json
               ./tools/monorepo-utils
               .github/workflows
 
-      - name: 'Setup PNPM'
-        uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
-
+      # Run the bundled reporter directly so a Node or pnpm setup failure can't prevent its own alert.
       - name: 'Send messages for failed jobs'
         env:
           SLACK_TOKEN: ${{ secrets.E2E_SLACK_TOKEN }}
@@ -727,11 +724,11 @@ jobs:
             FAILED_JOBS=$(echo "${NON_SUCCESSFUL_JOBS}" | jq -r '.[].name' | paste -sd "," -)
           fi
 
-          pnpm utils slack-test-report -c "${{ needs.project-jobs.result }}" -r "$CHECKS_TYPE build jobs matrix" -m "$COMMIT_MESSAGE" --config ".github/workflows/slack-report-config.json"
+          node tools/monorepo-utils/bin/run slack-test-report -c "${{ needs.project-jobs.result }}" -r "$CHECKS_TYPE build jobs matrix" -m "$COMMIT_MESSAGE" --config ".github/workflows/slack-report-config.json"
           # A shared plugin build failure skips the test jobs instead of failing them, so report it explicitly.
-          pnpm utils slack-test-report -c "${{ needs.woocommerce-plugin-build-artifact.result }}" -r "$CHECKS_TYPE WooCommerce plugin build" -m "$COMMIT_MESSAGE" --config ".github/workflows/slack-report-config.json"
-          pnpm utils slack-test-report -c "${{ needs.project-lint-jobs.result }}" -r "$CHECKS_TYPE linting" -m "$COMMIT_MESSAGE" --config ".github/workflows/slack-report-config.json"
-          pnpm utils slack-test-report -c "${{ needs.project-test-jobs.result }}" -r "$CHECKS_TYPE tests" -m "$COMMIT_MESSAGE" --config ".github/workflows/slack-report-config.json" --jobs-list "Failed:###$FAILED_JOBS"
+          node tools/monorepo-utils/bin/run slack-test-report -c "${{ needs.woocommerce-plugin-build-artifact.result }}" -r "$CHECKS_TYPE WooCommerce plugin build" -m "$COMMIT_MESSAGE" --config ".github/workflows/slack-report-config.json"
+          node tools/monorepo-utils/bin/run slack-test-report -c "${{ needs.project-lint-jobs.result }}" -r "$CHECKS_TYPE linting" -m "$COMMIT_MESSAGE" --config ".github/workflows/slack-report-config.json"
+          node tools/monorepo-utils/bin/run slack-test-report -c "${{ needs.project-test-jobs.result }}" -r "$CHECKS_TYPE tests" -m "$COMMIT_MESSAGE" --config ".github/workflows/slack-report-config.json" --jobs-list "Failed:###$FAILED_JOBS"
 
   test-reports:
     name: 'Test reports'
