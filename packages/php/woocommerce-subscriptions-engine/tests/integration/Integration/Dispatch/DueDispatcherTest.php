@@ -17,6 +17,7 @@ use RuntimeException;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\ContractLock;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\ContractLockedException;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\Contracts;
+use Automattic\WooCommerce\SubscriptionsEngine\Api\Consumers;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\ContractView;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\ContractStatus;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\CycleStatus;
@@ -65,7 +66,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 	 */
 	public function test_an_overlapping_tick_skips_a_contract_being_notified(): void {
 		$nested = null;
-		ConsumerRegistry::register(
+		Consumers::register(
 			self::OWNER,
 			array(
 				'contract_due_handler' => function ( ContractView $contract, array $context ) use ( &$nested ): void {
@@ -94,7 +95,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 		$idle   = $this->create_due_contract( '2026-02-14 00:00:00' );
 		$moved  = $this->create_due_contract( '2026-02-15 00:00:00' );
 		$nested = null;
-		ConsumerRegistry::register(
+		Consumers::register(
 			self::OWNER,
 			array(
 				'contract_due_handler' => function ( ContractView $contract, array $context ) use ( $first, $moved, &$nested ): void {
@@ -131,7 +132,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 	public function test_the_handler_lock_carries_the_scanned_owner(): void {
 		$id      = $this->create_due_contract();
 		$refused = array();
-		ConsumerRegistry::register(
+		Consumers::register(
 			self::OWNER,
 			array(
 				'contract_due_handler' => static function ( ContractView $contract, array $context ) use ( &$refused ): void {
@@ -228,7 +229,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 		$first  = $this->create_due_contract( '2026-02-13 00:00:00' );
 		$second = $this->create_due_contract( '2026-02-14 00:00:00' );
 		$third  = $this->create_due_contract( '2026-02-15 00:00:00' );
-		ConsumerRegistry::register(
+		Consumers::register(
 			self::OWNER,
 			array(
 				'contract_due_handler' => function ( ContractView $contract, array $context ) use ( $first, $second, $third ): void {
@@ -276,7 +277,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 	 * @testdox A handler that moves the due moment with its lock is not notified again until the new moment.
 	 */
 	public function test_moving_the_due_moment_defers_the_next_notification(): void {
-		ConsumerRegistry::register(
+		Consumers::register(
 			self::OWNER,
 			array(
 				'contract_due_handler' => function ( ContractView $contract, array $context ): void {
@@ -310,7 +311,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 	 * @testdox A handler that clears the due moment is never notified again.
 	 */
 	public function test_clearing_the_due_moment_stops_notifications(): void {
-		ConsumerRegistry::register(
+		Consumers::register(
 			self::OWNER,
 			array(
 				'contract_due_handler' => function ( ContractView $contract, array $context ): void {
@@ -342,7 +343,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 	 */
 	public function test_the_handler_writes_with_the_dispatcher_lock(): void {
 		$refused = null;
-		ConsumerRegistry::register(
+		Consumers::register(
 			self::OWNER,
 			array(
 				'contract_due_handler' => function ( ContractView $contract, array $context ) use ( &$refused ): void {
@@ -386,7 +387,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 	 * @testdox A handler that releases the lock early does not break the dispatcher's release.
 	 */
 	public function test_a_handler_may_release_early(): void {
-		ConsumerRegistry::register(
+		Consumers::register(
 			self::OWNER,
 			array(
 				'contract_due_handler' => function ( ContractView $contract, array $context ): void {
@@ -407,7 +408,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 	public function test_a_throwing_handler_is_logged_and_the_batch_continues(): void {
 		$failing = $this->create_due_contract( '2026-02-14 00:00:00' );
 		$healthy = $this->create_due_contract( '2026-02-15 00:00:00' );
-		ConsumerRegistry::register(
+		Consumers::register(
 			self::OWNER,
 			array(
 				'contract_due_handler' => function ( ContractView $contract, array $context ) use ( $failing ): void {
@@ -549,7 +550,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 	 * @testdox An owner registered without a handler is not dispatched and its contracts stay untouched.
 	 */
 	public function test_an_owner_without_a_handler_is_not_dispatched(): void {
-		ConsumerRegistry::register( self::OWNER );
+		Consumers::register( self::OWNER );
 		$id = $this->create_due_contract();
 
 		$this->assertSame( 0, $this->sut->run_batch( $this->now() ) );
@@ -582,7 +583,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 			'owner-b' => array(),
 		);
 		foreach ( array_keys( $received ) as $owner ) {
-			ConsumerRegistry::register(
+			Consumers::register(
 				$owner,
 				array(
 					'contract_due_handler' => function ( ContractView $contract ) use ( &$received, $owner ): void {
@@ -783,7 +784,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 	public function test_ensure_scheduled_follows_the_handler_owners(): void {
 		delete_option( self::SCHEDULE_CHECK_OPTION );
 
-		ConsumerRegistry::register( self::OWNER );
+		Consumers::register( self::OWNER );
 		DueDispatcher::ensure_scheduled();
 		$this->assertFalse( as_next_scheduled_action( DueDispatcher::HOOK, array(), DueDispatcher::GROUP ), 'No scan without a handler.' );
 
@@ -811,7 +812,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 		DueDispatcher::ensure_scheduled();
 		$this->assertNotFalse( as_next_scheduled_action( DueDispatcher::HOOK, array(), DueDispatcher::GROUP ) );
 
-		ConsumerRegistry::unregister( self::OWNER );
+		Consumers::unregister( self::OWNER );
 
 		$this->assertFalse( as_next_scheduled_action( DueDispatcher::HOOK, array(), DueDispatcher::GROUP ), 'No owner has a handler, so the scan is gone.' );
 	}
@@ -842,7 +843,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 	 * Register the test owner with a handler that records each call.
 	 */
 	private function register_recording_handler(): void {
-		ConsumerRegistry::register(
+		Consumers::register(
 			self::OWNER,
 			array(
 				'contract_due_handler' => function ( ContractView $contract, array $context ): void {

@@ -2,6 +2,8 @@
 /**
  * Integration tests for the public Consumers facade.
  *
+ * Integration suite because invalid registrations raise `_doing_it_wrong()` notices.
+ *
  * @package Automattic\WooCommerce\SubscriptionsEngine
  */
 
@@ -23,10 +25,7 @@ class ConsumersTest extends EngineIntegrationTestCase {
 
 	private const REGISTER = 'Automattic\WooCommerce\SubscriptionsEngine\Api\Consumers::register';
 
-	/**
-	 * Option caching the dispatcher's last positive schedule check.
-	 */
-	private const SCHEDULE_CHECK_OPTION = 'woocommerce_subscriptions_engine_due_dispatch_scheduled_check';
+	private const UNREGISTER = 'Automattic\WooCommerce\SubscriptionsEngine\Api\Consumers::unregister';
 
 	public function set_up(): void {
 		parent::set_up();
@@ -57,48 +56,102 @@ class ConsumersTest extends EngineIntegrationTestCase {
 	public function test_register_without_configuration_records_no_due_handler(): void {
 		Consumers::register( self::SLUG );
 
+		$this->assertTrue( ConsumerRegistry::has( self::SLUG ) );
 		$this->assertNull( ConsumerRegistry::get_contract_due_handler( self::SLUG ) );
-		$this->assertSame( array(), ConsumerRegistry::get_slugs_with_contract_due_handler() );
+		$this->assertSame( array(), ConsumerRegistry::get_slugs_with_contract_due_handler(), 'A slug without a handler is not a dispatch owner.' );
 	}
 
 	/**
-	 * @testdox An invalid registration raises a notice naming the facade method.
-	 * @dataProvider provide_invalid_registrations
+	 * @testdox A slug that is not 1-64 lowercase letters, digits, hyphens or underscores raises a notice and registers nothing.
+	 * @dataProvider provide_invalid_slugs
 	 *
-	 * @param string               $slug   Consumer slug.
-	 * @param array<string, mixed> $config Consumer configuration.
+	 * @param string $slug Invalid slug.
 	 */
-	public function test_an_invalid_registration_raises_a_notice_naming_the_facade( string $slug, array $config ): void {
+	public function test_register_refuses_an_invalid_slug( string $slug ): void {
 		$this->setExpectedIncorrectUsage( self::REGISTER );
 
-		Consumers::register( $slug, $config );
+		Consumers::register( $slug, array( 'contract_due_handler' => static function (): void {} ) );
 
+		$this->assertFalse( ConsumerRegistry::has( $slug ) );
 		$this->assertSame( array(), ConsumerRegistry::get_slugs_with_contract_due_handler() );
 	}
 
 	/**
-	 * @return array<string, array{0: string, 1: array<string, mixed>}>
+	 * @return array<string, array{0: string}>
 	 */
-	public function provide_invalid_registrations(): array {
+	public function provide_invalid_slugs(): array {
 		return array(
-			'invalid slug'         => array( 'Acme Subs', array( 'contract_due_handler' => static function (): void {} ) ),
-			'non-callable handler' => array( self::SLUG, array( 'contract_due_handler' => 'not_a_function_anywhere' ) ),
-			'unknown key'          => array( self::SLUG, array( 'renewal_handler' => static function (): void {} ) ),
+			'empty'          => array( '' ),
+			'whitespace'     => array( "  \t\n" ),
+			'trailing space' => array( 'acme-subs ' ),
+			'surrounded'     => array( '  acme-subs  ' ),
+			'capitals'       => array( 'ACME-SUBS' ),
+			'inner space'    => array( 'acme subs' ),
+			'accent'         => array( 'acmé-subs' ),
+			'65 characters'  => array( str_repeat( 'a', 65 ) ),
 		);
 	}
 
 	/**
-	 * @testdox unregister removes the consumer and, with no due handler left, the recurring due scan.
+	 * @testdox A repeat registration raises a notice and keeps the first registration.
 	 */
-	public function test_unregister_removes_the_consumer_and_the_due_scan(): void {
-		delete_option( self::SCHEDULE_CHECK_OPTION );
+	public function test_repeat_registration_keeps_the_first(): void {
+		$this->setExpectedIncorrectUsage( self::REGISTER );
+		$first = static function (): void {};
+
+		Consumers::register( self::SLUG, array( 'contract_due_handler' => $first ) );
 		Consumers::register( self::SLUG, array( 'contract_due_handler' => static function (): void {} ) );
-		$this->assertNotFalse( as_next_scheduled_action( DueDispatcher::HOOK, array(), DueDispatcher::GROUP ), 'A handler registered after wp_loaded schedules the scan.' );
+
+		$this->assertSame( $first, ConsumerRegistry::get_contract_due_handler( self::SLUG ) );
+		$this->assertSame( array( self::SLUG ), ConsumerRegistry::get_slugs_with_contract_due_handler() );
+	}
+
+	/**
+	 * @testdox A non-callable due handler raises a notice and is dropped; the slug still registers.
+	 */
+	public function test_non_callable_due_handler_is_dropped(): void {
+		$this->setExpectedIncorrectUsage( self::REGISTER );
+
+		Consumers::register( self::SLUG, array( 'contract_due_handler' => 'not_a_function_anywhere' ) );
+
+		$this->assertTrue( ConsumerRegistry::has( self::SLUG ) );
+		$this->assertNull( ConsumerRegistry::get_contract_due_handler( self::SLUG ) );
+		$this->assertSame( array(), ConsumerRegistry::get_slugs_with_contract_due_handler() );
+
+		// The slug registered: a later registration is a repeat and does not take.
+		Consumers::register( self::SLUG, array( 'contract_due_handler' => static function (): void {} ) );
+		$this->assertNull( ConsumerRegistry::get_contract_due_handler( self::SLUG ) );
+	}
+
+	/**
+	 * @testdox An unknown configuration key raises a notice and is ignored; known keys still apply.
+	 */
+	public function test_unknown_config_key_is_ignored(): void {
+		$this->setExpectedIncorrectUsage( self::REGISTER );
+		$handler = static function (): void {};
+
+		Consumers::register(
+			self::SLUG,
+			array(
+				'contract_due_handler' => $handler,
+				'renewal_handler'      => $handler,
+			)
+		);
+
+		$this->assertSame( $handler, ConsumerRegistry::get_contract_due_handler( self::SLUG ), 'Known keys still apply.' );
+	}
+
+	/**
+	 * @testdox unregister removes the consumer and its due handler.
+	 */
+	public function test_unregister_removes_the_consumer(): void {
+		Consumers::register( self::SLUG, array( 'contract_due_handler' => static function (): void {} ) );
 
 		Consumers::unregister( self::SLUG );
 
+		$this->assertFalse( ConsumerRegistry::has( self::SLUG ) );
 		$this->assertNull( ConsumerRegistry::get_contract_due_handler( self::SLUG ) );
-		$this->assertFalse( as_next_scheduled_action( DueDispatcher::HOOK, array(), DueDispatcher::GROUP ) );
+		$this->assertSame( array(), ConsumerRegistry::get_slugs_with_contract_due_handler() );
 	}
 
 	/**
@@ -108,6 +161,18 @@ class ConsumersTest extends EngineIntegrationTestCase {
 		Consumers::register( self::SLUG, array( 'contract_due_handler' => static function (): void {} ) );
 
 		Consumers::unregister( 'unknown' );
+
+		$this->assertSame( array( self::SLUG ), ConsumerRegistry::get_slugs_with_contract_due_handler() );
+	}
+
+	/**
+	 * @testdox unregister refuses an invalid slug with a notice and removes nothing.
+	 */
+	public function test_unregister_refuses_an_invalid_slug(): void {
+		$this->setExpectedIncorrectUsage( self::UNREGISTER );
+		Consumers::register( self::SLUG, array( 'contract_due_handler' => static function (): void {} ) );
+
+		Consumers::unregister( ' acme-subs ' );
 
 		$this->assertSame( array( self::SLUG ), ConsumerRegistry::get_slugs_with_contract_due_handler() );
 	}
