@@ -4827,18 +4827,28 @@ class Checkout extends \WP_Test_REST_TestCase {
 		global $wpdb;
 
 		$order    = \WC_Helper_Order::create_order( 0 );
+		$order_id = $order->get_id();
+
+		// Simulate another request replacing this request's lock so acquisition fails without polling for ten seconds.
+		$order_locks_property = new \ReflectionProperty( OrderController::class, 'order_locks' );
+		$order_locks_property->setAccessible( true );
+		$original_order_locks     = $order_locks_property->getValue();
+		$order_locks              = $original_order_locks;
+		$order_locks[ $order_id ] = number_format( microtime( true ) + 60, 6, '.', '' );
+		$order_locks_property->setValue( null, $order_locks );
+
 		$inserted = $wpdb->insert(
 			$wpdb->options,
 			array(
-				'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order->get_id(),
-				'option_value' => number_format( microtime( true ) + 60, 6, '.', '' ),
+				'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order_id,
+				'option_value' => number_format( microtime( true ) + 120, 6, '.', '' ),
 				'autoload'     => 'no',
 			),
 			array( '%s', '%s', '%s' )
 		);
 		$this->assertSame( 1, $inserted, 'The competing request lock should be inserted.' );
 
-		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout/' . $order->get_id() );
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout/' . $order_id );
 		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
 		$request->set_query_params(
 			array(
@@ -4864,7 +4874,11 @@ class Checkout extends \WP_Test_REST_TestCase {
 			)
 		);
 
-		$response = rest_get_server()->dispatch( $request );
+		try {
+			$response = rest_get_server()->dispatch( $request );
+		} finally {
+			$order_locks_property->setValue( null, $original_order_locks );
+		}
 
 		$this->assertSame( 409, $response->get_status(), print_r( $response->get_data(), true ) );
 		$this->assertSame( 'woocommerce_rest_checkout_order_locked', $response->get_data()['code'] );

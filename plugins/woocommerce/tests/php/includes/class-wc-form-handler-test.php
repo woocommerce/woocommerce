@@ -224,20 +224,27 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 
 		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
 		wp_set_current_user( $customer_id );
-		$order = WC_Helper_Order::create_order( $customer_id );
+		$order    = WC_Helper_Order::create_order( $customer_id );
+		$order_id = $order->get_id();
+
+		// Simulate another request replacing this request's lock so acquisition fails without polling for ten seconds.
+		$order_locks_property = new ReflectionProperty( OrderController::class, 'order_locks' );
+		$order_locks_property->setAccessible( true );
+		$original_order_locks     = $order_locks_property->getValue();
+		$order_locks              = $original_order_locks;
+		$order_locks[ $order_id ] = number_format( microtime( true ) + 60, 6, '.', '' );
+		$order_locks_property->setValue( null, $order_locks );
 
 		$inserted = $wpdb->insert(
 			$wpdb->options,
 			array(
-				'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order->get_id(),
-				'option_value' => number_format( microtime( true ) + 60, 6, '.', '' ),
+				'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order_id,
+				'option_value' => number_format( microtime( true ) + 120, 6, '.', '' ),
 				'autoload'     => 'no',
 			),
 			array( '%s', '%s', '%s' )
 		);
 		$this->assertSame( 1, $inserted, 'The competing request lock should be inserted.' );
-
-		$order_id = $order->get_id();
 
 		$_GET['key']                       = $order->get_order_key();
 		$_POST['woocommerce_pay']          = '1';
@@ -257,6 +264,7 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		try {
 			WC_Form_Handler::pay_action();
 		} finally {
+			$order_locks_property->setValue( null, $original_order_locks );
 			while ( ob_get_level() > $ob_level ) {
 				ob_end_clean();
 			}
