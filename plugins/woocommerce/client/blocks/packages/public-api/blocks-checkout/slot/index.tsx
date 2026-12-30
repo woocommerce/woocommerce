@@ -20,25 +20,10 @@ import BlockErrorBoundary from '../components/error-boundary';
  * @param {Array} fills The list of fills to check for a valid one in.
  * @return {boolean} True if this slot contains any valid fills.
  */
-export const hasValidFills = ( fills: [] ) =>
+export const hasValidFills = ( fills: ReturnType< typeof useSlotFills > ) =>
 	Array.isArray( fills ) && fills.filter( Boolean ).length > 0;
 
 export { useSlot, useSlotFills };
-
-type SlotFill = {
-	Fill: (
-		props: Partial< {
-			bubblesVirtually: boolean;
-			children: React.ReactNode;
-		} >
-	) => JSX.Element;
-	Slot: (
-		props: Partial< {
-			bubblesVirtually: boolean;
-			children: React.ReactNode;
-		} >
-	) => JSX.Element;
-};
 
 /**
  * Abstracts @wordpress/components createSlotFill, wraps Fill in an error boundary and passes down fillProps.
@@ -49,9 +34,7 @@ type SlotFill = {
  * @return {Object} Returns a newly wrapped Fill and Slot.
  */
 export const createSlotFill = ( slotName: string, onError = null ) => {
-	const { Fill: BaseFill, Slot: BaseSlot } = baseCreateSlotFill(
-		slotName
-	) as SlotFill;
+	const { Fill: BaseFill, Slot: BaseSlot } = baseCreateSlotFill( slotName );
 
 	/**
 	 * A Fill that will get rendered inside associate slot.
