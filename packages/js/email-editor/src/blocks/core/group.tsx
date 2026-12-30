@@ -8,7 +8,6 @@ import { updateBlockSettings } from '../../config-tools/block-config';
  */
 function disableGroupVariations() {
 	updateBlockSettings( 'core/group', ( settings ) => {
-		// @ts-expect-error: variations is not typed
 		const variations = settings.variations ?? [];
 
 		return {

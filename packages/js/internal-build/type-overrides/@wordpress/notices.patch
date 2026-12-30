@@ -1,13 +1,13 @@
 diff -ruN a/type-overrides/@wordpress/notices/index.d.ts b/type-overrides/@wordpress/notices/index.d.ts
 --- a/type-overrides/@wordpress/notices/index.d.ts
 +++ b/type-overrides/@wordpress/notices/index.d.ts
-@@ -3,3 +3,9 @@
- declare module '@wordpress/notices' {
- 	export { store } from "@wordpress/notices/build-types/store";
+@@ -7,3 +7,9 @@
+ 	export { default as InlineNotices } from '@wordpress/notices/build-types/components/inline-notices';
+ 	export { default as SnackbarNotices } from '@wordpress/notices/build-types/components/snackbar-notices';
  }
 +
 +declare module '@wordpress/data' {
 +	interface StoreRegistry {
-+		'core/notices': typeof import("@wordpress/notices/build-types/store").store;
++		'core/notices': typeof import("@wordpress/notices").store;
 +	}
 +}

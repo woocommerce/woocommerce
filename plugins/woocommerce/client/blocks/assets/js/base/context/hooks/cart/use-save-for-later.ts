@@ -48,7 +48,7 @@ export const useSaveForLater = (): {
 								'There was a problem saving this item for later.',
 								'woocommerce'
 							);
-				dispatch( noticesStore ).createNotice( 'error', message, {
+				void dispatch( noticesStore ).createNotice( 'error', message, {
 					context: 'wc/cart',
 					isDismissible: true,
 				} );

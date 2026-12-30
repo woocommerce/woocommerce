@@ -17,7 +17,7 @@ export const useCheckoutExtensionData = () => {
 
 	const setExtensionDataCallback = useCallback(
 		( namespace: string, key: string, value: unknown ) => {
-			setExtensionData( namespace, {
+			void setExtensionData( namespace, {
 				[ key ]: value,
 			} );
 		},

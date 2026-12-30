@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { getBlockTypes, Block } from '@wordpress/blocks';
+import { getBlockTypes } from '@wordpress/blocks';
 
 /**
  * Returns an array of block names that support the 'email' feature.
@@ -9,8 +9,7 @@ import { getBlockTypes, Block } from '@wordpress/blocks';
 export function getAllowedBlockNames(): string[] {
 	try {
 		return getBlockTypes()
-			.filter( ( block: Block ) => {
-				// @ts-expect-error: 'email' is a custom property
+			.filter( ( block ) => {
 				return block.supports?.email === true;
 			} )
 			.map( ( block ) => block.name );

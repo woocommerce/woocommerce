@@ -21,6 +21,11 @@ import { TwoColumnsIcon } from './icons/two-columns';
 import { isTaskListActive } from '../../hooks/use-tasklists-state';
 import { isFeatureEnabled } from '~/utils/features';
 
+/**
+ * Give declaration emit a public name for the inferred Fill props.
+ *
+ * @import { FillComponentProps } from '@wordpress/components'
+ */
 const { Fill, Slot } = createSlotFill( 'DisplayOptions' );
 
 Fill.Slot = Slot;

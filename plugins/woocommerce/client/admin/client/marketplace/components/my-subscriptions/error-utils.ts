@@ -7,7 +7,7 @@ import { recordEvent } from '@woocommerce/tracks';
 /**
  * Internal dependencies
  */
-import type { NoticeAction } from '~/lib/notices/types';
+import type { NoticeAction } from '../../contexts/types';
 import {
 	MARKETPLACE_RENEW_SUBSCRIPTION_PATH,
 	MARKETPLACE_SUPPORT_PATH,
@@ -24,8 +24,6 @@ type ConnectError = {
 		};
 	};
 };
-
-type StoreAction = NoticeAction;
 
 function trackConnectErrorActionClicked(
 	action: 'manage_subscriptions' | 'contact_support' | 'try_again',
@@ -122,7 +120,7 @@ function getConnectionErrorMessage(
 	return baseMessage;
 }
 
-function getConnectionErrorAction( error: ConnectError ): StoreAction | null {
+function getConnectionErrorAction( error: ConnectError ): NoticeAction | null {
 	const code = error?.data?.code || '';
 	if ( code === 'maxed_out' ) {
 		return {

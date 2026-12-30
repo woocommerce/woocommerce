@@ -177,7 +177,7 @@ export const usePaymentMethodInterface = (): PaymentMethodInterface => {
 					link: 'https://github.com/woocommerce/woocommerce-gutenberg-products-block/pull/4228',
 				}
 			);
-			__internalSetExpressPaymentError( errorMessage );
+			void __internalSetExpressPaymentError( errorMessage );
 		},
 		[ __internalSetExpressPaymentError ]
 	);

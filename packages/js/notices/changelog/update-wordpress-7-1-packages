@@ -1,0 +1,3 @@
+Significance: patch
+Type: dev
+Comment: Align internal notice types with WordPress 7.1 without changing runtime behavior.

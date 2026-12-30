@@ -5,7 +5,7 @@ import { createRegistrySelector, createSelector } from '@wordpress/data';
 import { store as coreDataStore } from '@wordpress/core-data';
 import { store as editorStore } from '@wordpress/editor';
 import { store as preferencesStore } from '@wordpress/preferences';
-import { serialize, parse, BlockInstance } from '@wordpress/blocks';
+import { serialize, parse, type Block } from '@wordpress/blocks';
 import { applyFilters } from '@wordpress/hooks';
 
 /**
@@ -44,8 +44,8 @@ type PatternWithContent = {
 };
 
 type EnhancedPattern = PatternWithContent & {
-	readonly blocks: BlockInstance[];
-	readonly emailBlocks: BlockInstance[] | null;
+	readonly blocks: Block[];
+	readonly emailBlocks: Block[] | null;
 };
 
 const patternsWithParsedBlocks = new WeakMap<
@@ -174,7 +174,7 @@ export const getEditedEmailContent = createRegistrySelector(
 			postType,
 			postId
 		) as unknown as
-			{ content: string | unknown; blocks: BlockInstance[] } | undefined;
+			{ content: string | unknown; blocks: Block[] } | undefined;
 
 		if ( record ) {
 			return getContentFromEntity( record );

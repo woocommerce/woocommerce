@@ -33,7 +33,7 @@ declare global {
 const refreshData = ( event: CartDataCustomEvent ): void => {
 	const eventDetail = event?.detail;
 	if ( ! eventDetail || ! eventDetail.preserveCartData ) {
-		dispatch( cartStore ).invalidateResolutionForStore();
+		void dispatch( cartStore ).invalidateResolutionForStore();
 	}
 };
 
@@ -45,7 +45,7 @@ const refreshData = ( event: CartDataCustomEvent ): void => {
  */
 const refreshCachedCartData = ( event: PageTransitionEvent ): void => {
 	if ( event?.persisted || getNavigationType() === 'back_forward' ) {
-		dispatch( cartStore ).invalidateResolutionForStore();
+		void dispatch( cartStore ).invalidateResolutionForStore();
 	}
 };
 

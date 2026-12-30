@@ -216,7 +216,7 @@ describe( 'PersonalizationTagsButton insertion', () => {
 		clickInsert( 'insert-tag' );
 		expect( onChange ).toHaveBeenCalledTimes( 1 );
 		const result = onChange.mock.calls[ 0 ][ 0 ];
-		expect( result.text ).toBe( 'We’d\ufffc\u00a0 love ' );
+		expect( result.text ).toBe( 'We’d\ufffc\u00a0 love' );
 		expect( result.start ).toBe( 6 );
 		expect( result.end ).toBe( 6 );
 		expect( result.activeFormats ).toEqual( [] );

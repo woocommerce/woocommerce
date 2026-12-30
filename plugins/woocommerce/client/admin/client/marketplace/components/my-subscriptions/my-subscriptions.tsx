@@ -69,23 +69,25 @@ export default function MySubscriptions(): React.JSX.Element {
 		);
 	}, [ wccomSettings?.api_error_notice ] );
 
+	// The interpolation type misses tags with a space before the closing slash.
+	const installedTableDescriptionElements = {
+		a: (
+			<a
+				href="https://woocommerce.com/my-account/my-subscriptions"
+				target="_blank"
+				rel="nofollow noopener noreferrer"
+			>
+				your account
+			</a>
+		),
+		custom_icon: <Icon icon={ external } size={ 12 } />,
+	};
 	const installedTableDescription = createInterpolateElement(
 		__(
 			'WooCommerce.com extensions and themes installed on this store. To see all your subscriptions go to <a>your account<custom_icon /></a> on WooCommerce.com.',
 			'woocommerce'
 		),
-		{
-			a: (
-				<a
-					href="https://woocommerce.com/my-account/my-subscriptions"
-					target="_blank"
-					rel="nofollow noopener noreferrer"
-				>
-					your account
-				</a>
-			),
-			custom_icon: <Icon icon={ external } size={ 12 } />,
-		}
+		installedTableDescriptionElements
 	);
 
 	const subscriptionsInstalled: Array< Subscription > = subscriptions.filter(

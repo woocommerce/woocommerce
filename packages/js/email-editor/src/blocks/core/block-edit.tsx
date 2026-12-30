@@ -15,8 +15,7 @@ interface UrlAttributes {
 }
 
 const setUrlAttribute =
-	( BlockEdit: React.ElementType ) =>
-	( props: BlockEditProps< unknown > ) => {
+	( BlockEdit: React.ElementType ) => ( props: BlockEditProps ) => {
 		const { setAttributes } = props;
 		const wrappedSetAttributes = useCallback(
 			( attributes: UrlAttributes ) => {

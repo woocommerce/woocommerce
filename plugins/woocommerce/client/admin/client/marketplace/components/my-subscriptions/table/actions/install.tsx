@@ -83,7 +83,7 @@ export default function Install( props: InstallProps ) {
 				return;
 			}
 
-			let errorMessage = sprintf(
+			let errorMessage: string = sprintf(
 				// translators: %s is the product name.
 				__( '%s couldn’t be installed.', 'woocommerce' ),
 				props.subscription.product_name

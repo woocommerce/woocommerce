@@ -12,6 +12,14 @@ import StepNavigation from './step-navigation';
 import StepControls from './step-controls';
 import type { WooTourStepRendererProps } from '../types';
 
+// withViewportMatch expects a record and uses the same props type for its input and output.
+type StepProps = Pick<
+	WooTourStepRendererProps,
+	keyof WooTourStepRendererProps
+> & {
+	isViewportMobile?: boolean;
+};
+
 const getFocusElement = (
 	focusElementSelector: string | null,
 	iframeSelector: string | null
@@ -50,9 +58,7 @@ const Step = ( {
 	setInitialFocusedElement,
 	onGoToStep,
 	isViewportMobile,
-}: WooTourStepRendererProps & {
-	isViewportMobile: boolean;
-} ) => {
+}: StepProps ) => {
 	const { descriptions, heading } = steps[ currentStepIndex ].meta;
 	const description =
 		descriptions[ isViewportMobile ? 'mobile' : 'desktop' ] ??

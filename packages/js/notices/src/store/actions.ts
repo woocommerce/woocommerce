@@ -2,12 +2,12 @@
  * External dependencies
  */
 import { uniqueId } from 'lodash';
-import type { WPNoticeAction } from '@wordpress/notices/build-types/store/actions';
 
 /**
  * Internal dependencies
  */
 import { DEFAULT_CONTEXT, DEFAULT_STATUS } from './constants';
+import type { NoticeAction } from './types';
 
 export type Options = {
 	id: string;
@@ -15,7 +15,7 @@ export type Options = {
 	isDismissible: boolean;
 	type: string;
 	speak: boolean;
-	actions: Array< WPNoticeAction >;
+	actions: NoticeAction[];
 	icon: null | JSX.Element;
 	explicitDismiss: boolean;
 	onDismiss: ( () => void ) | null;
@@ -25,33 +25,33 @@ export type Options = {
 /**
  * Returns an action object used in signalling that a notice is to be created.
  *
- * @param {string}                [status='info']              Notice status.
- * @param {string}                content                      Notice message.
- * @param {Object}                [options]                    Notice options.
- * @param {string}                [options.context='global']   Context under which to
- *                                                             group notice.
- * @param {string}                [options.id]                 Identifier for notice.
- *                                                             Automatically assigned
- *                                                             if not specified.
- * @param {boolean}               [options.isDismissible=true] Whether the notice can
- *                                                             be dismissed by user.
- * @param {string}                [options.type='default']     Type of notice, one of
- *                                                             `default`, or `snackbar`.
- * @param {boolean}               [options.speak=true]         Whether the notice
- *                                                             content should be
- *                                                             announced to screen
- *                                                             readers.
- * @param {Array<WPNoticeAction>} [options.actions]            User actions to be
- *                                                             presented with notice.
- * @param {Object}                [options.icon]               An icon displayed with the notice.
- * @param {boolean}               [options.explicitDismiss]    Whether the notice includes
- *                                                             an explicit dismiss button and
- *                                                             can't be dismissed by clicking
- *                                                             the body of the notice.
- * @param {Function}              [options.onDismiss]          Called when the notice is dismissed.
- * @param {boolean}               [options.__unstableHTML]     Notice message as raw HTML.
+ * @param {string}         [status='info']              Notice status.
+ * @param {string}         content                      Notice message.
+ * @param {Object}         [options]                    Notice options.
+ * @param {string}         [options.context='global']   Context under which to
+ *                                                      group notice.
+ * @param {string}         [options.id]                 Identifier for notice.
+ *                                                      Automatically assigned
+ *                                                      if not specified.
+ * @param {boolean}        [options.isDismissible=true] Whether the notice can
+ *                                                      be dismissed by user.
+ * @param {string}         [options.type='default']     Type of notice, one of
+ *                                                      `default`, or `snackbar`.
+ * @param {boolean}        [options.speak=true]         Whether the notice
+ *                                                      content should be
+ *                                                      announced to screen
+ *                                                      readers.
+ * @param {NoticeAction[]} [options.actions]            User actions to be
+ *                                                      presented with notice.
+ * @param {Object}         [options.icon]               An icon displayed with the notice.
+ * @param {boolean}        [options.explicitDismiss]    Whether the notice includes
+ *                                                      an explicit dismiss button and
+ *                                                      can't be dismissed by clicking
+ *                                                      the body of the notice.
+ * @param {Function}       [options.onDismiss]          Called when the notice is dismissed.
+ * @param {boolean}        [options.__unstableHTML]     Notice message as raw HTML.
  *
- * @return {Object} WPNoticeAction object.
+ * @return {Object} Action object.
  */
 export function createNotice(
 	status: string = DEFAULT_STATUS,

@@ -7,7 +7,6 @@ import { useEffect } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { hasShippingRate } from '@woocommerce/base-utils';
 import { store as noticesStore } from '@wordpress/notices';
-import type { WPNotice } from '@wordpress/notices/build-types/store/selectors';
 
 /**
  * Internal dependencies
@@ -34,9 +33,7 @@ export const useShowShippingTotalWarning = () => {
 	useEffect( () => {
 		const isShowingNotice =
 			shippingNotices.length > 0 &&
-			shippingNotices.some(
-				( notice: WPNotice ) => notice.id === errorNoticeId
-			);
+			shippingNotices.some( ( notice ) => notice.id === errorNoticeId );
 		const hasMismatch = ! prefersCollection && hasSelectedLocalPickup;
 
 		if ( ! hasRates || isRateBeingSelected ) {
@@ -44,14 +41,14 @@ export const useShowShippingTotalWarning = () => {
 			// rate, no need to alter the notice until we know what the actual rate is.
 			if ( isShowingNotice ) {
 				// Removes the notice in case it was already shown.
-				removeNotice( errorNoticeId, context );
+				void removeNotice( errorNoticeId, context );
 			}
 			return;
 		}
 
 		// There is a mismatch between the method the user chose (pickup or shipping) and the currently selected rate.
 		if ( hasMismatch && ! isShowingNotice ) {
-			createInfoNotice(
+			void createInfoNotice(
 				__(
 					'Totals will be recalculated when a valid shipping method is selected.',
 					'woocommerce'
@@ -67,7 +64,7 @@ export const useShowShippingTotalWarning = () => {
 
 		// Don't show the notice if they have selected local pickup, or if they have selected a valid regular shipping rate.
 		if ( ! hasMismatch && isShowingNotice ) {
-			removeNotice( errorNoticeId, context );
+			void removeNotice( errorNoticeId, context );
 		}
 	}, [
 		hasSelectedLocalPickup,

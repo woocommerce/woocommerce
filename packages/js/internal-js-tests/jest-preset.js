@@ -4,6 +4,9 @@
 const path = require( 'path' );
 const { resolveFromNodeModules } = require( './lib/resolve-from-node-modules' );
 
+// Some projects using this preset do not have a Babel config of their own.
+const babelConfigFile = path.resolve( __dirname, 'babel.config.js' );
+
 // These modules need to be transformed because they are not transpiled to CommonJS.
 // The top-level keys are the names of the packages and the values are the file
 // regexes that need to be transformed. Note that these are relative to the
@@ -15,6 +18,9 @@ const transformModules = {
 	lib0: {
 		'.*\\.js$': 'babel-jest',
 	},
+	marked: {
+		'.*\\.js$': [ 'babel-jest', { configFile: babelConfigFile } ],
+	},
 	'y-protocols': {
 		'.*\\.js$': 'babel-jest',
 	},
@@ -22,10 +28,13 @@ const transformModules = {
 		'.*\\.js$': 'babel-jest',
 	},
 	'@wordpress/theme': {
-		'.*\\.mjs$': 'babel-jest',
+		'.*\\.mjs$': [ 'babel-jest', { configFile: babelConfigFile } ],
 	},
 	'd3-color': {
 		'.*\\.mjs$': 'babel-jest',
+	},
+	uuid: {
+		'.*\\.js$': [ 'babel-jest', { configFile: babelConfigFile } ],
 	},
 };
 
@@ -38,7 +47,6 @@ const transformModules = {
  */
 const mapWpModules = [
 	'@wordpress/private-apis',
-	'@wordpress/data',
 	'@wordpress/core-data',
 	'@wordpress/components',
 	'@wordpress/html-entities',
@@ -96,10 +104,11 @@ module.exports = {
 		'\\.(jpg|jpeg|png|gif|eot|otf|webp|svg|ttf|woff|woff2|mp4|webm|wav|mp3|m4a|aac|oga)$':
 			path.resolve( __dirname, 'src/mocks/static' ),
 		'\\.(scss|css)$': path.resolve( __dirname, 'src/mocks/style-mock.js' ),
-		// Force some modules to resolve with the CJS entry point, because Jest does not support package.json.exports.
+		// Force these modules to use the Node entry point in jsdom.
 		'lib0/webcrypto': require.resolve( 'lib0/webcrypto' ), // use the CJS entry point so that it uses the node:crypto API as jsdom doesn't have a crypto API
-		uuid: require.resolve( 'uuid' ),
 		memize: require.resolve( 'memize' ),
+		// Use the catalog version alongside WordPress stores, even when a project has an older peer installed.
+		'^@wordpress/data$': require.resolve( '@wordpress/data' ),
 		...wpModulesMapper,
 	},
 	restoreMocks: true,

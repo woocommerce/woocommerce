@@ -5,7 +5,6 @@ import { __ } from '@wordpress/i18n';
 import { recordEvent } from '@woocommerce/tracks';
 import { UpgradeDowngradeNotice } from '@woocommerce/editor-components/upgrade-downgrade-notice';
 import { useDispatch, useRegistry, useSelect } from '@wordpress/data';
-import type { BlockInstance } from '@wordpress/blocks';
 import { store as blockEditorStore } from '@wordpress/block-editor';
 
 const TERMS_BLOCK = 'woocommerce/checkout-terms-block';
@@ -20,7 +19,7 @@ export const useCheckoutTermsBlocks = ( clientId: string ) =>
 			const { getBlockRootClientId, getBlockOrder, getBlockName } =
 				select( blockEditorStore );
 			const siblings: string[] = getBlockOrder(
-				getBlockRootClientId( clientId )
+				getBlockRootClientId( clientId ) as string
 			);
 
 			return {
@@ -56,8 +55,9 @@ export const SwitchToActionsTermsNotice = ( {
 	const switchTerms = () => {
 		const { getBlockRootClientId, getBlocks } =
 			registry.select( blockEditorStore );
-		const rootClientId = getBlockRootClientId( termsClientId );
-		const blocks = getBlocks( rootClientId ) as BlockInstance[];
+		// Pass the original root ID through to the editor, including null.
+		const rootClientId = getBlockRootClientId( termsClientId ) as string;
+		const blocks = getBlocks( rootClientId );
 		const termsAttributes = blocks.find(
 			( block ) => block.clientId === termsClientId
 		)?.attributes;
@@ -77,8 +77,8 @@ export const SwitchToActionsTermsNotice = ( {
 					: block
 			);
 
-		replaceInnerBlocks( rootClientId, innerBlocks, false );
-		selectBlock( actionsClientId );
+		void replaceInnerBlocks( rootClientId, innerBlocks, false );
+		void selectBlock( actionsClientId );
 		recordEvent( 'blocks_checkout_terms_migration', {
 			transform_to: 'actions_block',
 		} );

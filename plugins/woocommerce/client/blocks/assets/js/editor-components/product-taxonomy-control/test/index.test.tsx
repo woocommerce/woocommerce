@@ -13,8 +13,6 @@ import type {
 	SearchListItem,
 } from '../../search-list-control/types';
 
-type ConsoleMatchers = { toHaveWarned: () => void };
-
 const list: SearchListItem[] = [
 	{
 		breadcrumbs: [],
@@ -244,8 +242,6 @@ describe( 'ProductTaxonomyControl', () => {
 			value: 'any',
 		};
 		const { container, rerender } = renderControl( { operator } );
-		// eslint-disable-next-line jest/valid-expect -- The WordPress matcher has no local type declaration.
-		( expect( console ) as unknown as ConsoleMatchers ).toHaveWarned();
 		const select = screen.getByLabelText( 'Display products matching' );
 		const options = screen.getAllByRole( 'option', { hidden: true } );
 		const operatorControl = container.querySelector(

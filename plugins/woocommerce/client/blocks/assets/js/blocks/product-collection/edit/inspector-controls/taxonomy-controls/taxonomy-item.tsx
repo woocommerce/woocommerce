@@ -216,8 +216,7 @@ const TaxonomyItem = ( { taxonomy, termIds, onChange }: TaxonomyItemProps ) => {
 				suggestions={ suggestionTokens }
 				disabled={ isLoadingExistingTerms }
 				displayTransform={ displayTermName }
-				// @ts-expect-error Using experimental features
-				__experimentalShowHowTo={ false }
+				help=""
 			/>
 		</div>
 	);

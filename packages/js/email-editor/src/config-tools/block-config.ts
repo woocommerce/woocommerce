@@ -25,7 +25,7 @@ export function updateBlockSettings<
 		| Partial< BlockConfiguration< TAttributes > >
 		| BlockConfiguration< TAttributes >
 ): boolean {
-	const type = getBlockType< TAttributes >( name );
+	const type = getBlockType( name );
 	if ( ! type ) {
 		return false;
 	}

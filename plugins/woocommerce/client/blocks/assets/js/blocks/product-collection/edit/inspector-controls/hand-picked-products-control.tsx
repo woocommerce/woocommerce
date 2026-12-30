@@ -193,7 +193,7 @@ export const HandPickedProductsControlField = ( {
 					: validSelectedProductIds || []
 			}
 			__experimentalExpandOnFocus={ true }
-			__experimentalShowHowTo={ false }
+			help=""
 			placeholder={ __(
 				'Search for products to display…',
 				'woocommerce'

@@ -180,6 +180,7 @@ export function InnerEditor( {
 	recordEventOnce( 'editor_layout_loaded' );
 	return (
 		<SlotFillProvider>
+			{ /* @ts-expect-error ErrorBoundary isn't typed correctly */ }
 			<ErrorBoundary canCopyContent>
 				<Editor
 					postId={ currentPost.postId }

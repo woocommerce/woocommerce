@@ -150,9 +150,9 @@ export const useStoreCartItemQuantity = (
 		if ( ! isPending.delete ) {
 			return;
 		}
-		__internalStartCalculation();
+		void __internalStartCalculation();
 		return () => {
-			__internalFinishCalculation();
+			void __internalFinishCalculation();
 		};
 	}, [
 		__internalFinishCalculation,
@@ -164,9 +164,9 @@ export const useStoreCartItemQuantity = (
 		if ( ! isPending.quantity && debouncedQuantity === quantity ) {
 			return;
 		}
-		__internalStartCalculation();
+		void __internalStartCalculation();
 		return () => {
-			__internalFinishCalculation();
+			void __internalFinishCalculation();
 		};
 	}, [
 		__internalStartCalculation,

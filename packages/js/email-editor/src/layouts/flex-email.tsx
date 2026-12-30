@@ -8,7 +8,6 @@ import {
 	hasBlockSupport,
 	getBlockTypes,
 } from '@wordpress/blocks';
-import { Block } from '@wordpress/blocks/index';
 import { __ } from '@wordpress/i18n';
 import { justifyLeft, justifyCenter, justifyRight } from '@wordpress/icons';
 import {
@@ -34,7 +33,6 @@ import { addFilterForEmail, updateBlockSettings } from '../config-tools';
 const layoutBlockSupportKey = '__experimentalEmailFlexLayout';
 
 function hasLayoutBlockSupport( blockName: string ) {
-	// @ts-expect-error No types for this exist yet.
 	return hasBlockSupport( blockName, layoutBlockSupportKey );
 }
 
@@ -100,7 +98,6 @@ function JustificationControls( {
 function LayoutControls( { setAttributes, attributes, name: blockName } ) {
 	const layoutBlockSupport = getBlockSupport(
 		blockName,
-		// @ts-expect-error No types for this exist yet.
 		layoutBlockSupportKey,
 		{}
 	);
@@ -170,7 +167,7 @@ function LayoutControls( { setAttributes, attributes, name: blockName } ) {
  * Filters registered block settings, extending attributes to include `layout`.
  */
 export function addAttribute() {
-	getBlockTypes().forEach( ( blockType: Block ) => {
+	getBlockTypes().forEach( ( blockType ) => {
 		if ( hasLayoutBlockSupport( blockType.name ) ) {
 			updateBlockSettings( blockType.name, ( current ) => ( {
 				...current,

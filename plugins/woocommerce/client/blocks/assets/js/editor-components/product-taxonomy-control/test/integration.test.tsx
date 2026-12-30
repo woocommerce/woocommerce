@@ -1,13 +1,7 @@
 /**
  * External dependencies
  */
-import {
-	act,
-	fireEvent,
-	render,
-	screen,
-	waitFor,
-} from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { getSetting } from '@woocommerce/settings';
 import useProductAttributes from '@woocommerce/base-context/hooks/use-product-attributes';
 import type { ProductCategoryResponseItem } from '@woocommerce/types';
@@ -20,8 +14,6 @@ import ProductBrandControl from '../../product-brand-control';
 import ProductTagControl from '../../product-tag-control';
 import ProductAttributeTermControl from '../../product-attribute-term-control';
 import { getBrands, getCategories, getProductTags } from '../../utils';
-
-type ConsoleMatchers = { toHaveWarned: () => void };
 
 jest.mock( '@woocommerce/base-context/hooks/use-product-attributes', () => ( {
 	__esModule: true,
@@ -249,8 +241,6 @@ describe( 'product taxonomy adapter integration', () => {
 				selected={ [ 9, 10 ] }
 			/>
 		);
-		// eslint-disable-next-line jest/valid-expect -- The WordPress matcher has no local type declaration.
-		( expect( console ) as unknown as ConsoleMatchers ).toHaveWarned();
 
 		const tag = await screen.findByRole( 'checkbox', {
 			name: 'Sale, has 3 products',
@@ -294,7 +284,12 @@ describe( 'product taxonomy adapter integration', () => {
 	} );
 
 	it( 'clears tag loading after a failed request', async () => {
-		mockGetProductTags.mockRejectedValue( new Error( 'Request failed' ) );
+		let rejectRequest: ( error: Error ) => void;
+		mockGetProductTags.mockReturnValueOnce(
+			new Promise( ( _, reject ) => {
+				rejectRequest = reject;
+			} )
+		);
 		const { container } = render(
 			<ProductTagControl onChange={ jest.fn() } selected={ [] } />
 		);
@@ -303,11 +298,12 @@ describe( 'product taxonomy adapter integration', () => {
 			container.querySelector( '.components-spinner' )
 		).toBeInTheDocument();
 
-		await waitFor( () => {
-			expect(
-				container.querySelector( '.components-spinner' )
-			).not.toBeInTheDocument();
+		await act( async () => {
+			rejectRequest( new Error( 'Request failed' ) );
 		} );
+		expect(
+			container.querySelector( '.components-spinner' )
+		).not.toBeInTheDocument();
 		expect(
 			screen.getByText(
 				'You have not set up any product tags on your store.'
