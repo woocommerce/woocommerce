@@ -23,6 +23,11 @@ class UcpCheckout extends ControllerTestCase {
 	protected const VERSION = '2026-04-08';
 
 	/**
+	 * What the version adds to a fulfillment destination in a response.
+	 */
+	protected const DESTINATION_TYPE = array();
+
+	/**
 	 * Published product IDs shared by the class.
 	 *
 	 * @var int[]
@@ -239,7 +244,7 @@ class UcpCheckout extends ControllerTestCase {
 	public function test_create_from_line_items(): void {
 		$data = $this->create_ready_checkout();
 
-		$this->assertSame( array( 'dev.ucp.shopping.checkout', 'dev.ucp.shopping.discount' ), array_keys( $data['ucp']['capabilities'] ) );
+		$this->assertSame( array( 'dev.ucp.shopping.checkout', 'dev.ucp.shopping.discount', 'dev.ucp.shopping.fulfillment' ), array_keys( $data['ucp']['capabilities'] ) );
 		$this->assertInstanceOf( \stdClass::class, $data['ucp']['payment_handlers'], 'A checkout envelope must carry the payment_handlers registry.' );
 		$this->assertSame( 'ready_for_complete', $data['status'] );
 		$this->assertSame( 'buyer@example.com', $data['buyer']['email'] );
@@ -1184,7 +1189,7 @@ class UcpCheckout extends ControllerTestCase {
 			$updated  = $this->request( 'PUT', '/checkout-sessions/' . $created['id'], array( 'shipping_address' => $unserved ) )->get_data();
 
 			$this->assertSame( 'incomplete', $updated['status'] );
-			$this->assertContains( '$.shipping_address', array_column( $updated['messages'], 'path' ) );
+			$this->assertContains( '$.fulfillment.methods[0].destinations', array_column( $updated['messages'], 'path' ) );
 
 			$completed = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' )->get_data();
 			$this->assertSame( 'incomplete', $completed['status'] );
@@ -1198,7 +1203,6 @@ class UcpCheckout extends ControllerTestCase {
 	 * @testdox The fulfillment extension returns the store's rates for the address, and selecting one updates the totals to the store's own.
 	 */
 	public function test_fulfillment_returns_rates_and_takes_a_selection(): void {
-		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'yes' );
 		update_option( 'woocommerce_calc_taxes', 'yes' );
 		$tax_rate_id = \WC_Tax::_insert_tax_rate(
 			array(
@@ -1236,7 +1240,6 @@ class UcpCheckout extends ControllerTestCase {
 		}
 		\WC_Cache_Helper::get_transient_version( 'shipping', true );
 
-		$agent       = array( 'UCP-Agent' => 'profile="https://agent.example/profile.json"; version="2026-08-25"' );
 		$destination = array(
 			'id'               => 'home',
 			'street_address'   => '1 Main St',
@@ -1245,8 +1248,8 @@ class UcpCheckout extends ControllerTestCase {
 			'postal_code'      => '94103',
 			'address_country'  => 'US',
 		);
-		$put         = function ( string $id, array $method ) use ( $agent ): array {
-			return $this->request( 'PUT', '/checkout-sessions/' . $id, array( 'fulfillment' => array( 'methods' => array( $method ) ) ), $agent )->get_data();
+		$put         = function ( string $id, array $method ): array {
+			return $this->request( 'PUT', '/checkout-sessions/' . $id, array( 'fulfillment' => array( 'methods' => array( $method ) ) ) )->get_data();
 		};
 
 		try {
@@ -1261,11 +1264,9 @@ class UcpCheckout extends ControllerTestCase {
 						'last_name'    => 'Buyer',
 						'phone_number' => '5550100',
 					),
-				),
-				$agent
+				)
 			)->get_data();
 
-			$this->assertSame( 'https://ucp.dev/2026-08-25/specification/shopping/extensions/fulfillment', $created['ucp']['capabilities']['dev.ucp.shopping.fulfillment'][0]['spec'] );
 			$this->assertContains( '$.fulfillment.methods[0].destinations', array_column( $created['messages'], 'path' ) );
 
 			$data   = $put(
@@ -1281,8 +1282,7 @@ class UcpCheckout extends ControllerTestCase {
 			$this->assertSame( 'ready_for_complete', $data['status'] );
 			$this->assertSame( 'home', $method['selected_destination_id'] );
 			// The name and phone the address takes from the buyer are left out, as this request did not send them.
-			$this->assertEqualsCanonicalizing( array_merge( array( 'type' ), array_keys( $destination ) ), array_keys( $method['destinations'][0] ) );
-			$this->assertSame( '1 Main St', $method['destinations'][0]['street_address'] );
+			$this->assertEquals( array_merge( $destination, static::DESTINATION_TYPE ), $method['destinations'][0] );
 			$this->assertSame( array( $data['line_items'][0]['id'] ), $method['line_item_ids'] );
 			$this->assertSame( array( $data['line_items'][0]['id'] ), $group['line_item_ids'] );
 			$this->assertSame( $rates, array_column( $group['options'], 'id' ) );
@@ -1318,16 +1318,8 @@ class UcpCheckout extends ControllerTestCase {
 			$this->assertSame( 'home', $unknown['fulfillment']['methods'][0]['selected_destination_id'] );
 			$this->assertSame( array( '$.fulfillment.methods[0].selected_destination_id' ), array_column( $unknown['messages'], 'path' ) );
 
-			$pickup = $this->request( 'PUT', '/checkout-sessions/' . $created['id'], array( 'fulfillment' => array( 'methods' => array( array( 'type' => 'pickup' ) ) ) ), $agent );
+			$pickup = $this->request( 'PUT', '/checkout-sessions/' . $created['id'], array( 'fulfillment' => array( 'methods' => array( array( 'type' => 'pickup' ) ) ) ) );
 			$this->assertSame( 400, $pickup->get_status() );
-
-			// The default version neither reads nor returns the extension.
-			$select['groups'][0]['selected_option_id'] = $rates[0];
-
-			$default = $this->request( 'PUT', '/checkout-sessions/' . $created['id'], array( 'fulfillment' => array( 'methods' => array( $select ) ) ) )->get_data();
-			$this->assertArrayNotHasKey( 'fulfillment', $default );
-			$this->assertArrayNotHasKey( 'dev.ucp.shopping.fulfillment', $default['ucp']['capabilities'] );
-			$this->assertSame( 3519, array_column( $default['totals'], 'amount', 'type' )['total'] );
 
 			// A storefront cart with the same product, address and rate.
 			$this->simulate_new_request();

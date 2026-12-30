@@ -71,9 +71,9 @@ class CheckoutSessionsById extends AbstractCheckoutRoute {
 						'description' => __( 'Discount codes to apply, replacing any applied before.', 'woocommerce' ),
 						'type'        => 'object',
 					),
-					// No `type`: WordPress would then refuse a malformed value under the versions that do not read it.
+					// No `type`, so a malformed value gets the UCP error of parse_fulfillment() rather than one of WordPress.
 					'fulfillment'      => array(
-						'description' => __( 'Shipping address and selected shipping options, from UCP version 2026-08-25.', 'woocommerce' ),
+						'description' => __( 'Shipping address and selected shipping options.', 'woocommerce' ),
 					),
 				),
 			),

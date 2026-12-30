@@ -139,7 +139,7 @@ final class Envelope {
 			);
 		}
 
-		if ( $version->serves_fulfillment() && isset( $declarations[ Utils::CAPABILITY_CHECKOUT ] ) && wc_shipping_enabled() ) {
+		if ( isset( $declarations[ Utils::CAPABILITY_CHECKOUT ] ) && wc_shipping_enabled() ) {
 			$declarations[ Utils::CAPABILITY_FULFILLMENT ] = array(
 				'version' => $version->id(),
 				'extends' => array( Utils::CAPABILITY_CHECKOUT ),

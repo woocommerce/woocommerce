@@ -19,6 +19,11 @@ class UcpCheckout20260825 extends UcpCheckout {
 	protected const VERSION = '2026-08-25';
 
 	/**
+	 * What the version adds to a fulfillment destination in a response.
+	 */
+	protected const DESTINATION_TYPE = array( 'type' => 'shipping_address' );
+
+	/**
 	 * Enable the feature that serves the version.
 	 */
 	protected function setUp(): void {

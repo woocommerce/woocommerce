@@ -281,6 +281,7 @@ final class LlmsTxt implements RegisterHooksInterface {
 				'dev.ucp.shopping.cart'           => 'build a cart',
 				'dev.ucp.shopping.checkout'       => 'check out',
 				'dev.ucp.shopping.discount'       => 'apply discounts',
+				'dev.ucp.shopping.fulfillment'    => 'choose shipping',
 			);
 			$capabilities = array_map(
 				static function ( $capability ) use ( $labels ) {

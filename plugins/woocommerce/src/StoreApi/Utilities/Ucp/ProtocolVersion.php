@@ -29,18 +29,18 @@ final class ProtocolVersion {
 	private const CHANGE_FROZEN_CHECKOUT = 'frozen_checkout';
 
 	/**
-	 * A checkout is served with the fulfillment extension.
+	 * A fulfillment destination in a response names its type.
 	 */
-	private const CHANGE_FULFILLMENT = 'fulfillment';
+	private const CHANGE_DESTINATION_TYPE = 'destination_type';
 
 	/**
 	 * Version that introduced each change.
 	 */
 	private const CHANGES = array(
-		self::CHANGE_INTEGER_CEILING => '2026-08-25',
-		self::CHANGE_QUANTITY_UNIT   => '2026-08-25',
-		self::CHANGE_FROZEN_CHECKOUT => '2026-08-25',
-		self::CHANGE_FULFILLMENT     => '2026-08-25',
+		self::CHANGE_INTEGER_CEILING  => '2026-08-25',
+		self::CHANGE_QUANTITY_UNIT    => '2026-08-25',
+		self::CHANGE_FROZEN_CHECKOUT  => '2026-08-25',
+		self::CHANGE_DESTINATION_TYPE => '2026-08-25',
 	);
 
 	/**
@@ -53,6 +53,7 @@ final class ProtocolVersion {
 			Utils::CAPABILITY_CART           => 'cart',
 			Utils::CAPABILITY_CHECKOUT       => 'checkout',
 			Utils::CAPABILITY_DISCOUNT       => 'discount',
+			Utils::CAPABILITY_FULFILLMENT    => 'fulfillment',
 		),
 		'2026-08-25' => array(
 			Utils::CAPABILITY_CATALOG_SEARCH => 'shopping/catalog/search',
@@ -158,12 +159,12 @@ final class ProtocolVersion {
 	}
 
 	/**
-	 * Whether a checkout is served with the fulfillment extension.
+	 * Whether a fulfillment destination in a response names its type.
 	 *
 	 * @return bool
 	 */
-	public function serves_fulfillment(): bool {
-		return $this->has( self::CHANGE_FULFILLMENT );
+	public function types_destinations(): bool {
+		return $this->has( self::CHANGE_DESTINATION_TYPE );
 	}
 
 	/**

@@ -38,14 +38,14 @@ class CheckoutMapper {
 	 * @param array                $cart Store API cart response, as nested arrays.
 	 * @param string               $checkout_id Checkout identifier.
 	 * @param array<string, mixed> $state Stored `status`, `continue_url` and `destination_id`, the `order_id` of an order handed off for payment, and the `order` once paid.
-	 * @param array<string, mixed> $context Optional `messages` and `discount_codes`, as {@see CartMapper::build_cart()} takes them, the `buyer_fields` and `destination_fields` to return, and whether `fulfillment` is served.
+	 * @param array<string, mixed> $context Optional `messages` and `discount_codes`, as {@see CartMapper::build_cart()} takes them, the `buyer_fields` and `destination_fields` to return, and whether a destination names its type, as `typed_destinations`.
 	 * @return array
 	 */
 	public function build_checkout( array $cart, string $checkout_id, array $state, array $context = array() ): array {
 		$payload  = ( new CartMapper() )->build_cart( $cart, $checkout_id, $context );
 		$status   = (string) ( $state['status'] ?? '' );
 		$placed   = ! empty( $state['order'] ) || self::STATUS_COMPLETE_IN_PROGRESS === $status;
-		$missing  = $placed ? array() : $this->missing_requirements( $cart, ! empty( $context['fulfillment'] ) );
+		$missing  = $placed ? array() : $this->missing_requirements( $cart );
 		$messages = array_merge( $payload['messages'] ?? array(), $missing );
 
 		// A checkout carries a `continue_url` only at escalation: the payment page, or the cart's own when nothing is to pay.
@@ -63,8 +63,8 @@ class CheckoutMapper {
 			$payload['buyer'] = $buyer;
 		}
 
-		if ( ! $placed && ! empty( $cart['needs_shipping'] ) && ! empty( $context['fulfillment'] ) ) {
-			$payload['fulfillment'] = array( 'methods' => array( $this->shipping_method( $cart, $state['destination_id'] ?? null, (array) ( $context['destination_fields'] ?? array() ) ) ) );
+		if ( ! $placed && ! empty( $cart['needs_shipping'] ) ) {
+			$payload['fulfillment'] = array( 'methods' => array( $this->shipping_method( $cart, $state['destination_id'] ?? null, (array) ( $context['destination_fields'] ?? array() ), ! empty( $context['typed_destinations'] ) ) ) );
 		}
 
 		if ( self::STATUS_REQUIRES_ESCALATION === $status && ! empty( $state['continue_url'] ) ) {
@@ -98,10 +98,9 @@ class CheckoutMapper {
 	 * Report what the buyer still has to supply before the checkout can complete.
 	 *
 	 * @param array $cart Store API cart response.
-	 * @param bool  $fulfillment Whether the checkout is served with the fulfillment extension.
 	 * @return array Error messages, empty when nothing is missing.
 	 */
-	private function missing_requirements( array $cart, bool $fulfillment ): array {
+	private function missing_requirements( array $cart ): array {
 		$missing = array();
 
 		if ( '' === (string) ( $cart['billing_address']['email'] ?? '' ) ) {
@@ -116,13 +115,12 @@ class CheckoutMapper {
 
 		if ( ! empty( $cart['needs_shipping'] ) ) {
 			$shipping_fields = $this->missing_address_fields( (array) ( $cart['shipping_address'] ?? array() ) );
-			$shipping_path   = $fulfillment ? '$.fulfillment.methods[0].destinations' : '$.shipping_address';
 
 			if ( ! empty( $shipping_fields ) ) {
 				/* translators: %s: comma-separated list of address field labels. */
-				$missing[ $shipping_path ] = sprintf( __( 'The shipping address is missing: %s.', 'woocommerce' ), implode( ', ', $shipping_fields ) );
+				$missing['$.fulfillment.methods[0].destinations'] = sprintf( __( 'The shipping address is missing: %s.', 'woocommerce' ), implode( ', ', $shipping_fields ) );
 			} elseif ( ! $this->has_shipping_option( $cart ) ) {
-				$missing[ $shipping_path ] = __( 'No shipping option is available for this shipping address.', 'woocommerce' );
+				$missing['$.fulfillment.methods[0].destinations'] = __( 'No shipping option is available for this shipping address.', 'woocommerce' );
 			}
 		}
 
@@ -190,9 +188,10 @@ class CheckoutMapper {
 	 * @param array       $cart Store API cart response.
 	 * @param string|null $destination_id Id of the address the checkout ships to, or null while it has none.
 	 * @param string[]    $fields WooCommerce names of the address fields the request set, the only ones returned, as for the buyer.
+	 * @param bool        $typed Whether the destination names its type.
 	 * @return array
 	 */
-	private function shipping_method( array $cart, ?string $destination_id, array $fields ): array {
+	private function shipping_method( array $cart, ?string $destination_id, array $fields, bool $typed ): array {
 		// Taken from the cart rather than the rates, which are missing until an address allows calculating them.
 		$contents = array_values( array_column( WC()->cart->get_shipping_packages(), 'contents' ) );
 		$method   = array(
@@ -202,10 +201,11 @@ class CheckoutMapper {
 		);
 
 		if ( null !== $destination_id ) {
-			$destination = array(
-				'type' => 'shipping_address',
-				'id'   => $destination_id,
-			);
+			$destination = array( 'id' => $destination_id );
+
+			if ( $typed ) {
+				$destination['type'] = 'shipping_address';
+			}
 
 			foreach ( array_intersect( self::POSTAL_FIELDS, $fields ) as $name => $key ) {
 				$value = (string) ( $cart['shipping_address'][ $key ] ?? '' );

@@ -41,7 +41,7 @@ class LlmsTxtTest extends \WC_Unit_Test_Case {
 
 		$section = wc_get_container()->get( LlmsTxt::class )->get_status()['section'];
 
-		$this->assertStringContainsString( 'build a cart, check out, apply discounts.', $section );
+		$this->assertStringContainsString( 'build a cart, check out, apply discounts, choose shipping.', $section );
 		$this->assertStringNotContainsString( 'dev.ucp.', $section );
 	}
 

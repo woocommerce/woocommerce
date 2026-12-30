@@ -412,7 +412,7 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 		return new \WP_REST_Response(
 			array_merge(
 				array( 'ucp' => $this->ucp_metadata( 'success' ) ),
-				( new CheckoutMapper() )->build_checkout( $cart ?? $this->cart_item_response(), $checkout_id, $state, array_merge( $context, array( 'fulfillment' => $this->version()->serves_fulfillment() ) ) )
+				( new CheckoutMapper() )->build_checkout( $cart ?? $this->cart_item_response(), $checkout_id, $state, array_merge( $context, array( 'typed_destinations' => $this->version()->types_destinations() ) ) )
 			),
 			$http_status
 		);
@@ -511,7 +511,7 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 			'options'        => array(),
 		);
 
-		$fulfillment = $this->version()->serves_fulfillment() && wc_shipping_enabled() ? Utils::json_param( $request, 'fulfillment' ) : null;
+		$fulfillment = wc_shipping_enabled() ? Utils::json_param( $request, 'fulfillment' ) : null;
 
 		if ( null === $fulfillment ) {
 			return $parsed;
