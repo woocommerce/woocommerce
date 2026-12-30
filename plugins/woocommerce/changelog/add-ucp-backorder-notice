@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Warn AI shopping agents when an item in a cart or checkout is on backorder.
