@@ -1187,6 +1187,43 @@ class WC_REST_Authentication_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should accept a parallel request's distinct nonce without dropping it, and reject one that reuses an already-recorded nonce.
+	 */
+	public function test_check_oauth_timestamp_and_nonce_handles_parallel_requests(): void {
+		global $wpdb;
+
+		$key_id = $this->insert_nonce_test_key();
+
+		try {
+			$timestamp = time();
+
+			$first_request_user  = $this->fetch_nonce_test_user( $key_id );
+			$second_request_user = $this->fetch_nonce_test_user( $key_id );
+			$third_request_user  = $this->fetch_nonce_test_user( $key_id );
+
+			$this->assertTrue( $this->check_oauth_timestamp_and_nonce( $first_request_user, $timestamp, 'nonce-a' ), 'The first parallel request should be accepted.' );
+
+			$repeat = $this->check_oauth_timestamp_and_nonce( $second_request_user, $timestamp, 'nonce-a' );
+			$this->assertWPError( $repeat, 'Only one of several parallel requests carrying the same nonce must be accepted.' );
+
+			$this->assertTrue( $this->check_oauth_timestamp_and_nonce( $third_request_user, $timestamp + 1, 'nonce-b' ), 'A parallel request with a distinct nonce should still be accepted.' );
+
+			$stored_nonces = maybe_unserialize( $this->fetch_nonce_test_user( $key_id )->nonces );
+
+			$this->assertSame(
+				array(
+					$timestamp     => 'nonce-a',
+					$timestamp + 1 => 'nonce-b',
+				),
+				$stored_nonces,
+				'A request working from an outdated copy of the row must not drop the nonce recorded in the meantime.'
+			);
+		} finally {
+			$wpdb->delete( $wpdb->prefix . 'woocommerce_api_keys', array( 'key_id' => $key_id ) );
+		}
+	}
+
+	/**
 	 * Insert a real API key row for the nonce tests and return its key_id.
 	 *
 	 * @return int
