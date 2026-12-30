@@ -230,19 +230,20 @@ trait ProcessCheckoutTrait {
 		$this->process_customer( $request );
 		// Customer save-point: 2 (db-stored; optional, guest -> customer transition or customer data has changed).
 		wc_log_order_step( '[Store API #6] Created and/or persisted customer data from order', array( 'order_object' => $this->order ) );
+		$order = $this->get_order_or_throw();
 
 		/**
 		 * Validate updated order before payment is attempted.
 		 */
-		$this->order_controller->validate_order_before_payment( $this->order );
+		$this->order_controller->validate_order_before_payment( $order );
 		wc_log_order_step( '[Store API #7] Validated order data', array( 'order_object' => $this->order ) );
 
 		/**
 		 * Hold coupons for the order as soon as the draft order is created.
 		 */
 		try {
-			// $this->order->get_billing_email() is already validated by validate_order_before_payment()
-			$this->order->hold_applied_coupons( $this->order->get_billing_email() );
+			// $order->get_billing_email() is already validated by validate_order_before_payment()
+			$order->hold_applied_coupons( $order->get_billing_email() );
 		} catch ( \Exception $e ) {
 			// Turn the Exception into a RouteException for the API.
 			throw new RouteException(
@@ -273,12 +274,12 @@ trait ProcessCheckoutTrait {
 		 * @since 9.2 Uses wc_reserve_stock_for_order() instead of using the ReserveStock class directly.
 		 */
 		try {
-			wc_reserve_stock_for_order( $this->order );
+			wc_reserve_stock_for_order( $order );
 		} catch ( ReserveStockException $e ) {
 			throw new RouteException(
 				esc_html( $e->getErrorCode() ),
 				esc_html( $e->getMessage() ),
-				esc_html( $e->getCode() )
+				(int) $e->getCode()
 			);
 		}
 		wc_log_order_step( '[Store API #8] Reserved stock for order', array( 'order_object' => $this->order ) );
@@ -305,7 +306,7 @@ trait ProcessCheckoutTrait {
 
 		// The order is placed from here on as it was validated above, so make sure no other request could have written
 		// to it in the meantime. This also takes the lock for an order that was only created by this request.
-		if ( ! OrderController::lock_order( $this->order->get_id() ) ) {
+		if ( ! OrderController::lock_order( $order->get_id() ) ) {
 			throw new RouteException(
 				'woocommerce_rest_checkout_order_locked',
 				esc_html( OrderController::get_order_lock_error_message() ),
@@ -315,10 +316,9 @@ trait ProcessCheckoutTrait {
 
 		// Set initial status to 'pending'; woocommerce_store_api_checkout_order_processed (fired below) can override it.
 		// Custom statuses are preserved when no payment is needed; payment gateway statuses take precedence otherwise.
-		$this->order->update_status( $this->get_placed_order_status() );
+		$order->update_status( $this->get_placed_order_status() );
 		// Order save-point: 2.
 		$this->validate_order_was_saved();
-		$order = $this->get_order_or_throw();
 
 		/**
 		 * Fires after the Checkout Block/Store API request has populated and validated the order.
@@ -430,7 +430,7 @@ trait ProcessCheckoutTrait {
 	 * @param \WP_REST_Request $request Full details about the request.
 	 * @throws RouteException On error.
 	 */
-	private function create_or_update_draft_order( \WP_REST_Request $request ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Unused since before the move to this trait; kept so callers stay unchanged.
+	private function create_or_update_draft_order( \WP_REST_Request $request ): void { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Unused since before the move to this trait; kept so callers stay unchanged.
 		// Reuse the failed/pending order from the customer's session if one exists; otherwise the POST flow would orphan it by creating a fresh order on every retry.
 		$this->order = $this->get_draft_order();
 
@@ -520,7 +520,7 @@ trait ProcessCheckoutTrait {
 	 * @param mixed        $value The value to update the field to.
 	 * @param string       $address_type The type of address to update (billing|shipping).
 	 */
-	private function update_customer_address_field( $customer, $key, $value, $address_type ) {
+	private function update_customer_address_field( $customer, $key, $value, $address_type ): void {
 		$callback = "set_{$address_type}_{$key}";
 
 		if ( is_callable( [ $customer, $callback ] ) ) {
@@ -540,7 +540,7 @@ trait ProcessCheckoutTrait {
 	 *
 	 * @param \WP_REST_Request $request Full details about the request.
 	 */
-	private function update_customer_from_request( \WP_REST_Request $request ) {
+	private function update_customer_from_request( \WP_REST_Request $request ): void {
 		$customer                  = WC()->customer;
 		$additional_field_contexts = [
 			'shipping_address' => [
@@ -683,14 +683,14 @@ trait ProcessCheckoutTrait {
 	private function get_request_payment_method( \WP_REST_Request $request ) {
 		$request_payment_method = wc_clean( wp_unslash( $request['payment_method'] ?? '' ) );
 
-		if ( empty( $request_payment_method ) ) {
+		if ( ! is_string( $request_payment_method ) || empty( $request_payment_method ) ) {
 			return null;
 		}
 
-		$available_gateways = WC()->payment_gateways->get_available_payment_gateways();
+		$available_gateways = WC()->payment_gateways()->get_available_payment_gateways();
 
 		if ( ! isset( $available_gateways[ $request_payment_method ] ) ) {
-			$all_payment_gateways = WC()->payment_gateways->payment_gateways();
+			$all_payment_gateways = WC()->payment_gateways()->payment_gateways();
 			$gateway_title        = isset( $all_payment_gateways[ $request_payment_method ] ) ? $all_payment_gateways[ $request_payment_method ]->get_title() : $request_payment_method;
 			throw new RouteException(
 				'woocommerce_rest_checkout_payment_method_disabled',
@@ -839,7 +839,7 @@ trait ProcessCheckoutTrait {
 	 *
 	 * @throws RouteException If user cannot place order.
 	 */
-	private function validate_user_can_place_order() {
+	private function validate_user_can_place_order(): void {
 		if (
 			// "woocommerce_enable_signup_and_login_from_checkout" === no.
 			false === filter_var( WC()->checkout()->is_registration_enabled(), FILTER_VALIDATE_BOOLEAN ) &&

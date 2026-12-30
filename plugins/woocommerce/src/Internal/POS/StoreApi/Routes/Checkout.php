@@ -60,7 +60,7 @@ class Checkout extends AbstractPosRoute {
 	 *
 	 * @var \WC_Order|null
 	 */
-	private $order = null; // @phpstan-ignore property.unusedType (ProcessCheckoutTrait assigns the order.)
+	private $order = null;
 
 	/**
 	 * The order controller of this route, which also puts the customer of the request on the order.
