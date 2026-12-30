@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop adding a second fulfillment when a draft is fulfilled right after it is saved.
