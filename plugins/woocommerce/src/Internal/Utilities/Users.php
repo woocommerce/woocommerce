@@ -142,21 +142,7 @@ class Users {
 		$can_view_orders      = current_user_can( 'read_private_shop_orders' );
 		$session_email_match  = ! empty( $session_email ) && 0 === strcasecmp( $session_email, $billing_email );
 		$supplied_email_match = ! empty( $supplied_email ) && 0 === strcasecmp( $supplied_email, $billing_email );
-		$verified_payment     = false;
-		$payment_email_hash   = '';
-
-		if ( 'order-pay' === $context && ! $customer_id && $session instanceof \WC_Session ) {
-			$payment_email_data = wp_json_encode( array( get_current_blog_id(), $order->get_id(), $order->get_order_key(), strtolower( $billing_email ), $session->get_customer_id() ) );
-			if ( is_string( $payment_email_data ) ) {
-				$payment_email_hash = hash( 'sha256', $payment_email_data );
-				$verification       = $session->get( 'order_pay_email_verification' );
-				$verified_payment   = is_array( $verification )
-					&& is_string( $verification['hash'] ?? null )
-					&& is_int( $verification['expires'] ?? null )
-					&& $verification['expires'] > time()
-					&& hash_equals( $payment_email_hash, $verification['hash'] );
-			}
-		}
+		$verified_payment     = 'order-pay' === $context && self::has_verified_order_payment_email( $order );
 
 		$email_verification_required = ! $session_email_match && ! $supplied_email_match && ! $can_view_orders && ! $verified_payment;
 
@@ -177,17 +163,91 @@ class Users {
 		$email_verification_required = (bool) apply_filters( 'woocommerce_order_email_verification_required', $email_verification_required, $order, $context );
 
 		// The email challenge and payment form are separate requests. Remember only an explicitly verified guest email.
-		if ( ! $email_verification_required && $supplied_email_match && '' !== $payment_email_hash ) {
-			$session->set(
-				'order_pay_email_verification',
-				array(
-					'hash'    => $payment_email_hash,
-					'expires' => time() + HOUR_IN_SECONDS,
-				)
-			);
+		if ( ! $email_verification_required && $supplied_email_match && 'order-pay' === $context ) {
+			self::remember_order_payment_email_verification( $order );
 		}
 
 		return $email_verification_required;
+	}
+
+	/**
+	 * Whether the current session already proved it owns this order's billing email address while paying for the
+	 * order. This lets a guest who verified their email on the 'order pay' page move on to the 'order received'
+	 * page, or reload either one, without entering it again, for up to an hour.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @param WC_Order $order The order to check.
+	 * @return bool
+	 */
+	public static function has_verified_order_payment_email( WC_Order $order ): bool {
+		$session = wc()->session;
+
+		if ( $order->get_customer_id() || ! is_a( $session, \WC_Session::class ) ) {
+			return false;
+		}
+
+		$hash = self::get_order_payment_email_verification_hash( $order, $session );
+		if ( null === $hash ) {
+			return false;
+		}
+
+		$verification = $session->get( 'order_pay_email_verification' );
+
+		return is_array( $verification )
+			&& is_string( $verification['hash'] ?? null )
+			&& is_int( $verification['expires'] ?? null )
+			&& $verification['expires'] > time()
+			&& hash_equals( $hash, $verification['hash'] );
+	}
+
+	/**
+	 * Remembers, for the rest of the session, that its visitor supplied this order's billing email address while
+	 * paying for it. See has_verified_order_payment_email().
+	 *
+	 * @param WC_Order $order The order being paid for.
+	 * @return void
+	 */
+	private static function remember_order_payment_email_verification( WC_Order $order ): void {
+		$session = wc()->session;
+
+		if ( $order->get_customer_id() || ! is_a( $session, \WC_Session::class ) ) {
+			return;
+		}
+
+		$hash = self::get_order_payment_email_verification_hash( $order, $session );
+		if ( null === $hash ) {
+			return;
+		}
+
+		$session->set(
+			'order_pay_email_verification',
+			array(
+				'hash'    => $hash,
+				'expires' => time() + HOUR_IN_SECONDS,
+			)
+		);
+	}
+
+	/**
+	 * Builds the hash that ties a remembered email verification to this blog, order, order key, billing email, and
+	 * session, so it cannot be replayed for a different one of those.
+	 *
+	 * @param WC_Order    $order   The order being verified.
+	 * @param \WC_Session $session The current session.
+	 * @return string|null Null if the order has no billing email, or the hash cannot be built.
+	 */
+	private static function get_order_payment_email_verification_hash( WC_Order $order, \WC_Session $session ): ?string {
+		$billing_email = (string) $order->get_billing_email();
+		if ( '' === $billing_email ) {
+			return null;
+		}
+
+		$data = wp_json_encode(
+			array( get_current_blog_id(), $order->get_id(), $order->get_order_key(), strtolower( $billing_email ), $session->get_customer_id() )
+		);
+
+		return is_string( $data ) ? hash( 'sha256', $data ) : null;
 	}
 
 	/**
