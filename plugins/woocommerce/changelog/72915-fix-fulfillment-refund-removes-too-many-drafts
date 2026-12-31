@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop refunds from removing draft fulfillments for items that were not refunded.
