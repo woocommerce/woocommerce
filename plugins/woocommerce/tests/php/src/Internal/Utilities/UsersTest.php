@@ -250,6 +250,31 @@ class UsersTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox has_verified_order_payment_email() reports a payment-page verification directly.
+	 */
+	public function test_has_verified_order_payment_email(): void {
+		wp_set_current_user( 0 );
+
+		if ( is_null( wc()->session ) ) {
+			wc()->initialize_session();
+		}
+
+		$order = $this->create_aged_guest_order();
+
+		$this->assertFalse(
+			Users::has_verified_order_payment_email( $order ),
+			'Nothing has been verified yet'
+		);
+
+		Users::should_user_verify_order_email( $order->get_id(), $order->get_billing_email(), 'order-pay' );
+
+		$this->assertTrue(
+			Users::has_verified_order_payment_email( $order ),
+			'Verifying the billing email on the payment page is remembered for the rest of the session'
+		);
+	}
+
+	/**
 	 * @testdox An anonymized order that never had a billing email should still require verification.
 	 */
 	public function test_anonymized_order_without_a_billing_email_requires_verification(): void {
