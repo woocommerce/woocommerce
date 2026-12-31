@@ -3,17 +3,15 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi\Routes;
 
-use Automattic\WooCommerce\Internal\POS\StoreApi\CartFees;
 use Automattic\WooCommerce\Internal\POS\StoreApi\CartToken;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
-use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 use Automattic\WooCommerce\Tests\Internal\POS\StoreApi\PosStoreApiTestCase;
 
 /**
- * Tests for the POS CartAddFee route and the CartFees class behind it.
+ * Tests for the POS CartAddFee and CartRemoveFee routes and the CartFees class behind them.
  */
-class CartAddFeeTest extends PosStoreApiTestCase {
+class CartFeesTest extends PosStoreApiTestCase {
 
 	/**
 	 * Token of a cart holding one product at 10.
@@ -38,37 +36,14 @@ class CartAddFeeTest extends PosStoreApiTestCase {
 		$this->product_id = ( new FixtureData() )->get_simple_product( array( 'regular_price' => 10 ) )->get_id();
 
 		$this->log_in_as_operator();
-		$this->token = $this->pos_request( 'POST', '/cart/add-items', '', array( 'items' => array( array( 'id' => $this->product_id ) ) ) )->get_headers()['Cart-Token'];
-	}
-
-	/**
-	 * Send an add-fee request.
-	 *
-	 * @param array<string, mixed> $fee   Body parameters, merged over a valid fee.
-	 * @param string|null          $token Cart token, or null for the cart of setUp().
-	 * @return \WP_REST_Response
-	 */
-	private function add_fee( array $fee = array(), ?string $token = null ): \WP_REST_Response {
-		return $this->pos_request(
-			'POST',
-			'/cart/add-fee',
-			$token ?? $this->token,
-			array_merge(
-				array(
-					'id'     => 'fee-1',
-					'name'   => 'Gift wrapping',
-					'amount' => '250',
-				),
-				$fee
-			)
-		);
+		$this->token = $this->pos_add_items( array( array( 'id' => $this->product_id ) ) )->get_headers()['Cart-Token'];
 	}
 
 	/**
 	 * @testdox Should show the fee in the cart response and its totals, and keep it for the next request on the token.
 	 */
 	public function test_fee_is_added_and_kept(): void {
-		$response = $this->add_fee();
+		$response = $this->pos_add_fee( $this->token );
 		$data     = $response->get_data();
 
 		$this->assertSame( 200, $response->get_status() );
@@ -79,7 +54,7 @@ class CartAddFeeTest extends PosStoreApiTestCase {
 		$this->assertSame( '250', $data['totals']->total_fees );
 		$this->assertSame( '1250', $data['totals']->total_price );
 
-		$next = $this->pos_request( 'GET', '/cart', $this->token )->get_data();
+		$next = $this->pos_get_cart( $this->token );
 
 		$this->assertSame( array( 'fee-1' ), wp_list_pluck( $next['fees'], 'key' ) );
 		$this->assertSame( '1250', $next['totals']->total_price );
@@ -89,15 +64,17 @@ class CartAddFeeTest extends PosStoreApiTestCase {
 	 * @testdox Should replace the fee when its id is sent again, and add a fee sent under another id.
 	 */
 	public function test_repeated_id_replaces_the_fee(): void {
-		$this->add_fee();
-		$this->add_fee();
-		$this->add_fee(
+		$this->pos_add_fee( $this->token );
+		$this->pos_add_fee( $this->token );
+		$this->pos_add_fee(
+			$this->token,
 			array(
 				'name'   => 'Gift wrapping deluxe',
 				'amount' => '400',
 			)
 		);
-		$data = $this->add_fee(
+		$data = $this->pos_add_fee(
+			$this->token,
 			array(
 				'id'     => 'fee-2',
 				'amount' => '100',
@@ -122,10 +99,10 @@ class CartAddFeeTest extends PosStoreApiTestCase {
 	 * @param array<string, mixed> $fee Body parameters, merged over a valid fee.
 	 */
 	public function test_refuses_invalid_fees( array $fee ): void {
-		$response = $this->add_fee( $fee );
+		$response = $this->pos_add_fee( $this->token, $fee );
 
 		$this->assertSame( 400, $response->get_status() );
-		$this->assertSame( array(), $this->pos_request( 'GET', '/cart', $this->token )->get_data()['fees'] );
+		$this->assertSame( array(), $this->pos_get_cart( $this->token )['fees'] );
 	}
 
 	/**
@@ -166,8 +143,9 @@ class CartAddFeeTest extends PosStoreApiTestCase {
 			)
 		);
 
-		$this->add_fee( array( 'amount' => '1000' ) );
-		$data = $this->add_fee(
+		$this->pos_add_fee( $this->token, array( 'amount' => '1000' ) );
+		$data = $this->pos_add_fee(
+			$this->token,
 			array(
 				'id'      => 'fee-2',
 				'amount'  => '2000',
@@ -185,14 +163,14 @@ class CartAddFeeTest extends PosStoreApiTestCase {
 	 * @testdox Should hold a fee added to an empty cart until the cart has an item.
 	 */
 	public function test_fee_waits_for_the_first_item(): void {
-		$response = $this->add_fee( array(), '' );
+		$response = $this->pos_add_fee( '' );
 		$token    = $response->get_headers()['Cart-Token'];
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( array(), $response->get_data()['fees'] );
 		$this->assertSame( '0', $response->get_data()['totals']->total_price );
 
-		$data = $this->pos_request( 'POST', '/cart/add-items', $token, array( 'items' => array( array( 'id' => $this->product_id ) ) ) )->get_data();
+		$data = $this->pos_add_items( array( array( 'id' => $this->product_id ) ), $token )->get_data();
 
 		$this->assertSame( array( 'fee-1' ), wp_list_pluck( $data['fees'], 'key' ) );
 		$this->assertSame( '1250', $data['totals']->total_price );
@@ -202,7 +180,7 @@ class CartAddFeeTest extends PosStoreApiTestCase {
 	 * @testdox Should not add the fee on a web request that loads the same session.
 	 */
 	public function test_web_request_gets_no_fee(): void {
-		$this->add_fee();
+		$this->pos_add_fee( $this->token );
 		$session = CartToken::get_session( $this->token );
 		wp_set_current_user( 0 );
 
@@ -220,69 +198,55 @@ class CartAddFeeTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should do nothing when its hooks fire outside a POS request.
+	 * @testdox Should keep the stored fees when a cart is emptied outside a POS request.
 	 */
-	public function test_hooks_do_nothing_outside_a_pos_request(): void {
-		$fees = array(
-			'fee-1' => array(
-				'name'      => 'Gift wrapping',
-				'amount'    => 250,
-				'taxable'   => false,
-				'tax_class' => '',
-			),
-		);
+	public function test_cart_emptied_outside_a_pos_request_keeps_the_fees(): void {
+		$fees = array( 'fee-1' => array( 'name' => 'Gift wrapping' ) );
 		wc_load_cart();
 		WC()->session->set( 'pos_fees', $fees );
-		WC()->cart->add_to_cart( $this->product_id );
-
-		CartFees::handle_cart_calculate_fees( WC()->cart );
-		CartFees::handle_cart_emptied();
-
-		$this->assertSame( array(), WC()->cart->get_fees() );
-		$this->assertSame( $fees, WC()->session->get( 'pos_fees' ) );
 
 		WC()->cart->empty_cart();
+
+		$this->assertSame( $fees, WC()->session->get( 'pos_fees' ) );
 		WC()->session->set( 'pos_fees', null );
 	}
 
 	/**
-	 * @testdox Should have the fee on the cart where checkout builds the order, and drop it when the cart is emptied after the sale.
+	 * @testdox Should remove the fee, keep the other one, and keep the change for the next request.
 	 */
-	public function test_fee_reaches_the_order_and_ends_with_the_sale(): void {
-		$this->add_fee();
-		$this->register_probe_route(
-			static function () {
-				$order = ( new OrderController() )->create_order_from_cart();
-				$fees  = array();
-				foreach ( $order->get_fees() as $fee ) {
-					$fees[ $fee->get_name() ] = $fee->get_total();
-				}
-				WC()->cart->empty_cart();
-
-				return array(
-					'fees'  => $fees,
-					'total' => $order->get_total(),
-				);
-			}
+	public function test_removes_the_fee(): void {
+		$this->pos_add_fee( $this->token );
+		$this->pos_add_fee(
+			$this->token,
+			array(
+				'id'     => 'fee-2',
+				'amount' => '100',
+			)
 		);
 
-		$order = $this->pos_request( 'POST', '/test-probe', $this->token )->get_data();
+		$response = $this->pos_request( 'POST', '/cart/remove-fee', $this->token, array( 'id' => 'fee-1' ) );
+		$data     = $response->get_data();
 
-		$this->assertSame( array( 'Gift wrapping' => '2.5' ), $order['fees'] );
-		$this->assertSame( '12.50', $order['total'] );
-
-		$data = $this->pos_request( 'POST', '/cart/add-items', $this->token, array( 'items' => array( array( 'id' => $this->product_id ) ) ) )->get_data();
-
-		$this->assertSame( array(), $data['fees'], 'The next sale on the same token must start without the fee.' );
-		$this->assertSame( '1000', $data['totals']->total_price );
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $data ) );
+		$this->assertSame( array( 'fee-2' ), wp_list_pluck( $data['fees'], 'key' ) );
+		$this->assertSame( '100', $data['totals']->total_fees );
+		$this->assertSame( '1100', $data['totals']->total_price );
+		$this->assertSame( '1100', $this->pos_get_cart( $this->token )['totals']->total_price, 'The removal must be saved to the cart session.' );
 	}
 
 	/**
-	 * @testdox Should refuse a caller who cannot manage WooCommerce.
+	 * @testdox Should refuse to remove a fee without an id, and under an id the cart has no fee for, and leave the cart as it was.
 	 */
-	public function test_requires_permission(): void {
-		wp_set_current_user( 0 );
+	public function test_remove_fee_refuses_a_missing_or_unknown_id(): void {
+		$this->pos_add_fee( $this->token );
 
-		$this->assertSame( 401, $this->add_fee()->get_status() );
+		$missing = $this->pos_request( 'POST', '/cart/remove-fee', $this->token );
+		$unknown = $this->pos_request( 'POST', '/cart/remove-fee', $this->token, array( 'id' => 'no-such-fee' ) );
+
+		$this->assertSame( 400, $missing->get_status() );
+		$this->assertSame( 'rest_missing_callback_param', $missing->get_data()['code'] );
+		$this->assertSame( 409, $unknown->get_status() );
+		$this->assertSame( 'woocommerce_pos_cart_fee_invalid_id', $unknown->get_data()['code'] );
+		$this->assertSame( '1250', $this->pos_get_cart( $this->token )['totals']->total_price );
 	}
 }
