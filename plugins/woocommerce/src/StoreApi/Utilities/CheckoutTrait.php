@@ -367,8 +367,6 @@ trait CheckoutTrait {
 	 *
 	 * Private, so that a class extending a checkout route cannot change the answer. A route that takes payment
 	 * separately uses this trait itself and defines its own method.
-	 *
-	 * @since 11.6.0
 	 */
 	private function is_payment_method_required(): bool {
 		return true;

@@ -17,19 +17,12 @@ defined( 'ABSPATH' ) || exit;
 class CartRemoveCoupon extends AbstractPosRoute {
 	use RemoveCartCouponTrait;
 
-	/**
-	 * The route identifier.
-	 *
-	 * @var string
-	 */
 	const IDENTIFIER = 'pos-cart-remove-coupon';
 
 	/**
 	 * Get the path of this REST route.
 	 *
 	 * @since 11.6.0
-	 *
-	 * @return string
 	 */
 	public function get_path() {
 		return '/cart/remove-coupon';
@@ -39,8 +32,6 @@ class CartRemoveCoupon extends AbstractPosRoute {
 	 * Get method arguments for this REST route.
 	 *
 	 * @since 11.6.0
-	 *
-	 * @return array<int|string, mixed> An array of endpoints.
 	 */
 	public function get_args() {
 		return array(
@@ -66,12 +57,7 @@ class CartRemoveCoupon extends AbstractPosRoute {
 	 * @since 11.6.0
 	 *
 	 * @throws RouteException When coupons are disabled, the code is not a valid coupon, or the coupon is not applied.
-	 *
 	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 *
-	 * @return \WP_REST_Response
 	 */
 	protected function get_route_post_response( \WP_REST_Request $request ) {
 		$this->remove_coupon_from_request( $request );

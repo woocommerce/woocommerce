@@ -10,41 +10,25 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Runs several POS requests as one: `POST /wc/internal/pos/v1/batch`.
  *
- * A sale is sent as one request: add the items, add the fees, apply the coupons, check out. The steps
- * run in order on one cart, each through the REST server, so each gets its own argument validation and
- * permission check. Unlike the Store API batch, the batch stops at the first step that fails: a sale
- * must not reach checkout with a cart that is not the one the cashier built.
+ * The steps run in order on one cart, each through the REST server with its own validation and permission check.
+ * Unlike the Store API batch, it stops at the first failed step: a sale must not reach checkout with a cart
+ * that is not the one the cashier built.
  *
  * @since 11.6.0
  * @internal
  */
 class Batch extends AbstractPosRoute {
 
-	/**
-	 * The route identifier.
-	 *
-	 * @var string
-	 */
 	const IDENTIFIER = 'pos-batch';
 
-	/**
-	 * The route's schema.
-	 *
-	 * @var string
-	 */
 	const SCHEMA_TYPE = 'batch';
 
-	/**
-	 * The most steps one batch can have.
-	 */
 	public const MAX_STEPS = 25;
 
 	/**
 	 * Get the path of this REST route.
 	 *
 	 * @since 11.6.0
-	 *
-	 * @return string
 	 */
 	public function get_path() {
 		return '/batch';
@@ -54,8 +38,6 @@ class Batch extends AbstractPosRoute {
 	 * Get method arguments for this REST route.
 	 *
 	 * @since 11.6.0
-	 *
-	 * @return array<int|string, mixed> An array of endpoints.
 	 */
 	public function get_args() {
 		return array(
@@ -106,16 +88,11 @@ class Batch extends AbstractPosRoute {
 	/**
 	 * Run the steps in order and return the responses of the ones that ran, the failed one last.
 	 *
-	 * The batch does none of the work of a POS route itself: no swap to a guest and no cart session.
-	 * Each step does both in its own handler, after its permission check has seen the operator.
+	 * The batch does not swap to a guest or load a cart: each step does both, after its own permission check.
 	 *
 	 * @since 11.6.0
 	 *
 	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 *
-	 * @return \WP_REST_Response
 	 */
 	protected function get_pos_response( \WP_REST_Request $request ) {
 		$steps = array();
@@ -143,8 +120,6 @@ class Batch extends AbstractPosRoute {
 	 * Run the steps in order, stopping at the first that fails, and return what they answered.
 	 *
 	 * @param \WP_REST_Request[] $steps Requests of the steps.
-	 *
-	 * @phpstan-param array<int, \WP_REST_Request<array<string, mixed>>> $steps
 	 */
 	private function run_steps( array $steps ): \WP_REST_Response {
 		$responses  = array();
@@ -175,10 +150,6 @@ class Batch extends AbstractPosRoute {
 	 * Build the request of one step, or nothing when its path is not one a batch may run.
 	 *
 	 * @param array<string, mixed> $step One entry of `requests`.
-	 *
-	 * @phpstan-return \WP_REST_Request<array<string, mixed>>|null
-	 *
-	 * @return \WP_REST_Request|null
 	 */
 	private function get_step_request( array $step ): ?\WP_REST_Request {
 		$url  = wp_parse_url( is_string( $step['path'] ?? null ) ? $step['path'] : '' );
@@ -211,15 +182,10 @@ class Batch extends AbstractPosRoute {
 	/**
 	 * Send one step through the REST server.
 	 *
-	 * POS routes read the cart token from the HTTP request, so a step uses the token of the batch, or the
-	 * cart the first step created when the batch has none. A step that names its own token gets it for
-	 * as long as it runs.
+	 * POS routes read the cart token from the HTTP request, so a step uses the token of the batch, or the cart
+	 * the first step created. A step that names its own token gets it for as long as it runs.
 	 *
 	 * @param \WP_REST_Request $step_request Request of the step.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $step_request
-	 *
-	 * @return \WP_REST_Response
 	 */
 	private function dispatch_step( \WP_REST_Request $step_request ): \WP_REST_Response {
 		$step_token = $step_request->get_header( 'cart_token' );

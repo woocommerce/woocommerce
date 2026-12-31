@@ -381,10 +381,7 @@ trait ProcessCheckoutTrait {
 	/**
 	 * The status an order is given when it is placed, before the payment step.
 	 *
-	 * Private, so that a class extending a checkout route cannot change the answer. A route that takes payment
-	 * separately uses this trait itself and defines its own method.
-	 *
-	 * @since 11.6.0
+	 * Private for the same reason as CheckoutTrait::is_payment_method_required().
 	 */
 	private function get_placed_order_status(): string {
 		return OrderStatus::PENDING;

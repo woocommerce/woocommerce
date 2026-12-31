@@ -6,19 +6,15 @@ namespace Automattic\WooCommerce\Internal\POS\StoreApi;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * The custom amounts of a POS cart: fees kept in the cart session and added to the cart on POS requests only.
+ * Custom amounts of a POS cart, kept in the cart session because WC_Cart forgets its fees between calculations.
  *
- * WC_Cart forgets its fees between calculations and asks for them again each time, so the session
- * is where they live. A cart without items has no totals in core, so its fees wait for the first item.
+ * A cart without items has no totals in core, so its fees wait for the first item.
  *
  * @since 11.6.0
  * @internal
  */
 final class CartFees {
 
-	/**
-	 * Session key the fees are stored under.
-	 */
 	private const SESSION_KEY = 'pos_fees';
 
 	/**

@@ -8,23 +8,15 @@ use Automattic\WooCommerce\StoreApi\Utilities\JsonWebToken;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * The cart token POS sends in the `Cart-Token` header.
- *
- * Signed with its own secret and issuer, so the web Store API refuses it and POS refuses web tokens.
+ * The cart token POS sends in the `Cart-Token` header, signed with its own secret and issuer so web and POS refuse each other's tokens.
  *
  * @since 11.6.0
  * @internal
  */
 final class CartToken {
 
-	/**
-	 * The `iss` claim of a POS cart token.
-	 */
 	public const ISSUER = 'wc/internal/pos';
 
-	/**
-	 * How long a POS cart lives, in seconds.
-	 */
 	public const LIFETIME = 6 * HOUR_IN_SECONDS;
 
 	/**

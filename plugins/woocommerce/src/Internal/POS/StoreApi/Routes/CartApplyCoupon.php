@@ -17,19 +17,12 @@ defined( 'ABSPATH' ) || exit;
 class CartApplyCoupon extends AbstractPosRoute {
 	use ApplyCartCouponTrait;
 
-	/**
-	 * The route identifier.
-	 *
-	 * @var string
-	 */
 	const IDENTIFIER = 'pos-cart-apply-coupon';
 
 	/**
 	 * Get the path of this REST route.
 	 *
 	 * @since 11.6.0
-	 *
-	 * @return string
 	 */
 	public function get_path() {
 		return '/cart/apply-coupon';
@@ -39,8 +32,6 @@ class CartApplyCoupon extends AbstractPosRoute {
 	 * Get method arguments for this REST route.
 	 *
 	 * @since 11.6.0
-	 *
-	 * @return array<int|string, mixed> An array of endpoints.
 	 */
 	public function get_args() {
 		return array(
@@ -66,12 +57,7 @@ class CartApplyCoupon extends AbstractPosRoute {
 	 * @since 11.6.0
 	 *
 	 * @throws RouteException When coupons are disabled or the coupon cannot be applied.
-	 *
 	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 *
-	 * @return \WP_REST_Response
 	 */
 	protected function get_route_post_response( \WP_REST_Request $request ) {
 		$this->apply_coupon_from_request( $request );

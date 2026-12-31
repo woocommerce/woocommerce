@@ -11,26 +11,17 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Adds a custom amount to the POS cart as a fee: `POST /wc/internal/pos/v1/cart/add-fee`.
  *
- * The client generates the fee id, so sending the same fee again replaces it instead of adding a second one.
- *
  * @since 11.6.0
  * @internal
  */
 class CartAddFee extends AbstractPosRoute {
 
-	/**
-	 * The route identifier.
-	 *
-	 * @var string
-	 */
 	const IDENTIFIER = 'pos-cart-add-fee';
 
 	/**
 	 * Get the path of this REST route.
 	 *
 	 * @since 11.6.0
-	 *
-	 * @return string
 	 */
 	public function get_path() {
 		return '/cart/add-fee';
@@ -40,8 +31,6 @@ class CartAddFee extends AbstractPosRoute {
 	 * Get method arguments for this REST route.
 	 *
 	 * @since 11.6.0
-	 *
-	 * @return array<int|string, mixed> An array of endpoints.
 	 */
 	public function get_args() {
 		return array(
@@ -91,12 +80,7 @@ class CartAddFee extends AbstractPosRoute {
 	 * @since 11.6.0
 	 *
 	 * @throws RouteException When the name is empty or the tax class does not exist.
-	 *
 	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 *
-	 * @return \WP_REST_Response
 	 */
 	protected function get_route_post_response( \WP_REST_Request $request ) {
 		$name      = sanitize_text_field( (string) $request['name'] );

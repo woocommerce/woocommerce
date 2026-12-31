@@ -5,8 +5,7 @@ namespace Automattic\WooCommerce\StoreApi\Utilities;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 
 /**
- * Removes the cart item a request names, fires the internal item-removed action and releases the stock the
- * session's draft order holds.
+ * Removes the cart item a request names and releases the stock the session's draft order holds.
  *
  * @internal This trait is not part of the public API and may change at any time.
  *
@@ -18,7 +17,6 @@ trait RemoveCartItemTrait {
 	 *
 	 * @throws RouteException On error.
 	 * @param \WP_REST_Request $request Request object.
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 * @return void
 	 */
 	private function remove_cart_item_from_request( \WP_REST_Request $request ) {

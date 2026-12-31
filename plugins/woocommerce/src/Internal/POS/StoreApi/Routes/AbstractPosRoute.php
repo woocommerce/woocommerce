@@ -15,20 +15,13 @@ use Automattic\WooCommerce\StoreApi\Schemas\V1\AbstractSchema;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Base of the POS Store API routes.
- *
- * Reuses the Store API cart route's cart handling, error handling and schemas. Owns what POS does
- * differently: the namespace, the permission check, no nonce, the POS cart token and session, the
- * swap to a guest around the handler, and the POS context around the permission check and the handler.
+ * Base of the POS Store API routes: own namespace, permission check, cart token and session, no nonce, and work done as a guest.
  *
  * @since 11.6.0
  * @internal
  */
 abstract class AbstractPosRoute extends AbstractCartRoute {
 
-	/**
-	 * Namespace of the POS Store API routes.
-	 */
 	public const ROUTE_NAMESPACE = 'wc/internal/pos/v1';
 
 	/**
@@ -95,9 +88,6 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	 * @since 11.6.0
 	 *
 	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 *
 	 * @return \WP_REST_Response
 	 */
 	final public function get_response( \WP_REST_Request $request ) {
@@ -109,18 +99,11 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	}
 
 	/**
-	 * Get the route response, doing all the work as a guest.
-	 *
-	 * The swap starts before the session and cart load, which would otherwise be keyed on the operator.
-	 * A route that only dispatches other POS routes, like batch, overrides this without swapping: each
-	 * of its steps swaps on its own, after its own permission check has seen the operator.
+	 * Get the route response as a guest. The swap starts before the session and cart load, which would otherwise be keyed on the operator.
 	 *
 	 * @since 11.6.0
 	 *
 	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 *
 	 * @return \WP_REST_Response
 	 */
 	protected function get_pos_response( \WP_REST_Request $request ) {
@@ -148,19 +131,13 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	}
 
 	/**
-	 * Load the cart session the POS cart token names.
-	 *
-	 * Unlike the web routes, quantities are not lowered to the stock left: POS decides what stock means.
+	 * Load the cart session the POS cart token names. Unlike the web routes, quantities are not lowered to the stock left.
 	 *
 	 * @since 11.6.0
 	 *
 	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 *
 	 * @throws RouteException When the cart token is invalid, expired or not a POS token.
 	 * @throws \Throwable When the cart cannot be loaded.
-	 *
 	 * @return void
 	 */
 	protected function load_cart_session( \WP_REST_Request $request ) {
@@ -173,7 +150,6 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	 * @since 11.6.0
 	 *
 	 * @param \Throwable $error The error that occurred while loading the cart session.
-	 * @return \WP_REST_Response
 	 */
 	protected function get_cart_session_error_response( \Throwable $error ) {
 		if ( $error instanceof RouteException ) {
@@ -194,10 +170,6 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	 * @since 11.6.0
 	 *
 	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 *
-	 * @return bool
 	 */
 	protected function requires_nonce( \WP_REST_Request $request ) {
 		return false;
@@ -209,7 +181,6 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	 * @since 11.6.0
 	 *
 	 * @param \WP_REST_Response $response The response object.
-	 * @return \WP_REST_Response
 	 */
 	protected function add_response_headers( \WP_REST_Response $response ) {
 		$response->header( 'Cache-Control', 'no-store' );
@@ -225,9 +196,7 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	}
 
 	/**
-	 * The POS cart token of the session loaded for this request.
-	 *
-	 * It keeps the session's expiration, so a token never outlives the session row it names.
+	 * The POS cart token of the loaded session. It keeps the session's expiration, so it never outlives the session row it names.
 	 *
 	 * @since 11.6.0
 	 *

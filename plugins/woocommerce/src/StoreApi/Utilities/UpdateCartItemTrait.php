@@ -5,7 +5,7 @@ namespace Automattic\WooCommerce\StoreApi\Utilities;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 
 /**
- * Sets the quantity of the cart item a request names, through the cart controller, and fires the internal item-updated action.
+ * Sets the quantity of the cart item a request names.
  *
  * @internal This trait is not part of the public API and may change at any time.
  *
@@ -17,7 +17,6 @@ trait UpdateCartItemTrait {
 	 *
 	 * @throws RouteException On error.
 	 * @param \WP_REST_Request $request Request object.
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 * @return void
 	 */
 	private function update_cart_item_from_request( \WP_REST_Request $request ) {

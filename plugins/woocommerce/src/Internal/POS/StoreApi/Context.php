@@ -6,10 +6,7 @@ namespace Automattic\WooCommerce\Internal\POS\StoreApi;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Tells whether a POS Store API route is doing its work right now.
- *
- * The POS routes run their permission check and their handler through run(), which marks the context
- * for exactly as long as the callback runs. Calls can nest: the POS batch route runs its steps inside its own.
+ * Tells whether a POS Store API route is doing its work right now. run() calls can nest: the batch route runs its steps inside its own.
  *
  * @since 11.6.0
  * @internal
@@ -64,9 +61,6 @@ final class Context {
 
 	/**
 	 * Identifies the outermost run() call in progress, or 0 when there is none.
-	 *
-	 * The steps of one batch run inside the batch route's call and share its id, which lets them share
-	 * state they must not share with another request.
 	 *
 	 * @since 11.6.0
 	 */

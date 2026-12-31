@@ -15,7 +15,7 @@ defined( 'ABSPATH' ) || exit;
  * Loads the cart session a POS request names with its POS cart token.
  *
  * Validates the POS token itself, then hands the Store API session handler an internal Store API
- * token for the same session, as the UCP cart routes do. The cookie session is never read.
+ * token for the same session. The cookie session is never read.
  *
  * @since 11.6.0
  * @internal
@@ -45,15 +45,12 @@ class CartSessionLoader {
 	private int $new_session_run_id = 0;
 
 	/**
-	 * Load the cart of the session the request's POS cart token names, or of a new guest session when it has none.
-	 *
-	 * Call restore() once the request is handled, also when this method throws.
+	 * Load the cart the request's POS cart token names, or a new guest cart when it has none. Call restore() afterwards, also when this throws.
 	 *
 	 * @since 11.6.0
 	 *
 	 * @param CartController $cart_controller Cart controller of the route.
 	 * @return array{session_id: string, expiration: int} The loaded session.
-	 *
 	 * @throws RouteException When the token is invalid, expired or not a POS token.
 	 * @throws \RuntimeException When a previous cart session load failed.
 	 * @throws \Throwable When the cart cannot be loaded.
@@ -135,8 +132,6 @@ class CartSessionLoader {
 	/**
 	 * Delete the loaded cart session and everything it holds in memory, once its sale has become an order.
 	 *
-	 * The next request with the same token finds an empty cart, with no customer, fees or order from this sale.
-	 *
 	 * @since 11.6.0
 	 */
 	public function discard(): void {
@@ -159,9 +154,7 @@ class CartSessionLoader {
 	}
 
 	/**
-	 * The guest session for a request without a token.
-	 *
-	 * The steps of one batch arrive without a token too, so they get the session its first step created.
+	 * The guest session for a request without a token. The steps of one batch share the one its first step created.
 	 *
 	 * @return array{session_id: string, expiration: int}
 	 */

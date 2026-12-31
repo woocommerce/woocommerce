@@ -6,8 +6,8 @@ use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
 
 /**
- * Protects a checkout request around placing the order: resets the order between requests, locks the order, refuses
- * a session another request changed, builds the error responses, and saves the order and releases its holds on failure.
+ * Protects a checkout request around placing the order: locks the order, refuses a session another request changed,
+ * builds the error responses, and saves the order and releases its holds on failure.
  *
  * The using class must extend AbstractCartRoute, use ProcessCheckoutTrait, and declare a private $order property.
  *

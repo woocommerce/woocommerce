@@ -13,9 +13,8 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Adds several items to the POS cart in one request: `POST /wc/internal/pos/v1/cart/add-items`.
  *
- * Each item goes through the same steps as the web add-item route. Either every item is added or
- * the cart is left as it was, and totals are calculated once for the whole request. With `replace`
- * the items become the whole cart: what the cart held before, coupons and fees included, is dropped.
+ * Either every item is added or the cart is left as it was, and totals are calculated once. With `replace`
+ * the items become the whole cart: what it held before, coupons and fees included, is dropped.
  *
  * @since 11.6.0
  * @internal
@@ -23,16 +22,8 @@ defined( 'ABSPATH' ) || exit;
 class CartAddItems extends AbstractPosRoute {
 	use AddItemToCartTrait;
 
-	/**
-	 * The route identifier.
-	 *
-	 * @var string
-	 */
 	const IDENTIFIER = 'pos-cart-add-items';
 
-	/**
-	 * Session values that emptying the cart clears, and that a refused `replace` puts back.
-	 */
 	private const SESSION_KEYS_CLEARED_WITH_CART = array(
 		'order_awaiting_payment',
 		PaymentRecovery::ORDER_SENT_TO_GATEWAY,
@@ -44,8 +35,6 @@ class CartAddItems extends AbstractPosRoute {
 	 * Get the path of this REST route.
 	 *
 	 * @since 11.6.0
-	 *
-	 * @return string
 	 */
 	public function get_path() {
 		return '/cart/add-items';
@@ -55,8 +44,6 @@ class CartAddItems extends AbstractPosRoute {
 	 * Get method arguments for this REST route.
 	 *
 	 * @since 11.6.0
-	 *
-	 * @return array<int|string, mixed> An array of endpoints.
 	 */
 	public function get_args() {
 		return array(
@@ -121,12 +108,7 @@ class CartAddItems extends AbstractPosRoute {
 	 *
 	 * @throws RouteException When an item could not be added. Its data lists a result for each item.
 	 * @throws \Throwable When adding an item fails unexpectedly.
-	 *
 	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 *
-	 * @return \WP_REST_Response
 	 */
 	protected function get_route_post_response( \WP_REST_Request $request ) {
 		$cart             = $this->cart_controller->get_cart_instance();
@@ -220,17 +202,10 @@ class CartAddItems extends AbstractPosRoute {
 	}
 
 	/**
-	 * Build the request the shared add-item code reads one item from.
-	 *
-	 * Extensions read their own item data from it in the `woocommerce_store_api_add_to_cart_data` filter.
+	 * Build the request for one item, which the shared add-item code and `woocommerce_store_api_add_to_cart_data` callbacks read.
 	 *
 	 * @param \WP_REST_Request     $request The route's request.
 	 * @param array<string, mixed> $item    One entry of its `items`.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 * @phpstan-return \WP_REST_Request<array<string, mixed>>
-	 *
-	 * @return \WP_REST_Request
 	 */
 	private function get_item_request( \WP_REST_Request $request, array $item ): \WP_REST_Request {
 		$item_request = new \WP_REST_Request( $request->get_method(), $request->get_route() );

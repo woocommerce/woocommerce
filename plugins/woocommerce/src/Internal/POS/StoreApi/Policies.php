@@ -10,10 +10,8 @@ defined( 'ABSPATH' ) || exit;
 /**
  * What a POS cart and checkout do differently from the web ones, as callbacks on existing filters.
  *
- * Every callback returns the value it was given unless a POS Store API route is being handled. The one
- * exception is the tax location of an order the POS checkout route placed, which holds outside it too.
- * They run at the default priority, like core's own callbacks on these filters, so a later callback
- * of an extension can adjust a rule.
+ * Each callback returns the value it was given outside a POS Store API request, except the tax location of
+ * an order the POS checkout route placed. Default priority, so an extension's later callback can adjust a rule.
  *
  * @since 11.6.0
  * @internal
@@ -44,9 +42,7 @@ final class Policies {
 	}
 
 	/**
-	 * Handle the woocommerce_cart_needs_shipping and woocommerce_cart_needs_shipping_address hooks.
-	 *
-	 * A POS sale is handed over at the counter, so its cart needs no shipping method and no shipping address.
+	 * Handle the woocommerce_cart_needs_shipping and woocommerce_cart_needs_shipping_address hooks: a POS sale is handed over at the counter.
 	 *
 	 * @internal
 	 *
@@ -60,9 +56,8 @@ final class Policies {
 	/**
 	 * Handle the woocommerce_product_is_in_stock and woocommerce_product_backorders_allowed hooks.
 	 *
-	 * The cashier holds the product, so the stock the store has on record does not stop a POS sale: every
-	 * product counts as in stock and as backorderable. That passes the add-to-cart and checkout stock
-	 * checks and puts no stock hold on the unpaid order. Stock is still reduced when the order is paid.
+	 * The cashier holds the product, so recorded stock does not stop a POS sale or put a stock hold on the
+	 * unpaid order. Stock is still reduced when the order is paid.
 	 *
 	 * @internal
 	 *
@@ -75,9 +70,6 @@ final class Policies {
 
 	/**
 	 * Handle the woocommerce_customer_taxable_address hook: a POS cart is taxed at the store's base address.
-	 *
-	 * The sale happens in the store, whatever "Calculate tax based on" says and wherever the guest
-	 * customer's default location is.
 	 *
 	 * @internal
 	 *
@@ -127,8 +119,7 @@ final class Policies {
 	/**
 	 * Handle the woocommerce_checkout_registration_required and woocommerce_checkout_registration_enabled hooks.
 	 *
-	 * A POS sale is always a guest sale: checkout neither asks for an account nor creates one, whatever
-	 * the store's guest checkout and account creation settings say.
+	 * A POS sale is always a guest sale, whatever the store's guest checkout and account creation settings say.
 	 *
 	 * @internal
 	 *

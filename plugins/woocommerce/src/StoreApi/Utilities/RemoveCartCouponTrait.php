@@ -17,7 +17,6 @@ trait RemoveCartCouponTrait {
 	 *
 	 * @throws RouteException When coupons are disabled, the code is not a valid coupon, or the coupon is not applied.
 	 * @param \WP_REST_Request $request Request object.
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 * @return void
 	 */
 	private function remove_coupon_from_request( \WP_REST_Request $request ) {

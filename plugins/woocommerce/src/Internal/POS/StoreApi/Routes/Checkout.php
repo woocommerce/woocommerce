@@ -19,14 +19,9 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Turns the POS cart into an order: `POST /wc/internal/pos/v1/checkout`.
  *
- * The order goes through the same steps as a web checkout, in the shared ProcessCheckoutTrait, with the
- * same protections around them, in the shared ProtectCheckoutTrait. No payment is taken: the order is
- * left an `auto-draft`, as an order the app creates through the REST API is, and the app pays for it
- * afterwards, with the order id. A draft nobody pays for is deleted by the cleanup of old auto-drafts.
- * The cart session ends with a successful checkout.
- *
- * The order belongs to a guest unless the request names a `customer_id`. The handler still runs as a guest:
- * the customer is only written on the order, and the customer's account is never changed.
+ * Runs the web checkout steps and protections from the shared traits, but takes no payment: the order is left an
+ * `auto-draft` and the app pays for it afterwards, by order id. It belongs to a guest unless the request names a
+ * `customer_id`: the customer is only written on the order, and the customer's account is never changed.
  *
  * @since 11.6.0
  * @internal
@@ -36,23 +31,10 @@ class Checkout extends AbstractPosRoute {
 	use ProcessCheckoutTrait;
 	use ProtectCheckoutTrait;
 
-	/**
-	 * The route identifier.
-	 *
-	 * @var string
-	 */
 	const IDENTIFIER = 'pos-checkout';
 
-	/**
-	 * The route's schema.
-	 *
-	 * @var string
-	 */
 	const SCHEMA_TYPE = 'checkout';
 
-	/**
-	 * Request parameters that belong to taking payment, which this route never does.
-	 */
 	private const PAYMENT_PARAMS = array( 'payment_method', 'payment_data' );
 
 	/**
@@ -88,22 +70,15 @@ class Checkout extends AbstractPosRoute {
 	 * Get the path of this REST route.
 	 *
 	 * @since 11.6.0
-	 *
-	 * @return string
 	 */
 	public function get_path() {
 		return '/checkout';
 	}
 
 	/**
-	 * Get method arguments for this REST route.
-	 *
-	 * The body of the web checkout route, with the billing address optional, without the parameters for
-	 * taking payment and creating an account, and with the customer the order is for.
+	 * Get method arguments: the web checkout's, with billing optional, without payment and account creation, plus POS ones.
 	 *
 	 * @since 11.6.0
-	 *
-	 * @return array<int|string, mixed> An array of endpoints.
 	 */
 	public function get_args() {
 		$args = $this->schema->get_endpoint_args_for_item_schema( \WP_REST_Server::CREATABLE );
@@ -149,10 +124,6 @@ class Checkout extends AbstractPosRoute {
 	 * @since 11.6.0
 	 *
 	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 *
-	 * @return \WP_REST_Response
 	 */
 	protected function get_pos_response( \WP_REST_Request $request ) {
 		$customer_id = absint( $request['customer_id'] );
@@ -173,16 +144,12 @@ class Checkout extends AbstractPosRoute {
 	/**
 	 * Place the order and end the cart session, or leave the session as it is and report what went wrong.
 	 *
-	 * The steps around the shared pipeline are the web checkout route's, from the shared trait and in the
-	 * same order. The errors are turned into responses here, as the web route does, because what a failed
-	 * checkout releases and logs depends on the response.
+	 * Errors are turned into responses here, as the web route does, because what a failed checkout releases
+	 * and logs depends on the response.
 	 *
 	 * @since 11.6.0
 	 *
 	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 *
 	 * @return \WP_REST_Response|\WP_Error
 	 */
 	protected function get_route_post_response( \WP_REST_Request $request ) {
@@ -271,10 +238,7 @@ class Checkout extends AbstractPosRoute {
 	 * Refuse a request that asks for payment to be taken, so a client never takes the order for paid.
 	 *
 	 * @throws RouteException When the request names a payment method or carries payment data.
-	 *
 	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 */
 	private function throw_if_payment_requested( \WP_REST_Request $request ): void {
 		foreach ( self::PAYMENT_PARAMS as $param ) {
@@ -292,10 +256,7 @@ class Checkout extends AbstractPosRoute {
 	 * Refuse a customer that is not a user of this site.
 	 *
 	 * @throws RouteException When the request names a customer that does not exist.
-	 *
 	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 */
 	private function throw_if_customer_unknown( \WP_REST_Request $request ): void {
 		$customer_id = absint( $request['customer_id'] );
@@ -314,37 +275,23 @@ class Checkout extends AbstractPosRoute {
 	}
 
 	/**
-	 * A POS order is paid for after checkout, so it is placed without a payment method.
-	 *
-	 * Used by the shared checkout code in place of the trait's own method.
-	 *
-	 * @since 11.6.0
+	 * Overrides the trait's method: a POS order is paid for after checkout, so it is placed without a payment method.
 	 */
 	private function is_payment_method_required(): bool {
 		return false;
 	}
 
 	/**
-	 * A POS order stays a draft until it is paid for, so it is placed as an auto-draft and not as pending.
-	 *
-	 * Used by the shared checkout code in place of the trait's own method.
-	 *
-	 * @since 11.6.0
+	 * Overrides the trait's method: a POS order stays an auto-draft, not pending, until it is paid for.
 	 */
 	private function get_placed_order_status(): string {
 		return OrderStatus::AUTO_DRAFT;
 	}
 
 	/**
-	 * Give the order the saved billing details of its customer. Used by the shared checkout code in place of the trait's own step.
-	 *
-	 * The web step creates an account when the store asks for one and copies the order's addresses to the
-	 * customer's account. A POS sale does neither: the cashier's entries are for this order only. The customer
-	 * itself is on the order from the start, put there by the POS order controller.
+	 * Overrides the trait's step: fills in the customer's saved billing details and, unlike the web step, never creates or updates an account.
 	 *
 	 * @param \WP_REST_Request $request Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 */
 	private function process_customer( \WP_REST_Request $request ): void {
 		$order       = $this->get_order_or_throw();
@@ -364,8 +311,6 @@ class Checkout extends AbstractPosRoute {
 	 * @param \WC_Order        $order    Order being placed.
 	 * @param \WC_Customer     $customer The customer, read from the account. Never saved.
 	 * @param \WP_REST_Request $request  Request object.
-	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 */
 	private function fill_billing_from_customer( \WC_Order $order, \WC_Customer $customer, \WP_REST_Request $request ): void {
 		$posted = array_filter(

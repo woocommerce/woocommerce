@@ -17,7 +17,6 @@ trait ApplyCartCouponTrait {
 	 *
 	 * @throws RouteException When coupons are disabled or the coupon cannot be applied.
 	 * @param \WP_REST_Request $request Request object.
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 * @return void
 	 */
 	private function apply_coupon_from_request( \WP_REST_Request $request ) {

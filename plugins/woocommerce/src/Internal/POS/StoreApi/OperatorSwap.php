@@ -8,17 +8,11 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Runs the work of a POS route as a guest, so the operator never becomes the customer.
  *
- * The session, the cart, the customer and the order are all built from the current user. The operator
- * passes the permission check, then the route does its work as user 0 and the operator is put back.
- *
  * @since 11.6.0
  * @internal
  */
 final class OperatorSwap {
 
-	/**
-	 * Order meta key the POS checkout route stores the operator's user id under.
-	 */
 	public const ORDER_META_KEY = '_pos_operator_id';
 
 	/**

@@ -9,9 +9,9 @@ use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * The order checks of the POS checkout route, where they differ from the web ones, and the customer of its order. For that route only.
+ * Order checks of the POS checkout route where they differ from the web ones, and the customer of its order.
  *
- * The address override would also apply to the parent's methods for an existing order, which POS does not call.
+ * For that route only: the address override would also apply to the parent's methods for an existing order.
  *
  * @since 11.6.0
  * @internal
@@ -39,9 +39,8 @@ final class PosOrderController extends OrderController {
 	/**
 	 * Updates the order from the cart, then gives it the customer of the request in place of the current user.
 	 *
-	 * A new order is marked as a POS order before the parent saves it for the first time. The operator is
-	 * written on every call, as a retry by another operator reuses the order. The handler runs as a guest, so the
-	 * parent leaves the order without a customer: it is set here, before the checkout hooks get the order.
+	 * Marks a new order as a POS order before its first save, and writes the operator on every call, as a retry by
+	 * another operator reuses the order. The handler runs as a guest, so the customer is set here, before the checkout hooks.
 	 *
 	 * @since 11.6.0
 	 *
@@ -61,9 +60,7 @@ final class PosOrderController extends OrderController {
 	}
 
 	/**
-	 * Validates the billing email, which may be missing unless the order has a downloadable product.
-	 *
-	 * Download links go to the billing email. An email that is given is always validated.
+	 * Validates the billing email, which may be missing unless the order has a downloadable product to send links for.
 	 *
 	 * @since 11.6.0
 	 *
