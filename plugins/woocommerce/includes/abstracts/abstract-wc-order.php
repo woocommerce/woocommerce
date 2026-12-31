@@ -1688,6 +1688,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 						$user_ids_and_emails = $this->get_billing_and_current_user_ids_and_aliases( $billing_email );
 					}
 
+					// A guest without an email has no alias to hold under: no use is recorded for them either, and one shared hold would block every other such guest.
+					if ( '' === (string) $user_alias ) {
+						continue;
+					}
+
 					$coupon_data_store = $coupon->get_data_store();
 					$coupon_aliases    = $user_ids_and_emails;
 					if ( $coupon_data_store instanceof WC_Data_Store && $coupon_data_store->has_callable( 'add_recorded_user_ids_to_aliases' ) ) {

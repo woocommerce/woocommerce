@@ -3366,6 +3366,19 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Guests without a billing email do not share one per-user hold, while a guest with an email still takes one.
+	 */
+	public function test_hold_applied_coupons_takes_no_per_user_hold_without_an_email(): void {
+		WC_Helper_Coupon::create_coupon( 'hold_no_email', array( 'usage_limit_per_user' => '1' ) );
+		wp_set_current_user( 0 );
+
+		$this->assertNull( $this->try_hold_coupon( 'hold_no_email', '' ), 'First guest without an email' );
+		$this->assertNull( $this->try_hold_coupon( 'hold_no_email', '' ), 'Second guest without an email' );
+		$this->assertNull( $this->try_hold_coupon( 'hold_no_email', 'guest@example.com' ), 'A guest with an email takes a hold' );
+		$this->assertStringContainsString( 'You have used this coupon', (string) $this->try_hold_coupon( 'hold_no_email', 'guest@example.com' ), 'The same email cannot take a second hold' );
+	}
+
+	/**
 	 * @testdox apply_coupon() counts the coupon once when its own save also changes the order status.
 	 *
 	 * @testWith ["processing", "completed"]
