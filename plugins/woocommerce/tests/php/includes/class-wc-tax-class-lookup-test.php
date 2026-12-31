@@ -63,17 +63,6 @@ class WC_Tax_Class_Lookup_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A fractional ID matches no tax class, so nothing is deleted.
-	 */
-	public function test_fractional_id_matches_no_tax_class(): void {
-		$id = $this->get_tax_class_id( '1' );
-
-		$this->assertFalse( WC_Tax::get_tax_class_by( 'id', $id . '.9' ) );
-		$this->assertWPError( WC_Tax::delete_tax_class_by( 'id', $id . '.9' ) );
-		$this->assertContains( '1', WC_Tax::get_tax_class_slugs(), 'The class should not be deleted.' );
-	}
-
-	/**
 	 * @testdox An ID that is not a whole number written in digits matches no tax class.
 	 *
 	 * @testWith ["%dE0"]
@@ -81,6 +70,7 @@ class WC_Tax_Class_Lookup_Test extends WC_Unit_Test_Case {
 	 *           [" %d"]
 	 *           ["%d "]
 	 *           ["%d.0"]
+	 *           ["%d.9"]
 	 *           ["-%d"]
 	 *           [""]
 	 *

@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Match tax class names and slugs exactly, and IDs only as whole numbers, so the class named 1 is no longer found as 001 and deleting it no longer deletes the rates of the class named 001, and deleting a class by name no longer deletes another class whose name differs only in case.
+Deleting a tax class no longer removes the tax rates of another class with a similar name, such as 1 and 001.

@@ -1075,8 +1075,8 @@ class WC_Tax {
 	 * Find the stored row of a tax class by ID, name or slug.
 	 *
 	 * Names and slugs are compared as strings, so '1' does not match a class named or slugged '001'.
-	 * An ID is a whole number, passed as an integer or a string of digits; leading zeros are ignored,
-	 * and anything else, such as '1.0', '1E0' or ' 1', matches no class.
+	 * An ID is compared as a string with leading zeros removed, so '01' finds ID 1, while '1.0', '1E0'
+	 * or ' 1' match no class.
 	 *
 	 * @param string $field Field to find by: id, name, or slug.
 	 * @param mixed  $item  Value to find. Only strings and integers can match.
@@ -1094,7 +1094,8 @@ class WC_Tax {
 		if ( 'id' === $field ) {
 			$item = ltrim( $item, '0' );
 
-			if ( '' === $item || ! ctype_digit( $item ) ) {
+			// An ID made only of zeros would otherwise match a cached row without an ID.
+			if ( '' === $item ) {
 				return null;
 			}
 		}
