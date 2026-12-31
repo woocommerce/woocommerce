@@ -532,6 +532,189 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Creating an API key succeeds for an existing user, fails for one that does not exist, the key can still be edited afterward without changing its user, re-pointing it to another missing user is rejected, and a non-numeric user is treated the same as a missing one.
+	 *
+	 * @testWith ["administrator"]
+	 *           ["shop_manager"]
+	 *
+	 * @param string $role Role of the user submitting the form.
+	 */
+	public function test_create_api_key_requires_existing_user( string $role ): void {
+		global $wpdb;
+
+		$this->_setRole( $role );
+
+		$existing_user_id = $this->factory->user->create( array( 'role' => 'customer' ) );
+
+		$_POST = array(
+			'security'    => wp_create_nonce( 'update-api-key' ),
+			'key_id'      => 0,
+			'user'        => $existing_user_id,
+			'permissions' => 'read_write',
+			'description' => 'Key for an existing user',
+		);
+
+		$response = $this->do_ajax( 'woocommerce_update_api_key' );
+
+		$this->assertTrue( $response['success'] );
+
+		$key_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT key_id FROM {$wpdb->prefix}woocommerce_api_keys WHERE user_id = %d", $existing_user_id ) );
+
+		$_POST = array(
+			'security'    => wp_create_nonce( 'update-api-key' ),
+			'key_id'      => $key_id,
+			'user'        => $existing_user_id,
+			'permissions' => 'read_write',
+			'description' => 'Updated description',
+		);
+
+		$response = $this->do_ajax( 'woocommerce_update_api_key' );
+
+		$this->assertTrue( $response['success'] );
+
+		$missing_user_id = 999999;
+
+		$_POST = array(
+			'security'    => wp_create_nonce( 'update-api-key' ),
+			'key_id'      => 0,
+			'user'        => $missing_user_id,
+			'permissions' => 'read_write',
+			'description' => 'Key for a missing user',
+		);
+
+		$response = $this->do_ajax( 'woocommerce_update_api_key' );
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'You do not have permission to manage API keys for the selected user.', $response['data']['message'] );
+		$this->assertSame(
+			0,
+			(int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}woocommerce_api_keys WHERE user_id = %d", $missing_user_id ) ),
+			'No key should be stored for a user ID that is not in use.'
+		);
+
+		$_POST = array(
+			'security'    => wp_create_nonce( 'update-api-key' ),
+			'key_id'      => $key_id,
+			'user'        => $missing_user_id,
+			'permissions' => 'read_write',
+			'description' => 'Re-pointed key',
+		);
+
+		$response = $this->do_ajax( 'woocommerce_update_api_key' );
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'You do not have permission to manage API keys for the selected user.', $response['data']['message'] );
+		$this->assertSame(
+			$existing_user_id,
+			(int) $wpdb->get_var( $wpdb->prepare( "SELECT user_id FROM {$wpdb->prefix}woocommerce_api_keys WHERE key_id = %d", $key_id ) ),
+			'Re-pointing an existing key to a missing user should leave its user unchanged.'
+		);
+
+		$_POST = array(
+			'security'    => wp_create_nonce( 'update-api-key' ),
+			'key_id'      => 0,
+			'user'        => 'abc',
+			'permissions' => 'read_write',
+			'description' => 'Key for a non-numeric user',
+		);
+
+		$response = $this->do_ajax( 'woocommerce_update_api_key' );
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'You do not have permission to manage API keys for the selected user.', $response['data']['message'] );
+		$this->assertSame(
+			0,
+			(int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}woocommerce_api_keys WHERE user_id = 0" ),
+			'A non-numeric user should not collapse to a key stored for user_id 0.'
+		);
+	}
+
+	/**
+	 * @testdox An administrator can edit an orphaned API key without changing its user.
+	 */
+	public function test_administrator_can_edit_orphaned_api_key(): void {
+		global $wpdb;
+
+		$this->_setRole( 'administrator' );
+
+		$orphaned_user_id = 999999;
+		$consumer_key     = 'ck_' . wc_rand_hash();
+
+		$wpdb->insert(
+			$wpdb->prefix . 'woocommerce_api_keys',
+			array(
+				'user_id'         => $orphaned_user_id,
+				'description'     => 'Orphaned key',
+				'permissions'     => 'read',
+				'consumer_key'    => wc_api_hash( $consumer_key ),
+				'consumer_secret' => 'cs_' . wc_rand_hash(),
+				'truncated_key'   => substr( $consumer_key, -7 ),
+			)
+		);
+		$key_id = $wpdb->insert_id;
+
+		$_POST = array(
+			'security'    => wp_create_nonce( 'update-api-key' ),
+			'key_id'      => $key_id,
+			'user'        => $orphaned_user_id,
+			'permissions' => 'read_write',
+			'description' => 'Fixed description',
+		);
+
+		$response = $this->do_ajax( 'woocommerce_update_api_key' );
+
+		$this->assertTrue( $response['success'] );
+		$this->assertSame(
+			'read_write',
+			$wpdb->get_var( $wpdb->prepare( "SELECT permissions FROM {$wpdb->prefix}woocommerce_api_keys WHERE key_id = %d", $key_id ) )
+		);
+	}
+
+	/**
+	 * @testdox A shop manager cannot take over an existing key by pointing it at their own account.
+	 */
+	public function test_shop_manager_cannot_take_over_existing_key(): void {
+		global $wpdb;
+
+		$admin_id     = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		$consumer_key = 'ck_' . wc_rand_hash();
+
+		$wpdb->insert(
+			$wpdb->prefix . 'woocommerce_api_keys',
+			array(
+				'user_id'         => $admin_id,
+				'description'     => 'Administrator key',
+				'permissions'     => 'read',
+				'consumer_key'    => wc_api_hash( $consumer_key ),
+				'consumer_secret' => 'cs_' . wc_rand_hash(),
+				'truncated_key'   => substr( $consumer_key, -7 ),
+			)
+		);
+		$key_id = $wpdb->insert_id;
+
+		$shop_manager_id = $this->factory->user->create( array( 'role' => 'shop_manager' ) );
+		wp_set_current_user( $shop_manager_id );
+
+		$_POST = array(
+			'security'    => wp_create_nonce( 'update-api-key' ),
+			'key_id'      => $key_id,
+			'user'        => $shop_manager_id,
+			'permissions' => 'read_write',
+			'description' => 'Taken over key',
+		);
+
+		$response = $this->do_ajax( 'woocommerce_update_api_key' );
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'You do not have permission to edit this API Key.', $response['data']['message'] );
+		$this->assertSame(
+			$admin_id,
+			(int) $wpdb->get_var( $wpdb->prepare( "SELECT user_id FROM {$wpdb->prefix}woocommerce_api_keys WHERE key_id = %d", $key_id ) ),
+			'The key should still belong to the administrator.'
+		);
+	}
+
+	/**
 	 * @testdox Removing a coupon via AJAX shows the coupon-removed message from WC_Coupon::get_coupon_message().
 	 */
 	public function test_remove_coupon_uses_coupon_removed_message(): void {

@@ -40,6 +40,7 @@ fi
 # Re-apply manual patches that Mozart overwrites on rebuild (see lib/README.md).
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 	git restore lib/packages/Detection/MobileDetect.php 2>/dev/null || true
+	git restore lib/packages/Psr/Container 2>/dev/null || true
 fi
 
 output 6 "Updating autoload files"

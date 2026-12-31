@@ -306,8 +306,9 @@ class AssetDataRegistry {
 	 * duplicate found, unless $ignore_duplicates is true, an exception will be thrown.
 	 *
 	 * @param string  $key              The key used to reference the data being registered. This should use camelCase.
-	 * @param mixed   $data             If not a function, registered to the registry as is. If a function, then the
-	 *                                  callback is invoked right before output to the screen.
+	 * @param mixed   $data             A closure, invokable object or object method is invoked right before output to
+	 *                                  the screen, and its return value is registered. Any other value, including a
+	 *                                  string that names a function, is registered as is.
 	 * @param boolean $check_key_exists Deprecated. Duplicate data will be ignored if the key exists.
 	 */
 	public function add( $key, $data, $check_key_exists = false ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- Deprecated parameter kept for backwards compatibility.
@@ -440,11 +441,27 @@ class AssetDataRegistry {
 			trigger_error( esc_html( 'Overriding existing data with an already registered key is not allowed' ), E_USER_WARNING );
 			return;
 		}
-		if ( \is_callable( $data ) ) {
+		if ( $this->is_lazy_callback( $data ) ) {
 			$this->lazy_data[ $key ] = $data;
 			return;
 		}
 		$this->data[ $key ] = $data;
+	}
+
+	/**
+	 * Whether a value passed to add() is a callback to run right before output.
+	 *
+	 * Only closures, invokable objects and object methods qualify; any other value is data.
+	 *
+	 * @param mixed $data The value passed to add().
+	 * @return bool
+	 */
+	private function is_lazy_callback( $data ): bool {
+		if ( is_object( $data ) ) {
+			return is_callable( $data );
+		}
+
+		return is_array( $data ) && isset( $data[0] ) && is_object( $data[0] ) && is_callable( $data );
 	}
 
 	/**

@@ -43,7 +43,8 @@ class CartMapper {
 
 		$messages = array_merge(
 			is_array( $context['messages'] ?? null ) ? $context['messages'] : array(),
-			$this->error_messages( (array) ( $cart['errors'] ?? array() ) )
+			$this->error_messages( (array) ( $cart['errors'] ?? array() ) ),
+			$this->backorder_messages( (array) $cart['items'], $payload['line_items'] )
 		);
 		$warning  = Utils::minor_unit_warning( $payload['currency'], (int) ( $cart['totals']['currency_minor_unit'] ?? wc_get_price_decimals() ) );
 		if ( null !== $warning ) {
@@ -218,6 +219,34 @@ class CartMapper {
 				'content'      => (string) ( $error['message'] ?? '' ),
 				'severity'     => 'recoverable',
 				'path'         => $is_coupon ? '$.discounts.codes' : '$.line_items',
+				'content_type' => 'plain',
+			);
+		}
+
+		return $messages;
+	}
+
+	/**
+	 * Warn about each line on backorder whose product is set to notify the customer.
+	 *
+	 * @param array $items Store API cart items.
+	 * @param array $line_items UCP line items built from them, in the same order.
+	 * @return array
+	 */
+	private function backorder_messages( array $items, array $line_items ): array {
+		$messages = array();
+
+		foreach ( array_values( $items ) as $index => $cart_item ) {
+			if ( empty( $cart_item['show_backorder_badge'] ) ) {
+				continue;
+			}
+
+			$messages[] = array(
+				'type'         => 'warning',
+				'code'         => 'delayed_fulfillment',
+				/* translators: %s: product name. */
+				'content'      => sprintf( __( '"%s" is available on backorder.', 'woocommerce' ), $line_items[ $index ]['item']['title'] ),
+				'path'         => sprintf( '$.line_items[%d]', $index ),
 				'content_type' => 'plain',
 			);
 		}

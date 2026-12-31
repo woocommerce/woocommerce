@@ -247,6 +247,40 @@
 	}
 }
 
+.woocommerce-fulfillment-importer-summary__skips {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.woocommerce-fulfillment-importer-summary__skip-heading {
+	margin: 0;
+	font-size: 13px;
+	line-height: 16px;
+	font-weight: 600;
+	color: $gray-900;
+}
+
+.woocommerce-fulfillment-importer-summary__skip-reasons {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 0;
+	font-size: 12px;
+	line-height: 16px;
+	color: $gray-700;
+}
+
+.woocommerce-fulfillment-importer-summary__skip-reason {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+
+	dd {
+		margin: 0;
+	}
+}
+
 .woocommerce-fulfillment-importer-summary__table {
 	width: 100%;
 	border-collapse: collapse;

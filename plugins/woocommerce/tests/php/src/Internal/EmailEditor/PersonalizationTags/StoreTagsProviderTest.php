@@ -58,6 +58,22 @@ class StoreTagsProviderTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Shows the store name and address as text in HTML content.
+	 */
+	public function test_store_name_and_address_are_escaped_in_html(): void {
+		update_option( 'woocommerce_store_address', '<i>1 Main St</i>' );
+		$personalizer = new Personalizer( $this->registry );
+		$personalizer->set_context( array( 'wc_email' => $this->create_wc_email( '<b>Shop</b> & Co', 'team@example.com' ) ) );
+
+		$html = $personalizer->personalize_content( '<p><!--[woocommerce/store-name]--> <!--[woocommerce/store-address]--></p>' );
+
+		$this->assertStringContainsString( '&lt;b&gt;Shop&lt;/b&gt; &amp; Co', $html );
+		$this->assertStringContainsString( '&lt;i&gt;1 Main St&lt;/i&gt;', $html );
+		$this->assertStringNotContainsString( '<b>', $html );
+		$this->assertStringNotContainsString( '<i>', $html );
+	}
+
+	/**
 	 * @testdox Shows the customer note with its line breaks, and nothing without a note.
 	 */
 	public function test_admin_order_note(): void {

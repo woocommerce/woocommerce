@@ -44,6 +44,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/settings-update',
 		'woocommerce/setup-tasks-query',
 		'woocommerce/setup-task-dismiss',
+		'woocommerce/marketing-channels-query',
+		'woocommerce/extensions-query',
+		'woocommerce/features-query',
+		'woocommerce/feature-update',
 		'woocommerce/product-terms-query',
 		'woocommerce/product-term-create',
 		'woocommerce/product-term-update',
@@ -81,6 +85,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/shipping-zone-method-update',
 		'woocommerce/shipping-zone-method-delete',
 		'woocommerce/system-status-get',
+		'woocommerce/tax-classes-query',
+		'woocommerce/tax-class-create',
+		'woocommerce/tax-class-delete',
 		'woocommerce/tax-rates-query',
 		'woocommerce/tax-rate-create',
 		'woocommerce/tax-rate-update',
@@ -90,6 +97,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/scheduled-actions-query',
 		'woocommerce/scheduled-action-run',
 		'woocommerce/scheduled-action-cancel',
+		'woocommerce/store-logs-query',
 		'woocommerce/payment-gateway-update',
 		'woocommerce/get-agent-readiness',
 		'woocommerce/run-agent-readiness-check',
@@ -300,6 +308,21 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'idempotent'  => true,
 				'destructive' => false,
 			),
+			'woocommerce/tax-classes-query'           => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/tax-class-create'            => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/tax-class-delete'            => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => true,
+			),
 			'woocommerce/tax-rates-query'             => array(
 				'readonly'    => true,
 				'idempotent'  => true,
@@ -430,6 +453,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'idempotent'  => true,
 				'destructive' => false,
 			),
+			'woocommerce/store-logs-query'            => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
 			'woocommerce/customers-query'             => array(
 				'readonly'    => true,
 				'idempotent'  => true,
@@ -459,6 +487,26 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'readonly'    => true,
 				'idempotent'  => true,
 				'destructive' => false,
+			),
+			'woocommerce/marketing-channels-query'    => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/extensions-query'            => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/features-query'              => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/feature-update'              => array(
+				'readonly'    => false,
+				'idempotent'  => false,
+				'destructive' => true,
 			),
 			'woocommerce/setup-tasks-query'           => array(
 				'readonly'    => true,
@@ -1347,6 +1395,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'woocommerce/system-status-get',
 				array(),
 			),
+			'store-logs-query'            => array(
+				'woocommerce/store-logs-query',
+				array(),
+			),
 			'customers-query'             => array(
 				'woocommerce/customers-query',
 				array(),
@@ -1400,6 +1452,18 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'woocommerce/shipping-zone-method-delete',
 				array( 'instance_id' => 1 ),
 			),
+			'tax-classes-query'           => array(
+				'woocommerce/tax-classes-query',
+				array(),
+			),
+			'tax-class-create'            => array(
+				'woocommerce/tax-class-create',
+				array( 'name' => 'Books' ),
+			),
+			'tax-class-delete'            => array(
+				'woocommerce/tax-class-delete',
+				array( 'slug' => 'reduced-rate' ),
+			),
 			'tax-rates-query'             => array(
 				'woocommerce/tax-rates-query',
 				array(),
@@ -1422,6 +1486,25 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'status-tools-query'          => array(
 				'woocommerce/system-status-tools-query',
 				array(),
+			),
+			'marketing-channels-query'    => array(
+				'woocommerce/marketing-channels-query',
+				array(),
+			),
+			'extensions-query'            => array(
+				'woocommerce/extensions-query',
+				array(),
+			),
+			'features-query'              => array(
+				'woocommerce/features-query',
+				array(),
+			),
+			'feature-update'              => array(
+				'woocommerce/feature-update',
+				array(
+					'id'      => 'order_attribution',
+					'enabled' => false,
+				),
 			),
 			'setup-tasks-query'           => array(
 				'woocommerce/setup-tasks-query',
@@ -1516,6 +1599,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				),
 			),
 			'system-status-get'              => array( 'woocommerce/system-status-get', array() ),
+			'store-logs-query'               => array( 'woocommerce/store-logs-query', array() ),
 			'customers-query'                => array( 'woocommerce/customers-query', array() ),
 			'shipping-zones-query'           => array( 'woocommerce/shipping-zones-query', array() ),
 			'shipping-zone-method-update'    => array(
@@ -1526,7 +1610,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				),
 			),
 			'shipping-zone-method-delete'    => array( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => 1 ) ),
+			'tax-classes-query'              => array( 'woocommerce/tax-classes-query', array() ),
+			'tax-class-create'               => array( 'woocommerce/tax-class-create', array( 'name' => 'Books' ) ),
+			'tax-class-delete of missing'    => array( 'woocommerce/tax-class-delete', array( 'slug' => 'missing' ) ),
 			'tax-rates-query'                => array( 'woocommerce/tax-rates-query', array() ),
+			'marketing-channels-query'       => array( 'woocommerce/marketing-channels-query', array() ),
 			'settings-update'                => array(
 				'woocommerce/settings-update',
 				array(
@@ -1577,6 +1665,14 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'scheduled-actions-query'        => array( 'woocommerce/scheduled-actions-query', array() ),
 			'scheduled-action-run'           => array( 'woocommerce/scheduled-action-run', $missing_id ),
 			'scheduled-action-cancel'        => array( 'woocommerce/scheduled-action-cancel', $missing_id ),
+			'features-query'                 => array( 'woocommerce/features-query', array() ),
+			'feature-update'                 => array(
+				'woocommerce/feature-update',
+				array(
+					'id'      => 'order_attribution',
+					'enabled' => false,
+				),
+			),
 		);
 	}
 
@@ -5881,6 +5977,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'shipping zones'      => array( 'woocommerce/shipping-zones-query', array() ),
 			'system status tools' => array( 'woocommerce/system-status-tools-query', array() ),
 			'setup tasks'         => array( 'woocommerce/setup-tasks-query', array() ),
+			'tax classes'         => array( 'woocommerce/tax-classes-query', array() ),
 		);
 	}
 

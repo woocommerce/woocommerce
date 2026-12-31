@@ -816,17 +816,22 @@ final class ImportSession {
 	 *
 	 * @since 11.4.0
 	 *
-	 * @return array{created:int, updated:int, skipped:int, failed:int, notified:int}
+	 * @return array<string, int> Rows created, updated, skipped, failed and notified, plus the skipped rows per reason.
 	 */
 	public function counts(): array {
 		$counts = is_array( $this->data['counts'] ?? null ) ? $this->data['counts'] : array();
-		return array(
+		$totals = array(
 			FulfillmentsCsvImporter::STATUS_CREATED => (int) ( $counts[ FulfillmentsCsvImporter::STATUS_CREATED ] ?? 0 ),
 			FulfillmentsCsvImporter::STATUS_UPDATED => (int) ( $counts[ FulfillmentsCsvImporter::STATUS_UPDATED ] ?? 0 ),
 			FulfillmentsCsvImporter::STATUS_SKIPPED => (int) ( $counts[ FulfillmentsCsvImporter::STATUS_SKIPPED ] ?? 0 ),
 			FulfillmentsCsvImporter::STATUS_FAILED  => (int) ( $counts[ FulfillmentsCsvImporter::STATUS_FAILED ] ?? 0 ),
 			'notified'                              => (int) ( $counts['notified'] ?? 0 ),
 		);
+		foreach ( FulfillmentsCsvImporter::SKIP_COUNT_KEYS as $key ) {
+			$totals[ $key ] = (int) ( $counts[ $key ] ?? 0 );
+		}
+
+		return $totals;
 	}
 
 	/**

@@ -672,6 +672,24 @@ class IntegrationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Email posts are publicly queryable only for users who can manage WooCommerce.
+	 * @testWith ["", false]
+	 *           ["customer", false]
+	 *           ["shop_manager", true]
+	 *           ["administrator", true]
+	 *
+	 * @param string $role     User role, or an empty string for a logged-out user.
+	 * @param bool   $expected Expected publicly_queryable value.
+	 */
+	public function test_email_post_type_publicly_queryable_depends_on_user( string $role, bool $expected ): void {
+		wp_set_current_user( '' === $role ? 0 : $this->factory()->user->create( array( 'role' => $role ) ) );
+
+		$post_types = $this->sut->add_email_post_type( array() );
+
+		$this->assertSame( $expected, $post_types[0]['args']['publicly_queryable'] );
+	}
+
+	/**
 	 * Returns the ids of the actions the email editor's script module provides for a post type.
 	 * WordPress 7.2 Beta 1 keys the modules by id, later builds list them as `id` and `actions` entries.
 	 *

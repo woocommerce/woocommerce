@@ -4,6 +4,11 @@ declare global {
 			timeZone?: string;
 			admin?: {
 				timeZone?: string;
+				preloadSettings?: {
+					general?: {
+						woocommerce_default_country?: string;
+					};
+				};
 			};
 		};
 	}

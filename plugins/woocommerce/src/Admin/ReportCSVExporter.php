@@ -501,6 +501,26 @@ class ReportCSVExporter extends \WC_CSV_Batch_Exporter {
 	}
 
 	/**
+	 * Escape a value for the report CSV file.
+	 *
+	 * Guard new cells when a spreadsheet splits the file on semicolons or line breaks.
+	 *
+	 * @since 11.4.2
+	 * @param string $data CSV field to escape.
+	 * @return string
+	 */
+	public function escape_data( $data ) {
+		$data = parent::escape_data( $data );
+
+		if ( ! is_string( $data ) ) {
+			return $data;
+		}
+
+		// Put the guard before any spaces or quotes so it remains at the start of the new cell.
+		return preg_replace( '/[;\r\n](?=[ "]*[=+\-@\t\r])/', "$0'", $data ) ?? $data;
+	}
+
+	/**
 	 * Generate row data from a raw report item.
 	 *
 	 * @param object $item Report item data.
