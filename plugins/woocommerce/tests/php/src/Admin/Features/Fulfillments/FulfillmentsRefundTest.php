@@ -695,7 +695,7 @@ class FulfillmentsRefundTest extends \WC_Unit_Test_Case {
 	/**
 	 * @testdox Deleting a refund updates the fulfillment status, because its items need fulfilling again.
 	 */
-	public function test_deleting_refund_updates_fulfillment_status() {
+	public function test_deleting_refund_updates_fulfillment_status(): void {
 		$order   = $this->create_test_order( 1, 5 );
 		$item_id = array_key_first( $order->get_items() );
 		$refund  = $this->create_test_refund(
@@ -728,7 +728,7 @@ class FulfillmentsRefundTest extends \WC_Unit_Test_Case {
 	/**
 	 * @testdox Deleting a refund does not save an order that has no fulfillments.
 	 */
-	public function test_deleting_refund_does_not_save_order_without_fulfillments() {
+	public function test_deleting_refund_does_not_save_order_without_fulfillments(): void {
 		$order   = $this->create_test_order( 1, 5 );
 		$item_id = array_key_first( $order->get_items() );
 		$refund  = $this->create_test_refund(
@@ -751,7 +751,7 @@ class FulfillmentsRefundTest extends \WC_Unit_Test_Case {
 	/**
 	 * @testdox A callback that throws while the fulfillment status is updated does not stop the refund deletion.
 	 */
-	public function test_deleting_refund_survives_throwing_status_callback() {
+	public function test_deleting_refund_survives_throwing_status_callback(): void {
 		$order   = $this->create_test_order( 1, 5 );
 		$item_id = array_key_first( $order->get_items() );
 		$refund  = $this->create_test_refund(
@@ -788,5 +788,24 @@ class FulfillmentsRefundTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( 1, $calls, 'The status callback should have run.' );
 		$this->assertFalse( wc_get_order( $refund_id ), 'The refund should be deleted.' );
+	}
+
+	/**
+	 * @testdox A callback that throws while the order is loaded after a refund deletion does not stop the caller.
+	 */
+	public function test_status_update_after_refund_deletion_survives_throwing_order_lookup(): void {
+		$order = $this->create_test_order( 1, 5 );
+		$calls = 0;
+		add_filter(
+			'woocommerce_order_class',
+			function () use ( &$calls ) {
+				++$calls;
+				throw new \RuntimeException( 'Broken order class callback.' );
+			}
+		);
+
+		$this->manager->update_fulfillment_status_after_refund_deleted( $order->get_id() );
+
+		$this->assertSame( 1, $calls, 'The order class callback should have run.' );
 	}
 }
