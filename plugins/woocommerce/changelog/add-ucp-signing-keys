@@ -1,4 +1,4 @@
-Significance: patch
+Significance: minor
 Type: add
 
 Let AI assistants verify your store's responses with a signing key you set in wp-config.php.
