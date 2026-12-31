@@ -98,6 +98,7 @@ describe( 'FulfillItemsButton component', () => {
 			( mock ) => mock.mock.calls
 		);
 		expect( calls ).toHaveLength( 1 );
+		expect( calls[ 0 ][ 1 ].id ).toBe( id );
 		expect( mockFulfillment.is_fulfilled ).toBe( true );
 		expect( mockFulfillment.status ).toBe( 'fulfilled' );
 	} );
