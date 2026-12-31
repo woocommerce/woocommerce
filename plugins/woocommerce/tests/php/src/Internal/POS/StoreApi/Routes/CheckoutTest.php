@@ -590,6 +590,27 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
+	 * @testdox Should record the operator who placed the order when another operator's failed checkout created it.
+	 */
+	public function test_reused_order_records_the_operator_of_the_retry(): void {
+		$token    = $this->pos_add_item( $this->product );
+		$callback = $this->fail_checkout_after_order_is_placed();
+		$this->pos_checkout( $token );
+		$order_id = $this->get_order_ids()[0];
+		$first    = wc_get_order( $order_id )->get_meta( OperatorSwap::ORDER_META_KEY );
+		remove_action( 'woocommerce_store_api_checkout_order_processed', $callback );
+		$second_operator_id = $this->log_in_as_operator();
+
+		$placed = $this->pos_checkout( $token );
+
+		$this->assertSame( (string) $this->operator_id, $first );
+		$this->assertSame( $order_id, $placed->get_data()['order_id'], 'The retry must reuse the order.' );
+		$order = wc_get_order( $order_id );
+		$this->assertSame( (string) $second_operator_id, $order->get_meta( OperatorSwap::ORDER_META_KEY ) );
+		$this->assertSame( 'pos-rest-api', $order->get_created_via() );
+	}
+
+	/**
 	 * @testdox Should keep a single-use coupon on the order when checkout is sent again after failing with the order placed.
 	 */
 	public function test_checkout_again_after_failure_keeps_a_single_use_coupon(): void {
