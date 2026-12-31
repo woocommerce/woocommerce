@@ -333,6 +333,7 @@ class PoliciesTest extends PosStoreApiTestCase {
 
 		$this->assertSame( $address, Policies::handle_customer_taxable_address( $address ) );
 		$this->assertSame( $location, Policies::handle_order_get_tax_location( $location ) );
+		$this->assertSame( $location, Policies::handle_order_get_tax_location( $location, wc_create_order() ) );
 	}
 
 	/**

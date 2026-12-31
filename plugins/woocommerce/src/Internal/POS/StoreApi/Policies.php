@@ -35,7 +35,7 @@ final class Policies {
 		add_filter( 'woocommerce_product_is_in_stock', array( self::class, 'handle_product_stock_check' ) );
 		add_filter( 'woocommerce_product_backorders_allowed', array( self::class, 'handle_product_stock_check' ) );
 		add_filter( 'woocommerce_customer_taxable_address', array( self::class, 'handle_customer_taxable_address' ) );
-		add_filter( 'woocommerce_order_get_tax_location', array( self::class, 'handle_order_get_tax_location' ) );
+		add_filter( 'woocommerce_order_get_tax_location', array( self::class, 'handle_order_get_tax_location' ), 10, 2 );
 		add_filter( 'woocommerce_checkout_registration_required', array( self::class, 'handle_checkout_registration' ) );
 		add_filter( 'woocommerce_checkout_registration_enabled', array( self::class, 'handle_checkout_registration' ) );
 		add_filter( 'woocommerce_valid_order_statuses_for_payment', array( self::class, 'handle_valid_order_statuses_for_payment' ) );
@@ -91,14 +91,18 @@ final class Policies {
 	 * Handle the woocommerce_order_get_tax_location hook: an order built from a POS cart is taxed where the cart was.
 	 *
 	 * The order recalculates its taxes from its own addresses, which for a POS order are empty or the customer's.
+	 * An order placed by the POS checkout route keeps the base location when it is recalculated later, outside POS.
 	 *
 	 * @internal
 	 *
 	 * @param mixed $location Tax location of the order.
+	 * @param mixed $order    Order the location is for.
 	 * @return mixed
 	 */
-	public static function handle_order_get_tax_location( $location ) {
-		if ( ! Context::is_pos_request() ) {
+	public static function handle_order_get_tax_location( $location, $order = null ) {
+		$placed_by_pos_checkout = $order instanceof \WC_Abstract_Order && '' !== (string) $order->get_meta( OperatorSwap::ORDER_META_KEY );
+
+		if ( ! Context::is_pos_request() && ! $placed_by_pos_checkout ) {
 			return $location;
 		}
 

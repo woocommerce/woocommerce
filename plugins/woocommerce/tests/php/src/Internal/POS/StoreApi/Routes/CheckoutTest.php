@@ -384,13 +384,11 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should tax the order as the cart, at the store base, when tax is based on the $tax_based_on address and the billing address is elsewhere.
-	 * @testWith ["shipping"]
-	 *           ["billing"]
+	 * Put the store in California, taxed at 10%, with a 20% rate for the United Kingdom.
 	 *
 	 * @param string $tax_based_on The "Calculate tax based on" setting.
 	 */
-	public function test_order_tax_equals_cart_tax( string $tax_based_on ): void {
+	private function tax_the_store_base_at_10_and_gb_at_20( string $tax_based_on ): void {
 		update_option( 'woocommerce_calc_taxes', 'yes' );
 		update_option( 'woocommerce_prices_include_tax', 'no' );
 		update_option( 'woocommerce_tax_based_on', $tax_based_on );
@@ -405,6 +403,17 @@ class CheckoutTest extends PosStoreApiTestCase {
 				)
 			);
 		}
+	}
+
+	/**
+	 * @testdox Should tax the order as the cart, at the store base, when tax is based on the $tax_based_on address and the billing address is elsewhere.
+	 * @testWith ["shipping"]
+	 *           ["billing"]
+	 *
+	 * @param string $tax_based_on The "Calculate tax based on" setting.
+	 */
+	public function test_order_tax_equals_cart_tax( string $tax_based_on ): void {
+		$this->tax_the_store_base_at_10_and_gb_at_20( $tax_based_on );
 		$cart = $this->pos_add_items( array( array( 'id' => $this->product->get_id() ) ) );
 
 		$response = $this->pos_checkout(
@@ -424,6 +433,25 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$this->assertSame( '100', $cart->get_data()['totals']->total_tax );
 		$this->assertSame( '1', $order->get_total_tax() );
 		$this->assertSame( '11.00', $order->get_total() );
+	}
+
+	/**
+	 * @testdox Should keep the store base tax of a POS order recalculated outside a POS request, and leave an order that is not from POS taxed at its address.
+	 */
+	public function test_pos_order_keeps_its_tax_when_recalculated_outside_pos(): void {
+		$this->tax_the_store_base_at_10_and_gb_at_20( 'billing' );
+		$response  = $this->check_out_new_cart( array( 'billing_address' => array( 'country' => 'GB' ) ) );
+		$pos_order = wc_get_order( $response->get_data()['order_id'] );
+		$web_order = wc_create_order();
+		$web_order->add_product( $this->product );
+		$web_order->set_billing_country( 'GB' );
+
+		$pos_order->calculate_totals( true );
+		$web_order->calculate_totals( true );
+
+		$this->assertSame( 'GB', $pos_order->get_billing_country() );
+		$this->assertSame( '11.00', $pos_order->get_total(), 'A POS order must stay taxed at the store base.' );
+		$this->assertSame( '12.00', $web_order->get_total(), 'Any other order must stay taxed at its own address.' );
 	}
 
 	/**
