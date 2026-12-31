@@ -67,7 +67,7 @@ if ( null === $fulfillment->get_date_deleted() ) {
 			sprintf(
 				/* translators: %s: Link to My Account page. */
 				__( 'Create an account or log in to <a href="%s" target="_blank">My Account</a> to see the latest status of your order.', 'woocommerce' ),
-				site_url( 'my-account/' )
+				esc_url( wc_get_page_permalink( 'myaccount' ) )
 			)
 		);
 		echo '</p>';

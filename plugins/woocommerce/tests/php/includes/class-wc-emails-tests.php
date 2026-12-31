@@ -401,6 +401,16 @@ class WC_Emails_Tests extends \WC_Unit_Test_Case {
 	 */
 	public function test_fulfillment_details_invite_guest_to_create_account_when_registration_is_enabled(): void {
 		update_option( 'woocommerce_enable_myaccount_registration', 'yes' );
+		$account_page_id = wp_insert_post(
+			array(
+				'post_type'   => 'page',
+				'post_status' => 'publish',
+				'post_title'  => 'Account',
+				'post_name'   => 'account',
+			)
+		);
+		update_option( 'woocommerce_myaccount_page_id', $account_page_id );
+
 		$order       = \Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper::create_order( 0 );
 		$fulfillment = $this->create_fulfillment_covering_order( $order );
 
@@ -408,7 +418,8 @@ class WC_Emails_Tests extends \WC_Unit_Test_Case {
 		$plain = $this->render_fulfillment_details( $order, $fulfillment, true );
 
 		$this->assertStringContainsString( 'Create an account or log in to', $html, 'Guests should be invited to create an account' );
-		$this->assertStringContainsString( 'href="' . site_url( 'my-account/' ) . '"', $html, 'The invite should link to My Account' );
+		$this->assertStringContainsString( 'href="' . esc_url( get_permalink( $account_page_id ) ) . '"', $html, 'The invite should link to the configured account page' );
+		$this->assertStringNotContainsString( 'href="' . site_url( 'my-account/' ) . '"', $html, 'The invite should not use the default account page path' );
 		$this->assertStringContainsString( 'Create an account or log in to My Account to see the latest status of your order.', $plain, 'Plain emails should carry the same invite' );
 		$this->assertStringNotContainsString( 'my-account/orders', $html, 'Guests should not be sent to a page they cannot reach' );
 		$this->assertStringNotContainsString( 'my-account/orders', $plain, 'Guests should not be sent to a page they cannot reach' );
