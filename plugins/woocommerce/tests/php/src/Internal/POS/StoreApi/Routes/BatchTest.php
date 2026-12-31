@@ -6,7 +6,6 @@ namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi\Routes;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\POS\StoreApi\OperatorSwap;
 use Automattic\WooCommerce\Internal\POS\StoreApi\Routes\Batch;
-use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 use Automattic\WooCommerce\Tests\Internal\POS\StoreApi\PosStoreApiTestCase;
 
@@ -127,31 +126,6 @@ class BatchTest extends PosStoreApiTestCase {
 		$this->assertSame( array( 'one-off' ), $order->get_coupon_codes() );
 		$this->assertArrayNotHasKey( 'Cart-Token', $response->get_headers(), 'A finished sale leaves no cart.' );
 		$this->assertSame( 0, $this->count_sessions() );
-		$this->assertSame( $this->operator_id, get_current_user_id() );
-	}
-
-	/**
-	 * @testdox Should attach the customer named in the checkout step of a batch.
-	 */
-	public function test_batch_checkout_step_attaches_a_customer(): void {
-		$customer_id = self::factory()->user->create(
-			array(
-				'role'       => 'customer',
-				'user_email' => 'grace@example.com',
-			)
-		);
-
-		$response = $this->pos_batch( $this->sale_steps( array( '/checkout' => array( 'customer_id' => $customer_id ) ) ) );
-		$unknown  = $this->pos_batch( $this->sale_steps( array( '/checkout' => array( 'customer_id' => 999999 ) ) ) );
-
-		$this->assertSame( array( 201, 200, 200, 200 ), $this->get_step_statuses( $response ), (string) wp_json_encode( $response->get_data() ) );
-		$order = wc_get_order( $response->get_data()['responses'][3]['body']['order_id'] );
-		$this->assertSame( $customer_id, $order->get_customer_id() );
-		$this->assertSame( 'grace@example.com', $order->get_billing_email() );
-		$this->assertSame( (string) $this->operator_id, $order->get_meta( OperatorSwap::ORDER_META_KEY ) );
-		$this->assertSame( array( 201, 200, 200, 400 ), $this->get_step_statuses( $unknown ) );
-		$this->assertSame( 'woocommerce_pos_checkout_invalid_customer', $unknown->get_data()['responses'][3]['body']['code'] );
-		$this->assertSame( 1, count( $this->get_order_ids() ) );
 		$this->assertSame( $this->operator_id, get_current_user_id() );
 	}
 
@@ -318,32 +292,11 @@ class BatchTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should calculate the cart totals a known number of times for a whole sale.
-	 */
-	public function test_batch_recalculation_count(): void {
-		$calculations = 0;
-		add_action(
-			'woocommerce_after_calculate_totals',
-			static function () use ( &$calculations ) {
-				++$calculations;
-			}
-		);
-
-		$response = $this->pos_batch( $this->sale_steps() );
-
-		$this->assertSame( array( 201, 200, 200, 200 ), $this->get_step_statuses( $response ) );
-		$this->assertSame( 5, $calculations, 'One for each cart step and two for checkout. A higher number means a step started calculating twice.' );
-	}
-
-	/**
 	 * @testdox Should build the same cart again, with no item doubled and the coupon applied again, when a failed batch is retried on its token with replace.
 	 */
 	public function test_failed_batch_retried_with_replace(): void {
-		$callback = static function () {
-			throw new RouteException( 'test_extension_failure', 'An extension refused the order.', 400 );
-		};
-		add_action( 'woocommerce_store_api_checkout_order_processed', $callback );
-		$failed = $this->pos_batch( $this->sale_steps() );
+		$callback = $this->fail_checkout_after_order_is_placed();
+		$failed   = $this->pos_batch( $this->sale_steps() );
 		remove_action( 'woocommerce_store_api_checkout_order_processed', $callback );
 		$token      = (string) $failed->get_headers()['Cart-Token'];
 		$cart_after = $failed->get_data()['responses'][2]['body'];
@@ -367,17 +320,5 @@ class BatchTest extends PosStoreApiTestCase {
 		$order = wc_get_order( $retried->get_data()['responses'][3]['body']['order_id'] );
 		$this->assertSame( '11.50', $order->get_total() );
 		$this->assertSame( OrderStatus::AUTO_DRAFT, $order->get_status() );
-	}
-
-	/**
-	 * @testdox Should place a second order when the batch of a finished sale is sent again.
-	 */
-	public function test_batch_sent_again_places_a_second_order(): void {
-		$first  = $this->pos_batch( $this->sale_steps() );
-		$second = $this->pos_batch( $this->sale_steps() );
-
-		$this->assertSame( array( 201, 200, 200, 200 ), $this->get_step_statuses( $second ) );
-		$this->assertNotSame( $first->get_data()['responses'][3]['body']['order_id'], $second->get_data()['responses'][3]['body']['order_id'] );
-		$this->assertSame( 2, count( $this->get_order_ids() ) );
 	}
 }

@@ -58,7 +58,7 @@ class UnpaidOrderTest extends PosStoreApiTestCase {
 	 */
 	private function place_order(): int {
 		$token = $this->pos_add_item( $this->product );
-		$this->pos_request( 'POST', '/cart/apply-coupon', $token, array( 'code' => 'once' ) );
+		$this->pos_apply_coupon( $token, 'once' );
 		$response = $this->pos_checkout( $token );
 
 		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
@@ -95,11 +95,9 @@ class UnpaidOrderTest extends PosStoreApiTestCase {
 	 * @return array{uses: int, holds: int}
 	 */
 	private function get_coupon_state(): array {
-		global $wpdb;
-
 		return array(
 			'uses'  => ( new \WC_Coupon( $this->coupon->get_id() ) )->get_usage_count(),
-			'holds' => (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $wpdb->postmeta WHERE post_id = %d AND meta_key LIKE %s", $this->coupon->get_id(), '_coupon_held_%' ) ),
+			'holds' => $this->count_coupon_holds( $this->coupon ),
 		);
 	}
 

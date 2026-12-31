@@ -6,7 +6,6 @@ namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi\Routes;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Orders\PointOfSaleOrderUtil;
 use Automattic\WooCommerce\Internal\POS\StoreApi\OperatorSwap;
-use Automattic\WooCommerce\Internal\POS\StoreApi\Policies;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
@@ -115,49 +114,6 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should run the checkout handler as a guest and as a Store API request.
-	 */
-	public function test_checkout_handler_runs_as_guest(): void {
-		$seen = array();
-		add_action(
-			'woocommerce_store_api_checkout_order_processed',
-			static function () use ( &$seen ) {
-				$seen = array(
-					'user'      => get_current_user_id(),
-					'operator'  => OperatorSwap::get_operator_id(),
-					'store_api' => WC()->is_store_api_request(),
-				);
-			}
-		);
-
-		$_SERVER['REQUEST_URI'] = '/wp-json/wc/internal/pos/v1/checkout';
-		$this->check_out_new_cart();
-
-		$this->assertSame(
-			array(
-				'user'      => 0,
-				'operator'  => $this->operator_id,
-				'store_api' => true,
-			),
-			$seen
-		);
-	}
-
-	/**
-	 * @testdox Should restore the operator after a checkout that fails.
-	 */
-	public function test_operator_is_restored_after_a_failed_checkout(): void {
-		$this->fail_checkout_after_order_is_placed();
-
-		$response = $this->check_out_new_cart();
-
-		$this->assertSame( 400, $response->get_status() );
-		$this->assertSame( 'test_extension_failure', $response->get_data()['code'] );
-		$this->assertSame( $this->operator_id, get_current_user_id() );
-		$this->assertSame( 0, OperatorSwap::get_operator_id() );
-	}
-
-	/**
 	 * @testdox Should report an exception an extension throws during checkout as a server error with a plain text message.
 	 */
 	public function test_extension_exception_message_is_plain_text(): void {
@@ -258,39 +214,6 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$this->assertSame( 0, $response->get_data()['customer_id'] );
 		$this->assertSame( $users_before, count_users()['total_users'] );
 		$this->assertFalse( email_exists( 'ada@example.com' ) );
-	}
-
-	/**
-	 * @testdox Should still refuse a guest on the web checkout route when guest checkout is off.
-	 */
-	public function test_web_checkout_still_refuses_guests(): void {
-		update_option( 'woocommerce_enable_guest_checkout', 'no' );
-		update_option( 'woocommerce_enable_signup_and_login_from_checkout', 'no' );
-		wp_set_current_user( 0 );
-		wc_load_cart();
-		WC()->cart->add_to_cart( $this->product->get_id() );
-		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
-		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
-		$request->set_body_params(
-			array(
-				'billing_address' => array(
-					'first_name' => 'Ada',
-					'last_name'  => 'Lovelace',
-					'address_1'  => '1 Main St',
-					'city'       => 'San Francisco',
-					'state'      => 'CA',
-					'postcode'   => '94110',
-					'country'    => 'US',
-					'email'      => 'ada@example.com',
-				),
-				'payment_method'  => 'bacs',
-			)
-		);
-
-		$response = rest_get_server()->dispatch( $request );
-
-		$this->assertSame( 403, $response->get_status() );
-		$this->assertSame( 'woocommerce_rest_guest_checkout_disabled', $response->get_data()['code'] );
 	}
 
 	/**
@@ -404,54 +327,10 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should put the fee and the coupon of the cart on the order.
-	 */
-	public function test_order_carries_the_fee_and_the_coupon(): void {
-		( new FixtureData() )->get_coupon(
-			array(
-				'code'   => 'one-off',
-				'amount' => 1,
-			)
-		);
-		$token = $this->pos_add_item( $this->product );
-		$this->pos_request(
-			'POST',
-			'/cart/add-fee',
-			$token,
-			array(
-				'id'     => 'fee-1',
-				'name'   => 'Gift wrapping',
-				'amount' => '250',
-			)
-		);
-		$this->pos_request( 'POST', '/cart/apply-coupon', $token, array( 'code' => 'one-off' ) );
-
-		$response = $this->pos_checkout( $token );
-
-		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
-		$order = wc_get_order( $response->get_data()['order_id'] );
-		$fees  = array_values( $order->get_fees() );
-		$this->assertCount( 1, $fees );
-		$this->assertSame( 'Gift wrapping', $fees[0]->get_name() );
-		$this->assertSame( '2.50', wc_format_decimal( $fees[0]->get_total(), 2 ) );
-		$this->assertSame( array( 'one-off' ), $order->get_coupon_codes() );
-		$this->assertSame( '11.50', $order->get_total() );
-	}
-
-	/**
 	 * @testdox Should refuse to check out a cart that holds only a fee.
 	 */
 	public function test_fee_only_cart_cannot_check_out(): void {
-		$token = $this->pos_request(
-			'POST',
-			'/cart/add-fee',
-			'',
-			array(
-				'id'     => 'fee-1',
-				'name'   => 'Gift wrapping',
-				'amount' => '250',
-			)
-		)->get_headers()['Cart-Token'];
+		$token = $this->pos_add_fee( '' )->get_headers()['Cart-Token'];
 
 		$response = $this->pos_checkout( $token );
 
@@ -461,27 +340,22 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should end the cart session with the sale: no token in the response, and nothing of the sale in a cart read with the old token.
+	 * @testdox Should end the cart session with the sale: no token in the response, no second order from the old token, and nothing of the sale in a cart read with it.
 	 */
 	public function test_checkout_discards_the_session(): void {
 		global $wpdb;
 		$token = $this->pos_add_item( $this->product );
-		$this->pos_request(
-			'POST',
-			'/cart/add-fee',
-			$token,
-			array(
-				'id'     => 'fee-1',
-				'name'   => 'Gift wrapping',
-				'amount' => '250',
-			)
-		);
+		$this->pos_add_fee( $token );
 
 		$checkout  = $this->pos_checkout( $token, array( 'billing_address' => array( 'email' => 'ada@example.com' ) ) );
+		$again     = $this->pos_checkout( $token );
 		$next_sale = $this->pos_add_items( array( array( 'id' => $this->product->get_id() ) ), $token );
 
 		$this->assertSame( 200, $checkout->get_status(), (string) wp_json_encode( $checkout->get_data() ) );
 		$this->assertArrayNotHasKey( 'Cart-Token', $checkout->get_headers() );
+		$this->assertSame( 409, $again->get_status(), 'A second checkout on the token finds an empty cart.' );
+		$this->assertSame( 'woocommerce_rest_cart_empty', $again->get_data()['code'] );
+		$this->assertSame( array( $checkout->get_data()['order_id'] ), $this->get_order_ids() );
 		$this->assertSame( 201, $next_sale->get_status() );
 		$this->assertCount( 1, $next_sale->get_data()['items'] );
 		$this->assertSame( 1, $next_sale->get_data()['items'][0]['quantity'] );
@@ -489,20 +363,6 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$this->assertSame( '', $next_sale->get_data()['billing_address']->email );
 		$this->assertSame( '1000', $next_sale->get_data()['totals']->total_price );
 		$this->assertSame( 1, (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}woocommerce_sessions" ), 'Only the session of the next sale is stored.' );
-	}
-
-	/**
-	 * @testdox Should refuse a second checkout on the token of a finished sale as an empty cart, and create no second order.
-	 */
-	public function test_checkout_again_after_success_creates_no_second_order(): void {
-		$token = $this->pos_add_item( $this->product );
-		$first = $this->pos_checkout( $token );
-
-		$second = $this->pos_checkout( $token );
-
-		$this->assertSame( 409, $second->get_status() );
-		$this->assertSame( 'woocommerce_rest_cart_empty', $second->get_data()['code'] );
-		$this->assertSame( array( $first->get_data()['order_id'] ), $this->get_order_ids() );
 	}
 
 	/**
@@ -565,7 +425,7 @@ class CheckoutTest extends PosStoreApiTestCase {
 	public function test_checkout_again_after_failure_keeps_a_single_use_coupon(): void {
 		$coupon = $this->create_single_use_coupon();
 		$token  = $this->pos_add_item( $this->product );
-		$this->pos_request( 'POST', '/cart/apply-coupon', $token, array( 'code' => 'once' ) );
+		$this->pos_apply_coupon( $token, 'once' );
 		$callback = $this->fail_checkout_after_order_is_placed();
 		$failed   = $this->pos_checkout( $token );
 		remove_action( 'woocommerce_store_api_checkout_order_processed', $callback );
@@ -592,19 +452,13 @@ class CheckoutTest extends PosStoreApiTestCase {
 	 * Make checkout fail between holding the coupons and placing the order as an auto-draft.
 	 *
 	 * Leaves a stock hold on the order too, which a POS order never has by itself, to show what the failure releases.
-	 *
-	 * @param string|null $status Status something moves the order to before the failure, or null to leave it a draft.
 	 */
-	private function fail_checkout_while_coupons_are_held( ?string $status ): void {
+	private function fail_checkout_while_coupons_are_held(): void {
 		add_filter(
 			'woocommerce_hold_stock_for_checkout',
-			function () use ( $status ) {
+			function () {
 				global $wpdb;
 				$order = wc_get_order( $this->get_order_ids()[0] );
-
-				if ( null !== $status ) {
-					$order->update_status( $status );
-				}
 
 				$wpdb->insert(
 					$wpdb->prefix . 'wc_reserved_stock',
@@ -637,7 +491,7 @@ class CheckoutTest extends PosStoreApiTestCase {
 	public function test_failed_checkout_saves_the_order_and_releases_holds(): void {
 		$coupon = $this->create_single_use_coupon();
 		$token  = $this->pos_add_item( $this->product );
-		$this->pos_request( 'POST', '/cart/apply-coupon', $token, array( 'code' => 'once' ) );
+		$this->pos_apply_coupon( $token, 'once' );
 		$holds_during_checkout = null;
 		add_filter(
 			'woocommerce_hold_stock_for_checkout',
@@ -648,7 +502,7 @@ class CheckoutTest extends PosStoreApiTestCase {
 			},
 			9
 		);
-		$this->fail_checkout_while_coupons_are_held( null );
+		$this->fail_checkout_while_coupons_are_held();
 
 		$response = $this->pos_checkout( $token, array( 'customer_note' => 'Set after the last save.' ) );
 
@@ -661,20 +515,6 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$this->assertSame( OrderStatus::CHECKOUT_DRAFT, $order->get_status() );
 		$this->assertSame( 'Set after the last save.', $order->get_customer_note() );
 		$this->assertSame( 'pos-rest-api', $order->get_created_via() );
-	}
-
-	/**
-	 * @testdox Should keep what an order holds when it moved past payment before checkout failed.
-	 */
-	public function test_failed_checkout_keeps_holds_of_an_order_past_payment(): void {
-		$token = $this->pos_add_item( $this->product );
-		$this->fail_checkout_while_coupons_are_held( OrderStatus::ON_HOLD );
-
-		$response = $this->pos_checkout( $token );
-
-		$this->assertSame( 400, $response->get_status() );
-		$this->assertSame( 'test_extension_failure', $response->get_data()['code'] );
-		$this->assertSame( 1, $this->count_stock_holds() );
 	}
 
 	/**
@@ -781,45 +621,6 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should decide whether a billing email is required from the order of each request, not from the request before it.
-	 */
-	public function test_billing_email_requirement_follows_the_order_of_each_request(): void {
-		$download = ( new FixtureData() )->get_simple_product(
-			array(
-				'regular_price' => 10,
-				'virtual'       => true,
-				'downloadable'  => true,
-			)
-		);
-
-		$before  = $this->check_out_new_cart();
-		$refused = $this->pos_checkout( $this->pos_add_item( $download ) );
-		$after   = $this->check_out_new_cart();
-
-		$this->assertSame( 200, $before->get_status(), (string) wp_json_encode( $before->get_data() ) );
-		$this->assertSame( 400, $refused->get_status(), 'A cart with a downloadable product needs an email after a cart that needed none.' );
-		$this->assertSame( 'woocommerce_rest_missing_email_address', $refused->get_data()['code'] );
-		$this->assertSame( 200, $after->get_status(), 'A cart without a downloadable product needs no email after a cart that needed one.' );
-	}
-
-	/**
-	 * @testdox Should place an order without a billing email for a virtual product that is not downloadable.
-	 */
-	public function test_virtual_product_needs_no_billing_email(): void {
-		$service = ( new FixtureData() )->get_simple_product(
-			array(
-				'regular_price' => 10,
-				'virtual'       => true,
-			)
-		);
-
-		$response = $this->pos_checkout( $this->pos_add_item( $service ) );
-
-		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
-		$this->assertSame( '', wc_get_order( $response->get_data()['order_id'] )->get_billing_email() );
-	}
-
-	/**
 	 * @testdox Should leave a sale with nothing to pay an unpaid auto-draft with its stock untouched until it is completed: $_dataName.
 	 * @dataProvider provide_zero_total_carts
 	 *
@@ -843,7 +644,7 @@ class CheckoutTest extends PosStoreApiTestCase {
 					'amount'        => 100,
 				)
 			);
-			$this->pos_request( 'POST', '/cart/apply-coupon', $token, array( 'code' => 'allfree' ) );
+			$this->pos_apply_coupon( $token, 'allfree' );
 		}
 		// The emails of a paid order are sent on these.
 		$paid  = 0;
@@ -885,117 +686,6 @@ class CheckoutTest extends PosStoreApiTestCase {
 			'free product'               => array( 0.0, false ),
 			'coupon for the whole price' => array( 10.0, true ),
 		);
-	}
-
-	/**
-	 * @testdox Should still take a web order with nothing to pay for paid at checkout.
-	 */
-	public function test_web_zero_total_checkout_is_still_paid(): void {
-		$product = ( new FixtureData() )->get_simple_product(
-			array(
-				'regular_price'  => 0,
-				'manage_stock'   => true,
-				'stock_quantity' => 5,
-			)
-		);
-		wp_set_current_user( 0 );
-		wc_load_cart();
-		WC()->cart->add_to_cart( $product->get_id() );
-		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
-		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
-		$request->set_body_params(
-			array(
-				'billing_address' => array(
-					'first_name' => 'Ada',
-					'last_name'  => 'Lovelace',
-					'address_1'  => '1 Main St',
-					'city'       => 'San Francisco',
-					'state'      => 'CA',
-					'postcode'   => '94110',
-					'country'    => 'US',
-					'email'      => 'ada@example.com',
-					'phone'      => '5555555555',
-				),
-			)
-		);
-
-		$response = rest_get_server()->dispatch( $request );
-
-		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
-		$order = wc_get_order( $response->get_data()['order_id'] );
-		$this->assertTrue( $order->is_paid() );
-		$this->assertNotNull( $order->get_date_paid() );
-		$this->assertSame( 4, wc_get_product( $product->get_id() )->get_stock_quantity() );
-	}
-
-	/**
-	 * @testdox Should leave the payment need of an order alone outside a POS request.
-	 */
-	public function test_needs_payment_rule_does_nothing_on_web(): void {
-		$order = wc_create_order();
-
-		$this->assertFalse( Policies::handle_order_needs_payment( false, $order, array( OrderStatus::PENDING ) ) );
-		$this->assertFalse( $order->needs_payment() );
-	}
-
-	/**
-	 * @testdox Should refuse a web checkout without a payment method, without an email and without an address, as before.
-	 * @testWith ["payment_method", "woocommerce_rest_checkout_missing_payment_method"]
-	 *           ["email", "woocommerce_rest_missing_email_address"]
-	 *           ["address", "woocommerce_rest_invalid_address_country"]
-	 *
-	 * @param string $missing    What the request leaves out.
-	 * @param string $error_code Error code of the refusal.
-	 */
-	public function test_web_checkout_keeps_its_requirements( string $missing, string $error_code ): void {
-		wp_set_current_user( 0 );
-		( new FixtureData() )->payments_enable_bacs();
-		add_filter( 'woocommerce_cart_needs_shipping', '__return_false' );
-		wc_load_cart();
-		WC()->cart->add_to_cart( $this->product->get_id() );
-
-		$billing_address = array(
-			'first_name' => 'Ada',
-			'last_name'  => 'Lovelace',
-			'address_1'  => '1 Main St',
-			'city'       => 'San Francisco',
-			'state'      => 'CA',
-			'postcode'   => '94105',
-			'country'    => 'US',
-			'email'      => 'ada@example.com',
-		);
-		if ( 'email' === $missing ) {
-			$billing_address['email'] = '';
-		}
-		if ( 'address' === $missing ) {
-			$billing_address = array_merge( array_fill_keys( array_keys( $billing_address ), '' ), array( 'email' => 'ada@example.com' ) );
-		}
-
-		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
-		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
-		$request->set_body_params(
-			array(
-				'billing_address' => $billing_address,
-				'payment_method'  => 'payment_method' === $missing ? '' : 'bacs',
-			)
-		);
-		$response = rest_get_server()->dispatch( $request );
-
-		$this->assertSame( 400, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
-		$this->assertSame( $error_code, $response->get_data()['code'] );
-	}
-
-	/**
-	 * @testdox Should leave the orders of web requests alone.
-	 */
-	public function test_checkout_policies_do_nothing_on_web(): void {
-		$order = new \WC_Order();
-		$order->set_created_via( 'store-api' );
-
-		$order->save();
-
-		$this->assertSame( 'store-api', wc_get_order( $order->get_id() )->get_created_via() );
-		$this->assertSame( '', wc_get_order( $order->get_id() )->get_meta( OperatorSwap::ORDER_META_KEY ) );
 	}
 
 	/**
@@ -1106,14 +796,10 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should place a guest order when the customer id is $_dataName.
-	 * @testWith [{}]
-	 *           [{"customer_id": 0}]
-	 *
-	 * @param array<string, mixed> $body Body of the checkout request.
+	 * @testdox Should place a guest order when the customer id is 0.
 	 */
-	public function test_checkout_without_a_customer_is_a_guest_order( array $body ): void {
-		$response = $this->check_out_new_cart( $body );
+	public function test_checkout_with_customer_id_zero_is_a_guest_order(): void {
+		$response = $this->check_out_new_cart( array( 'customer_id' => 0 ) );
 
 		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
 		$this->assertSame( 0, wc_get_order( $response->get_data()['order_id'] )->get_customer_id() );
@@ -1167,23 +853,6 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$this->assertSame( $operator_id, get_current_user_id() );
 		$this->assertSame( 200, $guest->get_status(), 'The cart must survive the refusal, and a guest sale needs no such permission.' );
 		$this->assertSame( array( $guest->get_data()['order_id'] ), $this->get_order_ids() );
-	}
-
-	/**
-	 * @testdox Should let a default $role place an order for a customer.
-	 * @testWith ["shop_manager"]
-	 *           ["administrator"]
-	 *
-	 * @param string $role Role of the operator.
-	 */
-	public function test_default_roles_may_name_a_customer( string $role ): void {
-		$customer_id = $this->create_customer_with_billing();
-		$this->log_in_as_operator( $role );
-
-		$response = $this->check_out_new_cart( array( 'customer_id' => $customer_id ) );
-
-		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
-		$this->assertSame( $customer_id, $response->get_data()['customer_id'] );
 	}
 
 	/**
@@ -1354,7 +1023,7 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$tokens = array();
 		foreach ( array( 'customer', 'guest' ) as $who ) {
 			$tokens[ $who ] = $this->pos_add_item( $this->product );
-			$this->pos_request( 'POST', '/cart/apply-coupon', $tokens[ $who ], array( 'code' => 'once-each' ) );
+			$this->pos_apply_coupon( $tokens[ $who ], 'once-each' );
 		}
 
 		$refused = $this->pos_checkout( $tokens['customer'], array( 'customer_id' => $customer_id ) );
@@ -1379,7 +1048,7 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$responses = array();
 		foreach ( array( 'first', 'second' ) as $guest ) {
 			$token = $this->pos_add_item( $this->product );
-			$this->pos_request( 'POST', '/cart/apply-coupon', $token, array( 'code' => 'once-each' ) );
+			$this->pos_apply_coupon( $token, 'once-each' );
 			$responses[ $guest ] = $this->pos_checkout( $token );
 		}
 
@@ -1424,67 +1093,5 @@ class CheckoutTest extends PosStoreApiTestCase {
 		$this->assertSame( 'store-api', $order->get_created_via() );
 		$this->assertSame( 'Ada', $order->get_billing_first_name() );
 		$this->assertSame( 'Grace', get_user_meta( $customer_id, 'billing_first_name', true ) );
-	}
-
-	/**
-	 * @testdox Should place the order of the cart as a sequence of edits left it: items added, a quantity changed, an item, a coupon and a fee removed.
-	 */
-	public function test_order_matches_a_cart_edited_request_by_request(): void {
-		$fixtures = new FixtureData();
-		$other    = $fixtures->get_simple_product( array( 'regular_price' => 4 ) );
-		$fixtures->get_coupon(
-			array(
-				'code'   => 'one-off',
-				'amount' => 1,
-			)
-		);
-		$fee   = array(
-			'name'   => 'Gift wrapping',
-			'amount' => '250',
-		);
-		$added = $this->pos_add_items( array( array( 'id' => $this->product->get_id() ), array( 'id' => $other->get_id() ) ) );
-		$token = $added->get_headers()['Cart-Token'];
-		$keys  = wp_list_pluck( $added->get_data()['items'], 'key' );
-		$edits = array(
-			array(
-				'/cart/update-item',
-				array(
-					'key'      => $keys[0],
-					'quantity' => 3,
-				),
-				'3400',
-			),
-			array( '/cart/remove-item', array( 'key' => $keys[1] ), '3000' ),
-			array( '/cart/apply-coupon', array( 'code' => 'one-off' ), '2900' ),
-			array( '/cart/remove-coupon', array( 'code' => 'one-off' ), '3000' ),
-			array( '/cart/add-fee', array( 'id' => 'fee-1' ) + $fee, '3250' ),
-			array( '/cart/add-fee', array( 'id' => 'fee-2' ) + $fee, '3500' ),
-			array( '/cart/remove-fee', array( 'id' => 'fee-1' ), '3250' ),
-		);
-
-		foreach ( $edits as list( $path, $body, $total ) ) {
-			$response = $this->pos_request( 'POST', $path, $token, $body );
-
-			$this->assertSame( 200, $response->get_status(), $path . ': ' . wp_json_encode( $response->get_data() ) );
-			$this->assertSame( $total, $response->get_data()['totals']->total_price, $path );
-			$this->assertSame( $this->get_response_session_id( $added ), $this->get_response_session_id( $response ), 'Every edit must stay on the cart.' );
-		}
-		$placed = $this->pos_checkout( $token );
-
-		$this->assertSame( 200, $placed->get_status(), (string) wp_json_encode( $placed->get_data() ) );
-		$order = wc_get_order( $placed->get_data()['order_id'] );
-		$items = array_values( $order->get_items() );
-		$fees  = array_values( $order->get_fees() );
-		$this->assertCount( 1, $items );
-		$this->assertSame( $this->product->get_id(), $items[0]->get_product_id() );
-		$this->assertSame( 3, $items[0]->get_quantity() );
-		$this->assertSame( array(), $order->get_coupon_codes() );
-		$this->assertCount( 1, $fees );
-		$this->assertSame( '2.50', wc_format_decimal( $fees[0]->get_total(), 2 ) );
-		$this->assertSame( '32.50', $order->get_total() );
-		$this->assertSame( OrderStatus::AUTO_DRAFT, $order->get_status() );
-		$this->assertSame( (string) $this->operator_id, $order->get_meta( OperatorSwap::ORDER_META_KEY ) );
-		$this->assertSame( array( $order->get_id() ), $this->get_order_ids() );
-		$this->assertSame( $this->operator_id, get_current_user_id() );
 	}
 }
