@@ -12,7 +12,7 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates\Emails\Plain
- * @version 11.4.0
+ * @version 11.6.0
  */
 
 use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentUtils;
@@ -43,7 +43,11 @@ if ( null === $fulfillment->get_date_deleted() ) {
 		echo "\n";
 	}
 
-	echo esc_html__( 'You can access to more details of your order by visiting My Account > Orders and select the order you wish to see the latest status of the delivery.', 'woocommerce' );
+	if ( $order->get_customer_id() > 0 ) {
+		echo esc_html__( 'You can access to more details of your order by visiting My Account > Orders and select the order you wish to see the latest status of the delivery.', 'woocommerce' );
+	} elseif ( 'yes' === get_option( 'woocommerce_enable_myaccount_registration' ) ) {
+		echo esc_html__( 'Create an account or log in to My Account to see the latest status of your order.', 'woocommerce' );
+	}
 	echo "\n\n\n";
 }
 

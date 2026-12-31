@@ -12,7 +12,7 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates\Emails
- * @version 11.4.0
+ * @version 11.6.0
  */
 
 use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentUtils;
@@ -46,16 +46,32 @@ if ( null === $fulfillment->get_date_deleted() ) {
 			echo '<p><a href="' . esc_url( $tracking_url ) . '" target="_blank">' . esc_attr__( 'Track your shipment', 'woocommerce' ) . '</a></p>';
 		}
 	}
-	echo '<br />';
-	echo '<p>';
-	echo wp_kses_post(
-		sprintf(
-			/* translators: %s: Link to My Account > Orders page. */
-			__( 'You can access more details of your order by visiting <a href="%s" target="_blank">My Account > Orders</a>, and selecting the order you wish to see the latest status for.', 'woocommerce' ),
-			site_url( 'my-account/orders/' )
-		)
-	);
-	echo '</p>';
+	$has_account          = $order->get_customer_id() > 0;
+	$registration_enabled = 'yes' === get_option( 'woocommerce_enable_myaccount_registration' );
+
+	if ( $has_account ) {
+		echo '<br />';
+		echo '<p>';
+		echo wp_kses_post(
+			sprintf(
+				/* translators: %s: Link to My Account > Orders page. */
+				__( 'You can access more details of your order by visiting <a href="%s" target="_blank">My Account > Orders</a>, and selecting the order you wish to see the latest status for.', 'woocommerce' ),
+				site_url( 'my-account/orders/' )
+			)
+		);
+		echo '</p>';
+	} elseif ( $registration_enabled ) {
+		echo '<br />';
+		echo '<p>';
+		echo wp_kses_post(
+			sprintf(
+				/* translators: %s: Link to My Account page. */
+				__( 'Create an account or log in to <a href="%s" target="_blank">My Account</a> to see the latest status of your order.', 'woocommerce' ),
+				site_url( 'my-account/' )
+			)
+		);
+		echo '</p>';
+	}
 }
 	/**
 	 * Action hook to add custom content before fulfillment details in email.

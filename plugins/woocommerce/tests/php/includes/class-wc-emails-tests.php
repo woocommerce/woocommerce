@@ -379,6 +379,63 @@ class WC_Emails_Tests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Fulfillment details keep the My Account link for customers with an account.
+	 */
+	public function test_fulfillment_details_keep_account_orders_link_for_customers(): void {
+		update_option( 'woocommerce_enable_myaccount_registration', 'no' );
+		$order       = \Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper::create_order();
+		$fulfillment = $this->create_fulfillment_covering_order( $order );
+
+		$html  = $this->render_fulfillment_details( $order, $fulfillment, false );
+		$plain = $this->render_fulfillment_details( $order, $fulfillment, true );
+
+		$this->assertStringContainsString( 'You can access more details of your order by visiting', $html, 'Customers should still be sent to their order history' );
+		$this->assertStringContainsString( 'href="' . site_url( 'my-account/orders/' ) . '"', $html, 'The link should point to the orders page' );
+		$this->assertStringContainsString( 'You can access to more details of your order by visiting My Account', $plain, 'Plain emails should keep the existing order history note' );
+		$this->assertStringNotContainsString( 'Create an account', $html, 'Customers do not need to be invited to register' );
+		$this->assertStringNotContainsString( 'Create an account', $plain, 'Customers do not need to be invited to register' );
+	}
+
+	/**
+	 * @testdox Fulfillment details invite guests to create an account when registration is enabled.
+	 */
+	public function test_fulfillment_details_invite_guest_to_create_account_when_registration_is_enabled(): void {
+		update_option( 'woocommerce_enable_myaccount_registration', 'yes' );
+		$order       = \Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper::create_order( 0 );
+		$fulfillment = $this->create_fulfillment_covering_order( $order );
+
+		$html  = $this->render_fulfillment_details( $order, $fulfillment, false );
+		$plain = $this->render_fulfillment_details( $order, $fulfillment, true );
+
+		$this->assertStringContainsString( 'Create an account or log in to', $html, 'Guests should be invited to create an account' );
+		$this->assertStringContainsString( 'href="' . site_url( 'my-account/' ) . '"', $html, 'The invite should link to My Account' );
+		$this->assertStringContainsString( 'Create an account or log in to My Account to see the latest status of your order.', $plain, 'Plain emails should carry the same invite' );
+		$this->assertStringNotContainsString( 'my-account/orders', $html, 'Guests should not be sent to a page they cannot reach' );
+		$this->assertStringNotContainsString( 'my-account/orders', $plain, 'Guests should not be sent to a page they cannot reach' );
+	}
+
+	/**
+	 * @testdox Fulfillment details leave the My Account note out for guests when registration is disabled.
+	 */
+	public function test_fulfillment_details_omit_account_note_for_guests_when_registration_is_disabled(): void {
+		update_option( 'woocommerce_enable_myaccount_registration', 'no' );
+		$order       = \Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper::create_order( 0 );
+		$fulfillment = $this->create_fulfillment_covering_order( $order );
+
+		$html  = $this->render_fulfillment_details( $order, $fulfillment, false );
+		$plain = $this->render_fulfillment_details( $order, $fulfillment, true );
+
+		$this->assertStringNotContainsString( 'My Account', $html, 'Guests with registration off have no account to visit' );
+		$this->assertStringNotContainsString( 'My Account', $plain, 'Guests with registration off have no account to visit' );
+		$this->assertStringNotContainsString( 'Create an account', $html, 'Guests cannot register when registration is off' );
+		$this->assertStringNotContainsString( 'Create an account', $plain, 'Guests cannot register when registration is off' );
+		$this->assertStringNotContainsString( 'You can access more details', $html, 'No account note should be printed' );
+		$this->assertStringNotContainsString( 'You can access to more details', $plain, 'No account note should be printed' );
+		$this->assertStringContainsString( 'Fulfillment summary', $html, 'The rest of the fulfillment details should still render' );
+		$this->assertStringContainsString( 'Fulfillment summary', $plain, 'The rest of the fulfillment details should still render' );
+	}
+
+	/**
 	 * Build an unsaved fulfillment covering every item of the order.
 	 *
 	 * @param WC_Order $order The order to fulfill.
