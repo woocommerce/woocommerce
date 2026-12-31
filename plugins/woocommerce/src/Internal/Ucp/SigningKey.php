@@ -5,12 +5,11 @@ namespace Automattic\WooCommerce\Internal\Ucp;
 
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
-use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
 /**
  * The store's ES256 key for UCP HTTP Message Signatures, read from a constant in wp-config.php.
  *
- * Without a usable key, or while UCP 2026-08-25 is not served, none is published and nothing is signed.
+ * Without a usable key, or while UCP is off, none is published and nothing is signed.
  *
  * @since 11.6.0
  * @internal Just for internal use.
@@ -28,8 +27,7 @@ final class SigningKey {
 	 * @return bool
 	 */
 	public static function is_active(): bool {
-		// `keys[]` belongs to UCP 2026-08-25, which this feature gates.
-		return Utils::is_enabled() && FeaturesUtil::feature_is_enabled( 'ucp_multi_version' );
+		return Utils::is_enabled();
 	}
 
 	/**

@@ -49,9 +49,14 @@ class MessageSignaturesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The response signature verifies against the published key over the exact status and bytes sent.
+	 * @testdox The response signature verifies against the published key over the exact status and bytes sent, with later versions served or not.
+	 * @testWith ["yes"]
+	 *           ["no"]
+	 *
+	 * @param string $multi_version Whether later versions are served.
 	 */
-	public function test_response_signature_verifies(): void {
+	public function test_response_signature_verifies( string $multi_version ): void {
+		update_option( 'woocommerce_feature_ucp_multi_version_enabled', $multi_version );
 		$sent = $this->serve( array() );
 		$jwk  = SigningKey::public_jwk();
 
@@ -96,10 +101,10 @@ class MessageSignaturesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox With later versions off, responses carry no signature and requests are not checked.
+	 * @testdox With UCP off, responses carry no signature and requests are not checked.
 	 */
-	public function test_default_version_output_is_unchanged(): void {
-		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'no' );
+	public function test_ucp_off_signs_nothing(): void {
+		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
 
 		$sent = $this->serve( array() );
 

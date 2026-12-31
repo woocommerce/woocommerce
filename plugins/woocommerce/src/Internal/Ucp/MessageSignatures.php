@@ -7,7 +7,7 @@ use Automattic\WooCommerce\Internal\RegisterHooksInterface;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
- * Signs UCP responses and checks agent request signatures (RFC 9421), as UCP 2026-08-25 describes.
+ * Signs UCP responses and checks agent request signatures (RFC 9421), the same way under every UCP version.
  *
  * Requests are only observed: a failed check is logged and never changes the response.
  * https://ucp.dev/2026-08-25/specification/signatures/

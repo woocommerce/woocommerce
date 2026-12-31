@@ -130,10 +130,28 @@ class UcpDiscoveryTest extends \WC_Unit_Test_Case {
 
 		Constants::clear_single_constant( SigningKey::CONSTANT );
 		$this->assertNull( $published() );
+	}
 
-		Constants::set_constant( SigningKey::CONSTANT, MessageSignaturesTest::private_key() );
-		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'no' );
-		$this->assertArrayNotHasKey( 'keys', $this->sut->get_profile(), 'The 2026-04-08 profile is unchanged' );
+	/**
+	 * @testdox Each profile publishes the key only under the field its own version reads, and under none without a key.
+	 */
+	public function test_signing_key_field_follows_the_profile_version(): void {
+		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+		$fields = fn( array $profile ): array => array_values( array_intersect( array( 'keys', 'signing_keys' ), array_keys( $profile ) ) );
+		$older  = new \WP_REST_Request();
+		$older->set_param( 'version', Utils::VERSION );
+		foreach ( array( false, true ) as $has_key ) {
+			if ( $has_key ) {
+				Constants::set_constant( SigningKey::CONSTANT, MessageSignaturesTest::private_key() );
+			}
+
+			update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'no' );
+			$this->assertSame( $has_key ? array( 'signing_keys' ) : array(), $fields( $this->sut->get_profile() ) );
+
+			update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'yes' );
+			$this->assertSame( $has_key ? array( 'keys' ) : array(), $fields( $this->sut->get_profile() ) );
+			$this->assertSame( $has_key ? array( 'signing_keys' ) : array(), $fields( $this->sut->get_versioned_profile_response( $older )->get_data() ) );
+		}
 	}
 
 	/**
