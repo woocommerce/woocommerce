@@ -769,6 +769,62 @@ class WC_Tests_API_Shipping_Zones extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * Test that a setting added after an instance was saved returns its default, and a field without a title an empty label.
+	 *
+	 * @testWith ["v2"]
+	 *           ["v3"]
+	 *
+	 * @param string $version The REST API version.
+	 */
+	public function test_get_method_settings_not_saved_yet( $version ) {
+		wp_set_current_user( $this->user );
+
+		$zone        = $this->create_shipping_zone( 'Zone 1' );
+		$instance_id = $zone->add_shipping_method( 'flat_rate' );
+		$methods     = $zone->get_shipping_methods();
+		$method      = $methods[ $instance_id ];
+		update_option(
+			$method->get_instance_option_key(),
+			array(
+				'title' => 'Saved title',
+				'cost'  => '5',
+			)
+		);
+
+		$add_fields = function ( $fields ) {
+			$fields['added_later'] = array(
+				'title'   => 'Added later',
+				'type'    => 'checkbox',
+				'default' => 'yes',
+			);
+			$fields['no_title']    = array();
+			return $fields;
+		};
+		add_filter( 'woocommerce_shipping_instance_form_fields_flat_rate', $add_fields );
+
+		$path     = '/wc/' . $version . '/shipping/zones/' . $zone->get_id() . '/methods/' . $instance_id;
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', $path ) );
+		$settings = $response->get_data()['settings'];
+
+		$this->assertEquals( 200, $response->get_status() );
+		$this->assertSame( 'Saved title', $settings['title']['value'], 'A saved setting should keep its saved value.' );
+		$this->assertSame( '5', $settings['cost']['value'], 'A saved setting should keep its saved value.' );
+		$this->assertSame( 'yes', $settings['added_later']['value'], 'A setting that was never saved should return its default.' );
+		$this->assertSame( 'Added later', $settings['added_later']['label'] );
+		$this->assertSame( '', $settings['no_title']['label'], 'A field without a title should return an empty label.' );
+		$this->assertSame( '', $settings['no_title']['value'] );
+		$this->assertSame( 'text', $settings['no_title']['type'] );
+
+		$request = new WP_REST_Request( 'PUT', $path );
+		$request->set_body_params( array( 'settings' => array( 'no_title' => 'Saved later' ) ) );
+		$response = $this->server->dispatch( $request );
+		remove_filter( 'woocommerce_shipping_instance_form_fields_flat_rate', $add_fields );
+
+		$this->assertEquals( 200, $response->get_status() );
+		$this->assertSame( 'Saved later', $response->get_data()['settings']['no_title']['value'], 'A field without a type should be saved as text.' );
+	}
+
+	/**
 	 * Test getting all Shipping Zone Methods with a bad zone ID.
 	 *
 	 * @since 3.5.0

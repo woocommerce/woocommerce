@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Shipping zone methods in the REST API now return the default value for settings that were never saved and an empty label for fields without a title, and saving a field without a type no longer triggers PHP warnings.
