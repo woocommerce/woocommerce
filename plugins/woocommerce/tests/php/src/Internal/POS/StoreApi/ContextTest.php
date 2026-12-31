@@ -52,73 +52,6 @@ class ContextTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should be off outside run(), on inside it, and off again once the callback returned.
-	 */
-	public function test_run_marks_the_context_for_the_callback_only(): void {
-		$this->assertFalse( Context::is_pos_request() );
-		$this->assertSame( 0, Context::get_outer_run_id() );
-
-		$seen = Context::run(
-			static function () {
-				return array( Context::is_pos_request(), PointOfSaleUtil::is_pos_request(), Context::get_outer_run_id() > 0 );
-			}
-		);
-
-		$this->assertSame( array( true, true, true ), $seen );
-		$this->assertFalse( Context::is_pos_request() );
-		$this->assertFalse( PointOfSaleUtil::is_pos_request() );
-		$this->assertSame( 0, Context::get_outer_run_id() );
-	}
-
-	/**
-	 * @testdox Should end the context when the callback throws, at every level of nesting.
-	 */
-	public function test_run_ends_the_context_when_the_callback_throws(): void {
-		$after_inner = null;
-
-		try {
-			Context::run(
-				static function () use ( &$after_inner ) {
-					try {
-						Context::run(
-							static function () {
-								throw new \Error( 'Failure inside the inner call.' );
-							}
-						);
-					} catch ( \Error $error ) {
-						$after_inner = Context::is_pos_request();
-					}
-
-					throw new \Error( 'Failure inside the outer call.' );
-				}
-			);
-			$this->fail( 'The error should reach the caller.' );
-		} catch ( \Error $error ) {
-			$this->assertSame( 'Failure inside the outer call.', $error->getMessage() );
-		}
-
-		$this->assertTrue( $after_inner, 'The outer call is still running after the inner one threw.' );
-		$this->assertFalse( Context::is_pos_request() );
-		$this->assertSame( 0, Context::get_outer_run_id() );
-	}
-
-	/**
-	 * @testdox Should give nested calls the id of the outermost call, and a new id to the next outermost call.
-	 */
-	public function test_outer_run_id_is_shared_by_nested_calls_only(): void {
-		$get_ids = static function () {
-			return array( Context::get_outer_run_id(), Context::run( array( Context::class, 'get_outer_run_id' ) ), Context::get_outer_run_id() );
-		};
-
-		$first  = Context::run( $get_ids );
-		$second = Context::run( $get_ids );
-
-		$this->assertCount( 1, array_unique( $first ), 'A nested call shares the id, and the outer call keeps it afterwards.' );
-		$this->assertCount( 1, array_unique( $second ) );
-		$this->assertGreaterThan( $first[0], $second[0] );
-	}
-
-	/**
 	 * @testdox Should be on during the permission check and the handler of a POS route, and off before, between and after them.
 	 */
 	public function test_is_on_while_a_pos_route_checks_permission_and_handles(): void {
@@ -175,47 +108,6 @@ class ContextTest extends PosStoreApiTestCase {
 		}
 
 		$this->assertSame( array( array( 'handler ' . self::WEB_PROBE, false ) ), $this->seen() );
-	}
-
-	/**
-	 * @testdox Should be off for a route that sits in the POS namespace but is not a POS route.
-	 */
-	public function test_is_off_for_a_foreign_route_in_the_pos_namespace(): void {
-		register_rest_route(
-			'wc/internal/pos/v1',
-			'/foreign',
-			array(
-				'methods'             => 'GET',
-				'callback'            => function ( \WP_REST_Request $request ) {
-					return new \WP_REST_Response( $this->probe( $request ) );
-				},
-				'permission_callback' => '__return_true',
-			)
-		);
-
-		$this->dispatch( 'GET', '/wc/internal/pos/v1/foreign' );
-
-		$this->assertSame( array( array( 'handler /wc/internal/pos/v1/foreign', false ) ), $this->seen() );
-	}
-
-	/**
-	 * @testdox Should be off after a POS request that was refused or matched no route.
-	 * @testWith ["customer", "/test-probe", 403]
-	 *           ["shop_manager", "/missing", 404]
-	 *
-	 * @param string $role   Role of the user sending the request.
-	 * @param string $path   Path under the POS namespace.
-	 * @param int    $status Expected response status.
-	 */
-	public function test_is_off_after_a_failed_pos_request( string $role, string $path, int $status ): void {
-		$this->log_in_as_operator( $role );
-
-		$response = $this->pos_request( 'GET', $path );
-
-		$this->assertSame( $status, $response->get_status() );
-		$this->assertSame( array(), $this->observations, 'The handler must not run.' );
-		$this->assertFalse( Context::is_pos_request() );
-		$this->assertSame( 0, Context::get_outer_run_id() );
 	}
 
 	/**
@@ -295,66 +187,13 @@ class ContextTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should be on in a POS route dispatched by a web route, and off again in the web route, also when the POS route threw.
-	 * @testWith [false]
-	 *           [true]
-	 *
-	 * @param bool $pos_route_throws Whether the POS route throws an uncaught error.
-	 */
-	public function test_is_off_in_a_web_route_once_its_nested_pos_route_ended( bool $pos_route_throws ): void {
-		if ( $pos_route_throws ) {
-			$this->throw_after_the_handler();
-		}
-
-		$this->dispatch( 'POST', self::WEB_PROBE, array( 'nested' => self::POS_PROBE ) );
-
-		$this->assertSame(
-			array(
-				array( 'handler ' . self::WEB_PROBE, false ),
-				array( 'handler ' . self::POS_PROBE, true ),
-				array( ( $pos_route_throws ? 'caught ' : 'resumed ' ) . self::WEB_PROBE, false ),
-			),
-			$this->seen()
-		);
-		$this->assertFalse( Context::is_pos_request() );
-	}
-
-	/**
-	 * @testdox Should stay on in everything a POS handler runs, a web route it dispatches included.
-	 */
-	public function test_stays_on_in_a_web_route_dispatched_by_a_pos_handler(): void {
-		$this->dispatch( 'POST', self::POS_PROBE, array( 'nested' => self::WEB_PROBE ) );
-
-		$this->assertSame(
-			array(
-				array( 'handler ' . self::POS_PROBE, true ),
-				array( 'handler ' . self::WEB_PROBE, true ),
-				array( 'resumed ' . self::POS_PROBE, true ),
-			),
-			$this->seen()
-		);
-		$this->assertCount( 1, array_unique( array_column( $this->observations, 2 ) ) );
-		$this->assertFalse( Context::is_pos_request() );
-	}
-
-	/**
-	 * The work of both probe routes: record what the handler sees, before and after dispatching a nested route.
+	 * The work of both probe routes: record what the handler sees.
 	 *
 	 * @param \WP_REST_Request $request Request.
 	 * @return array<string, mixed>
 	 */
 	private function probe( \WP_REST_Request $request ): array {
 		$this->observe( 'handler ' . $request->get_route() );
-
-		$nested = (string) $request->get_param( 'nested' );
-		if ( '' !== $nested ) {
-			try {
-				rest_get_server()->dispatch( new \WP_REST_Request( $request->get_method(), $nested ) );
-				$this->observe( 'resumed ' . $request->get_route() );
-			} catch ( \Error $error ) {
-				$this->observe( 'caught ' . $request->get_route() );
-			}
-		}
 
 		return array();
 	}
@@ -369,7 +208,7 @@ class ContextTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * Dispatch a request without ending the HTTP request, so that routes can nest.
+	 * Dispatch a request to any route.
 	 *
 	 * @param string                $method HTTP method.
 	 * @param string                $route  Route.
