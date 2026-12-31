@@ -202,7 +202,9 @@ class Checkout extends AbstractPosRoute {
 		} catch ( RouteException $error ) {
 			$response = $this->get_route_error_response( $error->getErrorCode(), $error->getMessage(), $error->getCode(), $error->getAdditionalData() );
 		} catch ( \Exception $error ) {
-			$response = $this->get_route_error_response( 'woocommerce_rest_unknown_server_error', $error->getMessage(), 500 );
+			// Extensions write these messages for a web page. The POS client shows text only.
+			$message  = html_entity_decode( wp_strip_all_tags( $error->getMessage() ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			$response = $this->get_route_error_response( 'woocommerce_rest_unknown_server_error', $message, 500 );
 		} catch ( \Throwable $error ) {
 			$response = UnexpectedErrorResponse::create( $error, static::class );
 		}

@@ -205,6 +205,24 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
+	 * @testdox Should report an exception an extension throws during checkout as a server error with a plain text message.
+	 */
+	public function test_extension_exception_message_is_plain_text(): void {
+		add_action(
+			'woocommerce_store_api_checkout_order_processed',
+			static function () {
+				throw new \Exception( 'This product requires an account. <a href="https://example.com/my-account">Log in</a> &amp; try again.' );
+			}
+		);
+
+		$response = $this->check_out_new_cart();
+
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_unknown_server_error', $response->get_data()['code'] );
+		$this->assertSame( 'This product requires an account. Log in & try again.', $response->get_data()['message'] );
+	}
+
+	/**
 	 * @testdox Should refuse a checkout without the capability, and create nothing.
 	 */
 	public function test_checkout_requires_manage_woocommerce(): void {
