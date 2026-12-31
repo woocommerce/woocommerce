@@ -239,7 +239,7 @@ class FulfillmentsRefundTest extends \WC_Unit_Test_Case {
 	 * @param int    $refunded Refunded quantity, of the two units that are not fulfilled.
 	 * @param string $expected Expected fulfillment status.
 	 */
-	public function test_refunding_pending_units_updates_fulfillment_status( int $refunded, string $expected ) {
+	public function test_refunding_pending_units_updates_fulfillment_status( int $refunded, string $expected ): void {
 		$order   = $this->create_test_order( 1, 5 );
 		$item_id = $this->fulfill_three_units( $order );
 		$this->assertSame( 'partially_fulfilled', wc_get_order( $order->get_id() )->get_meta( '_fulfillment_status' ) );
@@ -261,7 +261,7 @@ class FulfillmentsRefundTest extends \WC_Unit_Test_Case {
 	/**
 	 * @testdox A callback that throws while the fulfillment status is updated does not undo the refund.
 	 */
-	public function test_refunding_pending_units_survives_throwing_status_callback() {
+	public function test_refunding_pending_units_survives_throwing_status_callback(): void {
 		$order   = $this->create_test_order( 1, 5 );
 		$item_id = $this->fulfill_three_units( $order );
 		$calls   = 0;
@@ -289,6 +289,29 @@ class FulfillmentsRefundTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 1, $calls, 'The status callback should have run.' );
 		$this->assertInstanceOf( \WC_Order_Refund::class, $refund );
 		$this->assertCount( 1, wc_get_order( $order->get_id() )->get_refunds() );
+	}
+
+	/**
+	 * @testdox Deleting the refund of the pending units makes a fulfilled order partially fulfilled again.
+	 */
+	public function test_deleting_refund_of_pending_units_restores_fulfillment_status(): void {
+		$order   = $this->create_test_order( 1, 5 );
+		$item_id = $this->fulfill_three_units( $order );
+		$refund  = $this->create_test_refund(
+			$order,
+			array(
+				$item_id => array(
+					'qty'          => 2,
+					'refund_total' => 20,
+				),
+			),
+			20.0
+		);
+		$this->assertSame( 'fulfilled', wc_get_order( $order->get_id() )->get_meta( '_fulfillment_status' ), 'Nothing is left to fulfill.' );
+
+		$refund->delete( true );
+
+		$this->assertSame( 'partially_fulfilled', wc_get_order( $order->get_id() )->get_meta( '_fulfillment_status' ), 'The two units need fulfilling again.' );
 	}
 
 	/**
