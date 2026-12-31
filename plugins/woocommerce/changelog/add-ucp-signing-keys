@@ -1,3 +1,4 @@
 Significance: patch
-Type: dev
-Comment: Add UCP signing keys and message signatures behind a hidden feature flag; no change for merchants.
+Type: add
+
+Let AI assistants verify your store's responses with a signing key you set in wp-config.php.
