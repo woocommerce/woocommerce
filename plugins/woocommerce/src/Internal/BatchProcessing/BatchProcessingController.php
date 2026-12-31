@@ -237,13 +237,12 @@ class BatchProcessingController {
 		try {
 			/*
 			 * Drop any request-cached copy so the read below reflects writes committed by concurrent requests
-			 * that landed after this request first read the option. Both the per-option entry AND the shared
-			 * 'notoptions' entry must be cleared: when the option does not yet exist (first enqueue, or after a
-			 * corrupted option was deleted), get_option() short-circuits on a stale 'notoptions' hit and would
-			 * otherwise return the default empty list even though a concurrent request just created the row.
+			 * that landed after this request first read the option. When the option does not yet exist (first
+			 * enqueue, or after a corrupted option was deleted), get_option() short-circuits on a stale
+			 * 'notoptions' hit and would otherwise return the default empty list even though a concurrent
+			 * request just created the row.
 			 */
-			wp_cache_delete( self::ENQUEUED_PROCESSORS_OPTION_NAME, 'options' );
-			wp_cache_delete( 'notoptions', 'options' );
+			$this->clear_option_cache( self::ENQUEUED_PROCESSORS_OPTION_NAME );
 			$current = $this->get_enqueued_processors();
 			$updated = $mutator( $current );
 			if ( $updated !== $current ) {
@@ -538,14 +537,36 @@ class BatchProcessingController {
 	}
 
 	/**
-	 * Removes the option where we store state for a given processor.
+	 * Resets the stored state for a given processor to defaults. Empties the option rather than deleting it, since
+	 * re-adding a deleted option can flush the whole notoptions cache on some hosts (WordPress VIP does this).
 	 *
 	 * @since 9.1.0
 	 *
 	 * @param string $processor_class_name Fully qualified class name of the processor.
 	 */
 	private function clear_processor_state( string $processor_class_name ): void {
-		delete_option( $this->get_processor_state_option_name( $processor_class_name ) );
+		$option_name = $this->get_processor_state_option_name( $processor_class_name );
+		// Performance note: invalidate the option cache so get_option() hits the DB, then update if the row exists to prevent wiping 'notoptions'.
+		$this->clear_option_cache( $option_name );
+		if ( false !== get_option( $option_name ) ) {
+			update_option( $option_name, array(), false );
+		}
+	}
+
+	/**
+	 * Drops this request's cached copy of an option so the next get_option() reads the database. 'notoptions' is shared
+	 * by every missing option, so it is only cleared when it lists this one, and never written back from a local copy.
+	 *
+	 * @param string $option_name Option name.
+	 */
+	private function clear_option_cache( string $option_name ): void {
+		$keys       = array( $option_name );
+		$notoptions = wp_cache_get( 'notoptions', 'options' );
+		if ( is_array( $notoptions ) && isset( $notoptions[ $option_name ] ) ) {
+			// WordPress core follows a read-modify-write pattern here; we diverge from that approach to handle high-concurrency requirements.
+			$keys[] = 'notoptions';
+		}
+		wp_cache_delete_multiple( $keys, 'options' );
 	}
 
 	/**

@@ -547,6 +547,51 @@ class Order extends ControllerTestCase {
 
 
 	/**
+	 * Wallets such as Apple Pay and Google Pay convert these totals with `currency_minor_unit`,
+	 * so both must use the store's number of decimals, as the cart endpoint does.
+	 *
+	 * @see https://github.com/woocommerce/woocommerce/issues/71042
+	 *
+	 * @testWith [0, "1740"]
+	 *           [2, "174000"]
+	 *
+	 * @testdox Order totals use the store's number of decimals ($decimals), matching currency_minor_unit.
+	 *
+	 * @param int    $decimals       Store setting for the number of decimals.
+	 * @param string $expected_total Order total of 1740 in the minor unit for that setting.
+	 */
+	public function test_order_totals_use_store_price_decimals( int $decimals, string $expected_total ): void {
+		add_filter(
+			'wc_get_price_decimals',
+			function () use ( $decimals ) {
+				return $decimals;
+			}
+		);
+
+		$order = new \WC_Order();
+		$order->set_billing_email( 'guest@example.com' );
+		$order->add_product( $this->product, 174 );
+		$order->calculate_totals();
+		$order->save();
+
+		wp_set_current_user( 0 );
+
+		$request = new \WP_REST_Request( 'GET', '/wc/store/v1/order/' . $order->get_id() );
+		$request->set_param( 'key', $order->get_order_key() );
+		$request->set_param( 'billing_email', $order->get_billing_email() );
+
+		$response = rest_get_server()->dispatch( $request );
+		$this->assertSame( 200, $response->get_status() );
+
+		$totals = (array) $response->get_data()['totals'];
+
+		$this->assertSame( $decimals, $totals['currency_minor_unit'] );
+		$this->assertSame( $expected_total, $totals['total_price'] );
+		$this->assertSame( $expected_total, $totals['subtotal'] );
+		$this->assertSame( $expected_total, $totals['total_items'] );
+	}
+
+	/**
 	 * Test that a guest can access a guest order with valid order key and billing email.
 	 */
 	public function test_guest_can_access_guest_order_with_valid_credentials() {
@@ -845,5 +890,63 @@ class Order extends ControllerTestCase {
 		$response = rest_get_server()->dispatch( $request );
 
 		$this->assertEquals( 401, $response->get_status() );
+	}
+
+	/**
+	 * Test that an order whose personal data was removed cannot be accessed with the placeholder email.
+	 *
+	 * Every such order holds the same placeholder billing email, so it identifies no one.
+	 */
+	public function test_guest_cannot_access_anonymized_order_with_placeholder_email() {
+		$order = $this->create_customer_order( $this->customer_id );
+		\WC_Privacy_Erasers::remove_order_personal_data( $order );
+
+		$order = wc_get_order( $order->get_id() );
+
+		wp_set_current_user( 0 );
+
+		$request = new \WP_REST_Request( 'GET', '/wc/store/v1/order/' . $order->get_id() );
+		$request->set_param( 'key', $order->get_order_key() );
+		$request->set_param( 'billing_email', $order->get_billing_email() );
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertEquals( 401, $response->get_status() );
+		$this->assertEquals( 'woocommerce_rest_invalid_billing_email', $response->get_data()['code'] );
+	}
+
+	/**
+	 * Test that the refusal does not reveal whether an order's personal data was removed.
+	 *
+	 * A caller holding only the order key must not be able to tell an anonymized order from an
+	 * ordinary one by comparing the responses.
+	 */
+	public function test_anonymized_order_refusal_is_indistinguishable() {
+		// Anonymizing an order clears its customer ID, so compare against a guest order: the ordinary
+		// order a visitor holding only an order key cannot tell it apart from.
+		$ordinary_order   = $this->create_guest_order();
+		$anonymized_order = $this->create_guest_order();
+
+		\WC_Privacy_Erasers::remove_order_personal_data( $anonymized_order );
+
+		$anonymized_order = wc_get_order( $anonymized_order->get_id() );
+
+		wp_set_current_user( 0 );
+
+		$responses = array();
+
+		foreach ( array( $ordinary_order, $anonymized_order ) as $order ) {
+			$request = new \WP_REST_Request( 'GET', '/wc/store/v1/order/' . $order->get_id() );
+			$request->set_param( 'key', $order->get_order_key() );
+
+			$response    = rest_get_server()->dispatch( $request );
+			$responses[] = array( $response->get_status(), $response->get_data()['code'], $response->get_data()['message'] );
+		}
+
+		$this->assertSame(
+			$responses[0],
+			$responses[1],
+			'An order key with no billing email is refused identically whether or not the order was anonymized'
+		);
 	}
 }

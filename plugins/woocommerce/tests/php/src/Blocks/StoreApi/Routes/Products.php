@@ -88,6 +88,75 @@ class Products extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox Product data callbacks receive the dispatched request, and the outer request is current again afterwards.
+	 */
+	public function test_data_callback_receives_the_dispatched_request(): void {
+		$received_request = null;
+		$this->mock_extend->register_endpoint_data(
+			array(
+				'endpoint'      => 'product',
+				'namespace'     => 'test-plugin',
+				'data_callback' => function ( $product, $request ) use ( &$received_request ) {
+					unset( $product ); // Avoid parameter not used PHPCS errors.
+					$received_request = $request;
+					return array();
+				},
+			)
+		);
+		$schemas = new \Automattic\WooCommerce\StoreApi\SchemaController( $this->mock_extend );
+		$route   = new \Automattic\WooCommerce\StoreApi\Routes\V1\ProductsById( $schemas, $schemas->get( 'product' ) );
+		$request = new \WP_REST_Request( 'GET', '/wc/store/v1/products/' . $this->products[0]->get_id() );
+		$request->set_param( 'id', $this->products[0]->get_id() );
+		$outer_request   = new \WP_REST_Request( 'GET', '/wc/store/v1/cart' );
+		$request_context = \Automattic\WooCommerce\StoreApi\StoreApi::container()->get( \Automattic\WooCommerce\StoreApi\StoreApiRequestContext::class );
+
+		$current_request_after_dispatch = null;
+		$response                       = $request_context->run_with_request(
+			$outer_request,
+			function () use ( $route, $request, $request_context, &$current_request_after_dispatch ) {
+				$response                       = $route->get_response( $request );
+				$current_request_after_dispatch = $request_context->get_current_request();
+				return $response;
+			}
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $request, $received_request, 'The data callback should receive the dispatched request.' );
+		$this->assertSame( $outer_request, $current_request_after_dispatch, 'The outer request should be current again after the nested dispatch.' );
+		$this->assertNull( $request_context->get_current_request(), 'No request should be current once all requests have been responded to.' );
+	}
+
+	/**
+	 * @testdox A product and each variation return their own GTIN; a variation without one doesn't get its parent's.
+	 */
+	public function test_get_item_returns_gtin() {
+		$product = $this->products[1];
+		$product->set_global_unique_id( '4006381333931' );
+		$product->save();
+		$variable = \WC_Helper_Product::create_variation_product();
+		$children = $variable->get_children();
+		$variable->set_global_unique_id( '9780306406157' );
+		$variable->save();
+		$variation = wc_get_product( $children[0] );
+		$variation->set_global_unique_id( '012345678905' );
+		$variation->save();
+		$get = static fn( int $id ): array => rest_get_server()->dispatch( new \WP_REST_Request( 'GET', '/wc/store/v1/products/' . $id ) )->get_data();
+
+		$this->assertSame( '4006381333931', $get( $product->get_id() )['global_unique_id'] );
+		$this->assertSame( '9780306406157', $get( $variable->get_id() )['global_unique_id'] );
+		$this->assertSame( '012345678905', $get( $variation->get_id() )['global_unique_id'] );
+		$this->assertSame( '', $get( $children[1] )['global_unique_id'] );
+
+		$product->set_global_unique_id( '123--456' );
+		$product->save();
+		$this->assertSame( '123--456', $get( $product->get_id() )['global_unique_id'], 'Consecutive hyphens stay as entered' );
+
+		$product->set_global_unique_id( '' );
+		$product->save();
+		$variable->delete( true );
+	}
+
+	/**
 	 * Test getting item.
 	 */
 	public function test_get_item() {
@@ -105,6 +174,7 @@ class Products extends ControllerTestCase {
 		$this->assertEquals( $this->products[0]->get_slug(), $data['slug'] );
 		$this->assertEquals( $this->products[0]->get_permalink(), $data['permalink'] );
 		$this->assertEquals( $this->products[0]->get_sku(), $data['sku'] );
+		$this->assertSame( '', $data['global_unique_id'], 'No GTIN set: an empty string' );
 		$this->assertEquals( $this->products[0]->get_price(), $data['prices']->price / ( 10 ** $data['prices']->currency_minor_unit ) );
 		$this->assertEquals( $this->products[0]->get_average_rating(), $data['average_rating'] );
 		$this->assertEquals( $this->products[0]->get_review_count(), $data['review_count'] );
@@ -209,6 +279,7 @@ class Products extends ControllerTestCase {
 		$this->assertArrayHasKey( 'description', $data[0] );
 		$this->assertArrayHasKey( 'on_sale', $data[0] );
 		$this->assertArrayHasKey( 'sku', $data[0] );
+		$this->assertArrayHasKey( 'global_unique_id', $data[0] );
 		$this->assertArrayHasKey( 'prices', $data[0] );
 		$this->assertArrayHasKey( 'average_rating', $data[0] );
 		$this->assertArrayHasKey( 'review_count', $data[0] );

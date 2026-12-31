@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Accept Polish postcodes typed without the hyphen in the Checkout block, matching the classic checkout and the Store API.

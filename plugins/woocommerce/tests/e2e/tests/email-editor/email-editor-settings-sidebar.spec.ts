@@ -16,12 +16,13 @@ import {
 	accessTheEmailEditor,
 	ensureEmailEditorSettingsPanelIsOpened,
 	openEmailPostInEditor,
+	waitForEditorSaved,
 } from '../../utils/email';
-import { locks } from '../../fixtures/fixtures';
+import { locks, tags } from '../../fixtures/fixtures';
 
 test.describe(
 	'WooCommerce Email Editor Settings Sidebar Integration',
-	{ lock: locks.EMAIL_FEATURE_FLAGS },
+	{ tag: [ tags.GUTENBERG ], lock: locks.EMAIL_FEATURE_FLAGS },
 	() => {
 		test.use( { storageState: ADMIN_STATE_PATH } );
 
@@ -71,17 +72,7 @@ test.describe(
 			await expect(
 				page.locator( '.editor-post-status__toggle' )
 			).toContainText( 'Inactive' );
-			await expect
-				.poll( () =>
-					page.evaluate( () => {
-						const editor = window.wp.data.select( 'core/editor' );
-						return (
-							! editor.isSavingPost() &&
-							! editor.isEditedPostDirty()
-						);
-					} )
-				)
-				.toBe( true );
+			await waitForEditorSaved( page );
 			await page.reload();
 			await expect(
 				page.locator( '.editor-post-status__toggle' )

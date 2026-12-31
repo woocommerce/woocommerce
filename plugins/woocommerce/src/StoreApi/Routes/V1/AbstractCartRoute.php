@@ -2,6 +2,8 @@
 declare( strict_types=1 );
 namespace Automattic\WooCommerce\StoreApi\Routes\V1;
 
+use Automattic\WooCommerce\StoreApi\StoreApi;
+use Automattic\WooCommerce\StoreApi\StoreApiRequestContext;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\StoreApi\Utilities\UnexpectedErrorResponse;
@@ -144,18 +146,22 @@ abstract class AbstractCartRoute extends AbstractRoute {
 		}
 
 		if ( ! $response ) {
-			try {
-				$response = $this->get_response_by_request_method( $request );
-			} catch ( RouteException $error ) {
-				$response = $this->get_route_error_response( $error->getErrorCode(), $error->getMessage(), $error->getCode(), $error->getAdditionalData() );
-			} catch ( \Exception $error ) {
-				$response = $this->get_route_error_response( 'woocommerce_rest_unknown_server_error', $error->getMessage(), 500 );
-			} catch ( \Throwable $error ) {
-				$response = UnexpectedErrorResponse::create( $error, static::class );
-			}
+			$response = StoreApi::container()->get( StoreApiRequestContext::class )->run_with_request(
+				$request,
+				function () use ( $request ) {
+					try {
+						return $this->get_response_by_request_method( $request );
+					} catch ( RouteException $error ) {
+						return $this->get_route_error_response( $error->getErrorCode(), $error->getMessage(), $error->getCode(), $error->getAdditionalData() );
+					} catch ( \Exception $error ) {
+						return $this->get_route_error_response( 'woocommerce_rest_unknown_server_error', $error->getMessage(), 500 );
+					} catch ( \Throwable $error ) {
+						return UnexpectedErrorResponse::create( $error, static::class );
+					}
+				}
+			);
 		}
 
-		// For successful update requests, recalculate cart totals and sync draft orders with the current cart.
 		if ( $this->is_update_request( $request ) && ! is_wp_error( $response ) ) {
 			$this->cart_updated( $request );
 		}
@@ -271,43 +277,14 @@ abstract class AbstractCartRoute extends AbstractRoute {
 	}
 
 	/**
-	 * Triggered after an update to cart data. Re-calculates totals and updates draft orders (if they already exist) to
-	 * keep all data in sync.
+	 * Triggered after a successful update to cart data.
+	 *
+	 * Cart routes no longer synchronize draft orders. The method remains so route subclasses can react to updates.
+	 * Checkout synchronizes the authoritative cart state immediately before placing an order.
 	 *
 	 * @param \WP_REST_Request $request Request object.
 	 */
-	protected function cart_updated( \WP_REST_Request $request ) {
-		$draft_order = $this->get_draft_order();
-
-		if ( $draft_order ) {
-			// This does not trigger a recalculation of the cart--endpoints should have already done so before returning
-			// the cart response.
-			$this->order_controller->update_order_from_cart( $draft_order, false );
-
-			wc_do_deprecated_action(
-				'woocommerce_blocks_cart_update_order_from_request',
-				array(
-					$draft_order,
-					$request,
-				),
-				'7.2.0',
-				'woocommerce_store_api_cart_update_order_from_request',
-				'This action was deprecated in WooCommerce Blocks version 7.2.0. Please use woocommerce_store_api_cart_update_order_from_request instead.'
-			);
-
-			/**
-			 * Fires when the order is synced with cart data from a cart route.
-			 *
-			 * @since 7.2.0
-			 *
-			 * @param \WC_Order $draft_order Order object.
-			 * @param \WP_REST_Request $request Full details about the request.
-			 */
-			do_action( 'woocommerce_store_api_cart_update_order_from_request', $draft_order, $request );
-
-			$this->forget_draft_order_if_not_saved( $draft_order );
-		}
-	}
+	protected function cart_updated( \WP_REST_Request $request ) {}
 
 	/**
 	 * For non-GET endpoints, require and validate a nonce to prevent CSRF attacks.

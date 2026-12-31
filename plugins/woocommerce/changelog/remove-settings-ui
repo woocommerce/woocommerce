@@ -1,0 +1,4 @@
+Significance: minor
+Type: dev
+
+Deprecate the experimental Settings UI classes. Registered settings sections still show; move them to the `woocommerce_get_sections_{$tab}` filter.

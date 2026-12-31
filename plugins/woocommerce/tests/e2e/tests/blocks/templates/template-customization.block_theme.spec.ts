@@ -12,88 +12,35 @@ import {
  * Internal dependencies
  */
 import { CUSTOMIZABLE_WC_TEMPLATES } from './constants';
+import { modifyAndRevertTemplate } from './utils';
 
 test.describe( 'Template customization', () => {
 	CUSTOMIZABLE_WC_TEMPLATES.forEach( ( testData ) => {
-		const userText = `Hello World in the ${ testData.templateName } template`;
 		const fallbackTemplateUserText = `Hello World in the fallback ${ testData.templateName } template`;
-		const templateTypeName =
-			testData.templateType === 'wp_template'
-				? 'template'
-				: 'template part';
 		const templateOrigin =
 			testData.templateType === 'wp_template'
 				? BLOCK_THEME_SLUG
 				: 'woocommerce/woocommerce';
-		const templateId = `${ templateOrigin }//${ testData.templatePath }`;
 
-		test( `"${ testData.templateName }" template can be modified and reverted`, async ( {
-			admin,
-			frontendUtils,
-			editor,
-			page,
-			requestUtils,
-		} ) => {
-			if (
-				'isTaxonomyTemplate' in testData &&
-				testData.isTaxonomyTemplate
-			) {
-				await admin.visitSiteEditor( {
-					postType: 'wp_template',
-				} );
-
-				await editor.createTemplate( {
-					templateName: testData.templateName,
-				} );
-			} else {
-				await admin.visitSiteEditor( {
-					postId: templateId,
-					postType: testData.templateType,
-					canvas: 'edit',
-				} );
-			}
-
-			await editor.canvas.locator( 'body' ).waitFor( { timeout: 20000 } );
-
-			await editor.insertBlock( {
-				name: 'core/paragraph',
-				attributes: { content: userText },
-			} );
-			await editor.saveSiteEditorEntities( {
-				isOnlyCurrentEntityDirty: true,
-			} );
-
-			// Verify template name didn't change.
-			// See: https://github.com/woocommerce/woocommerce/issues/42221
-			await expect(
-				page.getByRole( 'heading', {
-					name: templateTypeName,
-				} )
-			).toBeVisible();
-
-			await testData.visitPage( {
+		// The others run in `template-customization-isolated.block_theme.spec.ts`.
+		if ( ! testData.modifyRunsInParallel ) {
+			// eslint-disable-next-line playwright/expect-expect -- The helper has the assertions.
+			test( `"${ testData.templateName }" template can be modified and reverted`, async ( {
 				admin,
-				editor,
 				frontendUtils,
-				requestUtils,
-				page,
-			} );
-			await expect( page.getByText( userText ).first() ).toBeVisible();
-
-			// Verify the edition can be reverted.
-			await requestUtils.revertTemplate(
-				testData.templateType,
-				templateId
-			);
-			await testData.visitPage( {
-				admin,
 				editor,
-				frontendUtils,
-				requestUtils,
 				page,
+				requestUtils,
+			} ) => {
+				await modifyAndRevertTemplate( testData, {
+					admin,
+					frontendUtils,
+					editor,
+					page,
+					requestUtils,
+				} );
 			} );
-			await expect( page.getByText( userText ) ).toBeHidden();
-		} );
+		}
 
 		if ( testData.fallbackTemplate ) {
 			const fallbackTemplate = testData.fallbackTemplate;

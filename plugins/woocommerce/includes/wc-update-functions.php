@@ -4032,6 +4032,113 @@ function wc_update_1130_set_legacy_variation_price_hash_option() {
 }
 
 /**
+ * Remove customer passwords from previously stored deferred email actions.
+ *
+ * Scan 100 actions per run, including completed and failed actions.
+ *
+ * @since 11.3.1
+ * @return bool True when another batch remains.
+ */
+function wc_update_1131_redact_deferred_customer_passwords() {
+	global $wpdb;
+
+	$table          = $wpdb->prefix . 'actionscheduler_actions';
+	$last_id_option = 'woocommerce_update_1131_last_deferred_email_action_id';
+	$batch_size     = 100;
+	$hook           = 'woocommerce_send_queued_transactional_email';
+
+	$redact_args = static function ( array &$args ) use ( &$redact_args ): bool {
+		$changed = false;
+		foreach ( $args as $key => $value ) {
+			if ( 'user_pass' === $key ) {
+				unset( $args[ $key ] );
+				$changed = true;
+			} elseif ( is_array( $value ) ) {
+				$changed = $redact_args( $args[ $key ] ) || $changed;
+			}
+		}
+		return $changed;
+	};
+
+	$redact_row = static function ( $row ) use ( $wpdb, $table, $hook, $redact_args ): bool {
+		$stored_args = ! empty( $row->extended_args ) ? $row->extended_args : $row->args;
+		$args        = json_decode( $stored_args, true );
+		if ( ! is_array( $args ) ) {
+			return false;
+		}
+		if ( ! $redact_args( $args ) ) {
+			return true;
+		}
+
+		$encoded = wp_json_encode( $args );
+		if ( false === $encoded ) {
+			return false;
+		}
+
+		// Action Scheduler stores long arguments in extended_args and their hash in args.
+		$data = strlen( $encoded ) <= 191
+			? array(
+				'args'          => $encoded,
+				'extended_args' => null,
+			)
+			: array(
+				'args'          => md5( $encoded ),
+				'extended_args' => $encoded,
+			);
+
+		for ( $attempt = 0; $attempt < 3; ++$attempt ) {
+			$updated = $wpdb->update(
+				$table,
+				$data,
+				array(
+					'action_id' => $row->action_id,
+					'hook'      => $hook,
+				)
+			);
+
+			if ( false !== $updated ) {
+				return true;
+			}
+		}
+
+		return false;
+	};
+
+	$rows = $wpdb->get_results(
+		$wpdb->prepare(
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The table name uses the current site's trusted prefix.
+			"SELECT action_id, args, extended_args FROM {$table} WHERE hook = %s AND action_id > %d ORDER BY action_id ASC LIMIT %d",
+			$hook,
+			(int) get_option( $last_id_option, 0 ),
+			$batch_size
+		)
+	);
+
+	if ( '' !== $wpdb->last_error ) {
+		wc_get_logger()->error( sprintf( 'Stopped redacting deferred email passwords: %s', $wpdb->last_error ), array( 'source' => 'wc-updater' ) );
+		return false;
+	}
+
+	foreach ( $rows as $row ) {
+		if ( ! $redact_row( $row ) ) {
+			wc_get_logger()->error( sprintf( 'Could not redact deferred email password from action #%d.', (int) $row->action_id ), array( 'source' => 'wc-updater' ) );
+		}
+	}
+
+	if ( count( $rows ) === $batch_size ) {
+		$last_id = (int) end( $rows )->action_id;
+		if ( (int) get_option( $last_id_option, 0 ) >= $last_id || update_option( $last_id_option, $last_id, false ) ) {
+			return true;
+		}
+		wc_get_logger()->error( 'Stopped redacting deferred email passwords: the progress cursor could not be saved.', array( 'source' => 'wc-updater' ) );
+		return false;
+	}
+
+	delete_option( $last_id_option );
+	return false;
+}
+
+/**
  * Delete the product attributes lookup rows of variations that are not published.
  *
  * Disabled variations (status 'private') used to keep their lookup rows, so attribute filters offered and
@@ -4268,6 +4375,68 @@ function wc_update_1140_add_mpn_to_product_lookup_table(): void {
 }
 
 /**
+ * Delete any REST API key assigned to a user that does not exist. Runs in batches of 250.
+ *
+ * @since 11.4.2
+ */
+function wc_update_1142_delete_api_keys_for_deleted_users(): bool {
+	global $wpdb;
+
+	$batch_size = 250;
+
+	$key_ids = $wpdb->get_col(
+		$wpdb->prepare(
+			"SELECT k.key_id FROM {$wpdb->prefix}woocommerce_api_keys k
+			LEFT JOIN {$wpdb->users} u ON k.user_id = u.ID
+			WHERE u.ID IS NULL
+			LIMIT %d",
+			$batch_size
+		)
+	);
+
+	if ( empty( $key_ids ) ) {
+		return false;
+	}
+
+	$key_id_placeholders = implode( ', ', array_fill( 0, count( $key_ids ), '%d' ) );
+
+	$wpdb->query(
+		$wpdb->prepare(
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- $key_id_placeholders is a fixed string of %d placeholders built above, not user input.
+			"DELETE FROM {$wpdb->prefix}woocommerce_api_keys WHERE key_id IN ( $key_id_placeholders )",
+			$key_ids
+		)
+	);
+
+	$logger = wc_get_logger();
+
+	if ( '' !== $wpdb->last_error ) {
+		if ( $logger ) {
+			$logger->error(
+				sprintf( 'Stopped deleting orphaned REST API keys: %s', $wpdb->last_error ),
+				array( 'source' => 'wc-updater' )
+			);
+		}
+
+		return false;
+	}
+
+	if ( $logger ) {
+		$logger->info(
+			sprintf(
+				'During the update to 11.4.2, WooCommerce deleted %d REST API key(s) whose assigned user no longer exists.',
+				count( $key_ids )
+			),
+			array(
+				'source' => 'wc-updater',
+			)
+		);
+	}
+
+	return true;
+}
+
+/**
  * Remove PHP objects from product default attributes, where WooCommerce only stores strings.
  *
  * Rows are decoded without allowing classes and written directly, so a stored object is never created. A row holding an object that
@@ -4343,4 +4512,45 @@ function wc_update_1122_remove_objects_from_default_attributes(): void {
 			array( 'source' => 'wc-updater' )
 		);
 	}
+}
+
+/**
+ * Clear cached shipping zone and tax rate matches, so ZIP+4 postcodes cached before 11.3.1
+ * are matched again against rules for their 5-digit ZIP code.
+ *
+ * The shipping transient version is bumped too, so shipping rates stored in a cart session
+ * before the update are calculated again.
+ *
+ * @since 11.3.1
+ */
+function wc_update_1131_invalidate_postcode_match_caches(): void {
+	WC_Cache_Helper::invalidate_cache_group( 'shipping_zones' );
+	WC_Cache_Helper::invalidate_cache_group( 'taxes' );
+	WC_Cache_Helper::get_transient_version( 'shipping', true );
+}
+
+/**
+ * Remove PTK (Patterns Toolkit) cached data left behind after remote pattern fetching was retired.
+ *
+ * @since 11.5.0
+ */
+function wc_update_1150_remove_ptk_patterns(): void {
+	delete_option( 'ptk_patterns' );
+}
+
+/**
+ * Fill unset back in stock notification options, keeping values a merchant or host saved.
+ *
+ * Stores using the feature keep how it works today. Others get sign-ups with double opt-in,
+ * so turning the feature on later starts from verified sign-ups.
+ *
+ * @since 11.5.0
+ *
+ * @return void
+ */
+function wc_update_1150_set_stock_notification_defaults(): void {
+	$enabled = 'yes' === get_option( StockNotifications::ENABLE_OPTION_NAME );
+
+	add_option( 'woocommerce_customer_stock_notifications_allow_signups', $enabled ? 'no' : 'yes' );
+	add_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', $enabled ? 'no' : 'yes' );
 }

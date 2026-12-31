@@ -7,6 +7,8 @@ export type ApiFetchError = {
 };
 
 export type RegisteredChannel = {
+	section?: string;
+	learn_more_url?: string;
 	slug: string;
 	is_setup_completed: boolean;
 	settings_url: string;
@@ -33,6 +35,8 @@ type Tag = {
 };
 
 export type RecommendedChannel = {
+	section?: string;
+	learn_more_url?: string;
 	title: string;
 	description: string;
 	url: string;

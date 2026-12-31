@@ -16,6 +16,7 @@ use Automattic\WooCommerce\Admin\Features\Features;
 use Automattic\WooCommerce\Enums\TaxDisplayMode;
 use Automattic\WooCommerce\Blocks\Utils\BlocksSharedState;
 use Automattic\WooCommerce\Internal\ComingSoon\ComingSoonHelper;
+use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\Block_Delimiter;
 
 /**
@@ -168,7 +169,7 @@ class MiniCart extends AbstractBlock {
 	 *                           not in the post content on editor load.
 	 */
 	protected function enqueue_data( array $attributes = array() ) {
-		if ( is_cart() || is_checkout() ) {
+		if ( $this->is_cart_or_checkout_page() ) {
 			return;
 		}
 
@@ -231,12 +232,6 @@ class MiniCart extends AbstractBlock {
 			$template_part_edit_uri
 		);
 
-		// Performance note: prevent populating 'paymentMethodSortOrder' in '\Automattic\WooCommerce\Blocks\Payments\Api::add_payment_method_script_data',
-		// which initializes all registered payment gateways (triggers bulk autoloading and objects allocations; some environments not handling this well).
-		if ( ! has_block( 'woocommerce/checkout' ) && ! has_block( 'woocommerce/cart' ) ) {
-			$this->asset_data_registry->add( 'paymentMethodSortOrder', array() );
-		}
-
 		/**
 		 * Fires after cart block data is registered.
 		 *
@@ -298,7 +293,7 @@ class MiniCart extends AbstractBlock {
 		 * In the cart and checkout pages, the block is either rendered hidden or removed.
 		 * It is not interactive, so it can fall back to the existing implementation.
 		 */
-		if ( is_cart() || is_checkout() ) {
+		if ( $this->is_cart_or_checkout_page() ) {
 			return $content . $this->get_markup( MiniCartUtils::migrate_attributes_to_color_panel( $attributes ) );
 		}
 
@@ -336,6 +331,7 @@ class MiniCart extends AbstractBlock {
 			$formatted_subtotal               = '';
 			$html                             = new \WP_HTML_Tag_Processor( wc_price( $cart->get_displayed_subtotal() ) );
 			$on_cart_click_behaviour          = isset( $attributes['onCartClickBehaviour'] ) ? $attributes['onCartClickBehaviour'] : 'open_drawer';
+			$display_style                    = $attributes['displayStyle'] ?? 'icon_only';
 
 			if ( $html->next_tag( 'bdi' ) ) {
 				while ( $html->next_token() ) {
@@ -404,8 +400,8 @@ class MiniCart extends AbstractBlock {
 			<div
 				data-wp-interactive="woocommerce/mini-cart"
 				data-wp-init="callbacks.setupJQueryEventBridge"
-				data-wp-on-document--wc-blocks_added_to_cart="woocommerce::actions.refreshCartItems"
-				data-wp-on-document--wc-blocks_removed_from_cart="woocommerce::actions.refreshCartItems"
+				data-wp-on-document--wc-blocks_added_to_cart="woocommerce::actions.refreshCart"
+				data-wp-on-document--wc-blocks_removed_from_cart="woocommerce::actions.refreshCart"
 				<?php if ( 'open_drawer' === $attributes['addToCartBehaviour'] ) : ?>
 				data-wp-on-document--wc-blocks_added_to_cart---open-drawer="actions.openDrawer"
 				<?php endif; ?>
@@ -422,6 +418,7 @@ class MiniCart extends AbstractBlock {
 					class="wc-block-mini-cart__button"
 					<?php echo $button_role; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				>
+					<?php if ( 'text_only' !== $display_style ) : ?>
 					<span class="wc-block-mini-cart__quantity-badge">
 						<?php
 							// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
@@ -439,6 +436,15 @@ class MiniCart extends AbstractBlock {
 							</span>
 						<?php endif; ?>
 					</span>
+					<?php endif; ?>
+					<?php if ( 'icon_only' !== $display_style ) : ?>
+						<span class="wc-block-mini-cart__label">
+							<?php esc_html_e( 'Cart', 'woocommerce' ); ?>
+							<?php if ( 'text_only' === $display_style && 'never' !== $product_count_visibility ) : ?>
+								<span class="wc-block-mini-cart__label-count" data-wp-bind--hidden="!state.badgeIsVisible">(<span data-wp-text="state.totalItemsInCart"></span>)</span>
+							<?php endif; ?>
+						</span>
+					<?php endif; ?>
 					<?php if ( $cart_always_shows_price ) : ?>
 						<span data-wp-text="state.formattedSubtotal" class="wc-block-mini-cart__amount" translate="no" style="<?php echo 'color:' . esc_attr( $price_color ); ?>">
 						</span>
@@ -680,14 +686,16 @@ class MiniCart extends AbstractBlock {
 		$icon                = MiniCartUtils::get_svg_icon( $attributes['miniCartIcon'] ?? '', $icon_color );
 
 		$product_count_visibility = isset( $attributes['productCountVisibility'] ) ? $attributes['productCountVisibility'] : 'greater_than_zero';
+		$display_style            = $attributes['displayStyle'] ?? 'icon_only';
 
-		$button_html = '<span class="wc-block-mini-cart__quantity-badge">
+		$button_html = ( 'text_only' !== $display_style ? '<span class="wc-block-mini-cart__quantity-badge">
 			' . $icon . '
 			' . ( 'never' !== $product_count_visibility ? '<span class="wc-block-mini-cart__badge" style="' . esc_attr( $styles ) . '"></span>' : '' ) . '
-		</span>
+		</span>' : '' ) . '
+		' . ( 'icon_only' !== $display_style ? '<span class="wc-block-mini-cart__label">' . esc_html__( 'Cart', 'woocommerce' ) . '</span>' : '' ) . '
 		' . $this->get_cart_price_markup( $attributes );
 
-		if ( is_cart() || is_checkout() ) {
+		if ( $this->is_cart_or_checkout_page() ) {
 			if ( $this->should_not_render_mini_cart( $attributes ) ) {
 				return '';
 			}
@@ -813,5 +821,19 @@ class MiniCart extends AbstractBlock {
 
 		$context['woocommerce/productCollection/referenceType'] = 'cart';
 		return $context;
+	}
+
+	/**
+	 * Check whether the current page is the cart or checkout page, where the block is not interactive.
+	 *
+	 * Goes through LegacyProxy so tests can mock the result: once WOOCOMMERCE_CART or WOOCOMMERCE_CHECKOUT
+	 * is defined, is_cart() or is_checkout() returns true for the rest of the request.
+	 *
+	 * @return bool
+	 */
+	private function is_cart_or_checkout_page(): bool {
+		$legacy_proxy = wc_get_container()->get( LegacyProxy::class );
+
+		return (bool) $legacy_proxy->call_function( 'is_cart' ) || (bool) $legacy_proxy->call_function( 'is_checkout' );
 	}
 }

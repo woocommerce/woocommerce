@@ -16,6 +16,13 @@ class WC_Helper_Test extends \WC_Unit_Test_Case {
 	private $original_get = array();
 
 	/**
+	 * Number of oauth/access_token requests sent by run_return().
+	 *
+	 * @var int
+	 */
+	private $access_token_requests = 0;
+
+	/**
 	 * Set up before each test.
 	 */
 	public function setUp(): void {
@@ -1180,6 +1187,144 @@ class WC_Helper_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Subscription data reports the WooCommerce version an update needs, only when the store runs an older one.
+	 */
+	public function test_subscription_list_data_reports_unmet_update_requires_wc(): void {
+		require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		$products = array(
+			900201 => array( 'needs-new-wc', '99.0' ),
+			900202 => array( 'met-wc', '1.0' ),
+			900203 => array( 'malformed-wc', 'latest' ),
+			900204 => array( 'no-wc', null ),
+			900205 => array( 'wporg-copy', '99.0', false ),
+		);
+
+		$plugins       = array();
+		$subscriptions = array();
+		$updates       = array();
+		foreach ( $products as $product_id => $product ) {
+			list( $slug, $requires_wc )   = $product;
+			$plugins[ "$slug/$slug.php" ] = array(
+				'Name'    => $slug,
+				'Version' => '1.0.0',
+				'Woo'     => ( $product[2] ?? true ) ? "$product_id:abc" : '',
+			);
+			$subscriptions[]              = array(
+				'product_id'   => $product_id,
+				'zip_slug'     => $slug,
+				'product_key'  => '',
+				'product_name' => '',
+				'connections'  => array(),
+				'expires'      => 0,
+				'expired'      => false,
+			);
+			$updates[ $product_id ]       = array_filter(
+				array(
+					'version'     => '2.0.0',
+					'requires_wc' => $requires_wc,
+				)
+			);
+		}
+		wp_cache_set( 'plugins', array( '' => $plugins ), 'plugins' );
+		WC_Helper::flush_local_woo_products_cache();
+		delete_transient( '_woocommerce_helper_updates' );
+		set_transient( '_woocommerce_helper_subscriptions', $subscriptions, HOUR_IN_SECONDS );
+
+		$http_mock = static function ( $preempt, $args, $url ) use ( $updates ) {
+			if ( false === strpos( $url, 'update-check' ) ) {
+				return new WP_Error( 'test', 'Mocked error' );
+			}
+
+			return array(
+				'response' => array( 'code' => 200 ),
+				'body'     => wp_json_encode( $updates ),
+			);
+		};
+		add_filter( 'pre_http_request', $http_mock, 10, 3 );
+
+		try {
+			$result = array_column( WC_Helper::get_subscription_list_data(), null, 'product_id' );
+		} finally {
+			remove_filter( 'pre_http_request', $http_mock );
+		}
+
+		$this->assertSame( '99.0', $result[900201]['update_requires_wc'], 'An update needing a newer WooCommerce reports the version it needs.' );
+		$this->assertSame( '', $result[900202]['update_requires_wc'], 'A requirement the store meets is not reported.' );
+		$this->assertSame( '', $result[900203]['update_requires_wc'], 'A malformed requirement does not block the update.' );
+		$this->assertSame( '', $result[900204]['update_requires_wc'], 'An update without a requirement is not blocked.' );
+		$this->assertSame( '', $result[900205]['update_requires_wc'], 'A copy without a Woo header updates from WordPress.org and is not blocked.' );
+	}
+
+	/**
+	 * @testdox The Updates screen notice about updating extensions first leaves out updates that need a newer WooCommerce.
+	 */
+	public function test_extensions_update_notice_skips_updates_needing_newer_wc(): void {
+		$held_back   = array( 900301 => '99.0' );
+		$installable = array( 900302 => null );
+
+		$this->assertSame( '', $this->get_extensions_update_notice( $held_back ), 'No notice when the only update needs a newer WooCommerce.' );
+		$this->assertStringContainsString( '>1 paid extension</a>', $this->get_extensions_update_notice( $held_back + $installable ), 'Only the update that can be installed is counted.' );
+	}
+
+	/**
+	 * Renders the Updates screen notices with a WooCommerce update on offer and an update for each given extension.
+	 *
+	 * @param array $products The WooCommerce version each extension's update needs, or null for none, keyed by product ID.
+	 * @return string The notices printed.
+	 */
+	private function get_extensions_update_notice( array $products ): string {
+		require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		$plugins = array();
+		$updates = array();
+		foreach ( $products as $product_id => $requires_wc ) {
+			$plugins[ "extension-$product_id/extension-$product_id.php" ] = array(
+				'Name'    => "Extension $product_id",
+				'Version' => '1.0.0',
+				'Woo'     => "$product_id:abc",
+			);
+			$updates[ $product_id ]                                       = array_filter(
+				array(
+					'version'     => '2.0.0',
+					'requires_wc' => $requires_wc,
+				)
+			);
+		}
+		wp_cache_set( 'plugins', array( '' => $plugins ), 'plugins' );
+		WC_Helper::flush_local_woo_products_cache();
+		delete_transient( '_woocommerce_helper_updates' );
+		set_transient( '_woocommerce_helper_subscriptions', array(), HOUR_IN_SECONDS );
+
+		$http_mock = static function ( $preempt, $args, $url ) use ( $updates ) {
+			if ( false === strpos( $url, 'update-check' ) ) {
+				return new WP_Error( 'test', 'Mocked error' );
+			}
+
+			return array(
+				'response' => array( 'code' => 200 ),
+				'body'     => wp_json_encode( $updates ),
+			);
+		};
+		$wc_update = static function () {
+			return (object) array(
+				'response' => array( 'woocommerce/woocommerce.php' => (object) array( 'new_version' => '999.0' ) ),
+			);
+		};
+		add_filter( 'pre_http_request', $http_mock, 10, 3 );
+		add_filter( 'pre_site_transient_update_plugins', $wc_update );
+		set_current_screen( 'update-core' );
+
+		try {
+			ob_start();
+			WC_Helper::admin_notices();
+			return (string) ob_get_clean();
+		} finally {
+			remove_filter( 'pre_http_request', $http_mock );
+			remove_filter( 'pre_site_transient_update_plugins', $wc_update );
+			set_current_screen( 'front' );
+		}
+	}
+
+	/**
 	 * @testdox Local data reports whether the installed copy carries a Woo header.
 	 */
 	public function test_local_data_reports_where_updates_come_from(): void {
@@ -1509,7 +1654,7 @@ class WC_Helper_Test extends \WC_Unit_Test_Case {
 			'page'             => 'wc-addons',
 			'section'          => 'helper',
 			'wc-helper-return' => '1',
-			'wc-helper-nonce'  => wp_create_nonce( 'connect' ),
+			'wc-helper-state'  => $this->create_connect_state(),
 			'request_token'    => 'test-request-token',
 		);
 		if ( null !== $funnel_id ) {
@@ -1531,8 +1676,233 @@ class WC_Helper_Test extends \WC_Unit_Test_Case {
 		} catch ( WPDieException $e ) {
 			$this->assertIsArray( $access_token_body, 'The access token request should have been sent' );
 			$this->assertSame( $expected, $access_token_body['funnel_id'] ?? null );
+		}
+	}
+
+	/**
+	 * @testdox Should keep utm values that contain query syntax as single parameters in the connection URL.
+	 */
+	public function test_connection_url_keeps_utm_values_as_single_parameters(): void {
+		$_GET = array(
+			'utm_source'   => 'a&b=c',
+			'utm_campaign' => 'campaign&d=e',
+		);
+
+		wp_parse_str( (string) wp_parse_url( WC_Helper_Admin::get_connection_url(), PHP_URL_QUERY ), $args );
+
+		$this->assertEqualsCanonicalizing( array( 'page', 'section', 'wc-helper-connect', 'wc-helper-nonce', 'utm_source', 'utm_campaign' ), array_keys( $args ) );
+		$this->assertSame( '1', $args['wc-helper-connect'] );
+		$this->assertSame( 'a&b=c', $args['utm_source'] );
+	}
+
+	/**
+	 * @testdox Should keep utm and install values as single parameters in the connect redirects, and accept the connect state from the redirect URI on return.
+	 */
+	public function test_connect_keeps_copied_values_inside_redirect_uri(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$redirect_uri = null;
+
+		$this->run_helper_screen(
+			array(
+				'wc-helper-connect' => '1',
+				'wc-helper-nonce'   => wp_create_nonce( 'connect' ),
+				'utm_source'        => 'a&b=c',
+				'utm_campaign'      => 'campaign&d=e',
+			),
+			static function ( $args, $url ) use ( &$redirect_uri ) {
+				if ( false !== strpos( $url, 'oauth/request_token' ) ) {
+					$redirect_uri = $args['body']['redirect_uri'];
+				}
+				return wp_json_encode( 'test-secret' );
+			}
+		);
+
+		wp_parse_str( (string) wp_parse_url( (string) $redirect_uri, PHP_URL_QUERY ), $args );
+		$this->assertSame( 'a&b=c', $args['utm_source'] ?? null );
+		$this->assertSame( 'campaign&d=e', $args['utm_campaign'] ?? null );
+		$this->assertEmpty( array_intersect( array( 'b', 'd' ), array_keys( $args ) ) );
+		$this->assertNotEmpty( $args['wc-helper-state'] ?? '', 'The redirect URI should carry a connect state' );
+		$state = $args['wc-helper-state'];
+
+		$location = $this->run_helper_screen( array( 'install' => 'key&f=g' ), static fn() => '[]' );
+		wp_parse_str( (string) wp_parse_url( $location, PHP_URL_QUERY ), $args );
+		$this->assertSame( 'key&f=g', $args['install'] ?? null );
+		$this->assertArrayNotHasKey( 'f', $args );
+
+		$location = $this->run_return(
+			array(
+				'request_token'   => 'test-request-token',
+				'wc-helper-state' => $state,
+			)
+		);
+		$this->assertStringContainsString( 'wc-helper-status=helper-connected', $location );
+	}
+
+	/**
+	 * @testdox Should stop the OAuth return before contacting WooCommerce.com when the connect state is missing or wrong.
+	 *
+	 * @testWith ["none"]
+	 *           ["wrong"]
+	 *           ["other-user"]
+	 *           ["connect-nonce"]
+	 *
+	 * @param string $state_kind Which state the return URL carries.
+	 */
+	public function test_return_without_valid_state_is_rejected( string $state_kind ): void {
+		$get = array( 'request_token' => 'test-request-token' );
+		if ( 'wrong' === $state_kind ) {
+			$this->create_connect_state();
+			$get['wc-helper-state'] = 'not-the-stored-state';
+		} elseif ( 'other-user' === $state_kind ) {
+			$get['wc-helper-state'] = $this->create_connect_state();
+			wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		} elseif ( 'connect-nonce' === $state_kind ) {
+			$this->create_connect_state();
+			$get['wc-helper-nonce'] = wp_create_nonce( 'connect' );
+		}
+
+		$this->expectException( WPDieException::class );
+		$this->expectExceptionMessage( 'Please connect your store again.' );
+		try {
+			$this->run_return( $get );
+		} finally {
+			$this->assertSame( 0, $this->access_token_requests, 'No access token request should be sent' );
+			$this->assertEmpty( WC_Helper_Options::get( 'auth' ) );
+		}
+	}
+
+	/**
+	 * @testdox Should connect with a valid connect state, also when another connect started later, and refuse the same state a second time.
+	 */
+	public function test_return_with_valid_state_connects_once(): void {
+		$get = array(
+			'request_token'   => 'test-request-token',
+			'wc-helper-state' => $this->create_connect_state(),
+		);
+		$this->create_connect_state();
+
+		$location = $this->run_return( $get );
+
+		$this->assertStringContainsString( 'wc-helper-status=helper-connected', $location );
+		$this->assertSame( 'test-access-token', WC_Helper_Options::get( 'auth' )['access_token'] ?? null );
+
+		WC_Helper_Options::update( 'auth', array() );
+		try {
+			$this->run_return( $get );
+			$this->fail( 'A used connect state should be refused' );
+		} catch ( WPDieException $e ) {
+			$this->assertSame( 1, $this->access_token_requests, 'The replay should not reach WooCommerce.com' );
+		}
+	}
+
+	/**
+	 * @testdox Should follow the in-app purchase install URL after connecting only when it points at WooCommerce.com.
+	 *
+	 * @testWith ["https://woocommerce.com/auto-install/step/install/1/", "https://woocommerce.com/auto-install/step/install/1/"]
+	 *           ["https://other.test/install", "wc-helper-status=helper-connected"]
+	 *           ["//other.test/install", "wc-helper-status=helper-connected"]
+	 *           ["https://woocommerce.com@other.test/install", "wc-helper-status=helper-connected"]
+	 *           ["https://woocommerce.com.other.test/install", "wc-helper-status=helper-connected"]
+	 *
+	 * @param string $install_url Install URL in the return request.
+	 * @param string $expected    Text the redirect location should contain.
+	 */
+	public function test_return_install_url_must_be_on_woocommerce_com( string $install_url, string $expected ): void {
+		$location = $this->run_return(
+			array(
+				'request_token'     => 'test-request-token',
+				'wc-helper-state'   => $this->create_connect_state(),
+				'wccom-install-url' => $install_url,
+			)
+		);
+
+		$this->assertStringContainsString( $expected, $location );
+		$this->assertStringNotContainsString( 'other.test', $location );
+	}
+
+	/**
+	 * Stores a connect state for the current user, logging in an administrator first if nobody is.
+	 *
+	 * @return string
+	 */
+	private function create_connect_state(): string {
+		if ( ! get_current_user_id() ) {
+			wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		}
+		$method = new ReflectionMethod( WC_Helper::class, 'create_connect_state' );
+		$method->setAccessible( true );
+		return $method->invoke( null );
+	}
+
+	/**
+	 * Runs the OAuth return step with WooCommerce.com stubbed, and returns where it redirected.
+	 *
+	 * @param array $get Query args on top of the return step's own.
+	 * @return string
+	 */
+	private function run_return( array $get ): string {
+		return $this->run_helper_screen(
+			array_merge( array( 'wc-helper-return' => '1' ), $get ),
+			function ( $args, $url ) {
+				if ( false !== strpos( $url, 'oauth/access_token' ) ) {
+					++$this->access_token_requests;
+					return wp_json_encode(
+						array(
+							'access_token'        => 'test-access-token',
+							'access_token_secret' => 'test-access-token-secret',
+							'site_id'             => 1,
+						)
+					);
+				}
+				return false !== strpos( $url, 'oauth/me' ) ? wp_json_encode(
+					array(
+						'name'  => 'Owner',
+						'email' => 'owner@example.org',
+					)
+				) : '[]';
+			}
+		);
+	}
+
+	/**
+	 * Runs the helper screen handler with the given query args and a stubbed HTTP layer, and returns where it redirected.
+	 *
+	 * @param array    $get  Query args besides page and section.
+	 * @param callable $body Returns the response body for ( $args, $url ).
+	 * @return string
+	 */
+	private function run_helper_screen( array $get, callable $body ): string {
+		$_GET = array_merge(
+			array(
+				'page'    => 'wc-addons',
+				'section' => 'helper',
+			),
+			$get
+		);
+
+		$http_mock     = static function ( $preempt, $args, $url ) use ( $body ) {
+			return array(
+				'response' => array( 'code' => 200 ),
+				'body'     => $body( $args, $url ),
+			);
+		};
+		$redirect_stop = static function ( $location ) {
+			throw new \LogicException( $location ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+		};
+		add_filter( 'pre_http_request', $http_mock, 10, 3 );
+		add_filter( 'wp_redirect', $redirect_stop );
+		$GLOBALS['current_screen'] = WP_Screen::get( 'woocommerce_page_wc-addons' ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		try {
+			WC_Helper::current_screen( $GLOBALS['current_screen'] );
+		} catch ( \LogicException $e ) {
+			return $e->getMessage();
 		} finally {
 			remove_filter( 'pre_http_request', $http_mock, 10 );
+			remove_filter( 'wp_redirect', $redirect_stop );
+			unset( $GLOBALS['current_screen'] );
 		}
+
+		$this->fail( 'The helper screen handler should redirect' );
 	}
 }

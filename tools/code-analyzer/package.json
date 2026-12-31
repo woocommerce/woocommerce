@@ -7,7 +7,6 @@
 	"license": "GPL-2.0-or-later",
 	"repository": "woocommerce/woocommerce",
 	"private": true,
-	"types": "dist/index.d.ts",
 	"scripts": {
 		"analyzer": "node -r ts-node/register ./src/commands/analyzer/index.ts",
 		"lint": "eslint .",
@@ -16,24 +15,20 @@
 	},
 	"dependencies": {
 		"@actions/core": "^2.0.3",
-		"@commander-js/extra-typings": "^10.0.3",
-		"@oclif/core": "^2.15.0",
+		"@commander-js/extra-typings": "catalog:tooling",
 		"@tsconfig/node16": "^1.0.4",
 		"@woocommerce/monorepo-utils": "workspace:*",
-		"commander": "^9.5.0",
-		"dotenv": "^10.0.0",
+		"commander": "catalog:tooling",
 		"simple-git": "catalog:tooling"
 	},
 	"devDependencies": {
-		"@types/jest": "catalog:tooling",
-		"@types/node": "^24.1.0",
+		"@types/jest": "catalog:types",
+		"@types/node": "catalog:types",
 		"@woocommerce/eslint-config": "workspace:*",
-		"@woocommerce/eslint-plugin": "workspace:*",
 		"eslint": "catalog:tooling",
 		"jest": "catalog:tooling",
 		"ts-jest": "catalog:tooling",
 		"ts-node": "^10.9.2",
-		"tslib": "^2.6.2",
 		"typescript": "catalog:tooling"
 	},
 	"engines": {

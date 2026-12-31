@@ -413,13 +413,15 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 
 		foreach ( $coupon_items as $coupon_item ) {
 			$coupon_id = self::get_coupon_id( $coupon_item );
-			unset( $existing_items[ $coupon_id ] );
 
 			if ( ! $coupon_id ) {
 				// Insert a unique, but obviously invalid ID for this deleted coupon.
 				++$num_deleted;
 				$coupon_id = -1 * $num_deleted;
 			}
+
+			// Unset after the swap to a negative ID, or the cleanup below deletes the row just written for a coupon without an ID.
+			unset( $existing_items[ $coupon_id ] );
 
 			$result = $wpdb->replace(
 				self::get_db_table_name(),

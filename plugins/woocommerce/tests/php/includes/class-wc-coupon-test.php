@@ -542,21 +542,16 @@ class WC_Coupon_Tests extends WC_Unit_Test_Case {
 	 * @testdox set_minimum_amount throws exception when a comma-decimal minimum exceeds existing maximum.
 	 */
 	public function test_set_minimum_amount_throws_when_comma_decimal_exceeds_maximum(): void {
-		$original_decimal_separator = get_option( 'woocommerce_price_decimal_sep' );
 		update_option( 'woocommerce_price_decimal_sep', ',' );
 
-		try {
-			$coupon = new WC_Coupon();
-			$coupon->set_maximum_amount( '100,00' );
+		$coupon = new WC_Coupon();
+		$coupon->set_maximum_amount( '100,00' );
 
-			try {
-				$coupon->set_minimum_amount( '100,50' );
-				$this->fail( 'Expected WC_Data_Exception was not thrown.' );
-			} catch ( \WC_Data_Exception $e ) {
-				$this->assertSame( 'coupon_invalid_minimum_amount', $e->getErrorCode() );
-			}
-		} finally {
-			update_option( 'woocommerce_price_decimal_sep', $original_decimal_separator );
+		try {
+			$coupon->set_minimum_amount( '100,50' );
+			$this->fail( 'Expected WC_Data_Exception was not thrown.' );
+		} catch ( \WC_Data_Exception $e ) {
+			$this->assertSame( 'coupon_invalid_minimum_amount', $e->getErrorCode() );
 		}
 	}
 
@@ -564,19 +559,14 @@ class WC_Coupon_Tests extends WC_Unit_Test_Case {
 	 * @testdox set_maximum_amount succeeds and stores the normalized value when a comma-decimal maximum satisfies the existing minimum.
 	 */
 	public function test_set_maximum_amount_succeeds_when_comma_decimal_satisfies_minimum(): void {
-		$original_decimal_separator = get_option( 'woocommerce_price_decimal_sep' );
 		update_option( 'woocommerce_price_decimal_sep', ',' );
 
-		try {
-			$coupon = new WC_Coupon();
-			$coupon->set_minimum_amount( '100.50' );
+		$coupon = new WC_Coupon();
+		$coupon->set_minimum_amount( '100.50' );
 
-			$coupon->set_maximum_amount( '100,75' );
+		$coupon->set_maximum_amount( '100,75' );
 
-			$this->assertSame( '100.75', $coupon->get_maximum_amount() );
-		} finally {
-			update_option( 'woocommerce_price_decimal_sep', $original_decimal_separator );
-		}
+		$this->assertSame( '100.75', $coupon->get_maximum_amount() );
 	}
 
 	// -------------------------------------------------------------------------
@@ -766,5 +756,41 @@ class WC_Coupon_Tests extends WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame( '50', $coupon->get_minimum_amount() );
 		$this->assertSame( '100', $coupon->get_maximum_amount() );
+	}
+
+	/**
+	 * @testdox Deleting a coupon that was never saved returns false.
+	 */
+	public function test_delete_returns_false_for_unsaved_coupon(): void {
+		$coupon = new WC_Coupon();
+
+		$this->assertFalse( $coupon->delete(), 'Trashing an unsaved coupon should report failure.' );
+		$this->assertFalse( $coupon->delete( true ), 'Permanently deleting an unsaved coupon should report failure.' );
+	}
+
+	/**
+	 * @testdox Permanently deleting a coupon through the object that trashed it returns false and leaves the coupon in the trash.
+	 */
+	public function test_force_delete_after_trash_returns_false(): void {
+		$coupon = WC_Helper_Coupon::create_coupon( 'trash_then_delete' );
+		$id     = $coupon->get_id();
+
+		$this->assertTrue( $coupon->delete(), 'Trashing should succeed.' );
+		$this->assertSame( 0, $coupon->get_id(), 'Trashing should clear the object ID.' );
+
+		$this->assertFalse( $coupon->delete( true ), 'Deleting through an object without an ID should report failure.' );
+		$this->assertSame( 'trash', get_post_status( $id ), 'The coupon should stay in the trash.' );
+	}
+
+	/**
+	 * @testdox A trashed coupon can be permanently deleted after loading it again.
+	 */
+	public function test_force_delete_after_trash_with_reloaded_coupon(): void {
+		$coupon = WC_Helper_Coupon::create_coupon( 'reload_then_delete' );
+		$id     = $coupon->get_id();
+		$coupon->delete();
+
+		$this->assertTrue( ( new WC_Coupon( $id ) )->delete( true ), 'Permanently deleting the reloaded coupon should succeed.' );
+		$this->assertNull( get_post( $id ), 'The coupon should no longer exist.' );
 	}
 }

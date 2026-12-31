@@ -112,6 +112,86 @@ class AssetDataRegistry extends \WP_UnitTestCase {
 		$this->assertEquals( [ 'foo' => 'bar' ], $this->registry->get() );
 	}
 
+	/**
+	 * @testdox Callable objects and object methods are run before output, and the value they return is registered.
+	 * @dataProvider provide_lazy_callables
+	 *
+	 * @param callable $callback The value passed to add().
+	 * @param string   $expected The value the callback returns.
+	 */
+	public function test_add_runs_callable_objects_before_output( $callback, string $expected ): void {
+		$this->registry->add( 'foo', $callback );
+		$this->assertFalse( $this->registry->exists( 'foo' ), 'The callback should not run when it is added' );
+
+		$this->registry->execute_lazy_data();
+
+		$this->assertArrayHasKey( 'foo', $this->registry->get() );
+		$this->assertSame( $expected, $this->registry->get()['foo'] );
+	}
+
+	/**
+	 * Values that add() runs before output.
+	 *
+	 * @return array
+	 */
+	public function provide_lazy_callables(): array {
+		return array(
+			'closure'          => array( fn() => 'from closure', 'from closure' ),
+			'object method'    => array( array( $this, 'lazy_value' ), 'from method' ),
+			'invokable object' => array(
+				new class() {
+					/**
+					 * Returns the lazy value.
+					 *
+					 * @return string
+					 */
+					public function __invoke() {
+						return 'from invokable';
+					}
+				},
+				'from invokable',
+			),
+		);
+	}
+
+	/**
+	 * Lazy value used by provide_lazy_callables().
+	 *
+	 * @return string
+	 */
+	public function lazy_value(): string {
+		return 'from method';
+	}
+
+	/**
+	 * @testdox Strings and arrays other than object methods are registered as they are, even when they name a function or a static method.
+	 * @dataProvider provide_callable_names
+	 *
+	 * @param string|array $value The value passed to add().
+	 */
+	public function test_add_registers_callable_names_as_values( $value ): void {
+		$this->registry->add( 'foo', $value );
+		$this->registry->execute_lazy_data();
+
+		$this->assertArrayHasKey( 'foo', $this->registry->get() );
+		$this->assertSame( $value, $this->registry->get()['foo'] );
+	}
+
+	/**
+	 * Values that add() registers as they are, including ones that name a function or a static method.
+	 *
+	 * @return array
+	 */
+	public function provide_callable_names(): array {
+		return array(
+			'function name'         => array( 'time' ),
+			'static method string'  => array( Package::class . '::get_version' ),
+			'class and method list' => array( array( Package::class, 'get_version' ) ),
+			'object without method' => array( array( $this, 'no_such_method' ) ),
+			'list without index 0'  => array( array_filter( array( '', 'kept', 'also kept' ) ) ),
+		);
+	}
+
 	public function test_invalid_key_on_adding_data() {
 		$this->setExpectedException( 'PHPUnit_Framework_Error_Warning' );
 		$this->registry->add( [ 'some_value' ], 'foo' );
@@ -147,7 +227,6 @@ class AssetDataRegistry extends \WP_UnitTestCase {
 		$data = $this->registry->get();
 		$this->registry->initialize_core_data();
 		$this->assertEquals( $original_data, $data );
-		remove_filter( 'woocommerce_shared_settings', [ self::class, 'pdatcallback' ] );
 	}
 
 	public static function pdatcallback( $existing_data ) {
@@ -168,7 +247,6 @@ class AssetDataRegistry extends \WP_UnitTestCase {
 		$data = $this->registry->get();
 		$original_data['cheeseburger'] = 'fries';
 		$this->assertEquals( $original_data, $data );
-		remove_filter( 'woocommerce_shared_settings', [ self::class, 'ndcallback' ] );
 	}
 
 	/**

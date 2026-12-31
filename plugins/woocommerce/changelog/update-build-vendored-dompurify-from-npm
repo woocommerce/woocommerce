@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Update the DOMPurify library that sanitizes admin tooltips and address autocomplete branding from 3.2.6 to 3.5.1.

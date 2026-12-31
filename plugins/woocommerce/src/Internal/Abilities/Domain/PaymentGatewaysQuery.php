@@ -8,14 +8,16 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\PaymentGatewayAbilityTrait;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Lists payment gateways from their public properties. Gateway settings hold
- * API keys and passwords, so only the saved title and description are read.
+ * Lists payment gateways from their public properties, never their settings.
  */
 class PaymentGatewaysQuery extends AbstractDomainAbility implements AbilityDefinition {
+
+	use PaymentGatewayAbilityTrait;
 
 	/**
 	 * Ability ID, stable once released.
@@ -71,37 +73,33 @@ class PaymentGatewaysQuery extends AbstractDomainAbility implements AbilityDefin
 	 * @since 11.4.0
 	 */
 	public static function execute( array $input ) {
+		if ( isset( $input['id'], $input['include'] ) ) {
+			return new \WP_Error(
+				'woocommerce_ability_include_with_id',
+				__( 'Send either an id or include, not both.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
+		}
+
 		$gateways = WC()->payment_gateways()->payment_gateways();
 
-		if ( isset( $input['id'] ) ) {
-			$id = $input['id'];
-
-			if ( ! isset( $gateways[ $id ] ) ) {
-				return new \WP_Error(
-					'woocommerce_payment_gateway_not_found',
-					__( 'Payment gateway not found.', 'woocommerce' ),
-					array( 'status' => 404 )
-				);
-			}
-
-			$gateways = array( $gateways[ $id ] );
+		if ( isset( $input['id'] ) && ! isset( $gateways[ $input['id'] ] ) ) {
+			return self::payment_gateway_not_found();
 		}
 
 		$items = array();
+		$order = 0;
 
-		foreach ( $gateways as $gateway ) {
-			// The title and description getters run checkout filters that may expect a cart.
-			$items[] = array(
-				'id'           => (string) $gateway->id,
-				'title'        => (string) ( $gateway->title ? $gateway->title : $gateway->get_option( 'title' ) ),
-				'method_title' => (string) $gateway->get_method_title(),
-				'description'  => (string) ( $gateway->description ? $gateway->description : $gateway->get_option( 'description' ) ),
-				'enabled'      => 'yes' === $gateway->enabled,
-			);
+		foreach ( $gateways as $id => $gateway ) {
+			if ( ( ! isset( $input['id'] ) || $input['id'] === (string) $id ) && ( ! isset( $input['include'] ) || in_array( (string) $id, $input['include'], true ) ) ) {
+				$items[] = self::format_payment_gateway_for_response( $gateway, $order );
+			}
+			++$order;
 		}
 
 		return array(
 			'gateways'    => $items,
+			'total'       => count( $items ),
 			'total_pages' => $items ? 1 : 0,
 			'page'        => 1,
 			'per_page'    => count( $items ),
@@ -120,7 +118,7 @@ class PaymentGatewaysQuery extends AbstractDomainAbility implements AbilityDefin
 	}
 
 	/**
-	 * Optional gateway ID; no paging, since stores have a handful of gateways.
+	 * Optional gateway filters; no paging, since stores have a handful of gateways.
 	 *
 	 * @return array
 	 */
@@ -128,10 +126,20 @@ class PaymentGatewaysQuery extends AbstractDomainAbility implements AbilityDefin
 		return array(
 			'type'                 => 'object',
 			'properties'           => array(
-				'id' => array(
+				'id'      => array(
 					'type'        => 'string',
 					'description' => __( 'Payment gateway ID, such as bacs or cod.', 'woocommerce' ),
 					'minLength'   => 1,
+				),
+				'include' => array(
+					'type'        => 'array',
+					'description' => __( 'Return only these payment gateway IDs, up to 100.', 'woocommerce' ),
+					'minItems'    => 1,
+					'maxItems'    => 100,
+					'items'       => array(
+						'type'      => 'string',
+						'minLength' => 1,
+					),
 				),
 			),
 			'default'              => array(),
@@ -145,28 +153,12 @@ class PaymentGatewaysQuery extends AbstractDomainAbility implements AbilityDefin
 	 * @return array
 	 */
 	private static function get_output_schema(): array {
-		return self::get_collection_output_schema(
-			'gateways',
-			array(
-				'type'                 => 'object',
-				'properties'           => array(
-					'id'           => array( 'type' => 'string' ),
-					'title'        => array(
-						'type'        => 'string',
-						'description' => __( 'Title shown to customers at checkout. Can be empty.', 'woocommerce' ),
-					),
-					'method_title' => array(
-						'type'        => 'string',
-						'description' => __( 'Name of the payment method or provider.', 'woocommerce' ),
-					),
-					'description'  => array(
-						'type'        => 'string',
-						'description' => __( 'Description shown to customers at checkout. Can be empty.', 'woocommerce' ),
-					),
-					'enabled'      => array( 'type' => 'boolean' ),
-				),
-				'additionalProperties' => false,
-			)
+		$schema                        = self::get_collection_output_schema( 'gateways', self::get_payment_gateway_item_schema() );
+		$schema['properties']['total'] = array(
+			'type'        => 'integer',
+			'description' => __( 'Total number of matching payment gateways.', 'woocommerce' ),
 		);
+
+		return $schema;
 	}
 }

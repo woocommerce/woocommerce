@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Document which request parameters the authenticated assignment route forwards; no functional change.
+

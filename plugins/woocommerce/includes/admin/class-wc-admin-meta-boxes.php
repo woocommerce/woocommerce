@@ -9,6 +9,7 @@
 
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\Admin\Orders\Edit as OrderEdit;
+use Automattic\WooCommerce\Internal\Admin\Orders\IncompleteOrderRequestException;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
 defined( 'ABSPATH' ) || exit;
@@ -251,15 +252,22 @@ class WC_Admin_Meta_Boxes {
 				return;
 			}
 
-			/**
-			 * Save meta for shop order.
-			 *
-			 * @param int $post_id Post ID.
-			 * @param object $post Post object.
-			 *
-			 * @since 2.1.0
-			 */
-			do_action( 'woocommerce_process_shop_order_meta', $post_id, $post );
+			try {
+				/**
+				 * Save meta for shop order.
+				 *
+				 * @param int $post_id Post ID.
+				 * @param object $post Post object.
+				 *
+				 * @since 2.1.0
+				 */
+				do_action( 'woocommerce_process_shop_order_meta', $post_id, $post );
+			} catch ( IncompleteOrderRequestException $e ) {
+				OrderEdit::report_incomplete_save( $post_id, $e );
+				// Redirect here, because WordPress would continue the save and show the "Order updated" message.
+				wp_safe_redirect( (string) get_edit_post_link( $post_id, 'raw' ) );
+				exit;
+			}
 		} elseif ( in_array( $post->post_type, array( 'product', 'shop_coupon' ), true ) ) {
 			/**
 			 * Save meta for product.

@@ -17,11 +17,20 @@ import { RecommendedPlugin } from '~/marketing/types';
 import { getRecommendationSource } from '~/marketing/utils';
 import { getInAppPurchaseUrl } from '~/lib/in-app-purchase';
 import { createNoticesFromResponse } from '~/lib/notices';
+import { MarketingChannelSection } from '~/marketing/sections';
 import './PluginCardBody.scss';
+
+export type PluginInstallAction = 'install' | 'activate';
 
 type SmartPluginCardBodyProps = {
 	plugin: RecommendedPlugin;
-	onInstalledAndActivated?: ( pluginSlug: string ) => void;
+	section?: MarketingChannelSection;
+	pendingAction?: PluginInstallAction;
+	onInstalledAndActivated?: ( pluginSlug: string ) => void | Promise< void >;
+	onInstallingChange?: (
+		pluginSlug: string,
+		action: PluginInstallAction | null
+	) => void;
 };
 
 /**
@@ -33,11 +42,13 @@ type SmartPluginCardBodyProps = {
  */
 export const SmartPluginCardBody = ( {
 	plugin,
+	section,
+	pendingAction,
 	onInstalledAndActivated = () => {},
+	onInstallingChange,
 }: SmartPluginCardBodyProps ) => {
-	const [ currentPlugin, setCurrentPlugin ] = useState< string | null >(
-		null
-	);
+	const [ currentAction, setCurrentAction ] =
+		useState< PluginInstallAction | null >( null );
 	const { installAndActivatePlugins } = useDispatch( pluginsStore );
 	const { installState } = useSelect(
 		( select ) => {
@@ -49,6 +60,15 @@ export const SmartPluginCardBody = ( {
 		},
 		[ plugin.product ]
 	);
+	const trackAction = ( action: string ) => {
+		recordEvent( 'marketing_recommended_extension', {
+			name: plugin.title,
+			source: getRecommendationSource(),
+			channel: plugin.product,
+			action,
+			...( section && { section } ),
+		} );
+	};
 
 	/**
 	 * Install and activate a plugin.
@@ -59,40 +79,40 @@ export const SmartPluginCardBody = ( {
 	 * When the process is not successful, an error notice will be displayed.
 	 */
 	const installAndActivate = async () => {
-		setCurrentPlugin( plugin.product );
+		const action = installState === 'installed' ? 'activate' : 'install';
+		setCurrentAction( action );
 
 		try {
-			recordEvent( 'marketing_recommended_extension', {
-				name: plugin.title,
-				source: getRecommendationSource(),
-			} );
+			onInstallingChange?.( plugin.product, action );
+			trackAction( action );
 
 			const response = await installAndActivatePlugins( [
 				plugin.product,
 			] );
 
-			onInstalledAndActivated( plugin.product );
+			await onInstalledAndActivated( plugin.product );
 			createNoticesFromResponse( response );
 		} catch ( error ) {
 			createNoticesFromResponse( error );
+		} finally {
+			onInstallingChange?.( plugin.product, null );
+			setCurrentAction( null );
 		}
-
-		setCurrentPlugin( null );
 	};
 
 	const renderButton = () => {
-		const buttonDisabled = !! currentPlugin;
+		const action = pendingAction ?? currentAction;
+		const buttonDisabled = !! action;
 
-		/**
-		 * When the plugin is installed but not activated yet.
-		 */
-		const isPluginInstalledNotActivated = installState === 'installed';
-
-		if ( isPluginInstalledNotActivated ) {
+		// Preserve the clicked action through installation and channel refresh.
+		if (
+			action === 'activate' ||
+			( ! action && installState === 'installed' )
+		) {
 			return (
 				<Button
 					variant="secondary"
-					isBusy={ currentPlugin === plugin.product }
+					isBusy={ buttonDisabled }
 					disabled={ buttonDisabled }
 					onClick={ installAndActivate }
 				>
@@ -105,7 +125,7 @@ export const SmartPluginCardBody = ( {
 			return (
 				<Button
 					variant="secondary"
-					isBusy={ currentPlugin === plugin.product }
+					isBusy={ buttonDisabled }
 					disabled={ buttonDisabled }
 					onClick={ installAndActivate }
 				>
@@ -119,14 +139,9 @@ export const SmartPluginCardBody = ( {
 				variant="secondary"
 				href={ getInAppPurchaseUrl( plugin.url ) }
 				disabled={ buttonDisabled }
-				onClick={ () => {
-					recordEvent( 'marketing_recommended_extension', {
-						name: plugin.title,
-						source: getRecommendationSource(),
-					} );
-				} }
+				onClick={ () => trackAction( 'view_details' ) }
 			>
-				{ __( 'View details', 'woocommerce' ) }
+				{ __( 'Get extension', 'woocommerce' ) }
 			</Button>
 		);
 	};
@@ -139,6 +154,8 @@ export const SmartPluginCardBody = ( {
 				<Pill key={ tag.slug }>{ tag.name }</Pill>
 			) ) }
 			description={ plugin.description }
+			learnMoreUrl={ plugin.learn_more_url }
+			onLearnMore={ () => trackAction( 'learn_more' ) }
 			button={ renderButton() }
 		/>
 	);

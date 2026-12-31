@@ -7,10 +7,11 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
-use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesLoader;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrderSearchQuery;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
 defined( 'ABSPATH' ) || exit;
@@ -21,6 +22,8 @@ defined( 'ABSPATH' ) || exit;
 class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 	use OrderAbilityTrait;
+
+	private const SEARCH_QUERY_VAR = 'wc_orders_ability_search';
 
 	/**
 	 * Get the ability name.
@@ -49,7 +52,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 			),
 			'category'            => 'woocommerce',
 			'input_schema'        => self::get_input_schema(),
-			'output_schema'       => self::get_collection_output_schema( 'orders', self::get_order_output_schema() ),
+			'output_schema'       => self::get_output_schema(),
 			'execute_callback'    => array( __CLASS__, 'execute' ),
 			'permission_callback' => array( __CLASS__, 'can_query_orders' ),
 			'meta'                => array(
@@ -95,7 +98,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 		if ( ! empty( $input['id'] ) && ! empty( $input['include'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_include_with_id',
+				'woocommerce_ability_include_with_id',
 				__( 'Send either an id or include, not both.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -103,7 +106,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 		if ( ! empty( $input['id'] ) && isset( $input['search'] ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_search_with_id',
+				'woocommerce_ability_search_with_id',
 				__( 'Send either an id or search, not both.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -114,7 +117,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 		$search = isset( $input['search'] ) ? trim( str_replace( 'Order #', '', sanitize_text_field( $input['search'] ) ) ) : null;
 		if ( '' === $search || '0' === $search ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_search_empty',
+				'0' === $search ? 'woocommerce_ability_search_unsupported' : 'woocommerce_ability_search_empty',
 				__( 'Send search with text to match, or leave it out to list all orders. A search of only "0" is not supported.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -134,6 +137,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 			return array(
 				'orders'      => $orders,
+				'total'       => 1,
 				'total_pages' => 1,
 				'page'        => 1,
 				'per_page'    => 1,
@@ -185,31 +189,31 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 			$args['date_query'][] = $modified_date_query;
 		}
 
-		$extension_args = ExtensibleAbilities::get_query_args( 'order', $input );
+		$extension_args = ExtensibleAbilitiesRuntime::get_query_args( 'order', $input );
 		if ( is_wp_error( $extension_args ) ) {
 			return $extension_args;
 		}
 
-		if ( isset( $extension_args['post__not_in'] ) ) {
-			$args['exclude'] = array_merge( (array) ( $args['exclude'] ?? array() ), $extension_args['post__not_in'] );
-			unset( $extension_args['post__not_in'] );
+		if ( isset( $extension_args['exclude_ids'] ) ) {
+			$args['exclude'] = array_merge( (array) ( $args['exclude'] ?? array() ), $extension_args['exclude_ids'] );
+			unset( $extension_args['exclude_ids'] );
 		}
 
 		$hpos = OrderUtil::custom_orders_table_usage_is_enabled();
 
 		// Both stores merge extension args recursively, which would add the extension IDs to include instead of intersecting them.
 		$include = empty( $input['include'] ) ? null : $input['include'];
-		if ( isset( $extension_args['post__in'] ) ) {
-			$include = null === $include ? $extension_args['post__in'] : array_intersect( $include, $extension_args['post__in'] );
-			unset( $extension_args['post__in'] );
+		if ( isset( $extension_args['include_ids'] ) ) {
+			$include = null === $include ? $extension_args['include_ids'] : array_intersect( $include, $extension_args['include_ids'] );
+			unset( $extension_args['include_ids'] );
 		}
 		if ( null !== $search ) {
 			if ( $hpos ) {
 				$args['s'] = $search;
 			} else {
-				// Posts storage matches `s` against post title and content only, which orders leave empty.
-				$matches = wc_order_search( $search );
-				$include = null === $include ? $matches : array_intersect( $include, $matches );
+				$args[ self::SEARCH_QUERY_VAR ] = $search;
+				// Changes to customer phone or order items can affect matches without invalidating the post query cache.
+				$args['cache_results'] = false;
 			}
 		}
 		if ( null !== $include ) {
@@ -220,12 +224,28 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 		if ( $hpos ) {
 			$args = array_merge_recursive( $args, $extension_args );
 		} else {
-			$args[ AbilitiesLoader::EXTENSION_QUERY_VAR ] = $extension_args;
+			$args[ ExtensibleAbilitiesLoader::EXTENSION_QUERY_VAR ] = $extension_args;
 		}
 
 		$results = wc_get_orders( $args );
 		$orders  = is_object( $results ) && isset( $results->orders ) ? $results->orders : array();
-		$orders  = array_values(
+		$total   = is_object( $results ) && isset( $results->total ) ? (int) $results->total : count( $orders );
+		$pages   = is_object( $results ) && isset( $results->max_num_pages ) ? (int) $results->max_num_pages : (int) ceil( $total / $per_page );
+
+		// Queries skip their count when the requested page has no rows.
+		if ( 0 === $total && empty( $orders ) && $page > 1 ) {
+			$count_args = array_merge(
+				$args,
+				array(
+					'page'   => 1,
+					'return' => 'ids',
+				)
+			);
+			$count      = wc_get_orders( $count_args );
+			$total      = is_object( $count ) && isset( $count->total ) ? (int) $count->total : 0;
+			$pages      = is_object( $count ) && isset( $count->max_num_pages ) ? (int) $count->max_num_pages : (int) ceil( $total / $per_page );
+		}
+		$orders = array_values(
 			array_filter(
 				$orders,
 				static function ( $order ): bool {
@@ -233,7 +253,6 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 				}
 			)
 		);
-		$pages   = is_object( $results ) && isset( $results->max_num_pages ) ? (int) $results->max_num_pages : ( count( $orders ) > 0 ? 1 : 0 );
 
 		$orders = self::format_orders_for_response( $orders, $includes );
 		if ( is_wp_error( $orders ) ) {
@@ -242,10 +261,35 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 		return array(
 			'orders'      => $orders,
+			'total'       => $total,
 			'total_pages' => $pages,
 			'page'        => $page,
 			'per_page'    => $per_page,
 		);
+	}
+
+	/**
+	 * Join matching order IDs before WP_Query counts and pages the orders.
+	 *
+	 * @internal
+	 * @param string         $join  Existing JOIN clauses.
+	 * @param \WP_Query|null $query WordPress posts query, if supplied.
+	 * @return string
+	 */
+	public static function join_search_matches( $join, $query = null ) {
+		global $wpdb;
+
+		if ( ! $query instanceof \WP_Query ) {
+			return $join;
+		}
+
+		$term = $query->get( self::SEARCH_QUERY_VAR );
+		if ( ! is_string( $term ) || '' === $term ) {
+			return $join;
+		}
+
+		$matches = ( new OrderSearchQuery( $term ) )->get_subquery();
+		return $join . " INNER JOIN ( $matches ) AS wc_order_matches ON wc_order_matches.order_id = {$wpdb->posts}.ID ";
 	}
 
 	/**
@@ -276,6 +320,21 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 	 */
 	private static function get_order_type_from_input( array $input ): string {
 		return $input['type'] ?? 'shop_order';
+	}
+
+	/**
+	 * Get the ability output schema.
+	 *
+	 * @return array
+	 */
+	private static function get_output_schema(): array {
+		$schema                        = self::get_collection_output_schema( 'orders', self::get_order_output_schema() );
+		$schema['properties']['total'] = array(
+			'type'        => 'integer',
+			'description' => __( 'Total number of matching orders across all pages.', 'woocommerce' ),
+		);
+
+		return $schema;
 	}
 
 	/**
@@ -379,7 +438,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 				),
 				'include_lines'      => array(
 					'type'        => 'boolean',
-					'description' => __( 'Whether to include the shipping, fee, coupon and tax lines in each returned order. Defaults to false.', 'woocommerce' ),
+					'description' => __( 'Whether to include the shipping, fee, coupon and tax lines in each returned order, and in custom_lines the items of the types that extensions register, such as gift_card. Defaults to false.', 'woocommerce' ),
 					'default'     => false,
 				),
 				'page'               => array(
@@ -397,7 +456,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 			'additionalProperties' => false,
 			'default'              => array(),
 		);
-		return ExtensibleAbilities::add_query_filters_schema( $schema, 'order' );
+		return ExtensibleAbilitiesRuntime::add_query_filters_schema( $schema, 'order' );
 	}
 
 	/**

@@ -27,6 +27,14 @@
 			"__experimentalFontWeight": true,
 			"__experimentalFontStyle": true,
 			"__experimentalLetterSpacing": true,
+			"__experimentalTextTransform": true,
+			"__experimentalSkipSerialization": true
+		},
+		"__experimentalBorder": {
+			"color": true,
+			"radius": true,
+			"style": true,
+			"width": true,
 			"__experimentalSkipSerialization": true
 		},
 		"email": true,

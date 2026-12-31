@@ -73,25 +73,20 @@
 		"@testing-library/dom": "10.4.1",
 		"@testing-library/react": "^16.x.x",
 		"@testing-library/user-event": "13.5.0",
-		"@types/jest": "catalog:tooling",
-		"@types/react-transition-group": "^4.4.10",
-		"@types/testing-library__jest-dom": "^5.14.9",
+		"@types/jest": "catalog:types",
+		"@types/react-transition-group": "catalog:types",
 		"@woocommerce/eslint-config": "workspace:*",
-		"@woocommerce/eslint-plugin": "workspace:*",
 		"@woocommerce/internal-build": "workspace:*",
 		"@woocommerce/internal-js-tests": "workspace:*",
-		"@wordpress/browserslist-config": "next",
 		"css-loader": "catalog:tooling",
 		"eslint": "catalog:tooling",
 		"stylelint": "catalog:tooling",
 		"jest": "catalog:tooling",
-		"jest-cli": "catalog:tooling",
 		"jest-environment-jsdom": "catalog:tooling",
 		"postcss": "catalog:tooling",
 		"postcss-loader": "catalog:tooling",
 		"react": "18.3.x",
 		"react-dom": "18.3.x",
-		"rimraf": "catalog:tooling",
 		"sass-loader": "catalog:tooling",
 		"ts-jest": "catalog:tooling",
 		"typescript": "catalog:tooling",
@@ -126,12 +121,6 @@
 		"watch:build:project": "pnpm --stream '/^watch:build:project:.*$/'",
 		"watch:build:project:bundle": "NODE_ENV=development webpack --watch",
 		"watch:build:project:esm": "node build.mjs --watch"
-	},
-	"lint-staged": {
-		"*.(t|j)s?(x)": [
-			"pnpm lint:fix",
-			"pnpm test-staged"
-		]
 	},
 	"config": {
 		"ci": {

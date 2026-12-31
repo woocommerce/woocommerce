@@ -62,22 +62,16 @@
 		"watch:build:project:bundle": "NODE_ENV=development webpack --watch",
 		"watch:build:project:esm": "node build.mjs --watch"
 	},
-	"lint-staged": {
-		"*.(t|j)s?(x)": [
-			"pnpm lint:fix",
-			"pnpm test-staged"
-		]
-	},
 	"dependencies": {
+		"@woocommerce/data": "workspace:*",
 		"@woocommerce/experimental": "workspace:*",
+		"@woocommerce/navigation": "workspace:*",
+		"@woocommerce/tracks": "workspace:*",
 		"@wordpress/components": "catalog:wp-min",
 		"@wordpress/compose": "catalog:wp-min",
 		"@wordpress/element": "catalog:wp-min",
 		"@wordpress/i18n": "catalog:wp-min",
-		"@wordpress/notices": "catalog:wp-min",
-		"clsx": "2.1.x",
-		"prop-types": "^15.8.1",
-		"react-transition-group": "^4.4.5"
+		"clsx": "2.1.x"
 	},
 	"publishConfig": {
 		"access": "public",
@@ -93,28 +87,21 @@
 		"@babel/core": "catalog:tooling",
 		"@testing-library/dom": "^10.4.x",
 		"@testing-library/react": "^16.x.x",
-		"@types/jest": "catalog:tooling",
-		"@types/prop-types": "^15.7.11",
-		"@types/testing-library__jest-dom": "^5.14.9",
-		"@woocommerce/data": "workspace:*",
+		"@types/jest": "catalog:types",
 		"@woocommerce/eslint-config": "workspace:*",
-		"@woocommerce/eslint-plugin": "workspace:*",
 		"@woocommerce/internal-build": "workspace:*",
 		"@woocommerce/internal-js-tests": "workspace:*",
-		"@woocommerce/navigation": "workspace:*",
-		"@woocommerce/tracks": "workspace:*",
-		"@wordpress/browserslist-config": "next",
+		"@wordpress/api-fetch": "catalog:wp-min",
+		"@wordpress/data-controls": "catalog:wp-min",
 		"css-loader": "catalog:tooling",
 		"eslint": "catalog:tooling",
 		"stylelint": "catalog:tooling",
 		"jest": "catalog:tooling",
-		"jest-cli": "catalog:tooling",
 		"jest-environment-jsdom": "catalog:tooling",
 		"postcss": "catalog:tooling",
 		"postcss-loader": "catalog:tooling",
 		"react": "18.3.x",
 		"react-dom": "18.3.x",
-		"rimraf": "catalog:tooling",
 		"sass-loader": "catalog:tooling",
 		"ts-jest": "catalog:tooling",
 		"typescript": "catalog:tooling",
@@ -122,7 +109,9 @@
 		"webpack-cli": "catalog:tooling"
 	},
 	"peerDependencies": {
+		"@wordpress/api-fetch": "^7.19.0",
 		"@wordpress/data": "^10.19.0",
+		"@wordpress/data-controls": "^4.19.0",
 		"react": "18.3.x",
 		"react-dom": "18.3.x"
 	},

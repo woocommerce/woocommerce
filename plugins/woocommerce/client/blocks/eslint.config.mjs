@@ -145,7 +145,7 @@ const coreModules = [
 	'@woocommerce/shared-context',
 	'@woocommerce/shared-hocs',
 	'@woocommerce/stores/store-notices',
-	'@woocommerce/stores/woocommerce/cart',
+	'@woocommerce/stores/woocommerce',
 	'@woocommerce/stores/woocommerce/products',
 	'@woocommerce/stores/woocommerce/shopper-lists',
 	'@woocommerce/tracks',
@@ -165,10 +165,8 @@ const coreModules = [
 	'@wordpress/wordcount',
 	'@woocommerce/blocks-test-utils',
 	'babel-jest',
-	'dotenv',
 	'lodash/kebabCase',
 	'lodash',
-	'prop-types',
 	'react',
 	'requireindex',
 	'react-transition-group',
@@ -303,9 +301,6 @@ export default [
 		// These build/tooling scripts run in Node; eslint-env comments are gone in v9+.
 		languageOptions: {
 			globals: { ...globals.node },
-		},
-		rules: {
-			'you-dont-need-lodash-underscore/omit': 'off',
 		},
 	},
 	{

@@ -82,7 +82,7 @@ jest.mock(
 	{ virtual: true }
 );
 
-jest.mock( '@woocommerce/stores/woocommerce/cart', () => ( {} ) );
+jest.mock( '@woocommerce/stores/woocommerce', () => ( {} ) );
 jest.mock( '@woocommerce/stores/woocommerce/products', () => ( {} ) );
 jest.mock( '@woocommerce/stores/store-notices', () => ( {} ) );
 
@@ -143,7 +143,7 @@ describe( 'Add to Cart + Options interactivity store', () => {
 		} );
 	} );
 
-	it( 'validates zero and out-of-range quantities with the configured message', () => {
+	it( 'validates zero and out-of-range quantities', () => {
 		const registeredStore = getRegisteredStore();
 		mockProductsState.productInContext = {
 			...mockProductsState.productInContext,
@@ -158,7 +158,6 @@ describe( 'Add to Cart + Options interactivity store', () => {
 		expect( registeredStore.state.validationErrors ).toEqual( [
 			{
 				code: 'invalidQuantities',
-				message: 'Choose a valid quantity.',
 				group: 'invalid-quantities',
 			},
 		] );
@@ -186,7 +185,6 @@ describe( 'Add to Cart + Options interactivity store', () => {
 		expect( getRegisteredStore().state.validationErrors ).toEqual( [
 			{
 				code: 'invalidQuantities',
-				message: 'Choose a valid quantity.',
 				group: 'invalid-quantities',
 			},
 		] );
@@ -196,7 +194,8 @@ describe( 'Add to Cart + Options interactivity store', () => {
 		{
 			title: 'simple product',
 			type: 'simple',
-			selectedAttributes: [],
+			// The server renders no `selectedAttributes` for a simple product.
+			selectedAttributes: undefined,
 		},
 		{
 			title: 'selected variation',
@@ -209,7 +208,11 @@ describe( 'Add to Cart + Options interactivity store', () => {
 	] )(
 		'forwards the exact $title cart payload',
 		async ( { type, selectedAttributes } ) => {
-			mockContext.selectedAttributes = selectedAttributes;
+			if ( selectedAttributes ) {
+				mockContext.selectedAttributes = selectedAttributes;
+			} else {
+				delete ( mockContext as Partial< Context > ).selectedAttributes;
+			}
 			mockProductsState.productInContext = {
 				...mockProductsState.productInContext,
 				id: 42,
@@ -227,9 +230,8 @@ describe( 'Add to Cart + Options interactivity store', () => {
 			expect( mockAddCartItem ).toHaveBeenCalledWith(
 				{
 					id: 42,
-					quantityToAdd: 2,
+					quantity: 2,
 					variation: selectedAttributes,
-					type,
 				},
 				{ showCartUpdatesNotices: false }
 			);
@@ -239,9 +241,8 @@ describe( 'Add to Cart + Options interactivity store', () => {
 	it( 'surfaces validation errors without sending a cart request', async () => {
 		const registeredStore = getRegisteredStore();
 		registeredStore.actions.addError( {
-			code: 'missingVariation',
-			group: 'variable-product',
-			message: 'Choose product options.',
+			code: 'invalidQuantities',
+			group: 'invalid-quantities',
 		} );
 		mockAddNotice.mockReturnValue( 'notice-1' );
 
@@ -252,11 +253,40 @@ describe( 'Add to Cart + Options interactivity store', () => {
 		);
 
 		expect( mockAddNotice ).toHaveBeenCalledWith( {
-			notice: 'Choose product options.',
+			notice: 'Choose a valid quantity.',
 			type: 'error',
 			dismissible: true,
 		} );
 		expect( registeredStore.state.noticeIds ).toEqual( [ 'notice-1' ] );
+		expect( mockAddCartItem ).not.toHaveBeenCalled();
+	} );
+
+	it( 'uses the configured message of each validation error code', async () => {
+		const registeredStore = getRegisteredStore();
+		mockContext.validationErrors = [
+			{
+				code: 'invalidQuantities',
+				group: 'invalid-quantities',
+			},
+			{
+				code: 'notAConfiguredCode',
+				group: 'invalid-quantities',
+			},
+		];
+		mockAddNotice.mockReturnValue( 'notice-1' );
+
+		await runGenerator(
+			registeredStore.actions.addToCart( {
+				preventDefault: jest.fn(),
+			} as unknown as SubmitEvent )
+		);
+
+		expect( mockAddNotice ).toHaveBeenCalledTimes( 1 );
+		expect( mockAddNotice ).toHaveBeenCalledWith( {
+			notice: 'Choose a valid quantity.',
+			type: 'error',
+			dismissible: true,
+		} );
 		expect( mockAddCartItem ).not.toHaveBeenCalled();
 	} );
 } );

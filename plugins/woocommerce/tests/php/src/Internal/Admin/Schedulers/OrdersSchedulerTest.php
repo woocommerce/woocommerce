@@ -8,6 +8,7 @@ use Automattic\WooCommerce\Admin\API\Reports\Orders\Stats\DataStore as OrdersSta
 use Automattic\WooCommerce\Admin\API\Reports\Taxes\DataStore as TaxesDataStore;
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Admin\Analytics;
 use Automattic\WooCommerce\RestApi\UnitTests\LoggerSpyTrait;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Unit_Test_Case;
@@ -27,25 +28,6 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		parent::setUp();
 
 		update_option( OrdersScheduler::SCHEDULED_IMPORT_OPTION, 'yes' );
-	}
-
-	/**
-	 * Tear down the test environment.
-	 */
-	public function tearDown(): void {
-		parent::tearDown();
-
-		// Clean up options.
-		delete_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION );
-		delete_option( OrdersScheduler::LAST_PROCESSED_ORDER_ID_OPTION );
-		delete_option( OrdersScheduler::SCHEDULED_IMPORT_OPTION );
-		delete_option( OrdersScheduler::LEGACY_IMMEDIATE_IMPORT_OPTION );
-		delete_option( OrdersScheduler::FAILED_ORDER_IMPORTS_OPTION );
-
-		// Clean up any scheduled actions.
-		$this->clear_scheduled_batch_processor();
-
-		delete_option( OrdersScheduler::SCHEDULED_IMPORT_OPTION );
 	}
 
 	/**
@@ -657,6 +639,372 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Switching back to scheduled import while the catch-up batch is pending still schedules the recurring import.
+	 */
+	public function test_switching_back_to_scheduled_while_catchup_batch_is_pending_schedules_recurring_import(): void {
+		$this->clear_scheduled_batch_processor();
+		$action_hook = OrdersScheduler::get_action( 'process_pending_batch' );
+
+		OrdersScheduler::schedule_recurring_batch_processor();
+		OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
+		$this->assertCount( 1, $this->get_pending_one_off_batches(), 'The catch-up batch should still be pending when switching back' );
+
+		OrdersScheduler::handle_scheduled_import_option_change( 'no', 'yes' );
+
+		$this->assertTrue(
+			$this->is_batch_processor_scheduled(),
+			'The recurring import should be scheduled even though the catch-up batch is pending'
+		);
+		$this->assertEqualsWithDelta(
+			time() + OrdersScheduler::get_import_interval(),
+			as_next_scheduled_action( $action_hook, array(), OrdersScheduler::$group ),
+			5,
+			'The recurring import should first run one interval later, after the catch-up batch'
+		);
+	}
+
+	/**
+	 * @testdox Switching back to scheduled import while the catch-up batch is pending imports each order once.
+	 */
+	public function test_switching_back_to_scheduled_while_catchup_batch_is_pending_imports_each_order_once(): void {
+		$action_hook = OrdersScheduler::get_action( 'process_pending_batch' );
+		// Importing commits outside the test transaction, so batch actions from other tests can still be pending.
+		\ActionScheduler::store()->cancel_actions_by_hook( $action_hook );
+		add_filter(
+			'woocommerce_analytics_regenerate_batch_size',
+			function ( $size, $name, $action ) {
+				unset( $name );
+				return 'process_pending_batch' === $action ? 2 : $size;
+			},
+			10,
+			3
+		);
+		$import_counts = array();
+		add_action(
+			'woocommerce_order_scheduler_after_import_order',
+			function ( $order_id ) use ( &$import_counts ) {
+				$import_counts[ $order_id ] = ( $import_counts[ $order_id ] ?? 0 ) + 1;
+			}
+		);
+
+		try {
+			OrdersScheduler::schedule_recurring_batch_processor();
+			OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
+			OrdersScheduler::handle_scheduled_import_option_change( 'no', 'yes' );
+			$order_ids = array();
+			for ( $i = 0; $i < 5; $i++ ) {
+				$order_ids[] = wc_create_order()->get_id();
+			}
+			as_unschedule_all_actions( OrdersScheduler::get_action( 'import' ), null, OrdersScheduler::$group );
+			$import_counts = array();
+
+			$this->run_due_actions( $action_hook, time() + 10 );
+
+			foreach ( $order_ids as $order_id ) {
+				$this->assertSame( 1, $import_counts[ $order_id ] ?? 0, "Order {$order_id} should be imported exactly once" );
+			}
+		} finally {
+			\ActionScheduler::store()->cancel_actions_by_hook( $action_hook );
+		}
+	}
+
+	/**
+	 * @testdox Switching back to scheduled import while the catch-up batch is running imports each order once.
+	 */
+	public function test_switching_back_to_scheduled_while_catchup_batch_is_running_imports_each_order_once(): void {
+		$action_hook = OrdersScheduler::get_action( 'process_pending_batch' );
+		\ActionScheduler::store()->cancel_actions_by_hook( $action_hook );
+		add_filter(
+			'woocommerce_analytics_regenerate_batch_size',
+			function ( $size, $name, $action ) {
+				unset( $name );
+				return 'process_pending_batch' === $action ? 2 : $size;
+			},
+			10,
+			3
+		);
+		$import_counts = array();
+		add_action(
+			'woocommerce_order_scheduler_after_import_order',
+			function ( $order_id ) use ( &$import_counts ) {
+				$import_counts[ $order_id ] = ( $import_counts[ $order_id ] ?? 0 ) + 1;
+				if ( 1 === array_sum( $import_counts ) ) {
+					OrdersScheduler::handle_scheduled_import_option_change( 'no', 'yes' );
+				}
+			}
+		);
+
+		try {
+			OrdersScheduler::schedule_recurring_batch_processor();
+			OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
+			$order_ids = array();
+			for ( $i = 0; $i < 5; $i++ ) {
+				$order_ids[] = wc_create_order()->get_id();
+			}
+			as_unschedule_all_actions( OrdersScheduler::get_action( 'import' ), null, OrdersScheduler::$group );
+			$import_counts = array();
+
+			$this->run_due_actions( $action_hook, time() + 10 );
+
+			foreach ( $order_ids as $order_id ) {
+				$this->assertSame( 1, $import_counts[ $order_id ] ?? 0, "Order {$order_id} should be imported exactly once" );
+			}
+			$this->assertTrue( as_has_scheduled_action( $action_hook, array(), OrdersScheduler::$group ), 'The recurring import should still be scheduled after switching back' );
+		} finally {
+			\ActionScheduler::store()->cancel_actions_by_hook( $action_hook );
+		}
+	}
+
+	/**
+	 * Run pending actions for a hook in Action Scheduler's order, including the ones they queue, until none is due.
+	 *
+	 * @param string $hook Action hook.
+	 * @param int    $now  Timestamp treated as the current time.
+	 */
+	private function run_due_actions( string $hook, int $now ): void {
+		for ( $guard = 0; $guard < 50; $guard++ ) {
+			$ids = as_get_scheduled_actions(
+				array(
+					'hook'         => $hook,
+					'group'        => OrdersScheduler::$group,
+					'status'       => \ActionScheduler_Store::STATUS_PENDING,
+					'date'         => gmdate( 'Y-m-d H:i:s', $now ),
+					'date_compare' => '<=',
+					'orderby'      => 'date',
+					'order'        => 'ASC',
+					'per_page'     => 1,
+				),
+				'ids'
+			);
+			if ( empty( $ids ) ) {
+				return;
+			}
+			\ActionScheduler::runner()->process_action( (int) reset( $ids ), 'PHPUnit' );
+		}
+		$this->fail( 'Batch actions kept queueing more actions' );
+	}
+
+	/**
+	 * @testdox The catch-up batch imports orders changed before the switch, even when switching back to scheduled resets the cursor first.
+	 */
+	public function test_catchup_batch_imports_orders_changed_before_a_quick_switch_back(): void {
+		global $wpdb;
+		$this->clear_scheduled_batch_processor();
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, '2000-01-01 00:00:00', false );
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_ID_OPTION, 0, false );
+
+		$order = \WC_Helper_Order::create_order();
+		$order->save();
+		$changed_at = gmdate( 'Y-m-d H:i:s', time() - 10 * MINUTE_IN_SECONDS );
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$wpdb->update( "{$wpdb->prefix}wc_orders", array( 'date_updated_gmt' => $changed_at ), array( 'id' => $order->get_id() ) );
+		} else {
+			$wpdb->update( $wpdb->posts, array( 'post_modified_gmt' => $changed_at ), array( 'ID' => $order->get_id() ) );
+		}
+		$wpdb->delete( "{$wpdb->prefix}wc_order_stats", array( 'order_id' => $order->get_id() ) );
+
+		OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
+		OrdersScheduler::handle_scheduled_import_option_change( 'no', 'yes' );
+
+		$catch_up = $this->get_pending_one_off_batches();
+		$this->assertCount( 1, $catch_up, 'The catch-up batch should still be pending when switching back' );
+
+		OrdersScheduler::process_pending_batch( ...reset( $catch_up )->get_args() );
+
+		$this->assertContains( $order->get_id(), $this->get_imported_order_ids() );
+	}
+
+	/**
+	 * @testdox The catch-up batch imports orders changed before the switch even while an order import is queued.
+	 */
+	public function test_catchup_batch_imports_orders_while_an_order_import_is_queued(): void {
+		global $wpdb;
+		$this->clear_scheduled_batch_processor();
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, '2000-01-01 00:00:00', false );
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_ID_OPTION, 0, false );
+		$order = \WC_Helper_Order::create_order();
+		$order->save();
+		$wpdb->delete( "{$wpdb->prefix}wc_order_stats", array( 'order_id' => $order->get_id() ) );
+
+		OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
+		as_schedule_single_action( time() + 5, OrdersScheduler::get_action( 'import' ), array( 123 ), OrdersScheduler::$group );
+
+		\ActionScheduler::runner()->process_action( array_key_first( $this->get_pending_one_off_batches() ) );
+
+		$this->assertContains( $order->get_id(), $this->get_imported_order_ids() );
+	}
+
+	/**
+	 * @testdox The catch-up batch is retried a minute later with the same cursor while an order import is running, instead of being dropped.
+	 */
+	public function test_catchup_batch_is_retried_while_an_order_import_is_running(): void {
+		$this->clear_scheduled_batch_processor();
+		delete_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION );
+		delete_option( OrdersScheduler::LAST_PROCESSED_ORDER_ID_OPTION );
+
+		OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
+		$import_id = as_schedule_single_action( time(), OrdersScheduler::get_action( 'import' ), array( 123 ), OrdersScheduler::$group );
+		\ActionScheduler::store()->log_execution( $import_id );
+		$catch_up_id   = array_key_first( $this->get_pending_one_off_batches() );
+		$catch_up_args = $this->get_pending_one_off_batches()[ $catch_up_id ]->get_args();
+		$this->assertEqualsWithDelta( time() - DAY_IN_SECONDS, strtotime( $catch_up_args[0] ), 10, 'With no cursor saved, the catch-up batch should start 24 hours back' );
+		$this->assertSame( 0, $catch_up_args[1] );
+
+		\ActionScheduler::runner()->process_action( $catch_up_id );
+
+		$retries = $this->get_pending_one_off_batches();
+		$this->assertCount( 1, $retries, 'The skipped catch-up batch should be scheduled again' );
+		$retry = reset( $retries );
+		$this->assertSame( $catch_up_args, $retry->get_args() );
+		$this->assertGreaterThanOrEqual( time() + 50, $retry->get_schedule()->get_date()->getTimestamp() );
+	}
+
+	/**
+	 * @testdox A catch-up batch whose retry cannot be scheduled logs an error naming the cursor, instead of claiming it will retry.
+	 */
+	public function test_catchup_batch_logs_an_error_when_its_retry_cannot_be_scheduled(): void {
+		$this->clear_scheduled_batch_processor();
+		$import_id = as_schedule_single_action( time(), OrdersScheduler::get_action( 'import' ), array( 123 ), OrdersScheduler::$group );
+		\ActionScheduler::store()->log_execution( $import_id );
+		add_filter( 'pre_as_schedule_single_action', fn() => 0 );
+		$logs   = array();
+		$logger = $this->createMock( \WC_Logger_Interface::class );
+		foreach ( array( 'info', 'error' ) as $level ) {
+			$logger->method( $level )->willReturnCallback(
+				function ( $message ) use ( &$logs, $level ) {
+					$logs[] = "{$level}: {$message}";
+				}
+			);
+		}
+		add_filter( 'woocommerce_logging_class', fn() => $logger );
+
+		OrdersScheduler::process_pending_batch( '2026-01-01 00:00:00', 42 );
+
+		$this->assertSame( array( 'error: Could not schedule a retry of the batch. Orders after 2026-01-01 00:00:00 (ID: 42) were not imported.' ), $logs );
+	}
+
+	/**
+	 * @testdox A switch to immediate import that lands while an empty batch saves the cursor never pairs the new cursor date with the old order ID.
+	 */
+	public function test_catchup_cursor_never_pairs_new_date_with_old_id(): void {
+		$this->clear_scheduled_batch_processor();
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ), false );
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_ID_OPTION, 42, false );
+		$switch_to_immediate = function () use ( &$switch_to_immediate ) {
+			remove_action( 'update_option_' . OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, $switch_to_immediate );
+			OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
+		};
+		add_action( 'update_option_' . OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, $switch_to_immediate );
+
+		OrdersScheduler::process_pending_batch();
+
+		$catch_up = $this->get_pending_one_off_batches();
+		$this->assertCount( 1, $catch_up );
+		$args = reset( $catch_up )->get_args();
+		$this->assertSame( get_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION ), $args[0] );
+		$this->assertSame( 0, $args[1], 'The catch-up batch should not carry the order ID from the previous cursor' );
+	}
+
+	/**
+	 * @testdox The recurring import just stops when an order import is queued; it runs again on its own schedule.
+	 */
+	public function test_recurring_import_is_not_retried_when_an_order_import_is_queued(): void {
+		$this->clear_scheduled_batch_processor();
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, '2000-01-01 00:00:00', false );
+		as_schedule_single_action( time() + 5, OrdersScheduler::get_action( 'import' ), array( 123 ), OrdersScheduler::$group );
+
+		OrdersScheduler::process_pending_batch();
+
+		$this->assertSame( '2000-01-01 00:00:00', get_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION ), 'The recurring import should not run while an import is queued' );
+		$this->assertCount( 0, $this->get_pending_one_off_batches() );
+	}
+
+	/**
+	 * @testdox The recurring import skips its run while a continuation batch is pending, so each order is imported once.
+	 */
+	public function test_recurring_import_skips_while_a_continuation_batch_is_pending(): void {
+		$action_hook = OrdersScheduler::get_action( 'process_pending_batch' );
+		// Importing commits outside the test transaction, so batch actions from other tests can still be pending.
+		\ActionScheduler::store()->cancel_actions_by_hook( $action_hook );
+		add_filter(
+			'woocommerce_analytics_regenerate_batch_size',
+			function ( $size, $name, $action ) {
+				unset( $name );
+				return 'process_pending_batch' === $action ? 2 : $size;
+			},
+			10,
+			3
+		);
+		$import_counts = array();
+		add_action(
+			'woocommerce_order_scheduler_after_import_order',
+			function ( $order_id ) use ( &$import_counts ) {
+				$import_counts[ $order_id ] = ( $import_counts[ $order_id ] ?? 0 ) + 1;
+			}
+		);
+
+		try {
+			update_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ), false );
+			update_option( OrdersScheduler::LAST_PROCESSED_ORDER_ID_OPTION, 0, false );
+			$order_ids = array();
+			for ( $i = 0; $i < 3; $i++ ) {
+				$order_ids[] = wc_create_order()->get_id();
+			}
+			as_unschedule_all_actions( OrdersScheduler::get_action( 'import' ), null, OrdersScheduler::$group );
+			$import_counts = array();
+
+			OrdersScheduler::process_pending_batch();
+			$this->assertCount( 1, $this->get_pending_one_off_batches(), 'The first run should queue a continuation batch' );
+			OrdersScheduler::process_pending_batch();
+			$this->run_due_actions( $action_hook, time() + 10 );
+
+			foreach ( $order_ids as $order_id ) {
+				$this->assertSame( 1, $import_counts[ $order_id ] ?? 0, "Order {$order_id} should be imported exactly once" );
+			}
+		} finally {
+			\ActionScheduler::store()->cancel_actions_by_hook( $action_hook );
+		}
+	}
+
+	/**
+	 * @testdox The recurring import skips its run while a catch-up or continuation batch is running.
+	 */
+	public function test_recurring_import_skips_while_a_one_off_batch_is_running(): void {
+		$action_hook = OrdersScheduler::get_action( 'process_pending_batch' );
+		\ActionScheduler::store()->cancel_actions_by_hook( $action_hook );
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, '2000-01-01 00:00:00', false );
+		$action_id = as_schedule_single_action( time(), $action_hook, array( '2000-01-01 00:00:00', 0 ), OrdersScheduler::$group );
+		\ActionScheduler::store()->log_execution( $action_id );
+
+		try {
+			OrdersScheduler::process_pending_batch();
+
+			$this->assertSame( '2000-01-01 00:00:00', get_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION ), 'The recurring import should not run while a one-off batch is running' );
+		} finally {
+			\ActionScheduler::store()->mark_complete( $action_id );
+		}
+	}
+
+	/**
+	 * @testdox A catch-up batch queued by an older version, with no cursor in its args, still runs instead of skipping itself.
+	 */
+	public function test_catchup_batch_queued_without_a_cursor_still_runs(): void {
+		$action_hook = OrdersScheduler::get_action( 'process_pending_batch' );
+		\ActionScheduler::store()->cancel_actions_by_hook( $action_hook );
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, '2000-01-01 00:00:00', false );
+		$action_id = as_schedule_single_action( time(), $action_hook, array( null, null ), OrdersScheduler::$group );
+		\ActionScheduler::store()->log_execution( $action_id );
+
+		try {
+			OrdersScheduler::process_pending_batch( null, null );
+
+			$this->assertNotSame( '2000-01-01 00:00:00', get_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION ), 'The catch-up batch should run and move the cursor' );
+		} finally {
+			\ActionScheduler::store()->mark_complete( $action_id );
+		}
+	}
+
+	/**
 	 * Test that handle_scheduled_import_option_change does nothing for other transitions.
 	 */
 	public function test_handle_scheduled_import_option_change_ignores_other_transitions() {
@@ -681,6 +1029,39 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 			as_next_scheduled_action( $action_hook ),
 			'Batch processor should remain scheduled when option stays as scheduled import'
 		);
+	}
+
+	/**
+	 * @testdox The recurring order import is unscheduled right away when Analytics is turned off.
+	 */
+	public function test_recurring_order_import_is_unscheduled_when_analytics_is_turned_off(): void {
+		$this->clear_scheduled_batch_processor();
+
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'yes' );
+		OrdersScheduler::init();
+		OrdersScheduler::schedule_recurring_batch_processor();
+		$this->assertTrue( $this->is_batch_processor_scheduled(), 'The batch import should be scheduled while Analytics is on.' );
+
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'no' );
+
+		$this->assertFalse( $this->is_batch_processor_scheduled(), 'Turning Analytics off should not wait for the daily check.' );
+	}
+
+	/**
+	 * @testdox The recurring order import is unscheduled right away when Analytics is turned off for the first time.
+	 */
+	public function test_recurring_order_import_is_unscheduled_when_analytics_is_first_saved_as_off(): void {
+		$this->clear_scheduled_batch_processor();
+
+		// A missing option means Analytics is on, and saving it adds the option instead of updating it.
+		delete_option( Analytics::TOGGLE_OPTION_NAME );
+		OrdersScheduler::init();
+		OrdersScheduler::schedule_recurring_batch_processor();
+		$this->assertTrue( $this->is_batch_processor_scheduled(), 'The batch import should be scheduled while Analytics is on.' );
+
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'no' );
+
+		$this->assertFalse( $this->is_batch_processor_scheduled(), 'Turning Analytics off the first time should not wait for the daily check.' );
 	}
 
 	/**
@@ -763,8 +1144,6 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		add_filter( 'woocommerce_analytics_is_test_order', '__return_true' );
 
 		$this->assertTrue( OrdersScheduler::is_test_order( $order ) );
-
-		remove_filter( 'woocommerce_analytics_is_test_order', '__return_true' );
 	}
 
 	/**
@@ -782,8 +1161,6 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		add_filter( 'woocommerce_analytics_is_test_order', '__return_false' );
 
 		$this->assertFalse( OrdersScheduler::is_test_order( $order ) );
-
-		remove_filter( 'woocommerce_analytics_is_test_order', '__return_false' );
 	}
 
 	/**
@@ -834,8 +1211,6 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 
 		$this->assertNotNull( $received_order );
 		$this->assertEquals( $order->get_id(), $received_order->get_id() );
-
-		remove_filter( 'woocommerce_analytics_is_test_order', $filter_callback );
 	}
 
 	/**
@@ -1115,32 +1490,28 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 			);
 		};
 
-		try {
-			$order = \WC_Helper_Order::create_order();
-			$order->set_status( 'completed' );
-			$order->save();
-			$order_id = $order->get_id();
-			OrdersScheduler::import( $order_id );
+		$order = \WC_Helper_Order::create_order();
+		$order->set_status( 'completed' );
+		$order->save();
+		$order_id = $order->get_id();
+		OrdersScheduler::import( $order_id );
 
-			// Trash. woocommerce_trash_order fires after the status is persisted, so the
-			// synchronous import records it correctly without any queue run.
-			$order->delete( false );
-			$this->assertSame( 'wc-trash', $read_status( $order_id ), 'Trashing should sync wc-trash synchronously.' );
+		// Trash. woocommerce_trash_order fires after the status is persisted, so the
+		// synchronous import records it correctly without any queue run.
+		$order->delete( false );
+		$this->assertSame( 'wc-trash', $read_status( $order_id ), 'Trashing should sync wc-trash synchronously.' );
 
-			// Restore. Note delete() cleared the in-memory ID, so reload first.
-			$order = wc_get_order( $order_id );
-			$order->get_data_store()->untrash_order( $order );
+		// Restore. Note delete() cleared the in-memory ID, so reload first.
+		$order = wc_get_order( $order_id );
+		$order->get_data_store()->untrash_order( $order );
 
-			// Deliberately no queue run: the import already ran inline, and it must have
-			// seen the restored status rather than the trashed one.
-			$this->assertSame(
-				'wc-completed',
-				$read_status( $order_id ),
-				'Untrashing should sync the restored status, not wc-trash, on the synchronous path.'
-			);
-		} finally {
-			remove_filter( 'woocommerce_analytics_disable_action_scheduling', '__return_true' );
-		}
+		// Deliberately no queue run: the import already ran inline, and it must have
+		// seen the restored status rather than the trashed one.
+		$this->assertSame(
+			'wc-completed',
+			$read_status( $order_id ),
+			'Untrashing should sync the restored status, not wc-trash, on the synchronous path.'
+		);
 	}
 
 	/**
@@ -1207,17 +1578,12 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		};
 		add_action( 'woocommerce_order_scheduler_after_import_order', $callback );
 
-		try {
-			$order->delete( false );
-			$this->assertSame( 1, $imports, 'Trashing a CPT order should schedule exactly one import.' );
+		$order->delete( false );
+		$this->assertSame( 1, $imports, 'Trashing a CPT order should schedule exactly one import.' );
 
-			$imports = 0;
-			wp_untrash_post( $order_id );
-			$this->assertSame( 1, $imports, 'Restoring a CPT order should schedule exactly one import.' );
-		} finally {
-			remove_filter( 'woocommerce_analytics_disable_action_scheduling', '__return_true' );
-			remove_action( 'woocommerce_order_scheduler_after_import_order', $callback );
-		}
+		$imports = 0;
+		wp_untrash_post( $order_id );
+		$this->assertSame( 1, $imports, 'Restoring a CPT order should schedule exactly one import.' );
 	}
 
 	/**
@@ -1243,25 +1609,21 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 			);
 		};
 
-		try {
-			$order = \WC_Helper_Order::create_order();
-			$order->set_status( 'completed' );
-			$order->save();
-			$order_id = $order->get_id();
-			OrdersScheduler::import( $order_id );
+		$order = \WC_Helper_Order::create_order();
+		$order->set_status( 'completed' );
+		$order->save();
+		$order_id = $order->get_id();
+		OrdersScheduler::import( $order_id );
 
-			$order->delete( false );
-			$this->assertSame( 'wc-trash', $read_status( $order_id ), 'Trashing should sync wc-trash synchronously under CPT.' );
+		$order->delete( false );
+		$this->assertSame( 'wc-trash', $read_status( $order_id ), 'Trashing should sync wc-trash synchronously under CPT.' );
 
-			wp_untrash_post( $order_id );
-			$this->assertSame(
-				'wc-completed',
-				$read_status( $order_id ),
-				'Restoring should sync the restored status under CPT on the synchronous path.'
-			);
-		} finally {
-			remove_filter( 'woocommerce_analytics_disable_action_scheduling', '__return_true' );
-		}
+		wp_untrash_post( $order_id );
+		$this->assertSame(
+			'wc-completed',
+			$read_status( $order_id ),
+			'Restoring should sync the restored status under CPT on the synchronous path.'
+		);
 	}
 
 	/**
@@ -1723,6 +2085,23 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		if ( function_exists( 'as_unschedule_all_actions' ) ) {
 			as_unschedule_all_actions( $action_hook, array(), OrdersScheduler::$group );
 		}
+	}
+
+	/**
+	 * Pending batch actions other than the recurring import: the catch-up and continuation batches.
+	 *
+	 * @return \ActionScheduler_Action[] Keyed by action ID.
+	 */
+	private function get_pending_one_off_batches(): array {
+		$actions = as_get_scheduled_actions(
+			array(
+				'hook'   => OrdersScheduler::get_action( 'process_pending_batch' ),
+				'status' => \ActionScheduler_Store::STATUS_PENDING,
+				'group'  => OrdersScheduler::$group,
+			)
+		);
+
+		return array_filter( $actions, fn( $action ) => array() !== $action->get_args() );
 	}
 
 	/**

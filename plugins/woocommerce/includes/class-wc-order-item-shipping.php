@@ -8,6 +8,8 @@
  */
 
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
+use Automattic\WooCommerce\Utilities\ArrayUtil;
+use Automattic\WooCommerce\Utilities\MetaDataUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 
 defined( 'ABSPATH' ) || exit;
@@ -137,35 +139,37 @@ class WC_Order_Item_Shipping extends WC_Order_Item {
 	 * @throws WC_Data_Exception May throw exception if data is invalid.
 	 */
 	public function set_taxes( $raw_tax_data ) {
-		$raw_tax_data = maybe_unserialize( $raw_tax_data );
+		$raw_tax_data = MetaDataUtil::maybe_unserialize_no_classes( $raw_tax_data );
 		$tax_data     = array(
 			'total' => array(),
 		);
-		if ( isset( $raw_tax_data['total'] ) ) {
+		if ( is_array( $raw_tax_data ) && isset( $raw_tax_data['total'] ) ) {
 			$total = $raw_tax_data['total'];
 
-			// Handle legacy data where total might be a float/string instead of an array.
-			if ( ! is_array( $total ) ) {
-				$order = $this->get_order();
-				$total = $this->convert_legacy_tax_value_to_array( $total, $order );
+			if ( is_scalar( $total ) || ArrayUtil::is_flat_scalar_array( $total ) ) {
+				// Handle legacy data where total might be a float/string instead of an array.
+				if ( ! is_array( $total ) ) {
+					$order = $this->get_order();
+					$total = $this->convert_legacy_tax_value_to_array( $total, $order );
 
-				// Log legacy data format for debugging purposes.
-				wc_get_logger()->warning(
-					sprintf(
-						/* translators: %d: order item ID */
-						__( 'Order item #%d contains legacy tax data format. Tax rate ID information is unavailable.', 'woocommerce' ),
-						$this->get_id()
-					),
-					array(
-						'source'        => 'woocommerce-order-item-shipping',
-						'order_item_id' => $this->get_id(),
-						'order_id'      => $order ? $order->get_id() : 0,
-					)
-				);
+					// Log legacy data format for debugging purposes.
+					wc_get_logger()->warning(
+						sprintf(
+							/* translators: %d: order item ID */
+							__( 'Order item #%d contains legacy tax data format. Tax rate ID information is unavailable.', 'woocommerce' ),
+							$this->get_id()
+						),
+						array(
+							'source'        => 'woocommerce-order-item-shipping',
+							'order_item_id' => $this->get_id(),
+							'order_id'      => $order ? $order->get_id() : 0,
+						)
+					);
+				}
+
+				$tax_data['total'] = array_map( 'wc_format_decimal', $total );
 			}
-
-			$tax_data['total'] = array_map( 'wc_format_decimal', $total );
-		} elseif ( ! empty( $raw_tax_data ) && is_array( $raw_tax_data ) ) {
+		} elseif ( ! empty( $raw_tax_data ) && ArrayUtil::is_flat_scalar_array( $raw_tax_data ) ) {
 			// Older versions just used an array.
 			$tax_data['total'] = array_map( 'wc_format_decimal', $raw_tax_data );
 		}
@@ -307,12 +311,19 @@ class WC_Order_Item_Shipping extends WC_Order_Item {
 	 * Get tax status for the shipping method.
 	 *
 	 * This looks up the tax status for the shipping method based on the instance ID, and falls back to the default tax status.
+	 * Local pickup has no instance ID, so its tax status is read from the registered `pickup_location` method instead.
 	 *
 	 * @param  string $context What the value is for. Valid values are 'view' and 'edit'.
 	 * @return string
 	 */
 	public function get_tax_status( $context = 'view' ) {
-		$shipping_method = \WC_Shipping_Zones::get_shipping_method( $this->get_instance_id() );
+		// Local pickup is registered outside shipping zones, so it has no instance ID to look up.
+		if ( ! $this->get_instance_id() && 'pickup_location' === $this->get_method_id() ) {
+			$shipping_methods = WC()->shipping()->get_shipping_methods();
+			$shipping_method  = $shipping_methods['pickup_location'] ?? null;
+		} else {
+			$shipping_method = \WC_Shipping_Zones::get_shipping_method( $this->get_instance_id() );
+		}
 		return $shipping_method instanceof \WC_Shipping_Method ? $shipping_method->tax_status : ProductTaxStatus::TAXABLE;
 	}
 

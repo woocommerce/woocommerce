@@ -186,7 +186,7 @@ class TaxonomyHierarchyData {
 			$map['ancestors'][ $term_id ]   = $this->compute_ancestors( $term_id, $temp_parents );
 		}
 
-		foreach ( $temp_children[0] as $term_id ) {
+		foreach ( $temp_children[0] ?? array() as $term_id ) {
 			$this->build_term_tree( $map['tree'], $term_id, $temp_children, $temp_terms );
 		}
 
@@ -222,17 +222,21 @@ class TaxonomyHierarchyData {
 	 */
 	private function compute_descendants( int $term_id, array $children ): array {
 		$descendants = array();
+		$seen        = array( $term_id => true );
+		$to_visit    = $children[ $term_id ] ?? array();
 
-		if ( ! isset( $children[ $term_id ] ) ) {
-			return $descendants;
+		while ( $to_visit ) {
+			$child_id = array_pop( $to_visit );
+			if ( isset( $seen[ $child_id ] ) ) {
+				continue;
+			}
+
+			$seen[ $child_id ] = true;
+			$descendants[]     = $child_id;
+			array_push( $to_visit, ...( $children[ $child_id ] ?? array() ) );
 		}
 
-		foreach ( $children[ $term_id ] as $child_id ) {
-			$descendants[] = $child_id;
-			$descendants   = array_merge( $descendants, $this->compute_descendants( $child_id, $children ) );
-		}
-
-		return array_unique( $descendants );
+		return $descendants;
 	}
 
 	/**
@@ -247,7 +251,13 @@ class TaxonomyHierarchyData {
 		$current_id = $term_id;
 
 		while ( isset( $parent_lookup[ $current_id ] ) && $parent_lookup[ $current_id ] > 0 ) {
-			$parent_id   = $parent_lookup[ $current_id ];
+			$parent_id = $parent_lookup[ $current_id ];
+
+			// Stop at a parent loop in the term data, so the term never lists itself and no ancestor repeats.
+			if ( $parent_id === $term_id || in_array( $parent_id, $ancestors, true ) ) {
+				break;
+			}
+
 			$ancestors[] = $parent_id;
 			$current_id  = $parent_id;
 		}

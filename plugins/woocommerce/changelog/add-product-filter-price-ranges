@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add price ranges to the Price filter block. Merchants set the ranges, and shoppers select one from a list or a dropdown.

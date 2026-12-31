@@ -135,8 +135,9 @@ class BlockEmailRenderer {
 			};
 			add_filter( 'woocommerce_email_editor_rendering_email_context', $filter_callback, 10, 1 );
 
-			$subject   = $wc_email->get_subject();
-			$preheader = $wc_email->get_preheader();
+			$subject = $wc_email->get_subject();
+			// The renderer takes the preheader as HTML, and get_preheader() returns plain text.
+			$preheader = htmlspecialchars( $wc_email->get_preheader(), ENT_QUOTES, 'UTF-8' );
 
 			if ( $email_post ) {
 				$rendered_email_data = $this->renderer->render( $email_post, $subject, $preheader, get_bloginfo( 'language' ) );
@@ -157,7 +158,15 @@ class BlockEmailRenderer {
 			// before sending, and an \Error (e.g. a TypeError from an
 			// unresolvable template) must also fall back to the classic
 			// pipeline instead of fataling the request that triggered the email.
-			wc_caught_exception( $e, __METHOD__, array( $email_post, $woo_content, $wc_email ) );
+			// Log IDs only: the email object and content can hold private data.
+			wc_caught_exception(
+				$e,
+				__METHOD__,
+				array(
+					'email_id' => $wc_email->id,
+					'post_id'  => $email_post ? $email_post->ID : null,
+				)
+			);
 			// Remove the filter in case of exception.
 			if ( isset( $filter_callback ) ) {
 				remove_filter( 'woocommerce_email_editor_rendering_email_context', $filter_callback );

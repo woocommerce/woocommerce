@@ -1,6 +1,6 @@
 <?php
 /**
- * Owns the engine's baseline database tables (plan, contract, and cycle tables).
+ * Owns the engine's baseline database tables (plan, contract, cycle and contract history tables).
  * Mirrors the order/HPOS conventions: BIGINT UNSIGNED ids, `*_gmt` datetime
  * columns, JSON columns for policy bundles, no foreign-key constraints. A chain is
  * not a stored table: it is the pair `(contract_id, kind)` on the cycle rows.
@@ -31,7 +31,7 @@ final class SchemaInstaller {
 	 * 1.0.0 - baseline plan and contract tables.
 	 * 2.0.0 - cycle-chain model: contract as live source of truth (schedule, snapshot
 	 *         references, totals, stamps); immutable cycle records keyed on
-	 *         `(contract_id, kind)`; per-contract snapshots deduped by copy-forward.
+	 *         `(contract_id, kind)`; per-contract snapshots.
 	 * 2.1.0 - rename `app_id` to `extension_slug` in plan_groups table.
 	 * 2.1.1 - add `status` and `sort_order` columns to plans table.
 	 * 2.2.0 - dispatcher columns: cycle `claimed_until` (crash-recovery claim) and
@@ -62,13 +62,25 @@ final class SchemaInstaller {
 	 *         a `write_seq` counter bumped by every row write, and a binary-collated
 	 *         `creation_key` with a `creation (extension_slug, creation_key)` UNIQUE index;
 	 *         contracts and cycles drop `claimed_until`. Pre-freeze, recreate the tables.
+	 * 2.9.0 - owner columns compare binary: `extension_slug` on plans, contracts and cycles uses
+	 *         the table charset's `_bin` collation, so every owner match and the `creation`
+	 *         UNIQUE index are exact for case and accents. Pre-freeze, recreate the tables.
+	 * 2.10.0 - new contract_history table: per-contract extension records (type, optional cycle,
+	 *          opaque JSON payload, a binary-collated `creation_key` unique per contract), read
+	 *          newest first through the `contract` index. dbDelta creates it; nothing to recreate.
+	 * 2.11.0 - contract_addresses gain an `email` index for the owner-scoped address email read.
+	 *          dbDelta adds it; nothing to recreate.
+	 * 2.12.0 - snapshots written by the owning extension: contracts drop `items_snapshot_id` (only
+	 *          cycles link an items snapshot); snapshots name their `type` column as contract_history
+	 *          does, key it with `contract_type (contract_id, type)`, and have no `parent` index.
+	 *          Pre-freeze, recreate the tables.
 	 *
 	 * Pre-freeze, tables are recreated rather than migrated. dbDelta adds columns but
 	 * does not change an existing column's nullability or drop unused ones, so a dev box
 	 * on an earlier schema must drop and recreate the tables (and clear VERSION_OPTION)
 	 * to pick up such changes - in-place ALTERs and backfills arrive with the freeze.
 	 */
-	private const VERSION = '2.8.0';
+	private const VERSION = '2.12.0';
 
 	/**
 	 * Option key tracking the installed schema version.
@@ -86,6 +98,7 @@ final class SchemaInstaller {
 	public const TABLE_CONTRACT_META      = 'contract_meta';
 	public const TABLE_CYCLES             = 'cycles';
 	public const TABLE_SNAPSHOTS          = 'snapshots';
+	public const TABLE_CONTRACT_HISTORY   = 'contract_history';
 
 	/**
 	 * Resolve a logical identifier to its prefixed table name.
@@ -195,6 +208,7 @@ final class SchemaInstaller {
 			self::TABLE_CONTRACT_META      => $prefix . 'wc_subscription_contract_meta',
 			self::TABLE_CYCLES             => $prefix . 'wc_subscription_cycles',
 			self::TABLE_SNAPSHOTS          => $prefix . 'wc_subscription_snapshots',
+			self::TABLE_CONTRACT_HISTORY   => $prefix . 'wc_subscription_contract_history',
 		);
 	}
 
@@ -219,14 +233,22 @@ final class SchemaInstaller {
 		$contract_meta      = $names[ self::TABLE_CONTRACT_META ];
 		$cycles             = $names[ self::TABLE_CYCLES ];
 		$snapshots          = $names[ self::TABLE_SNAPSHOTS ];
+		$contract_history   = $names[ self::TABLE_CONTRACT_HISTORY ];
 
 		// Mirrors the HPOS orders meta table indexes, including its meta_value prefix length.
 		$meta_value_index_length = max( min( absint( apply_filters( 'woocommerce_database_max_index_length', 191 ) ), 767 ) - 8 - 100 - 1, 20 );
 
+		// Owner columns and the creation key compare binary: values differing only in case or
+		// accents are distinct, as in the engine's PHP comparisons. For owners this backs up the
+		// facades, which refuse any slug outside `[a-z0-9_-]{1,64}`. The collation ignores trailing
+		// spaces, so they are refused at the boundary: in owner slugs by the facades, and creation
+		// keys are trimmed by the entity.
+		$binary_collate = '' === $charset ? '' : " COLLATE {$charset}_bin";
+
 		// The three policies are opaque JSON payloads of the owning extension; the engine
 		// checks their shape only. `extension_slug` is the owner (nullable while owner
 		// registration semantics are still open). `extension_status` keys owner-scoped
-		// reads filtered by status.
+		// reads filtered by status. Keep the `name` width in step with Plan::NAME_MAX_LENGTH.
 		$plans_sql = "CREATE TABLE {$plans} (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   name VARCHAR(255) NOT NULL,
@@ -234,13 +256,15 @@ final class SchemaInstaller {
   delivery_policy JSON NULL,
   pricing_policy JSON NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'active',
-  extension_slug VARCHAR(64) NULL,
+  extension_slug VARCHAR(64){$binary_collate} NULL,
   date_created_gmt DATETIME NOT NULL,
   date_updated_gmt DATETIME NOT NULL,
   PRIMARY KEY  (id),
   KEY extension_status (extension_slug, status)
 ) {$collate};";
 
+		// Keep the `meta_key` widths, here and in the contract meta table, in step with
+		// ArgumentValidator::META_KEY_MAX_LENGTH.
 		$plan_meta_sql = "CREATE TABLE {$plan_meta} (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   plan_id BIGINT UNSIGNED NOT NULL,
@@ -267,17 +291,16 @@ final class SchemaInstaller {
 		// write, so a write that matches the row always changes it (zero rows = not matched).
 		// `creation` makes an extension's optional `creation_key` unique (NULL keys never
 		// collide); 64 + 100 characters stay within the 767-byte key limit of older InnoDB
-		// row formats. The key is opaque, so it compares binary: keys differing only in case
-		// or accents are distinct. The collation ignores trailing spaces, so the entity trims keys.
-		$creation_key_collate = '' === $charset ? '' : " COLLATE {$charset}_bin";
-		$contracts_sql        = "CREATE TABLE {$contracts} (
+		// row formats. The key is opaque, so it compares binary, as the owner does; the entity
+		// trims keys because the collation ignores trailing spaces.
+		$contracts_sql = "CREATE TABLE {$contracts} (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   status VARCHAR(20) NOT NULL,
   customer_id BIGINT UNSIGNED NULL,
   currency CHAR(3) NULL,
   selling_plan_id BIGINT UNSIGNED NULL,
   origin_order_id BIGINT UNSIGNED NULL,
-  extension_slug VARCHAR(64) NULL,
+  extension_slug VARCHAR(64){$binary_collate} NULL,
   payment_method VARCHAR(100) NULL,
   payment_method_title VARCHAR(200) NULL,
   payment_token_id BIGINT UNSIGNED NULL,
@@ -287,9 +310,8 @@ final class SchemaInstaller {
   locked_until_gmt DATETIME NULL,
   lock_operation VARCHAR(64) NULL,
   write_seq BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  creation_key VARCHAR(100){$creation_key_collate} NULL,
+  creation_key VARCHAR(100){$binary_collate} NULL,
   plan_snapshot_id BIGINT UNSIGNED NULL,
-  items_snapshot_id BIGINT UNSIGNED NULL,
   billing_total DECIMAL(26,8) NOT NULL DEFAULT 0,
   discount_total DECIMAL(26,8) NOT NULL DEFAULT 0,
   shipping_total DECIMAL(26,8) NOT NULL DEFAULT 0,
@@ -325,7 +347,9 @@ final class SchemaInstaller {
 ) {$collate};";
 
 		// One billing + one shipping address per contract: composite PK on
-		// (contract_id, address_type).
+		// (contract_id, address_type). `email` keys the owner-scoped address email read on a
+		// 191-character prefix: 191 utf8mb4 characters (4 bytes each) fit the 767-byte index limit.
+		// Keep the `email` width in step with Api\Contracts::ADDRESS_EMAIL_MAX_LENGTH.
 		$contract_addresses_sql = "CREATE TABLE {$contract_addresses} (
   contract_id BIGINT UNSIGNED NOT NULL,
   address_type VARCHAR(20) NOT NULL,
@@ -340,7 +364,8 @@ final class SchemaInstaller {
   country TEXT NULL,
   email VARCHAR(320) NULL,
   phone VARCHAR(100) NULL,
-  PRIMARY KEY  (contract_id, address_type)
+  PRIMARY KEY  (contract_id, address_type),
+  KEY email (email(191))
 ) {$collate};";
 
 		$contract_meta_sql = "CREATE TABLE {$contract_meta} (
@@ -376,7 +401,7 @@ final class SchemaInstaller {
   plan_snapshot_id BIGINT UNSIGNED NULL,
   items_snapshot_id BIGINT UNSIGNED NULL,
   order_id BIGINT UNSIGNED NULL,
-  extension_slug VARCHAR(64) NULL,
+  extension_slug VARCHAR(64){$binary_collate} NULL,
   retry_at DATETIME NULL,
   date_created_gmt DATETIME NOT NULL,
   date_updated_gmt DATETIME NOT NULL,
@@ -387,22 +412,41 @@ final class SchemaInstaller {
   KEY contract_kind (contract_id, kind)
 ) {$collate};";
 
-		// Per-contract typed snapshot payloads, deduped by copy-forward (no content
-		// hash). `parent_id` is the weak link back to the source (the plan a plan
-		// snapshot was taken from). `schema_version` is the payload-FORMAT version a
-		// reader parses/upcasts by, not the plan's content version. LONGTEXT payload for
-		// the MySQL 5.6 floor (no JSON column type).
+		// Per-contract snapshots, written on the owning extension's command and never updated: an
+		// opaque JSON `payload` with the format version (`schema_version`) the extension sets and
+		// reads. `parent_id` is the extension's reference to the source (for example the plan).
+		// `contract_type` serves the newest-first read by type (InnoDB appends `id` to it). LONGTEXT
+		// payload for the MySQL 5.6 floor (no JSON column type).
 		$snapshots_sql = "CREATE TABLE {$snapshots} (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   contract_id BIGINT UNSIGNED NOT NULL,
-  snapshot_type VARCHAR(20) NOT NULL,
+  type VARCHAR(20) NOT NULL,
   parent_id BIGINT UNSIGNED NULL,
   schema_version SMALLINT UNSIGNED NOT NULL DEFAULT 1,
   payload LONGTEXT NOT NULL,
   date_created_gmt DATETIME NOT NULL,
   PRIMARY KEY  (id),
-  KEY contract_type (contract_id, snapshot_type),
-  KEY parent (parent_id)
+  KEY contract_type (contract_id, type)
+) {$collate};";
+
+		// The engine's generic per-contract record store, written on the owning extension's command
+		// (history is its first use): an extension `type` slug, an optional cycle of the contract,
+		// an opaque JSON `payload` and insertion order. `contract` serves the newest-first read
+		// (InnoDB appends `id` to it, so `ORDER BY id DESC` needs no filesort). `creation` makes an
+		// optional `creation_key` unique per contract (NULL keys never collide); binary, as the
+		// contract creation key, and trimmed by the entity because the collation ignores trailing
+		// spaces. `type` admits lowercase ASCII only, so it needs no binary collation.
+		$contract_history_sql = "CREATE TABLE {$contract_history} (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  contract_id BIGINT UNSIGNED NOT NULL,
+  cycle_id BIGINT UNSIGNED NULL,
+  type VARCHAR(64) NOT NULL,
+  creation_key VARCHAR(100){$binary_collate} NULL,
+  payload LONGTEXT NULL,
+  date_created_gmt DATETIME NOT NULL,
+  PRIMARY KEY  (id),
+  KEY contract (contract_id),
+  UNIQUE KEY creation (contract_id, creation_key)
 ) {$collate};";
 
 		return array(
@@ -414,6 +458,7 @@ final class SchemaInstaller {
 			$contract_meta_sql,
 			$cycles_sql,
 			$snapshots_sql,
+			$contract_history_sql,
 		);
 	}
 }

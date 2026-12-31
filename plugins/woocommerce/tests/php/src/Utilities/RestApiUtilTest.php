@@ -33,9 +33,6 @@ class RestApiUtilTest extends \WC_Unit_Test_Case {
 	 * Clean up after tests.
 	 */
 	public function tearDown(): void {
-		// Clear any filters that may have been added during tests.
-		remove_all_filters( 'woocommerce_rest_should_lazy_load_namespace' );
-
 		// Clear global wp query vars.
 		if ( isset( $GLOBALS['wp'] ) ) {
 			$GLOBALS['wp']->query_vars = array(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
@@ -172,5 +169,22 @@ class RestApiUtilTest extends \WC_Unit_Test_Case {
 
 		// Verify that rest_pre_dispatch filter was added.
 		$this->assertTrue( has_filter( 'rest_pre_dispatch' ) );
+	}
+
+	/**
+	 * @testdox `lazy_load_namespace` should not fail when a dispatched request has a null route.
+	 */
+	public function test_lazy_load_namespace_handles_request_with_null_route(): void {
+		$callback_executed = false;
+		$callback          = function () use ( &$callback_executed ) {
+			$callback_executed = true;
+		};
+
+		$this->rest_api_util->lazy_load_namespace( 'wc/v3', $callback );
+
+		$result = apply_filters( 'rest_pre_dispatch', null, rest_get_server(), new \WP_REST_Request( 'POST', null ) );
+
+		$this->assertNull( $result );
+		$this->assertFalse( $callback_executed );
 	}
 }

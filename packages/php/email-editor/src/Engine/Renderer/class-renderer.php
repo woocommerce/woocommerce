@@ -14,8 +14,10 @@ use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Process_M
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Rendering_Context;
 use Automattic\WooCommerce\EmailEditor\Engine\Templates\Templates;
 use Automattic\WooCommerce\EmailEditor\Engine\Theme_Controller;
+use Automattic\WooCommerce\EmailEditor\Engine\Theme_Json_Cache;
 use Automattic\WooCommerce\EmailEditor\Engine\PersonalizationTags\Personalization_Tags_Registry;
 use Automattic\WooCommerce\EmailEditor\Engine\Personalizer;
+use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Styles_Helper;
 use WP_Style_Engine;
 
 /**
@@ -117,7 +119,9 @@ class Renderer {
 		$template = $this->templates->get_block_template( $template_slug );
 
 		$previous_rendering_context = $this->content_renderer->get_current_rendering_context();
+		$allows_color_functions     = Styles_Helper::start_allowing_color_functions();
 		try {
+			$this->theme_controller->begin_render_cache();
 			$rendering_context = $this->content_renderer->create_rendering_context( $language, $post, $template );
 			$this->content_renderer->set_rendering_context( $rendering_context );
 			$email_styles   = $this->theme_controller->get_styles();
@@ -178,7 +182,14 @@ class Renderer {
 				'text' => $this->render_text_version( $rendered_template ),
 			);
 		} finally {
+			$this->theme_controller->end_render_cache();
+			if ( $allows_color_functions ) {
+				Styles_Helper::stop_allowing_color_functions();
+			}
 			$this->content_renderer->restore_rendering_context( $previous_rendering_context );
+			if ( is_multisite() && ms_is_switched() ) {
+				Theme_Json_Cache::clean_on_next_blog_switch();
+			}
 		}
 	}
 

@@ -83,29 +83,32 @@ test.describe( 'Product Collection: Inspector Controls', () => {
 		await expect( pageObject.productTemplate ).toHaveClass( /columns-4/ );
 	} );
 
-	test( 'Order By - sort products by title in descending order correctly', async ( {
-		pageObject,
-	} ) => {
-		await pageObject.createNewPostAndInsertBlock();
+	// A visible product that sorts last by title would show first here.
+	test(
+		'Order By - sort products by title in descending order correctly',
+		{ lock: locks.LAST_PRODUCT_BY_TITLE },
+		async ( { pageObject } ) => {
+			await pageObject.createNewPostAndInsertBlock();
 
-		const sortedTitles = [
-			'WordPress Pennant',
-			'V-Neck T-Shirt',
-			'T-Shirt with Logo',
-			'T-Shirt',
-			/Sunglasses/, // In the frontend it's "Protected: Sunglasses"
-			'Single',
-			'Polo',
-			'Long Sleeve Tee',
-			'Logo Collection',
-		];
+			const sortedTitles = [
+				'WordPress Pennant',
+				'V-Neck T-Shirt',
+				'T-Shirt with Logo',
+				'T-Shirt',
+				/Sunglasses/, // In the frontend it's "Protected: Sunglasses"
+				'Single',
+				'Polo',
+				'Long Sleeve Tee',
+				'Logo Collection',
+			];
 
-		await pageObject.setOrderBy( 'title/desc' );
-		await expect( pageObject.productTitles ).toHaveText( sortedTitles );
+			await pageObject.setOrderBy( 'title/desc' );
+			await expect( pageObject.productTitles ).toHaveText( sortedTitles );
 
-		await pageObject.publishAndGoToFrontend();
-		await expect( pageObject.productTitles ).toHaveText( sortedTitles );
-	} );
+			await pageObject.publishAndGoToFrontend();
+			await expect( pageObject.productTitles ).toHaveText( sortedTitles );
+		}
+	);
 
 	test( 'Products can be filtered based on "on sale" status', async ( {
 		pageObject,
@@ -477,22 +480,27 @@ test.describe( 'Product Collection: Inspector Controls', () => {
 			`${ BLOCK_THEME_SLUG }//taxonomy-product_attribute`,
 			`${ BLOCK_THEME_SLUG }//product-search-results`,
 		].forEach( ( slug ) => {
-			test( `should be visible in archive template: ${ slug }`, async ( {
-				pageObject,
-				editor,
-			} ) => {
-				await pageObject.goToEditorTemplate( slug );
-				await pageObject.insertProductCollection();
-				await pageObject.chooseCollectionInTemplate();
-				await pageObject.focusProductCollection();
-				await editor.openDocumentSettingsSidebar();
+			const lock = slug.endsWith( 'product-search-results' )
+				? locks.SEARCH_RESULTS_TEMPLATE
+				: [];
 
-				await expect(
-					pageObject
-						.locateSidebarSettings()
-						.getByLabel( SELECTORS.usePageContextControl )
-				).toBeVisible();
-			} );
+			test(
+				`should be visible in archive template: ${ slug }`,
+				{ lock },
+				async ( { pageObject, editor } ) => {
+					await pageObject.goToEditorTemplate( slug );
+					await pageObject.insertProductCollection();
+					await pageObject.chooseCollectionInTemplate();
+					await pageObject.focusProductCollection();
+					await editor.openDocumentSettingsSidebar();
+
+					await expect(
+						pageObject
+							.locateSidebarSettings()
+							.getByLabel( SELECTORS.usePageContextControl )
+					).toBeVisible();
+				}
+			);
 		} );
 
 		TAXONOMY_TEMPLATES.forEach( ( template ) => {

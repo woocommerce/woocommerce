@@ -538,6 +538,31 @@ abstract class Abstract_WC_Order_Data_Store_CPT extends WC_Data_Store_WP impleme
 	}
 
 	/**
+	 * Drop the cached copies of an order and its items, so the next read loads them from the database.
+	 * The caches that need no hook go first, because clear_caches() fires hooks that can throw.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Order $order Order object.
+	 * @return void
+	 */
+	public function clean_object_cache( $order ) {
+		parent::clean_object_cache( $order );
+		if ( OrderUtil::orders_cache_usage_is_enabled() ) {
+			wc_get_container()->get( OrderCache::class )->remove( $order->get_id() );
+		}
+		try {
+			foreach ( $this->get_item_ids( $order ) as $item_id ) {
+				wp_cache_delete( 'item-' . $item_id, 'order-items' );
+				wp_cache_delete( WC_Data::generate_meta_cache_key( $item_id, 'order-items' ), 'order-items' );
+				wp_cache_delete( $item_id, 'order_item_meta' );
+			}
+		} finally {
+			$this->clear_caches( $order );
+		}
+	}
+
+	/**
 	 * Clear any caches.
 	 *
 	 * @param WC_Order $order Order object.
@@ -1151,12 +1176,44 @@ abstract class Abstract_WC_Order_Data_Store_CPT extends WC_Data_Store_WP impleme
 		foreach ( $keys_to_delete as $meta_key ) {
 			if ( isset( $existing_meta_data[ $meta_key ] ) ) {
 				foreach ( $existing_meta_data[ $meta_key ] as $meta_value ) {
-					delete_post_meta( $order->get_id(), $meta_key, maybe_unserialize( $meta_value ) );
+					$unserialized_value = maybe_unserialize( $meta_value );
+					if ( is_object( $unserialized_value ) && '__PHP_Incomplete_Class' === get_class( $unserialized_value ) ) {
+						$this->delete_incomplete_class_post_meta( $order->get_id(), (string) $meta_key, $meta_value );
+						continue;
+					}
+					delete_post_meta( $order->get_id(), $meta_key, $unserialized_value );
 				}
 			}
 		}
 
 		$this->update_post_meta( $order );
+	}
+
+	/**
+	 * Deletes a post meta row whose value unserializes to `__PHP_Incomplete_Class`.
+	 *
+	 * WordPress can't unslash such a value, so the row is deleted by its raw value and the delete_post_meta hooks don't fire.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int    $post_id   Post ID.
+	 * @param string $meta_key  Meta key.
+	 * @param string $raw_value Serialized meta value, as stored in the database.
+	 */
+	protected function delete_incomplete_class_post_meta( int $post_id, string $meta_key, string $raw_value ): void {
+		global $wpdb;
+
+		$wpdb->delete(
+			_get_meta_table( 'post' ),
+			array(
+				'post_id'    => $post_id,
+				'meta_key'   => $meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_value' => $raw_value, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			),
+			array( '%d', '%s', '%s' )
+		);
+		wp_cache_delete( $post_id, 'post_meta' );
+		wp_cache_set_posts_last_changed();
 	}
 
 	/**

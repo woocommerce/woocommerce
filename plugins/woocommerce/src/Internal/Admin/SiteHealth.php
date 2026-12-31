@@ -16,6 +16,10 @@ use Automattic\WooCommerce\Internal\Utilities\FilesystemUtil;
 use Automattic\WooCommerce\Internal\Utilities\ProductUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Exception;
+use FilesystemIterator;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use UnexpectedValueException;
 use WC_Admin_Notices;
 use WC_Admin_Status;
 use WC_Helper_Updater;
@@ -191,7 +195,12 @@ class SiteHealth {
 		$actions_html = '';
 		if ( ! $is_good && ! empty( $data['actions'] ) ) {
 			foreach ( $data['actions'] as $action ) {
-				$url           = is_callable( $action['url'] ) ? ( $action['url'] )( $context ) : $action['url'];
+				$url = is_callable( $action['url'] ) ? ( $action['url'] )( $context ) : $action['url'];
+
+				if ( empty( $url ) ) {
+					continue;
+				}
+
 				$actions_html .= $this->get_site_health_action( $url, $action['label'], ! empty( $action['new_tab'] ) );
 			}
 		}
@@ -220,7 +229,8 @@ class SiteHealth {
 	 *   - skip_cron: whether to exclude a direct test from scheduled checks (defaults to true).
 	 *   - good: result data when the check passes (label, description).
 	 *   - fail: result data when the check fails (status defaults to 'recommended', label, description, optional actions).
-	 *     Label, status, and description may be callables that receive the check context.
+	 *     Label, status, and description may be callables that receive the check context. An action URL may be a callable
+	 *     too; the action is left out when it returns an empty value.
 	 *
 	 * @return array<string, array>
 	 */
@@ -257,37 +267,80 @@ class SiteHealth {
 					'description' => function () {
 						return $this->uses_redirect_download_method()
 							? __( 'The directory used for downloadable product files is not browsable from the web.', 'woocommerce' )
-							: __( 'Downloadable product files cannot be accessed directly from the web.', 'woocommerce' );
+							: __( 'Files in the WooCommerce uploads directory cannot be accessed directly from the web.', 'woocommerce' );
 					},
 				),
 				'fail'  => array(
 					'status'      => function ( ?array $context ) {
-						return ! empty( $context['unverified'] ) ? 'recommended' : 'critical';
+						return empty( $context['unverified'] ) && empty( $context['nothing_stored'] ) ? 'critical' : 'recommended';
 					},
 					'label'       => function ( ?array $context ) {
 						if ( ! empty( $context['unverified'] ) ) {
 							return __( 'WooCommerce could not verify uploads directory protection', 'woocommerce' );
 						}
 
+						if ( ! empty( $context['nothing_stored'] ) ) {
+							return __( 'WooCommerce uploads directory is not protected', 'woocommerce' );
+						}
+
 						return $this->uses_redirect_download_method()
 							? __( 'WooCommerce uploads directory is browsable from the web', 'woocommerce' )
-							: __( 'Downloadable product files can be accessed directly from the web', 'woocommerce' );
+							: __( 'Files in the WooCommerce uploads directory can be accessed directly from the web', 'woocommerce' );
 					},
 					'description' => function ( ?array $context ) {
 						if ( $this->uses_redirect_download_method() ) {
 							return ! empty( $context['unverified'] )
-								? __( 'A loopback request to the WooCommerce uploads directory failed, so WooCommerce could not confirm whether directory browsing is disabled. Check your server configuration or try again later.', 'woocommerce' )
-								: __( 'Directory browsing can expose downloadable product files. Configure your web server to prevent directory indexing for the WooCommerce uploads directory.', 'woocommerce' );
+								? __( 'WooCommerce could not confirm whether the WooCommerce uploads directory can be browsed from the web. This happens when WooCommerce cannot create a test folder in the directory, a test request to your site fails, a firewall or other page answers instead, or uploads are served from somewhere else, such as a CDN or behind a login. Try again later.', 'woocommerce' ) . $this->get_manual_check_hint()
+								: __( 'Directory browsing can expose downloadable product files. Configure your web server to prevent directory indexing for the WooCommerce uploads directory.', 'woocommerce' ) . $this->get_ignored_htaccess_hint();
 						}
 
-						return ! empty( $context['unverified'] )
-							? __( 'WooCommerce could not confirm whether downloadable product files can be accessed directly from the web. This happens when test files cannot be written to the uploads directory, your site cannot make requests to itself, or uploads are served from somewhere else, such as a CDN or behind a login.', 'woocommerce' )
-							: __( 'Anyone with the URL of a downloadable product file can download it without buying the product. Configure your web server to block direct access to the WooCommerce uploads directory.', 'woocommerce' );
+						if ( ! empty( $context['unverified'] ) ) {
+							return __( 'WooCommerce could not confirm whether downloadable product files can be accessed directly from the web. This happens when test files cannot be written to the uploads directory, a test request to your site fails, a firewall or other page answers instead, or uploads are served from somewhere else, such as a CDN or behind a login. Try again later.', 'woocommerce' ) . $this->get_manual_check_hint();
+						}
+
+						if ( ! empty( $context['products_unknown'] ) ) {
+							return __( 'Your web server does not block direct access to the WooCommerce uploads directory. Nothing is stored there right now, but WooCommerce could not check whether your store has downloadable products because product data is being updated. Check again once the update finishes, and block direct access to this directory before you sell downloadable products.', 'woocommerce' ) . $this->get_uploads_exposure_hint( $context );
+						}
+
+						if ( ! empty( $context['nothing_stored'] ) ) {
+							return __( 'Your web server does not block direct access to the WooCommerce uploads directory. Your store has no downloadable products and nothing stored there is at risk right now, but files added later would be. Block direct access to this directory before you sell downloadable products.', 'woocommerce' ) . $this->get_uploads_exposure_hint( $context );
+						}
+
+						if ( ! empty( $context['rewritten'] ) ) {
+							return __( 'Your web server blocks the normal URLs of files in the WooCommerce uploads directory, but anyone can still download them, such as downloadable product files, by adding an extra folder name to the URL. The WordPress multisite rewrite rules in many NGINX configurations allow this. Configure your web server to block these URLs too.', 'woocommerce' );
+						}
+
+						return __( 'Anyone with the URL of a file in the WooCommerce uploads directory, such as a downloadable product file, can download it. Configure your web server to block direct access to this directory.', 'woocommerce' ) . $this->get_ignored_htaccess_hint();
 					},
 					'actions'     => array(
 						array(
 							'url'     => 'https://woocommerce.com/document/digital-downloadable-product-handling/#protecting-your-uploads-directory',
 							'label'   => __( 'Learn how to protect downloads', 'woocommerce' ),
+							'new_tab' => true,
+						),
+						array(
+							'url'     => fn( ?array $context ) => empty( $context['unverified'] ) && ! empty( $GLOBALS['is_apache'] )
+								? 'https://developer.woocommerce.com/docs/code-snippets/using_apache_server_to_protect_your_uploads_directory/'
+								: '',
+							'label'   => __( 'Apache configuration guide', 'woocommerce' ),
+							'new_tab' => true,
+						),
+						array(
+							'url'     => function ( ?array $context ) {
+								if ( ! empty( $context['rewritten'] ) ) {
+									return 'https://developer.woocommerce.com/docs/code-snippets/using_nginx_server_to_protect_your_uploads_directory/#configurations-with-wordpress-multisite-rewrite-rules';
+								}
+
+								return empty( $context['unverified'] ) && ! empty( $GLOBALS['is_nginx'] )
+									? 'https://developer.woocommerce.com/docs/code-snippets/using_nginx_server_to_protect_your_uploads_directory/'
+									: '';
+							},
+							'label'   => __( 'NGINX configuration guide', 'woocommerce' ),
+							'new_tab' => true,
+						),
+						array(
+							'url'     => fn( ?array $context ) => empty( $context['unverified'] ) ? '' : $this->get_uploads_protection_check_guide_url(),
+							'label'   => __( 'How to check it yourself', 'woocommerce' ),
 							'new_tab' => true,
 						),
 					),
@@ -737,16 +790,156 @@ class SiteHealth {
 	 * With the "Redirect only" download method files are served directly by design, so only directory browsing is checked.
 	 * Other methods need the files themselves to be blocked.
 	 *
-	 * @return bool|array{unverified: true}
+	 * An unprotected directory is only critical when something there is at risk: a downloadable product, or a file
+	 * other than the ones WooCommerce adds itself. `rewritten` is set when files are only served through a rewritten URL.
+	 *
+	 * @return bool|array{unverified: true}|array{rewritten?: true, nothing_stored?: true, products_unknown?: true}
 	 */
 	private function is_uploads_directory_protected() {
-		$status = $this->uses_redirect_download_method() ? $this->get_uploads_directory_browsing_status() : $this->get_uploads_file_access_status();
+		$uses_redirect = $this->uses_redirect_download_method();
+		$status        = $uses_redirect ? $this->get_uploads_directory_browsing_status() : $this->get_uploads_file_access_status();
 
 		if ( 'unverified' === $status ) {
 			return array( 'unverified' => true );
 		}
 
-		return 'protected' === $status;
+		if ( 'protected' === $status ) {
+			return true;
+		}
+
+		if ( $uses_redirect ) {
+			return false;
+		}
+
+		$context                   = 'rewritten' === $status ? array( 'rewritten' => true ) : array();
+		$has_downloadable_products = $this->store_has_downloadable_products();
+
+		if ( true === $has_downloadable_products || $this->has_files_in_uploads_directory() ) {
+			return empty( $context ) ? false : $context;
+		}
+
+		$context['nothing_stored'] = true;
+
+		if ( null === $has_downloadable_products ) {
+			$context['products_unknown'] = true;
+		}
+
+		return $context;
+	}
+
+	/**
+	 * Check whether any product or variation is downloadable.
+	 *
+	 * @return bool|null True when one is or the query fails, null while the product lookup table is being regenerated.
+	 */
+	private function store_has_downloadable_products(): ?bool {
+		global $wpdb;
+
+		if ( get_option( 'woocommerce_product_lookup_table_is_generating' ) ) {
+			return null;
+		}
+
+		$product_id = $wpdb->get_var( "SELECT product_id FROM {$wpdb->wc_product_meta_lookup} WHERE downloadable = 1 LIMIT 1" );
+
+		return null !== $product_id || '' !== $wpdb->last_error;
+	}
+
+	/**
+	 * Check whether the WooCommerce uploads directory holds any file besides the ones WooCommerce adds itself.
+	 *
+	 * Those are the index.html and .htaccess guard files, Site Health test files and the MaxMind GeoLite2 database,
+	 * which has a random file name and holds public data. The scan stops after a fixed number of entries.
+	 *
+	 * @return bool True when it does, when the directory can't be read, or when it has too many entries to scan.
+	 */
+	private function has_files_in_uploads_directory(): bool {
+		$directory = wp_get_upload_dir()['basedir'] . '/woocommerce_uploads';
+
+		if ( ! is_dir( $directory ) ) {
+			return false;
+		}
+
+		try {
+			$entries = new RecursiveIteratorIterator(
+				new RecursiveDirectoryIterator( $directory, FilesystemIterator::SKIP_DOTS ),
+				RecursiveIteratorIterator::SELF_FIRST
+			);
+			$scanned = 0;
+
+			foreach ( $entries as $entry ) {
+				if ( ++$scanned > 500 ) {
+					return true;
+				}
+
+				$name = $entry->getFilename();
+
+				if (
+					( $entry->isDir() && ! $entry->isLink() )
+					|| in_array( $name, array( 'index.html', '.htaccess' ), true )
+					|| preg_match( '/^wc-site-health-[0-9a-f]{12}\.txt$/', $name )
+					|| ( 0 === $entries->getDepth() && preg_match( '/^([a-zA-Z0-9]+-)?GeoLite2-Country\.mmdb$/', $name ) )
+				) {
+					continue;
+				}
+
+				return true;
+			}
+		} catch ( UnexpectedValueException $e ) {
+			return true;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Point Apache sites that serve the WooCommerce uploads directory at the most likely cause: an ignored .htaccess file.
+	 *
+	 * @return string The explanation with a leading space, or '' on other web servers.
+	 */
+	private function get_ignored_htaccess_hint(): string {
+		if ( empty( $GLOBALS['is_apache'] ) ) {
+			return '';
+		}
+
+		return ' ' . __( 'If your site runs on Apache, check that it reads the .htaccess file WooCommerce adds to this directory. Apache ignores it when AllowOverride is set to None.', 'woocommerce' );
+	}
+
+	/**
+	 * Explain how the WooCommerce uploads directory is exposed: through a rewritten URL, or probably through an ignored .htaccess file.
+	 *
+	 * @param array|null $context The check context.
+	 * @return string The explanation with a leading space, or ''.
+	 */
+	private function get_uploads_exposure_hint( ?array $context ): string {
+		if ( empty( $context['rewritten'] ) ) {
+			return $this->get_ignored_htaccess_hint();
+		}
+
+		return ' ' . __( 'Files there can only be reached by adding an extra folder name to the URL, which the WordPress multisite rewrite rules in many NGINX configurations allow.', 'woocommerce' );
+	}
+
+	/**
+	 * Offer the manual checks when the uploads protection guide has them for this site's web server.
+	 *
+	 * @return string The offer with a leading space, or ''.
+	 */
+	private function get_manual_check_hint(): string {
+		return '' === $this->get_uploads_protection_check_guide_url() ? '' : ' ' . __( 'You can also check it yourself.', 'woocommerce' );
+	}
+
+	/**
+	 * Get the link to the manual checks in the uploads protection guide for this site's web server.
+	 *
+	 * @return string The URL, or '' when there's no guide for the web server.
+	 */
+	private function get_uploads_protection_check_guide_url(): string {
+		if ( ! empty( $GLOBALS['is_apache'] ) ) {
+			return 'https://developer.woocommerce.com/docs/code-snippets/using_apache_server_to_protect_your_uploads_directory/#check-your-configuration';
+		}
+
+		return ! empty( $GLOBALS['is_nginx'] )
+			? 'https://developer.woocommerce.com/docs/code-snippets/using_nginx_server_to_protect_your_uploads_directory/#check-your-configuration'
+			: '';
 	}
 
 	/**
@@ -755,25 +948,82 @@ class SiteHealth {
 	 * @return string 'protected', 'unprotected', or 'unverified'.
 	 */
 	private function get_uploads_directory_browsing_status(): string {
-		$uploads  = wp_get_upload_dir();
-		$response = wp_safe_remote_get(
-			esc_url_raw( $uploads['baseurl'] . '/woocommerce_uploads/' ),
-			array(
-				'redirection' => 0,
-			)
-		);
+		$is_listed = $this->is_uploads_directory_listed();
 
-		if ( is_wp_error( $response ) ) {
+		if ( null === $is_listed ) {
 			return 'unverified';
 		}
 
-		$response_code = intval( wp_remote_retrieve_response_code( $response ) );
-
-		if ( 0 === $response_code ) {
-			return 'unverified';
+		if ( $is_listed ) {
+			return 'unprotected';
 		}
 
-		return ( 200 !== $response_code || empty( wp_remote_retrieve_body( $response ) ) ) ? 'protected' : 'unprotected';
+		// A folder that isn't listed only shows protection if an ordinary upload is served. Offloaded uploads, a
+		// site-wide login, or a firewall would hide a listing too.
+		return true === $this->is_uploads_test_file_served( '' ) ? 'protected' : 'unverified';
+	}
+
+	/**
+	 * Create a temporary folder and files in the WooCommerce uploads directory, request the directory and the folder, and delete them.
+	 *
+	 * Files can be stored in the directory itself or in its year/month folders, so both are checked. Only a listing names the
+	 * temporary files or folder, so a page served instead, such as a replaced index.html or a theme 404, doesn't count.
+	 *
+	 * @return bool|null Whether either response listed its contents, or null if the check couldn't run or the answers can't be trusted.
+	 */
+	private function is_uploads_directory_listed(): ?bool {
+		try {
+			$folder_name  = 'wc-site-health-' . bin2hex( random_bytes( 6 ) );
+			$file_name    = 'wc-site-health-' . bin2hex( random_bytes( 6 ) ) . '.txt';
+			$cache_buster = bin2hex( random_bytes( 6 ) );
+			$filesystem   = FilesystemUtil::get_wp_filesystem_direct();
+		} catch ( Exception $e ) {
+			return null;
+		}
+
+		$uploads     = wp_get_upload_dir();
+		$folder      = 'woocommerce_uploads/' . $folder_name . '/';
+		$folder_path = $uploads['basedir'] . '/' . $folder;
+		// Named like the folder, so a directory listing that shows only files names it too.
+		$directory_file_path = $uploads['basedir'] . '/woocommerce_uploads/' . $folder_name . '.txt';
+
+		if ( ! $filesystem->mkdir( $folder_path ) ) {
+			return null;
+		}
+
+		try {
+			if ( ! $filesystem->put_contents( $folder_path . $file_name, '' ) || ! $filesystem->put_contents( $directory_file_path, '' ) ) {
+				return null;
+			}
+
+			// Redirects are followed: a listing elsewhere still exposes the files. The query string gets past caches that keep
+			// the full URL, and doesn't contain the temporary names, so a page that repeats the URL can't name them.
+			$directory_response = wp_safe_remote_get( esc_url_raw( add_query_arg( 'wc-site-health', $cache_buster, $uploads['baseurl'] . '/woocommerce_uploads/' ) ) );
+			$folder_response    = wp_safe_remote_get( esc_url_raw( $uploads['baseurl'] . '/' . $folder ) );
+		} finally {
+			$filesystem->delete( $folder_path . $file_name, false, 'f' );
+			$filesystem->delete( $directory_file_path, false, 'f' );
+			$filesystem->rmdir( $folder_path );
+		}
+
+		$directory_body = wp_remote_retrieve_body( $directory_response );
+		$folder_body    = wp_remote_retrieve_body( $folder_response );
+
+		if ( false !== strpos( $directory_body, $folder_name ) || false !== strpos( $folder_body, $file_name ) ) {
+			return true;
+		}
+
+		$directory_code = intval( wp_remote_retrieve_response_code( $directory_response ) );
+		$folder_code    = intval( wp_remote_retrieve_response_code( $folder_response ) );
+
+		if ( $this->is_inconclusive_response_code( $directory_code ) || $this->is_inconclusive_response_code( $folder_code ) ) {
+			return null;
+		}
+
+		// A page in place of both, such as a firewall challenge, hides a listing from this check but not from visitors.
+		$is_page = static fn( int $code, string $body ): bool => $code >= 200 && $code < 300 && '' !== $body;
+
+		return $is_page( $directory_code, $directory_body ) && $is_page( $folder_code, $folder_body ) ? null : false;
 	}
 
 	/**
@@ -782,17 +1032,18 @@ class SiteHealth {
 	 * The directory request alone can't tell: the empty index.html WooCommerce installs there returns a blank 200
 	 * even when every file is downloadable. So this requests a temporary file instead.
 	 *
-	 * @return string 'protected', 'unprotected', or 'unverified'.
+	 * @return string 'protected', 'unprotected', 'rewritten' when files are only served through a rewritten URL, or 'unverified'.
 	 */
 	private function get_uploads_file_access_status(): string {
-		$is_served = $this->is_uploads_test_file_served( 'woocommerce_uploads/' );
+		$is_rewritten = false;
+		$is_served    = $this->is_uploads_test_file_served( 'woocommerce_uploads/', true, $is_rewritten );
 
 		if ( null === $is_served ) {
 			return 'unverified';
 		}
 
 		if ( $is_served ) {
-			return 'unprotected';
+			return $is_rewritten ? 'rewritten' : 'unprotected';
 		}
 
 		// A blocked file only shows protection if an ordinary upload is served. Offloaded uploads, a site-wide
@@ -803,13 +1054,20 @@ class SiteHealth {
 	/**
 	 * Write a temporary file to the uploads directory, request it from the web, and delete it.
 	 *
-	 * @param string $subdir Directory relative to the uploads base directory, with a trailing slash, or ''.
+	 * NGINX multisite rules (`rewrite ^(/[^/]+)?(/wp-.*) $2 last;`) strip one path segment before `/wp-`, and the
+	 * rewritten request passes `internal` locations. So when the file is blocked, it can also be requested once more
+	 * with an extra segment in that position.
+	 *
+	 * @param string $subdir              Directory relative to the uploads base directory, with a trailing slash, or ''.
+	 * @param bool   $check_prefixed_path Whether to also request the file with an extra path segment when it is blocked.
+	 * @param bool   $is_rewritten        Set to whether the file was only served with the extra path segment.
 	 * @return bool|null Whether the file's contents were served, or null if the check could not run.
 	 */
-	private function is_uploads_test_file_served( string $subdir ): ?bool {
+	private function is_uploads_test_file_served( string $subdir, bool $check_prefixed_path = false, bool &$is_rewritten = false ): ?bool {
 		try {
 			$file_name  = 'wc-site-health-' . bin2hex( random_bytes( 6 ) ) . '.txt';
 			$contents   = bin2hex( random_bytes( 16 ) );
+			$segment    = bin2hex( random_bytes( 6 ) );
 			$filesystem = FilesystemUtil::get_wp_filesystem_direct();
 		} catch ( Exception $e ) {
 			return null;
@@ -818,25 +1076,113 @@ class SiteHealth {
 		$uploads   = wp_get_upload_dir();
 		$file_path = $uploads['basedir'] . '/' . $subdir . $file_name;
 
-		if ( ! $filesystem->put_contents( $file_path, $contents ) ) {
-			return null;
+		$url = $uploads['baseurl'] . '/' . $subdir . $file_name;
+
+		try {
+			if ( ! $filesystem->put_contents( $file_path, $contents ) ) {
+				return null;
+			}
+
+			$is_served = $this->is_url_serving_contents( $url, $contents );
+
+			// The rewritten path is checked even when the first request was inconclusive: serving the file there is still proof.
+			if ( true !== $is_served && $check_prefixed_path ) {
+				$is_prefixed_served = $this->is_prefixed_url_serving_contents( $url, $segment, $contents );
+
+				if ( false !== $is_prefixed_served ) {
+					$is_rewritten = false === $is_served && true === $is_prefixed_served;
+					$is_served    = $is_prefixed_served;
+				}
+			}
+		} finally {
+			$filesystem->delete( $file_path, false, 'f' );
 		}
 
-		$response = wp_safe_remote_get( esc_url_raw( $uploads['baseurl'] . '/' . $subdir . $file_name ) );
-		$filesystem->delete( $file_path );
+		return $is_served;
+	}
+
+	/**
+	 * Request a URL again with an extra path segment where NGINX multisite rewrites strip one, and check whether it returns the given contents.
+	 *
+	 * The segment goes before the first `/wp-`: /wp-content/... becomes /<segment>/wp-content/.... For a site or network in a
+	 * folder like /wp-shop, rewrites can be scoped to that folder instead, so /wp-shop/<segment>/wp-content/... is requested as well.
+	 *
+	 * @param string $url      The URL to request.
+	 * @param string $segment  The extra path segment.
+	 * @param string $contents The expected response body.
+	 * @return bool|null Whether any request returned the contents, null if none did and one could not complete, or false.
+	 */
+	private function is_prefixed_url_serving_contents( string $url, string $segment, string $contents ): ?bool {
+		$url_path = (string) wp_parse_url( $url, PHP_URL_PATH );
+		$patterns = array( '#^(https?://[^/]+.*?)(/wp-)#i' );
+
+		foreach ( array( site_url(), network_site_url() ) as $install_url ) {
+			$install_path = untrailingslashit( (string) wp_parse_url( $install_url, PHP_URL_PATH ) );
+
+			if ( '' !== $install_path && 0 === strpos( $url_path, $install_path . '/' ) ) {
+				$patterns[] = '#^(https?://[^/]+' . preg_quote( $install_path, '#' ) . '.*?)(/wp-)#i';
+			}
+		}
+
+		$prefixed_urls = array();
+		foreach ( $patterns as $pattern ) {
+			$prefixed_url = preg_replace( $pattern, '$1/' . $segment . '$2', $url, 1 );
+
+			if ( is_string( $prefixed_url ) && $prefixed_url !== $url ) {
+				$prefixed_urls[] = $prefixed_url;
+			}
+		}
+
+		$result = false;
+		foreach ( array_unique( $prefixed_urls ) as $prefixed_url ) {
+			$is_served = $this->is_url_serving_contents( $prefixed_url, $contents );
+
+			if ( true === $is_served ) {
+				return true;
+			}
+
+			if ( null === $is_served ) {
+				$result = null;
+			}
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Request a URL and check whether it returns the given contents.
+	 *
+	 * @param string $url      The URL to request.
+	 * @param string $contents The expected response body.
+	 * @return bool|null Whether the contents were served, or null if the request failed or its response code says nothing about protection.
+	 */
+	private function is_url_serving_contents( string $url, string $contents ): ?bool {
+		$response = wp_safe_remote_get( esc_url_raw( $url ) );
 
 		if ( is_wp_error( $response ) ) {
 			return null;
 		}
 
-		$response_code = intval( wp_remote_retrieve_response_code( $response ) );
-
-		if ( 0 === $response_code ) {
-			return null;
+		// Looking for the random contents means a login page or soft 404 doesn't count as served, while a file wrapped by a proxy does.
+		if ( false !== strpos( wp_remote_retrieve_body( $response ), $contents ) ) {
+			return true;
 		}
 
-		// Comparing contents means a login page or soft 404 reached through a redirect doesn't count as served.
-		return 200 === $response_code && trim( wp_remote_retrieve_body( $response ) ) === $contents;
+		return $this->is_inconclusive_response_code( intval( wp_remote_retrieve_response_code( $response ) ) ) ? null : false;
+	}
+
+	/**
+	 * Check whether a test request's response code says nothing about protection: no response, a request accepted but
+	 * not answered yet, such as a firewall challenge, a redirect that wasn't followed, a timeout, rate limiting, or a server error.
+	 *
+	 * @param int $response_code The response code, or 0 when there was no response.
+	 * @return bool
+	 */
+	private function is_inconclusive_response_code( int $response_code ): bool {
+		return 0 === $response_code
+			|| ( $response_code >= 300 && $response_code < 400 )
+			|| in_array( $response_code, array( 202, 408, 425, 429 ), true )
+			|| $response_code >= 500;
 	}
 
 	/**

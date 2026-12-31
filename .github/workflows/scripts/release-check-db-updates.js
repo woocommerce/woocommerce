@@ -70,9 +70,13 @@ const readDbUpdatesFromString = ( fileContent ) => {
 
     const dbUpdates = new Map();
     for ( const m of versionMatch ) {
+        // Strip comments in one pass so a // or /* comment can't be read as the other style and swallow a real callback.
+        const callbacksWithoutComments = m.groups.callbacks
+          .replace( /\/\*[\s\S]*?\*\/|\/\/.*$/gm, '' );
+
         dbUpdates.set(
           m.groups.version,
-          m.groups.callbacks
+          callbacksWithoutComments
             .split( ',' )
             .map( c => c.replace( /['"]/g, '' ) )
             .map( c => c.trim() )

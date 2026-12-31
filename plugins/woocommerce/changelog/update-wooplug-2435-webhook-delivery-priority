@@ -1,4 +1,0 @@
-Significance: minor
-Type: add
-
-Add the woocommerce_webhook_delivery_priority filter to set the Action Scheduler priority of queued webhook deliveries.

@@ -19,7 +19,7 @@
 	align-items: center;
 	justify-content: center;
 
-	.components-card {
+	.woocommerce-layout__no-match-card {
 		max-width: 680px;
 		width: 100%;
 	}
@@ -157,11 +157,6 @@
 	&:disabled {
 		cursor: not-allowed;
 	}
-}
-
-// @todo Remove this after https://github.com/WordPress/gutenberg/issues/28311 is fixed
-.components-modal__header .components-button svg + span {
-	display: none;
 }
 
 .woocommerce-payments__usage-modal {

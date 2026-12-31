@@ -2,12 +2,12 @@
 namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
 use Automattic\WooCommerce\Blocks\Utils\ProductGalleryUtils;
-use Automattic\WooCommerce\Blocks\Utils\StyleAttributesUtils;
 
 /**
  * ProductImage class.
  */
 class ProductImage extends AbstractBlock {
+	use EnableBlockJsonAssetsTrait;
 
 	/**
 	 * Block name.
@@ -34,7 +34,7 @@ class ProductImage extends AbstractBlock {
 	 * Register the context.
 	 */
 	protected function get_block_type_uses_context() {
-		return [ 'query', 'queryId', 'postId' ];
+		return [ 'query', 'queryId', 'postId', 'displayLayout' ];
 	}
 
 	/**
@@ -185,11 +185,13 @@ class ProductImage extends AbstractBlock {
 	 * @param \WC_Product $product Product object.
 	 * @param array       $attributes Parsed attributes.
 	 * @param int|null    $image_id Optional image ID from context.
+	 * @param array       $context Block context.
 	 * @return string
 	 */
-	private function render_image( $product, $attributes, $image_id = null ) {
-		$image_size  = 'large';
-		$image_style = '';
+	private function render_image( $product, $attributes, $image_id = null, $context = array() ) {
+		$image_size      = 'large';
+		$image_style     = '';
+		$default_loading = $this->get_default_loading_attr( $context );
 
 		if ( ! empty( $attributes['height'] ) ) {
 			$image_style .= sprintf( 'height:%s;', $attributes['height'] );
@@ -202,7 +204,10 @@ class ProductImage extends AbstractBlock {
 		}
 
 		$aspect_ratio = $this->resolve_aspect_ratio( $attributes );
-		if ( $aspect_ratio ) {
+		// Don't write "auto" (Original) inline: it would hide the ratio the browser reads from the image's
+		// width and height. WordPress lays out lazy images before they load, and without that ratio
+		// it falls back to a 1500px tall placeholder box.
+		if ( $aspect_ratio && 'auto' !== $aspect_ratio ) {
 			$image_style .= sprintf( 'aspect-ratio:%s;', $aspect_ratio );
 		}
 
@@ -239,13 +244,14 @@ class ProductImage extends AbstractBlock {
 		 * Allowed values are 'lazy', 'eager', and 'auto'. Any other value will result in default browser behavior.
 		 *
 		 * @since 10.6.0
+		 * @since 11.5.0 Defaults to 'eager' for the first row of images in a Product Collection that shows the main query.
 		 *
-		 * @param string $loading_attr The loading attribute. Default 'lazy'.
+		 * @param string $loading_attr The loading attribute. Default 'eager' for the first row of a Product Collection that shows the main query, 'lazy' otherwise.
 		 * @param int    $image_id     Target image ID.
 		 */
 		$loading_attr = apply_filters(
 			'woocommerce_product_image_loading_attr',
-			'lazy',
+			$default_loading,
 			$target_image_id,
 		);
 
@@ -265,6 +271,15 @@ class ProductImage extends AbstractBlock {
 
 		if ( ! empty( $loading_attr ) ) {
 			$attr['loading'] = $loading_attr;
+		}
+
+		// Eager images don't get core's `sizes="auto"`, so give the widest a column can be.
+		// A responsive grid column (150px minimum) stays under about 320px.
+		$columns = $this->get_grid_columns( $context['displayLayout'] ?? array() );
+		if ( 'eager' === $loading_attr && $columns > 1 ) {
+			$attr['sizes'] = empty( $context['displayLayout']['shrinkColumns'] )
+				? sprintf( '(max-width: 599px) 100vw, calc(100vw / %d)', $columns )
+				: sprintf( 'min(100vw, max(320px, calc(100vw / %d)))', $columns );
 		}
 
 		$srcset_aspect_ratio = $aspect_ratio;
@@ -336,6 +351,43 @@ class ProductImage extends AbstractBlock {
 	}
 
 	/**
+	 * Get the default loading attribute for a product image.
+	 *
+	 * Images in a Product Collection that shows the main query (shop, category pages) are counted with core's
+	 * content media counter: a grid loads its first row eagerly, other layouts use core's threshold.
+	 * Core's own check never matches, because the collection loops over a copy of the main query.
+	 *
+	 * @param array $context Block context.
+	 * @return string 'eager' or 'lazy'.
+	 */
+	private function get_default_loading_attr( $context ) {
+		if ( empty( $context['query']['inherit'] ) || is_admin() || wp_is_serving_rest_request() ) {
+			return 'lazy';
+		}
+
+		$columns     = $this->get_grid_columns( $context['displayLayout'] ?? array() );
+		$eager_count = $columns > 0 ? $columns : wp_omit_loading_attr_threshold();
+
+		return wp_increase_content_media_count() <= $eager_count ? 'eager' : 'lazy';
+	}
+
+	/**
+	 * Get the number of columns of a Product Template grid.
+	 *
+	 * @param mixed $display_layout The `displayLayout` block context.
+	 * @return int Number of columns from 1 to 6, or 0 when the layout is not a grid.
+	 */
+	private function get_grid_columns( $display_layout ) {
+		if ( 'flex' !== ( $display_layout['type'] ?? '' ) ) {
+			return 0;
+		}
+
+		$columns = absint( $display_layout['columns'] ?? 0 );
+
+		return $columns <= 6 ? $columns : 0;
+	}
+
+	/**
 	 * Extra data passed through from server to client for block.
 	 *
 	 * @param array $attributes  Any attributes that currently are available from the block.
@@ -357,9 +409,9 @@ class ProductImage extends AbstractBlock {
 	 */
 	protected function render( $attributes, $content, $block ) {
 		$parsed_attributes     = $this->parse_attributes( $attributes );
-		$classes_and_styles    = StyleAttributesUtils::get_classes_and_styles_by_attributes( $attributes, array(), array( 'extra_classes', 'padding' ) );
-		$post_id               = isset( $block->context['postId'] ) ? $block->context['postId'] : '';
-		$image_id              = isset( $block->context['imageId'] ) ? (int) $block->context['imageId'] : null;
+		$context               = $block->context;
+		$post_id               = isset( $context['postId'] ) ? $context['postId'] : '';
+		$image_id              = isset( $context['imageId'] ) ? (int) $context['imageId'] : null;
 		$product               = wc_get_product( $post_id );
 		$resolved_aspect_ratio = $this->resolve_aspect_ratio( $parsed_attributes );
 		$aspect_ratio_class    = 'wc-block-components-product-image--aspect-ratio-' . ( $resolved_aspect_ratio ? str_replace( '/', '-', $resolved_aspect_ratio ) : 'auto' );
@@ -370,23 +422,19 @@ class ProductImage extends AbstractBlock {
 				array(
 					'wc-block-components-product-image wc-block-grid__product-image',
 					$aspect_ratio_class,
-					esc_attr( $classes_and_styles['classes'] ),
+					// Core block supports don't add this legacy class, which themes may target.
+					empty( $attributes['fontSize'] ) ? '' : 'has-font-size',
 				)
 			)
 		);
 
-		$wrapper_attributes = get_block_wrapper_attributes(
-			array(
-				'class' => esc_attr( $classes ),
-				'style' => esc_attr( $classes_and_styles['styles'] ),
-			)
-		);
+		$wrapper_attributes = get_block_wrapper_attributes( array( 'class' => $classes ) );
 
 		if ( $product ) {
 			$inner_content = $this->render_anchor(
 				$product,
 				$this->render_on_sale_badge( $product, $parsed_attributes ),
-				$this->render_image( $product, $parsed_attributes, $image_id ),
+				$this->render_image( $product, $parsed_attributes, $image_id, $context ),
 				$attributes,
 				$content
 			);

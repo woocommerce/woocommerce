@@ -164,3 +164,77 @@ Delete an existing product.
 
 - `--force` - Whether to bypass trash and force deletion.
 - `--porcelain` - Output just the id when the operation is successful.
+
+## wc product import `<file>`
+
+Import products from a CSV file. Pass `-` to read the CSV from standard input. Run it as a user with the `edit_products`, `import`, and `manage_product_terms` capabilities, such as an administrator (`--user=<admin>`); `--show-mapping` does not need them.
+
+- `--update-existing` - Update existing products, matched by ID, SKU, or GTIN, instead of skipping them.
+- `--delimiter` - CSV field delimiter.
+
+    Default: `,`
+
+- `--character-encoding` - Character encoding of the file.
+
+    Default: UTF-8
+
+- `--mapping` - Map CSV columns to product fields: `Header=field,...`, inline JSON, or `@file.json`. Use `-` as the field to skip a column.
+- `--map-unknown` - How to handle columns the importer does not recognize.
+
+    Default: skip
+
+    Options: skip, meta
+
+- `--show-mapping` - Print how each column will be mapped, then exit without importing.
+- `--batch-size` - Number of rows per batch.
+
+    Default: 100
+
+- `--format` - Format of the mapping preview and the row report.
+
+    Default: table
+
+    Options: table, csv, json, yaml
+
+- `--porcelain` - Output just the IDs of imported and updated products.
+- `--strict` - Exit with an error if any row failed.
+- `--yes` - Answer yes to the prompt to clean up products left by an interrupted import.
+
+```bash
+# Check how a CSV will be mapped, with three columns mapped by hand.
+wp wc product import supplier.csv --show-mapping --mapping="Item No=sku,Title=name,Notes=-"
+
+# Export, edit the file, then update the same products.
+wp wc product export products.csv
+wp wc product import products.csv --update-existing --user=admin
+
+# Import from standard input and print only the resulting product IDs.
+cat products.csv | wp wc product import - --porcelain --yes --user=admin
+```
+
+## wc product export `[<file>]`
+
+Export products to a CSV file. Pass `-` to print the CSV to standard output. The file is required unless `--list-columns` is used.
+
+- `--columns` - Comma-separated column keys to export. Defaults to all.
+- `--types` - Comma-separated product types to export. Defaults to all.
+- `--category` - Comma-separated category slugs.
+- `--ids` - Comma-separated product IDs. Variations of variable products are included.
+- `--meta` - Include custom fields as extra columns.
+- `--batch-size` - Number of products per batch.
+
+    Default: 50
+
+- `--list-columns` - Print the available column keys, then exit.
+- `--porcelain` - Output just the number of exported products. Only with a file, not `-`.
+
+```bash
+# List the available column keys.
+wp wc product export --list-columns
+
+# Export a specific set of products and columns, including custom fields.
+wp wc product export products.csv --ids=12,34,56 --columns=id,sku,name --meta
+
+# Export variable products and their variations, compressed.
+wp wc product export - --types=variable,variation | gzip > products.csv.gz
+```

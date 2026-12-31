@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Return false from `useUser().currentUserCan()` instead of throwing when the current user has not loaded yet.

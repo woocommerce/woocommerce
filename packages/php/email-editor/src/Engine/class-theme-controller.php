@@ -50,6 +50,27 @@ class Theme_Controller {
 	private Site_Style_Sync_Controller $site_style_sync_controller;
 
 	/**
+	 * Number of renders in progress. The theme is only cached while this is above zero.
+	 *
+	 * @var int
+	 */
+	private int $render_depth = 0;
+
+	/**
+	 * Theme built for the render in progress.
+	 *
+	 * @var WP_Theme_JSON|null
+	 */
+	private ?WP_Theme_JSON $render_theme = null;
+
+	/**
+	 * CSS variables map built for the render in progress.
+	 *
+	 * @var array|null
+	 */
+	private ?array $render_variables_map = null;
+
+	/**
 	 * Theme_Controller constructor.
 	 */
 	public function __construct() {
@@ -65,6 +86,55 @@ class Theme_Controller {
 	 * @return WP_Theme_JSON
 	 */
 	public function get_theme(): WP_Theme_JSON {
+		if ( 0 === $this->render_depth ) {
+			return $this->build_theme();
+		}
+		if ( null === $this->render_theme ) {
+			$this->render_theme = $this->build_theme();
+		}
+		// A clone, so a caller that merges into its copy can't change the theme the rest of the render uses.
+		return clone $this->render_theme;
+	}
+
+	/**
+	 * Builds the theme once per render until {@see self::end_render_cache()}, instead of on every call.
+	 *
+	 * Nothing is kept between renders: a process can render emails for several sites
+	 * (switch_to_blog()), and theme filters can depend on the email being rendered.
+	 *
+	 * @internal Only for this package's renderers; not a public API.
+	 */
+	public function begin_render_cache(): void {
+		++$this->render_depth;
+		$this->clear_render_cache();
+	}
+
+	/**
+	 * Ends the render started with {@see self::begin_render_cache()} and drops its theme.
+	 *
+	 * @internal Only for this package's renderers; not a public API.
+	 */
+	public function end_render_cache(): void {
+		$this->render_depth = max( 0, $this->render_depth - 1 );
+		$this->clear_render_cache();
+	}
+
+	/**
+	 * Drops the theme and variables map cached for the render, so the next call builds them again.
+	 *
+	 * @internal Only for this package's renderers; not a public API.
+	 */
+	public function clear_render_cache(): void {
+		$this->render_theme         = null;
+		$this->render_variables_map = null;
+	}
+
+	/**
+	 * Builds the base theme merged with the user theme.
+	 *
+	 * @return WP_Theme_JSON
+	 */
+	private function build_theme(): WP_Theme_JSON {
 		$theme = $this->get_base_theme();
 		$theme->merge( $this->user_theme->get_theme() );
 
@@ -197,11 +267,11 @@ class Theme_Controller {
 	/**
 	 * Get stylesheet for rendering.
 	 *
-	 * @param WP_Post|null           $post Post object.
-	 * @param WP_Block_Template|null $template Template object.
+	 * @param WP_Post|null           $post Unused. Kept for backward compatibility.
+	 * @param WP_Block_Template|null $template Unused. Kept for backward compatibility.
 	 * @return string
 	 */
-	public function get_stylesheet_for_rendering( ?WP_Post $post = null, $template = null ): string {
+	public function get_stylesheet_for_rendering( ?WP_Post $post = null, $template = null ): string { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- Unused parameters kept for backward compatibility.
 		$email_theme_settings = $this->get_settings();
 
 		$css_presets = '';
@@ -223,29 +293,14 @@ class Theme_Controller {
 
 		// Block specific styles.
 		$css_blocks = '';
-		$blocks     = $this->get_theme()->get_styles_block_nodes();
-		foreach ( $blocks as $block_metadata ) {
-			$css_blocks .= $this->get_theme()->get_styles_for_block( $block_metadata );
+		$theme      = $this->get_theme();
+		foreach ( $theme->get_styles_block_nodes() as $block_metadata ) {
+			$css_blocks .= $theme->get_styles_for_block( $block_metadata );
 		}
 		$css_blocks = Css_Selector_Normalizer::normalize( $css_blocks );
 
 		// Element specific styles.
-		$elements_styles = $this->get_theme()->get_raw_data()['styles']['elements'] ?? array();
-
-		// Because the section styles is not a part of the output the `get_styles_block_nodes` method, we need to get it separately.
-		if ( $template && $template->wp_id ) {
-			$template_theme    = (array) get_post_meta( $template->wp_id, Email_Editor::WOOCOMMERCE_EMAIL_META_THEME_TYPE, true );
-			$template_styles   = (array) ( $template_theme['styles'] ?? array() );
-			$template_elements = $template_styles['elements'] ?? array();
-			$elements_styles   = array_replace_recursive( (array) $elements_styles, (array) $template_elements );
-		}
-
-		if ( $post ) {
-			$post_theme      = (array) get_post_meta( $post->ID, 'woocommerce_email_theme', true );
-			$post_styles     = (array) ( $post_theme['styles'] ?? array() );
-			$post_elements   = $post_styles['elements'] ?? array();
-			$elements_styles = array_replace_recursive( (array) $elements_styles, (array) $post_elements );
-		}
+		$elements_styles = $theme->get_raw_data()['styles']['elements'] ?? array();
 
 		$css_elements = '';
 		foreach ( $elements_styles as $key => $elements_style ) {
@@ -319,18 +374,12 @@ class Theme_Controller {
 	 * @return array
 	 */
 	public function get_variables_values_map(): array {
-		$variables_css = $this->get_theme()->get_stylesheet( array( 'variables' ) );
-		$map           = array();
-		// Regular expression to match CSS variable definitions.
-		$pattern = '/--(.*?):\s*(.*?);/';
-
-		if ( preg_match_all( $pattern, $variables_css, $matches, PREG_SET_ORDER ) ) {
-			foreach ( $matches as $match ) {
-				// '--' . $match[1] is the variable name, $match[2] is the variable value.
-				$map[ '--' . $match[1] ] = $match[2];
-			}
+		if ( 0 === $this->render_depth ) {
+			return Preset_Variable_Resolver::get_variables_map( $this->get_theme() );
 		}
-
-		return $map;
+		if ( null === $this->render_variables_map ) {
+			$this->render_variables_map = Preset_Variable_Resolver::get_variables_map( $this->get_theme() );
+		}
+		return $this->render_variables_map;
 	}
 }

@@ -358,7 +358,7 @@ class OrdersTableQuery {
 		if ( is_numeric( $date ) ) {
 			$date      = new \WC_DateTime( "@{$date}", new \DateTimeZone( 'UTC' ) );
 			$precision = 'second';
-		} elseif ( ! is_a( $date, 'WC_DateTime' ) ) {
+		} elseif ( ! $date instanceof \WC_DateTime ) {
 			// For backwards compat (see https://developer.woocommerce.com/docs/features/orders/wc-get-orders/#date)
 			// only YYYY-MM-DD is considered for date values. Timestamps do support second precision.
 			$date      = wc_string_to_datetime( date( 'Y-m-d', strtotime( $date ) ) );
@@ -484,9 +484,14 @@ class OrdersTableQuery {
 		foreach ( $date_keys as $date_key ) {
 			$is_local   = in_array( $date_key, $local_date_keys, true );
 			$date_value = $this->args[ $date_key ];
-			$operator   = '=';
-			$dates_raw  = array();
-			$dates      = array();
+
+			if ( is_array( $date_value ) || ( is_object( $date_value ) && ! $date_value instanceof \WC_DateTime ) ) {
+				throw new \Exception( 'Invalid date_query' );
+			}
+
+			$operator  = '=';
+			$dates_raw = array();
+			$dates     = array();
 
 			if ( is_string( $date_value ) && preg_match( self::REGEX_SHORTHAND_DATES, $date_value, $matches ) ) {
 				$operator = in_array( $matches[2], $valid_operators, true ) ? $matches[2] : '';

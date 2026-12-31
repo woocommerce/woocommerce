@@ -45,11 +45,16 @@ class Consent_Manager {
 			return false;
 		}
 
-		if ( \wp_get_consent_type() ) {
-			return true;
-		}
+		return \wp_get_consent_type() || self::is_consent_type_set_in_browser();
+	}
 
-		// A consent plugin that sets the consent type in the browser, for example from the visitor's region, sets this instead.
+	/**
+	 * Check if the consent plugin sets the consent type in the browser, for example from the visitor's region.
+	 * The type PHP reads is then only a fallback the browser can replace.
+	 *
+	 * @return bool
+	 */
+	private static function is_consent_type_set_in_browser() {
 		return (bool) apply_filters( 'wp_consent_api_waitfor_consent_hook', false ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Reads a WP Consent API filter.
 	}
 
@@ -73,18 +78,51 @@ class Consent_Manager {
 	}
 
 	/**
+	 * Check if the consent plugin sets the consent type in the browser and the shopper has not allowed statistics yet.
+	 * has_analytics_consent() can still grant consent then, from an empty or fallback consent type.
+	 *
+	 * @since 0.20.0
+	 *
+	 * @return bool
+	 */
+	public static function is_waiting_for_statistics_consent() {
+		if ( ! self::is_consent_managed() || ! self::is_consent_type_set_in_browser() ) {
+			return false;
+		}
+
+		$cookie_name = self::get_statistics_consent_cookie_name();
+
+		return '' === $cookie_name || ! isset( $_COOKIE[ $cookie_name ] ) || 'allow' !== $_COOKIE[ $cookie_name ];
+	}
+
+	/**
+	 * Get the name of the WP Consent API cookie that stores the shopper's statistics choice, or an empty string without the WP Consent API.
+	 *
+	 * @since 0.18.2
+	 *
+	 * @return string
+	 */
+	public static function get_statistics_consent_cookie_name() {
+		if ( ! self::is_consent_api_active() ) {
+			return '';
+		}
+
+		$prefix = apply_filters( 'wp_consent_cookie_prefix', 'wp_consent' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Reads a WP Consent API filter.
+		if ( ! is_string( $prefix ) ) {
+			return '';
+		}
+
+		return $prefix . '_' . self::WP_CONSENT_API_STATISTICS_TYPE;
+	}
+
+	/**
 	 * Check if the shopper denied statistics consent, as recorded in the WP Consent API consent cookie.
 	 *
 	 * @return bool
 	 */
 	private static function is_statistics_consent_denied() {
-		$prefix = apply_filters( 'wp_consent_cookie_prefix', 'wp_consent' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Reads a WP Consent API filter.
-		if ( ! is_string( $prefix ) ) {
-			return false;
-		}
+		$cookie_name = self::get_statistics_consent_cookie_name();
 
-		$cookie_name = $prefix . '_' . self::WP_CONSENT_API_STATISTICS_TYPE;
-
-		return isset( $_COOKIE[ $cookie_name ] ) && 'deny' === $_COOKIE[ $cookie_name ];
+		return '' !== $cookie_name && isset( $_COOKIE[ $cookie_name ] ) && 'deny' === $_COOKIE[ $cookie_name ];
 	}
 }

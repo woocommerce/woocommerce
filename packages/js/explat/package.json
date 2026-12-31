@@ -58,12 +58,6 @@
 		"watch:build:project": "pnpm --stream '/^watch:build:project:.*$/'",
 		"watch:build:project:esm": "node build.mjs --watch"
 	},
-	"lint-staged": {
-		"*.(t|j)s?(x)": [
-			"pnpm lint:fix",
-			"pnpm test-staged"
-		]
-	},
 	"dependencies": {
 		"@automattic/explat-client": "^0.0.5",
 		"@automattic/explat-client-react-helpers": "^0.0.6",
@@ -75,19 +69,16 @@
 	"devDependencies": {
 		"@babel/core": "catalog:tooling",
 		"@types/cookie": "^0.6.0",
-		"@types/jest": "catalog:tooling",
-		"@types/node": "^24.1.0",
-		"@types/qs": "^6.9.10",
-		"@types/react": "18.3.x",
+		"@types/jest": "catalog:types",
+		"@types/node": "catalog:types",
+		"@types/qs": "catalog:types",
+		"@types/react": "catalog:types",
 		"@woocommerce/eslint-config": "workspace:*",
-		"@woocommerce/eslint-plugin": "workspace:*",
 		"@woocommerce/internal-build": "workspace:*",
 		"@woocommerce/internal-js-tests": "workspace:*",
 		"eslint": "catalog:tooling",
 		"jest": "catalog:tooling",
-		"jest-cli": "catalog:tooling",
 		"jest-environment-jsdom": "catalog:tooling",
-		"rimraf": "catalog:tooling",
 		"ts-jest": "catalog:tooling",
 		"typescript": "catalog:tooling"
 	},

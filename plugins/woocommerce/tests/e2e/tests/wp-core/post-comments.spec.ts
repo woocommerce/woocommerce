@@ -72,6 +72,7 @@ test(
 		await expect(
 			page.getByRole( 'heading', {
 				name: 'Comment test post',
+				level: 1,
 				exact: true,
 			} )
 		).toBeVisible();

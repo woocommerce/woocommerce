@@ -59,6 +59,20 @@ Read more about the [`wordpress/create-block` package](https://developer.wordpre
 
 ## Sample Store Data
 
+### Woo Store Blueprints with Mock Data
+
+[WordPress Studio Blueprints](https://wordpress.studio/docs/blueprints/) can create a local WooCommerce store with the Purple theme, a store-specific homepage, and a small catalog of fictional sample products. Use one when you need products to explore a theme, extension, or API integration.
+
+Install or enable the [Studio CLI](https://wordpress.studio/docs/cli/) in WordPress Studio 2.5 or later. From a new, empty directory, use the command for the sample store you want. Studio downloads the Blueprint ZIP directly:
+
+| Store | Command |
+| --- | --- |
+| Apparel | `studio create --blueprint https://developer.woocommerce.com/blueprints/apparel.zip` |
+| Beauty + Wellness | `studio create --blueprint https://developer.woocommerce.com/blueprints/beauty-wellness.zip` |
+| Digital Goods | `studio create --blueprint https://developer.woocommerce.com/blueprints/digital-goods.zip` |
+| Food + Drink | `studio create --blueprint https://developer.woocommerce.com/blueprints/food-drink.zip` |
+| Home + Living | `studio create --blueprint https://developer.woocommerce.com/blueprints/home-living.zip` |
+
 ### Core Plugin Sample Data
 
 It may be helpful to load your local store with sample data. In the WooCommerce core plugin, you can find CSV and XML files that can be imported directly into WooCommerce using the WordPress admin or via WC-CLI. The sample data is located in [`/plugins/woocommerce/sample-data/`](https://github.com/woocommerce/woocommerce/tree/trunk/plugins/woocommerce/sample-data).

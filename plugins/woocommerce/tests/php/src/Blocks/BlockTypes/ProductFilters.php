@@ -8,7 +8,9 @@ use Automattic\WooCommerce\Blocks\Assets\Api;
 use Automattic\WooCommerce\Blocks\BlockTypes\ProductFilters as ProductFiltersBlock;
 use Automattic\WooCommerce\Blocks\Integrations\IntegrationRegistry;
 use Automattic\WooCommerce\Blocks\Package;
+use Automattic\WooCommerce\Blocks\Utils\StyleAttributesUtils;
 use Automattic\WooCommerce\Tests\Blocks\Mocks\AssetDataRegistryMock;
+use WP_Theme_JSON_Data;
 
 /**
  * Tests for the ProductFilters block type.
@@ -26,13 +28,6 @@ class ProductFilters extends \WC_Unit_Test_Case {
 	 * @var ProductFiltersBlock
 	 */
 	private $product_filters;
-
-	/**
-	 * Tracks dynamically added filters so they can be removed during tearDown.
-	 *
-	 * @var array
-	 */
-	private $registered_filters = [];
 
 	/**
 	 * Reflection method used to invoke the private get_canonical_url_no_pagination method.
@@ -156,22 +151,7 @@ class ProductFilters extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Clean up dynamically added hooks.
-	 *
-	 * @return void
-	 */
-	public function tearDown(): void {
-		foreach ( array_reverse( $this->registered_filters ) as $filter ) {
-			remove_filter( $filter['hook'], $filter['callback'], $filter['priority'] );
-		}
-
-		$this->registered_filters = [];
-
-		parent::tearDown();
-	}
-
-	/**
-	 * Helper to register filters and track them for cleanup.
+	 * Helper to register filters.
 	 *
 	 * @param string   $hook          Filter name.
 	 * @param callable $callback      Callback.
@@ -181,12 +161,6 @@ class ProductFilters extends \WC_Unit_Test_Case {
 	 */
 	private function register_filter( string $hook, callable $callback, int $priority = 10, int $accepted_args = 1 ): void {
 		add_filter( $hook, $callback, $priority, $accepted_args );
-
-		$this->registered_filters[] = [
-			'hook'     => $hook,
-			'callback' => $callback,
-			'priority' => $priority,
-		];
 	}
 
 	/**
@@ -289,6 +263,55 @@ class ProductFilters extends \WC_Unit_Test_Case {
 		$output = $this->render_with_filter_states( array() );
 
 		$this->assertStringNotContainsString( 'wc-block-product-filters--empty', $output );
+	}
+
+	/**
+	 * @testdox Block gap falls back to global styles, and an instance gap takes priority.
+	 *
+	 * @return void
+	 */
+	public function test_block_gap_falls_back_to_global_styles(): void {
+		$original_theme = get_stylesheet();
+		switch_theme( 'twentytwentyfour' );
+		add_filter(
+			'wp_theme_json_data_user',
+			static function ( $theme_json ) {
+				$data = $theme_json->get_data();
+				$data['styles']['blocks']['woocommerce/product-filters']['spacing']['blockGap'] = '2rem';
+				return new WP_Theme_JSON_Data( $data, 'user' );
+			}
+		);
+		StyleAttributesUtils::reset_global_styles_cache();
+		\WP_Theme_JSON_Resolver::clean_cached_data();
+
+		$css_variables = new \ReflectionMethod( ProductFiltersBlock::class, 'get_css_variables' );
+		$css_variables->setAccessible( true );
+
+		try {
+			$this->assertSame(
+				'--wc-product-filter-block-spacing: 2rem;',
+				$css_variables->invoke( $this->product_filters, array() ),
+				'Global block gap should be used when the instance has none.'
+			);
+			$this->assertSame(
+				'--wc-product-filter-block-spacing: 1.5rem;',
+				$css_variables->invoke(
+					$this->product_filters,
+					array(
+						'style' => array(
+							'spacing' => array(
+								'blockGap' => '1.5rem',
+							),
+						),
+					)
+				),
+				'Instance block gap should take priority over the global block gap.'
+			);
+		} finally {
+			switch_theme( $original_theme );
+			StyleAttributesUtils::reset_global_styles_cache();
+			\WP_Theme_JSON_Resolver::clean_cached_data();
+		}
 	}
 
 	/**

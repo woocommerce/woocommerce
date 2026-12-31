@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix a critical error on pages with the Mini-Cart block when some payment extensions, such as Przelewy24, are active.

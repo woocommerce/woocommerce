@@ -43,7 +43,7 @@ class EmailListingRestController extends RestApiControllerBase {
 	/**
 	 * The root namespace for the JSON REST API endpoints.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected string $route_namespace = 'wc-admin-email';
 
@@ -265,11 +265,10 @@ class EmailListingRestController extends RestApiControllerBase {
 	/**
 	 * Find an existing unpublished post (editing scratchpad) for the given email type.
 	 *
-	 * Scratchpads are created as drafts. The `auto-draft` status is matched as
-	 * well so the lookup keeps working when scratchpad creation switches to
-	 * auto-drafts (planned once the Gutenberg auto-draft title blanking is
-	 * fixed upstream) — including during the transition, when a site can hold
-	 * a mix of both.
+	 * Scratchpads are created as drafts, see
+	 * `WCTransactionalEmailPostsGenerator::create_draft()`. Auto-drafts are
+	 * matched as well, so an unpublished post that carries the email type meta
+	 * but was created another way is also reused.
 	 *
 	 * @param string $email_id The email type identifier.
 	 * @return \WP_Post|null The post if found, null otherwise.

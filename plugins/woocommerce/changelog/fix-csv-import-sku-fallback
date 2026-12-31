@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Update the product matching a row's SKU when the row's ID is not on the site, and explain ID and SKU conflicts.

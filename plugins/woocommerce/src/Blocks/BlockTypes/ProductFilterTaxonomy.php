@@ -455,13 +455,14 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 	 * @return array Sorted hierarchical terms.
 	 */
 	private function sort_hierarchy_terms( $terms, $orderby, $order, $taxonomy_counts ) {
-		foreach ( $terms as $term ) {
+		foreach ( $terms as &$term ) {
 			if ( ! empty( $term['children'] ) ) {
-				$term['children'] = $this->sort_terms_by_criteria( $term['children'], $orderby, $order, $taxonomy_counts );
-			}//end if
-		}//end foreach
-		$sorted = $this->sort_terms_by_criteria( $terms, $orderby, $order, $taxonomy_counts );
-		return $sorted;
+				$term['children'] = $this->sort_hierarchy_terms( $term['children'], $orderby, $order, $taxonomy_counts );
+			}
+		}
+		unset( $term );
+
+		return $this->sort_terms_by_criteria( $terms, $orderby, $order, $taxonomy_counts );
 	}
 
 	/**
@@ -526,7 +527,7 @@ final class ProductFilterTaxonomy extends AbstractBlock {
 		$container      = wc_get_container();
 		$hierarchy_data = $container->get( TaxonomyHierarchyData::class )->get_hierarchy_map( $taxonomy );
 
-		$sorted_term = $this->sort_hierarchy_terms( $hierarchy_data['tree'], $orderby, $order, $taxonomy_counts );
+		$sorted_term = $this->sort_hierarchy_terms( $hierarchy_data['tree'] ?? array(), $orderby, $order, $taxonomy_counts );
 
 		$flat_list = array();
 		$this->flatten_terms_list( $sorted_term, $flat_list );

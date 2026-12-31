@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show actions in admin pop-up notices as underlined links instead of large bold buttons that stretched the notice.

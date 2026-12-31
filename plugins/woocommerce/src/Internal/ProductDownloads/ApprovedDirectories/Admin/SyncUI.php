@@ -116,7 +116,7 @@ class SyncUI {
 	 */
 	private function security_check() {
 		if ( ! Users::is_site_administrator() ) {
-			wp_die( esc_html__( 'You do not have permission to modify the list of approved directories for product downloads.', 'woocommerce' ) );
+			wp_die( esc_html__( 'You do not have permission to modify the list of approved directories for product downloads.', 'woocommerce' ), 403 );
 		}
 	}
 }

@@ -1,0 +1,4 @@
+Significance: patch
+Type: tweak
+
+Label prices without tax "(excl. VAT)" and "(excl. tax)", to match "(incl. VAT)" and "(incl. tax)".

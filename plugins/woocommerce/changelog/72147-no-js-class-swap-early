@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Prevent login and coupon forms from briefly flashing open while classic checkout pages load.

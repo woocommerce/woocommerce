@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Include the Brands column when importing or exporting product CSVs with the `wp wc product import` and `wp wc product export` commands.

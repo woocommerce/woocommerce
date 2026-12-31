@@ -92,6 +92,20 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 	protected $start_time = 0;
 
 	/**
+	 * Image alt text the current row sets once its product is saved: attachment IDs and alt texts, keyed by position.
+	 *
+	 * @var array{0: array<int, int>, 1: array<int, string>}|null
+	 */
+	private $pending_image_alt_text = null;
+
+	/**
+	 * Warnings about image alt text the current row kept, replaced or skipped.
+	 *
+	 * @var WP_Error[]
+	 */
+	private $image_alt_text_warnings = array();
+
+	/**
 	 * Get file raw headers.
 	 *
 	 * @return array
@@ -259,7 +273,7 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 	 * @since 11.2.0
 	 */
 	protected function normalize_global_unique_id( $global_unique_id ) {
-		return (string) preg_replace( '/[^0-9Xx\-]/', '', (string) $global_unique_id );
+		return (string) preg_replace( '/[^' . WC_Product::GLOBAL_UNIQUE_ID_CHARACTERS . ']/', '', (string) $global_unique_id );
 	}
 
 	/**
@@ -311,6 +325,9 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 	 */
 	protected function process_item( $data ) {
 		try {
+			$sale_dates_to_clear = $data['_wc_csv_sale_dates_to_clear'] ?? array();
+			unset( $data['_wc_csv_sale_dates_to_clear'] );
+
 			do_action( 'woocommerce_product_import_before_process_item', $data );
 			$data = apply_filters( 'woocommerce_product_import_process_item_data', $data );
 
@@ -379,6 +396,9 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 				if ( isset( $data['status'] ) && -1 === $data['status'] ) {
 					$data['status'] = 0; // Variations cannot be drafts - set to private.
 				}
+				if ( isset( $data['description'] ) ) {
+					$data['description'] = wp_kses_post( $data['description'] );
+				}
 				$is_variation = true;
 			}
 
@@ -400,6 +420,14 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 				throw new Exception( $result->get_error_message() );
 			}
 
+			// Clear before the pre-insert filter, so dates the filter sets are kept.
+			foreach ( array( 'date_on_sale_from', 'date_on_sale_to' ) as $key ) {
+				$value = $data[ $key ] ?? null;
+				if ( is_array( $sale_dates_to_clear ) && in_array( $key, $sale_dates_to_clear, true ) && array_key_exists( $key, $data ) && ( null === $value || ( is_string( $value ) && 1 === preg_match( '/^[\s\p{Z}]*$/u', $value ) ) ) ) {
+					$object->{"set_$key"}( '' );
+				}
+			}
+
 			if ( ProductType::VARIATION === $object->get_type() ) {
 				$this->set_variation_data( $object, $data );
 			} else {
@@ -414,12 +442,21 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 
 			do_action( 'woocommerce_product_import_inserted_product_object', $object, $data );
 
+			// Images are shared with other products, so their alt text only changes once the row is saved.
+			// A failed insert leaves the ID at 0 without throwing.
+			if ( $this->pending_image_alt_text && $object->get_id() ) {
+				$this->set_image_alt_text( ...$this->pending_image_alt_text );
+			}
+			$this->pending_image_alt_text = null;
+
 			return array(
 				'id'           => $object->get_id(),
 				'updated'      => $updating,
 				'is_variation' => $is_variation,
 			);
 		} catch ( Exception $e ) {
+			$this->pending_image_alt_text = null;
+
 			return new WP_Error( 'woocommerce_product_importer_error', $e->getMessage(), array( 'status' => $e->getCode() ) );
 		}
 	}
@@ -439,14 +476,109 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 		}
 
 		// Gallery image URLs need converting to IDs before inserting.
+		$gallery_by_position = null;
 		if ( isset( $data['raw_gallery_image_ids'] ) ) {
-			$gallery_image_ids = array();
+			$gallery_image_ids   = array();
+			$gallery_by_position = array();
 
-			foreach ( $data['raw_gallery_image_ids'] as $image_id ) {
-				$gallery_image_ids[] = $this->get_attachment_id_from_url( $image_id, $product->get_id() );
+			foreach ( $data['raw_gallery_image_ids'] as $position => $image_id ) {
+				$attachment_id                          = $this->get_attachment_id_from_url( $image_id, $product->get_id() );
+				$gallery_image_ids[]                    = $attachment_id;
+				$gallery_by_position[ (int) $position ] = $attachment_id;
 			}
 			$product->set_gallery_image_ids( $gallery_image_ids );
 		}
+
+		if ( ! empty( $data['image_alt_text'] ) && is_array( $data['image_alt_text'] ) ) {
+			// Alt texts pair with the row's Images cell: the featured image first, then the gallery, keeping the gaps of skipped values.
+			$image_ids = array();
+			if ( null !== $gallery_by_position ) {
+				$image_ids[0] = (int) $product->get_image_id( 'edit' );
+				foreach ( $gallery_by_position as $position => $attachment_id ) {
+					$image_ids[ $position + 1 ] = (int) $attachment_id;
+				}
+			}
+
+			$alt_texts = array_filter( $data['image_alt_text'], static fn( $alt_text ): bool => '' !== $alt_text );
+
+			// Alt text without an image usually means the values are misaligned, for example by an unescaped |, so none of them is reliable.
+			if ( array_diff_key( $alt_texts, array_filter( $image_ids ) ) ) {
+				$this->image_alt_text_warnings[] = new WP_Error(
+					'woocommerce_product_importer_image_alt_text_skipped',
+					esc_html__( 'Set no image alt text, because some alt text has no matching image in this row\'s Images column. Alt texts pair with images by position: separate them with |, and put a backslash before any | inside alt text.', 'woocommerce' )
+				);
+			} else {
+				$this->pending_image_alt_text = array( $image_ids, $alt_texts );
+			}
+		}
+	}
+
+	/**
+	 * Set the alt text of a row's images.
+	 *
+	 * Alt text belongs to the attachment, which other products can share. Empty alt text is filled in; text an image
+	 * already has is only replaced when updating existing products, and each replaced or kept text is reported.
+	 *
+	 * @param array<int, int>    $image_ids Attachment IDs keyed by their position in the Images cell.
+	 * @param array<int, string> $alt_texts Non-empty alt texts keyed by positions that have an image.
+	 */
+	private function set_image_alt_text( array $image_ids, array $alt_texts ): void {
+		foreach ( $alt_texts as $position => $alt_text ) {
+			$image_id = $image_ids[ $position ];
+
+			// The CSV value is cleaned, so compare it with the cleaned current text.
+			$current = sanitize_text_field( (string) get_post_meta( $image_id, '_wp_attachment_image_alt', true ) );
+
+			if ( $current === $alt_text ) {
+				continue;
+			}
+
+			if ( '' !== $current && empty( $this->params['update_existing'] ) ) {
+				/* translators: 1: Image file name, 2: Alt text the image already has, 3: Alt text from the CSV row. */
+				$message = __( 'Kept the alt text "%2$s" of image %1$s instead of "%3$s". To replace it, import with "Update existing products".', 'woocommerce' );
+				$this->add_image_alt_text_warning( 'woocommerce_product_importer_image_alt_text_kept', $message, $image_id, $current, $alt_text );
+				continue;
+			}
+
+			$updated = update_post_meta( $image_id, '_wp_attachment_image_alt', wp_slash( $alt_text ) );
+
+			if ( '' !== $current && false !== $updated ) {
+				/* translators: 1: Image file name, 2: Alt text the image had, 3: Alt text from the CSV row. */
+				$message = __( 'Replaced the alt text "%2$s" of image %1$s with "%3$s". The image shows this alt text everywhere it is used.', 'woocommerce' );
+				$this->add_image_alt_text_warning( 'woocommerce_product_importer_image_alt_text_replaced', $message, $image_id, $current, $alt_text );
+			}
+		}
+	}
+
+	/**
+	 * Report alt text an image kept or had replaced. The image is named by its file name, or by its ID when it has no file.
+	 *
+	 * @param string $code     Error code.
+	 * @param string $message  Translated message with placeholders for the image, its alt text and the row's alt text.
+	 * @param int    $image_id Attachment ID.
+	 * @param string $current  Alt text the image had.
+	 * @param string $alt_text Alt text from the CSV row.
+	 */
+	private function add_image_alt_text_warning( string $code, string $message, int $image_id, string $current, string $alt_text ): void {
+		$file = get_attached_file( $image_id );
+		/* translators: %d: Attachment ID. */
+		$image = $file ? wp_basename( $file ) : sprintf( __( '#%d', 'woocommerce' ), $image_id );
+
+		$this->image_alt_text_warnings[] = new WP_Error( $code, sprintf( esc_html( $message ), esc_html( $image ), esc_html( $current ), esc_html( $alt_text ) ) );
+	}
+
+	/**
+	 * Return the image alt text warnings raised since the last call, and clear them.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return WP_Error[]
+	 */
+	protected function take_image_alt_text_warnings(): array {
+		$warnings                      = $this->image_alt_text_warnings;
+		$this->image_alt_text_warnings = array();
+
+		return $warnings;
 	}
 
 	/**
@@ -847,8 +979,6 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 	 * @throws Exception If taxonomy cannot be loaded.
 	 */
 	public function get_attribute_taxonomy_id( $raw_name ) {
-		global $wpdb, $wc_product_attributes;
-
 		$attribute_name = $this->get_attribute_taxonomy_name_from_raw_name( $raw_name );
 		$attribute_id   = $this->get_existing_attribute_taxonomy_id( $raw_name );
 
@@ -870,32 +1000,6 @@ abstract class WC_Product_Importer implements WC_Importer_Interface {
 
 		if ( is_wp_error( $attribute_id ) ) {
 			throw new Exception( $attribute_id->get_error_message(), 400 );
-		}
-
-		// Register as taxonomy while importing.
-		$taxonomy_name = wc_attribute_taxonomy_name( $attribute_name );
-		register_taxonomy(
-			$taxonomy_name,
-			apply_filters( 'woocommerce_taxonomy_objects_' . $taxonomy_name, array( 'product' ) ),
-			apply_filters(
-				'woocommerce_taxonomy_args_' . $taxonomy_name,
-				array(
-					'labels'       => array(
-						'name' => $raw_name,
-					),
-					'hierarchical' => true,
-					'show_ui'      => false,
-					'query_var'    => true,
-					'rewrite'      => false,
-				)
-			)
-		);
-
-		// Set product attributes global.
-		$wc_product_attributes = array();
-
-		foreach ( wc_get_attribute_taxonomies() as $taxonomy ) {
-			$wc_product_attributes[ wc_attribute_taxonomy_name( $taxonomy->attribute_name ) ] = $taxonomy;
 		}
 
 		return $attribute_id;

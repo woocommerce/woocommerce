@@ -155,7 +155,7 @@ class WC_Tests_REST_System_Status extends WC_REST_Unit_Test_Case {
 		$environment = (array) $this->fetch_or_get_system_status_data_for_user( self::$administrator_user )['environment'];
 
 		// Make sure all expected data is present.
-		$this->assertEquals( 36, count( $environment ) );
+		$this->assertEquals( 37, count( $environment ) );
 
 		// Test some responses to make sure they match up.
 		$this->assertEquals( get_option( 'home' ), $environment['home_url'] );
@@ -198,6 +198,33 @@ class WC_Tests_REST_System_Status extends WC_REST_Unit_Test_Case {
 		$data     = $response->get_data();
 
 		$this->assertEquals( $expected_data, $data );
+	}
+
+	/**
+	 * @testdox Should report remote post as working after posting the IPN check command to PayPal's ipnpb host.
+	 */
+	public function test_get_system_status_info_environment_remote_post(): void {
+		delete_transient( 'woocommerce_test_remote_post' );
+		$posted_urls = array();
+		add_filter(
+			'pre_http_request',
+			function ( $preempt, $args, $url ) use ( &$posted_urls ) {
+				if ( 'POST' === ( $args['method'] ?? '' ) ) {
+					$posted_urls[] = $url;
+				}
+				return $preempt;
+			},
+			1,
+			3
+		);
+		wp_set_current_user( self::$administrator_user );
+
+		$request = new WP_REST_Request( 'GET', '/wc/v3/system_status' );
+		$request->set_query_params( array( '_fields' => 'environment' ) );
+		$environment = (array) $this->server->dispatch( $request )->get_data()['environment'];
+
+		$this->assertSame( array( 'https://ipnpb.paypal.com/cgi-bin/webscr' ), $posted_urls, 'The remote post check should post once, to the host the PayPal IPN check uses.' );
+		$this->assertTrue( $environment['remote_post_successful'], 'A 2xx response should mark remote post as working.' );
 	}
 
 	/**
@@ -561,7 +588,7 @@ class WC_Tests_REST_System_Status extends WC_REST_Unit_Test_Case {
 	protected function mock_http_responses( $request, $url ) {
 		$mocked_response = false;
 
-		if ( in_array( $url, array( 'https://www.paypal.com/cgi-bin/webscr', 'https://woocommerce.com/wc-api/product-key-api?request=ping&network=0' ), true ) ) {
+		if ( in_array( $url, array( 'https://ipnpb.paypal.com/cgi-bin/webscr', 'https://woocommerce.com/wc-api/product-key-api?request=ping&network=0' ), true ) ) {
 			$mocked_response = array(
 				'response' => array( 'code' => 200 ),
 			);

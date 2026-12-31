@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add a CSV importer for order fulfillments to the orders list and to Tools > Import, behind the fulfillments feature flag.

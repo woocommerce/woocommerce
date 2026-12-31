@@ -32,6 +32,125 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		private $coupons = array();
 
 		/**
+		 * Order meta, by key.
+		 *
+		 * @var array
+		 */
+		private $meta = array();
+
+		/**
+		 * Number of save_meta_data() calls.
+		 *
+		 * @var int
+		 */
+		public $meta_saves = 0;
+
+		/**
+		 * For each save_meta_data() call, whether HPOS's save-after-meta-change filter returned false.
+		 *
+		 * @var bool[]
+		 */
+		public $meta_saves_skipping_order_save = array();
+
+		/**
+		 * Number of save() calls.
+		 *
+		 * @var int
+		 */
+		public $saves = 0;
+
+		/**
+		 * Hash of the cart the order was made from.
+		 *
+		 * @var string
+		 */
+		private $cart_hash = '';
+
+		/**
+		 * Set order ID for testing.
+		 *
+		 * @param int $id Order ID.
+		 */
+		public function set_id( $id ) {
+			$this->id = $id;
+		}
+
+		/**
+		 * Get a meta value, filtered in view context as WC_Data::get_meta() does.
+		 *
+		 * @param string $key     Meta key.
+		 * @param bool   $single  Unused; always single.
+		 * @param string $context 'view' or 'edit'.
+		 * @return mixed
+		 */
+		public function get_meta( $key, $single = true, $context = 'view' ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
+			$value = $this->meta[ $key ] ?? '';
+
+			return 'view' === $context ? apply_filters( 'woocommerce_order_get_' . $key, $value, $this ) : $value;
+		}
+
+		/**
+		 * Whether a meta key is set.
+		 *
+		 * @param string $key Meta key.
+		 * @return bool
+		 */
+		public function meta_exists( $key ) {
+			return array_key_exists( $key, $this->meta );
+		}
+
+		/**
+		 * Set a meta value.
+		 *
+		 * @param string $key   Meta key.
+		 * @param mixed  $value Meta value.
+		 */
+		public function update_meta_data( $key, $value ) {
+			$this->meta[ $key ] = $value;
+		}
+
+		/**
+		 * Delete a meta value.
+		 *
+		 * @param string $key Meta key.
+		 */
+		public function delete_meta_data( $key ) {
+			unset( $this->meta[ $key ] );
+		}
+
+		/**
+		 * Count meta saves.
+		 */
+		public function save_meta_data() {
+			++$this->meta_saves;
+			$this->meta_saves_skipping_order_save[] = false === apply_filters( 'woocommerce_orders_table_datastore_should_save_after_meta_change', true );
+		}
+
+		/**
+		 * Whether set_date_modified() was called. Before WooCommerce 11.4, saving that change rewrites the whole post.
+		 *
+		 * @var bool
+		 */
+		public $date_modified_set = false;
+
+		/**
+		 * Set the modified date.
+		 *
+		 * @param int $timestamp Timestamp.
+		 */
+		public function set_date_modified( $timestamp ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
+			$this->date_modified_set = true;
+		}
+
+		/**
+		 * Count full saves and fire the after-save hook, as WC_Order::save() does.
+		 */
+		public function save() {
+			++$this->saves;
+			do_action( 'woocommerce_after_order_object_save', $this, null );
+		}
+
+		/**
 		 * Get order ID.
 		 *
 		 * @return int
@@ -92,6 +211,24 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		 */
 		public function set_items( $items ) {
 			$this->items = $items;
+		}
+
+		/**
+		 * Get the hash of the cart the order was made from.
+		 *
+		 * @return string
+		 */
+		public function get_cart_hash() {
+			return $this->cart_hash;
+		}
+
+		/**
+		 * Set the hash of the cart the order was made from.
+		 *
+		 * @param string $cart_hash Cart hash.
+		 */
+		public function set_cart_hash( $cart_hash ) {
+			$this->cart_hash = $cart_hash;
 		}
 
 		/**

@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Features;
 
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Internal\Admin\EmailPreview\EmailPreview;
 use WC_Tracks;
 use WC_Site_Tracking;
@@ -18,7 +18,6 @@ use Automattic\WooCommerce\Internal\Caches\ProductCacheController;
 use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
 use Automattic\WooCommerce\Internal\ProductGallery\ProductMediaGallery;
-use Automattic\WooCommerce\Internal\PushNotifications\PushNotifications;
 use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
@@ -31,12 +30,6 @@ defined( 'ABSPATH' ) || exit;
  * Class to define the WooCommerce features that can be enabled and disabled by admin users,
  * provides also a mechanism for WooCommerce plugins to declare that they are compatible
  * (or incompatible) with a given feature.
- *
- * Note: the 'woocommerce_register_feature_definitions' hook allows registering new features
- * externally. This hook is deprecated, features should be registered from within get_feature_definitions.
- * However, in case you use it for testing purposes, keep in mind that the hook is fired from inside 'init';
- * therefore, features that need to be queried, enabled, or disabled before 'init' (e.g. during WP CLI initialization)
- * can't be registered using the hook.
  */
 class FeaturesController {
 
@@ -111,19 +104,18 @@ class FeaturesController {
 
 	/**
 	 * Flag indicating if additional features have been registered already
-	 * via woocommerce_register_feature_definitions action.
-	 *
-	 * @var bool
-	 */
-	private bool $registered_additional_features_via_action = false;
-
-	/**
-	 * Flag indicating if additional features have been registered already
 	 * via calls to other classes.
 	 *
 	 * @var bool
 	 */
 	private bool $registered_additional_features_via_class_calls = false;
+
+	/**
+	 * Flag indicating if hardcoded feature definitions have been initialized.
+	 *
+	 * @var bool
+	 */
+	private bool $initialized_feature_definitions = false;
 
 	/**
 	 * Flag indicating if hardcoded feature definitions are currently being initialized.
@@ -150,21 +142,6 @@ class FeaturesController {
 	 * Creates a new instance of the class.
 	 */
 	public function __construct() {
-		// In principle, register_additional_features is triggered manually from within class-woocommerce
-		// right before before_woocommerce_init is fired (this is needed for the features to be visible
-		// to plugins executing declare_compatibility).
-		// However we add additional checks/hookings here to support unit tests and possible overlooked/future
-		// DI container/class instantiation nuances.
-		if ( ! $this->registered_additional_features_via_action ) {
-			if ( did_action( 'before_woocommerce_init' ) ) {
-				// Needed for unit tests, where 'before_woocommerce_init' will have been fired already at this point.
-				$this->register_additional_features();
-			} else {
-				// This needs to have a higher $priority than the 'before_woocommerce_init' hooked by plugins that declare compatibility.
-				add_filter( 'before_woocommerce_init', array( $this, 'register_additional_features' ), -9999, 0 );
-			}
-		}
-
 		if ( did_action( 'init' ) ) {
 			// Needed for unit tests, where 'init' will have been fired already at this point.
 			$this->start_listening_for_option_changes();
@@ -190,9 +167,6 @@ class FeaturesController {
 	/**
 	 * Register a feature.
 	 *
-	 * This used to be called during the `woocommerce_register_feature_definitions` action hook,
-	 * now it's called directly from get_feature_definitions as needed.
-	 *
 	 * @param string $slug The ID slug of the feature.
 	 * @param string $name The name of the feature that will appear on the Features screen and elsewhere.
 	 * @param array  $args {
@@ -200,6 +174,14 @@ class FeaturesController {
 	 *     callback function, as long as that function returns the specified type.
 	 *
 	 *     @type string  $default_plugin_compatibility The default plugin compatibility for the feature: either 'compatible' or 'incompatible'. Required.
+	 *     @type array   $abilities                    Opt-in for changes by AI agents, not as a callback. By default an agent can only
+	 *                                                 read the feature. Set 'write' to true only when turning the feature on and off
+	 *                                                 changes no stored data, doesn't affect checkout, opens no public endpoint and
+	 *                                                 sends nothing to customers or third parties. If records are lost while the
+	 *                                                 feature is off, say which in 'lost_while_off'. A feature that agents are meant
+	 *                                                 to switch for the merchant, such as 'ucp', is the exception to that rule.
+	 *     @type bool    $compatibility_only           Set to true, not as a callback, if the feature only collects the compatibility
+	 *                                                 of plugins, so it has no state that can be turned on or off. Defaults to false.
 	 *     @type array[] $additional_settings          An array of definitions for additional settings controls related to
 	 *                                                 the feature that will display on the Features screen. See the Settings API
 	 *                                                 for the schema of these props.
@@ -283,9 +265,7 @@ class FeaturesController {
 			// to prevent infinite loops in case one of these calls ends up calling here again.
 			$this->registered_additional_features_via_class_calls = true;
 
-			// Additional feature definitions.
-			// These used to be tied to the now deprecated woocommerce_register_feature_definitions action,
-			// and aren't processed in init_feature_definitions to avoid circular calls in the dependency injection container.
+			// These aren't processed in init_feature_definitions to avoid circular calls in the dependency injection container.
 			$container = wc_get_container();
 			$container->get( CustomOrdersTableController::class )->add_feature_definition( $this );
 			$container->get( CostOfGoodsSoldController::class )->add_feature_definition( $this );
@@ -298,8 +278,12 @@ class FeaturesController {
 
 	/**
 	 * Initialize hardcoded feature definitions if they have not been initialized yet.
+	 *
+	 * @internal
+	 * @since 11.2.0
+	 * @since 11.5.0 Made public.
 	 */
-	private function maybe_init_feature_definitions(): void {
+	public function maybe_init_feature_definitions(): void {
 		if ( $this->initializing_feature_definitions ) {
 			if ( ! $this->issued_feature_definitions_notice ) {
 				// Set this before issuing the notice because wc_doing_it_wrong() invokes gettext callbacks.
@@ -314,7 +298,7 @@ class FeaturesController {
 			return;
 		}
 
-		if ( ! empty( $this->features ) ) {
+		if ( $this->initialized_feature_definitions ) {
 			return;
 		}
 
@@ -322,6 +306,7 @@ class FeaturesController {
 
 		try {
 			$this->init_feature_definitions();
+			$this->initialized_feature_definitions = true;
 		} finally {
 			$this->initializing_feature_definitions = false;
 		}
@@ -329,10 +314,7 @@ class FeaturesController {
 
 	/**
 	 * Initialize the hardcoded feature definitions array.
-	 * This doesn't include:
-	 * - Features that get initialized via the (deprecated) woocommerce_register_feature_definitions.
-	 * - Features whose definition comes from another class. These are initialized directly in get_feature_definitions
-	 *   to avoid circular calls in the dependency injection container.
+	 * This doesn't include features whose definition comes from another class. These are initialized directly in get_feature_definitions to avoid circular calls in the dependency injection container.
 	 */
 	private function init_feature_definitions(): void {
 		$alpha_feature_testing_is_enabled = Constants::is_true( 'WOOCOMMERCE_ENABLE_ALPHA_FEATURE_TESTING' );
@@ -364,6 +346,7 @@ class FeaturesController {
 				'description'                  => __( 'Optimize for faster checkout', 'woocommerce' ),
 				'is_experimental'              => false,
 				'disable_ui'                   => true,
+				'compatibility_only'           => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 			),
 			'rate_limit_checkout'                  => array(
@@ -378,20 +361,6 @@ class FeaturesController {
 				'enabled_by_default'           => false,
 				'skip_compatibility_checks'    => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
-			),
-			'marketplace'                          => array(
-				'name'                         => __( 'Marketplace', 'woocommerce' ),
-				'description'                  => __(
-					'New, faster way to find extensions and themes for your WooCommerce store',
-					'woocommerce'
-				),
-				'is_experimental'              => false,
-				'enabled_by_default'           => true,
-				'disable_ui'                   => true,
-				'skip_compatibility_checks'    => true,
-				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
-				'deprecated_since'             => '10.5.0',
-				'deprecated_value'             => true,
 			),
 			'order_withdrawal'                     => array(
 				'name'                         => __( 'Order withdrawal', 'woocommerce' ),
@@ -415,6 +384,10 @@ class FeaturesController {
 				'skip_compatibility_checks'    => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 				'is_experimental'              => false,
+				'abilities'                    => array(
+					'write'          => true,
+					'lost_while_off' => __( 'Orders placed and customers registered while this is off never get a source.', 'woocommerce' ),
+				),
 			),
 			'site_visibility_badge'                => array(
 				'name'                         => __( 'Site visibility badge', 'woocommerce' ),
@@ -551,6 +524,7 @@ class FeaturesController {
 				'skip_compatibility_checks'    => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 				'is_experimental'              => false,
+				'abilities'                    => array( 'write' => true ),
 			),
 			'block_email_editor'                   => array(
 				'name'                         => __( 'Block Email Editor (alpha)', 'woocommerce' ),
@@ -572,17 +546,6 @@ class FeaturesController {
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 				'enabled_by_default'           => false,
 			),
-			\Automattic\WooCommerce\Internal\VariationGallery\Package::FEATURE_ID => array(
-				'name'                         => __( 'Variation gallery', 'woocommerce' ),
-				'description'                  => __( 'Add multiple images per product variation.', 'woocommerce' ),
-				'is_experimental'              => false,
-				'enabled_by_default'           => true,
-				'disable_ui'                   => true,
-				'skip_compatibility_checks'    => true,
-				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
-				'deprecated_since'             => '11.1.0',
-				'deprecated_value'             => true,
-			),
 			'wc-visual-attribute'                  => array(
 				'name'                         => __( 'Color swatches for attributes', 'woocommerce' ),
 				'description'                  => __(
@@ -595,20 +558,6 @@ class FeaturesController {
 				'disable_ui'                   => false,
 				'skip_compatibility_checks'    => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
-			),
-			'point_of_sale'                        => array(
-				'name'                         => __( 'Point of Sale', 'woocommerce' ),
-				'description'                  => __(
-					'Enable Point of Sale functionality in the WooCommerce mobile apps.',
-					'woocommerce'
-				),
-				'is_experimental'              => false,
-				'enabled_by_default'           => true,
-				'disable_ui'                   => true,
-				'skip_compatibility_checks'    => true,
-				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
-				'deprecated_since'             => '11.0.0',
-				'deprecated_value'             => true,
 			),
 			'point_of_sale_staff'                  => array(
 				'name'                         => __( 'POS staff', 'woocommerce' ),
@@ -635,20 +584,6 @@ class FeaturesController {
 				'is_experimental'              => false,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 			),
-			'mcp_integration'                      => array(
-				'name'                         => __( 'WooCommerce MCP', 'woocommerce' ),
-				'description'                  => __(
-					'The WooCommerce MCP endpoint was removed. Use the MCP Adapter plugin to access WooCommerce abilities over MCP.',
-					'woocommerce'
-				),
-				'is_experimental'              => true,
-				'enabled_by_default'           => false,
-				'disable_ui'                   => true,
-				'skip_compatibility_checks'    => true,
-				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
-				'deprecated_since'             => '11.3.0',
-				'deprecated_value'             => false,
-			),
 			'ucp'                                  => array(
 				'name'                         => __( 'Universal Commerce Protocol', 'woocommerce' ),
 				'description'                  => __(
@@ -656,20 +591,21 @@ class FeaturesController {
 					'woocommerce'
 				),
 				'enabled_by_default'           => false,
-				// Hidden: the flag is set by the integration that drives UCP, not by merchants.
+				// Hidden from the Features screen: the AI shopping switch and woocommerce/feature-update set the flag.
 				'disable_ui'                   => true,
 				'is_experimental'              => true,
 				'skip_compatibility_checks'    => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
+				'abilities'                    => array( 'write' => true ),
 			),
-			'agent_readiness'                      => array(
-				'name'                         => __( 'Agent readiness', 'woocommerce' ),
+			'ucp_multi_version'                    => array(
+				'name'                         => __( 'Universal Commerce Protocol: multiple versions', 'woocommerce' ),
 				'description'                  => __(
-					'Check products against the product data specs of AI shopping channels, and set up agentic commerce, under WooCommerce > Settings > Agentic commerce.',
+					'Serve UCP versions newer than 2026-04-08 to the agents that ask for them.',
 					'woocommerce'
 				),
 				'enabled_by_default'           => false,
-				// Hidden while it is a preview.
+				// Hidden and temporary: removed once the newer versions are served by default.
 				'disable_ui'                   => true,
 				'is_experimental'              => true,
 				'skip_compatibility_checks'    => true,
@@ -685,20 +621,6 @@ class FeaturesController {
 				'is_experimental'              => true,
 				'disable_ui'                   => false,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
-			),
-			PushNotifications::FEATURE_NAME        => array(
-				'name'                         => __( 'Push Notifications', 'woocommerce' ),
-				'description'                  => __(
-					'Enable push notifications for the WooCommerce mobile apps to receive order notifications and store updates.',
-					'woocommerce'
-				),
-				'is_experimental'              => false,
-				'enabled_by_default'           => true,
-				'disable_ui'                   => true,
-				'skip_compatibility_checks'    => true,
-				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
-				'deprecated_since'             => '10.9.2',
-				'deprecated_value'             => true,
 			),
 			'rest_api_caching'                     => array(
 				'name'                         => __( 'REST API Caching', 'woocommerce' ),
@@ -750,15 +672,16 @@ class FeaturesController {
 				'disable_ui'                   => false,
 			),
 			StockNotifications::FEATURE_NAME       => array(
-				'name'                         => __( 'Back in Stock Notifications', 'woocommerce' ),
+				'name'                         => __( 'Back in stock notifications', 'woocommerce' ),
 				'description'                  => __(
 					'Allow customers to sign up to receive an email when an out-of-stock product is back in stock.',
 					'woocommerce'
 				),
 				'option_key'                   => StockNotifications::ENABLE_OPTION_NAME,
 				'enabled_by_default'           => false,
-				'is_experimental'              => true,
-				'disable_ui'                   => false,
+				'is_experimental'              => false,
+				// Toggled from Settings > Products > Inventory instead.
+				'disable_ui'                   => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 			),
 			BlockEditorUnifiedAssets::FEATURE_NAME => array(
@@ -770,7 +693,7 @@ class FeaturesController {
 				'is_experimental'              => true,
 				'disable_ui'                   => false,
 			),
-			ExtensibleAbilities::FEATURE_ID        => array(
+			ExtensibleAbilitiesRuntime::FEATURE_ID => array(
 				'name'                         => __( 'Extensible abilities', 'woocommerce' ),
 				'description'                  => __( 'Let extensions add their fields to the output of WooCommerce abilities.', 'woocommerce' ),
 				'is_experimental'              => true,
@@ -781,12 +704,21 @@ class FeaturesController {
 			),
 		);
 
+		// Retired flags, kept only for backwards compatibility.
+		$retired_features = array(
+			'marketplace'        => self::retired_feature_definition( __( 'Marketplace', 'woocommerce' ), '10.5.0', true ),
+			'push_notifications' => self::retired_feature_definition( __( 'Push Notifications', 'woocommerce' ), '10.9.2', true ),
+			'point_of_sale'      => self::retired_feature_definition( __( 'Point of Sale', 'woocommerce' ), '11.0.0', true ),
+			'variation_gallery'  => self::retired_feature_definition( __( 'Variation gallery', 'woocommerce' ), '11.1.0', true ),
+			'mcp_integration'    => self::retired_feature_definition( __( 'WooCommerce MCP', 'woocommerce' ), '11.3.0', false ),
+		);
+
 		if ( ! $tracking_enabled ) {
 			// Uncheck the remote logging feature when usage tracking is disabled.
 			$legacy_features['remote_logging']['setting']['value'] = 'no';
 		}
 
-		foreach ( $legacy_features as $slug => $definition ) {
+		foreach ( $legacy_features + $retired_features as $slug => $definition ) {
 			$this->add_feature_definition( $slug, $definition['name'], $definition );
 		}
 
@@ -800,6 +732,31 @@ class FeaturesController {
 		);
 
 		$this->init_compatibility_info_by_feature();
+	}
+
+	/**
+	 * Build the definition of a retired feature flag, kept only for backwards compatibility.
+	 *
+	 * The flag is hidden and skips compatibility checks. feature_is_enabled() always returns $value for it,
+	 * and FeaturesUtil::feature_is_enabled() logs a deprecation notice.
+	 *
+	 * @param string $name  The feature name.
+	 * @param string $since The WooCommerce version that retired the flag.
+	 * @param bool   $value The value that feature_is_enabled() returns for the flag.
+	 * @return array The feature definition.
+	 */
+	private static function retired_feature_definition( string $name, string $since, bool $value ): array {
+		return array(
+			'name'                         => $name,
+			'description'                  => '',
+			'is_experimental'              => false,
+			'enabled_by_default'           => $value,
+			'disable_ui'                   => true,
+			'skip_compatibility_checks'    => true,
+			'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
+			'deprecated_since'             => $since,
+			'deprecated_value'             => $value,
+		);
 	}
 
 	/**
@@ -820,35 +777,14 @@ class FeaturesController {
 	}
 
 	/**
-	 * Function to trigger the (now deprecated) 'woocommerce_register_feature_definitions' hook.
+	 * Retained for callers that invoke this method directly. It no longer registers features or fires the removed hook.
 	 *
-	 * This function must execute immediately before the 'before_woocommerce_init'
-	 * action is fired, so that feature compatibility declarations happening
-	 * in that action find all the features properly declared already.
-	 *
+	 * @deprecated 11.5.0
 	 * @internal
+	 * @return void
 	 */
 	public function register_additional_features() {
-		if ( $this->registered_additional_features_via_action ) {
-			return;
-		}
-
-		$this->maybe_init_feature_definitions();
-
-		/**
-		 * The action for registering features.
-		 *
-		 * @since 8.3.0
-		 *
-		 * @param FeaturesController $features_controller The instance of FeaturesController.
-		 *
-		 * @deprecated 9.9.0 Features should be defined directly in get_feature_definitions.
-		 */
-		do_action( 'woocommerce_register_feature_definitions', $this );
-
-		$this->init_compatibility_info_by_feature();
-
-		$this->registered_additional_features_via_action = true;
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 	}
 
 	/**
@@ -1340,7 +1276,7 @@ class FeaturesController {
 	 */
 	public function process_updated_option( string $option, $old_value, $value ) {
 		$matches                   = array();
-		$is_default_key            = preg_match( '/^woocommerce_feature_([a-zA-Z0-9_]+)_enabled$/', $option, $matches );
+		$is_default_key            = preg_match( '/^woocommerce_feature_([a-zA-Z0-9_-]+)_enabled$/', $option, $matches );
 		$features_with_custom_keys = array_filter(
 			$this->get_feature_definitions(),
 			function ( $feature ) {
@@ -1357,11 +1293,10 @@ class FeaturesController {
 			return;
 		}
 
-		$feature_id = '';
-		if ( $is_default_key ) {
-			$feature_id = $matches[1];
-		} elseif ( in_array( $option, $custom_keys, true ) ) {
-			$feature_id = array_search( $option, $custom_keys, true );
+		// A custom key can look like the default key of another ID, so check the custom keys first.
+		$feature_id = array_search( $option, $custom_keys, true );
+		if ( false === $feature_id ) {
+			$feature_id = $matches[1] ?? '';
 		}
 
 		if ( ! $feature_id ) {

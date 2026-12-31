@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Clear sale dates in a product CSV import when their mapped cells are empty; a kept sale price then applies immediately.

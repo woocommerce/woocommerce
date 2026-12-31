@@ -49,11 +49,25 @@ class WC_Helper_Admin {
 	/**
 	 * Pushes settings onto the WooCommerce Admin global settings object (wcSettings).
 	 *
+	 * Users who can't manage WooCommerce get only the defaults the marketplace client needs.
+	 *
 	 * @param mixed $settings The settings object we're amending.
 	 *
 	 * @return mixed $settings
 	 */
 	public static function add_marketplace_settings( $settings ) {
+		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+			$settings['wccomHelper'] = array(
+				'isConnected'               => false,
+				'storeCountry'              => wc_get_base_location()['country'],
+				'installedProducts'         => array(),
+				'wooUpdateManagerInstalled' => WC_Woo_Update_Manager_Plugin::is_plugin_installed(),
+				'wooUpdateManagerActive'    => WC_Woo_Update_Manager_Plugin::is_plugin_active(),
+				'trackingAllowed'           => 'yes' === get_option( 'woocommerce_allow_tracking' ),
+			);
+			return $settings;
+		}
+
 		if ( ! WC_Helper::is_site_connected() && isset( $_GET['connect'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			wp_safe_redirect( self::get_connection_url() );
 			exit;
@@ -86,7 +100,7 @@ class WC_Helper_Admin {
 			'mySubscriptionsTabLoaded'      => WC_Helper_Options::get( 'my_subscriptions_tab_loaded' ),
 			'wooUpdateManagerInstalled'     => WC_Woo_Update_Manager_Plugin::is_plugin_installed(),
 			'wooUpdateManagerActive'        => WC_Woo_Update_Manager_Plugin::is_plugin_active(),
-			'wooUpdateManagerInstallUrl'    => WC_Woo_Update_Manager_Plugin::generate_install_url(),
+			'wooUpdateManagerInstallUrl'    => current_user_can( 'install_plugins' ) ? WC_Woo_Update_Manager_Plugin::generate_install_url() : '',
 			'wooUpdateManagerManualInstall' => WC_Woo_Update_Manager_Plugin::needs_manual_install(),
 			'wooUpdateManagerUploadUrl'     => current_user_can( 'install_plugins' ) ? network_admin_url( 'plugin-install.php?tab=upload' ) : '',
 			'wooUpdateManagerPluginSlug'    => WC_Woo_Update_Manager_Plugin::WOO_UPDATE_MANAGER_SLUG,
@@ -103,6 +117,7 @@ class WC_Helper_Admin {
 			$settings['wccomHelper']['woocomConnectNoticeType'] = WC_Helper_Updater::get_woo_connect_notice_type();
 			$settings['wccomHelper']['updateCoreUrl']           = current_user_can( 'update_core' ) ? network_admin_url( 'update-core.php' ) : '';
 			$settings['wccomHelper']['updatePhpUrl']            = esc_url_raw( wp_get_update_php_url() );
+			$settings['wccomHelper']['updatePluginsUrl']        = current_user_can( 'update_plugins' ) ? network_admin_url( 'update-core.php' ) : '';
 
 			if ( WC_Helper::is_site_connected() ) {
 				$settings['wccomHelper']['subscription_expired_notice']  = PluginsHelper::get_expired_subscription_notice( false );
@@ -153,12 +168,11 @@ class WC_Helper_Admin {
 			$connect_url_args['wc-helper-nonce']   = wp_create_nonce( 'connect' );
 		}
 
-		if ( ! empty( $_GET['utm_source'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			$connect_url_args['utm_source'] = wc_clean( wp_unslash( $_GET['utm_source'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		}
-
-		if ( ! empty( $_GET['utm_campaign'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			$connect_url_args['utm_campaign'] = wc_clean( wp_unslash( $_GET['utm_campaign'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		// add_query_arg() does not encode values, so encode them here to keep each one a single parameter.
+		foreach ( array( 'utm_source', 'utm_campaign' ) as $key ) {
+			if ( ! empty( $_GET[ $key ] ) && is_string( $_GET[ $key ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+				$connect_url_args[ $key ] = rawurlencode( sanitize_text_field( wp_unslash( $_GET[ $key ] ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			}
 		}
 
 		return add_query_arg(

@@ -13,6 +13,7 @@ import { addFilter } from '@wordpress/hooks';
 import {
 	fetchExperimentAssignment,
 	fetchExperimentAssignmentWithAuth,
+	fetchExperimentAssignmentWithDefaultVariationName,
 } from '../assignment';
 global.fetch = jest.fn().mockImplementation( () =>
 	Promise.resolve( {
@@ -114,6 +115,53 @@ describe( 'fetchExperimentAssignment', () => {
 	} );
 } );
 
+describe( 'fetchExperimentAssignmentWithDefaultVariationName', () => {
+	it.each( [
+		[
+			'returns the default variation by name',
+			{ woocommerce_test: null },
+			{ woocommerce_test: { variation: 'control' } },
+			{ woocommerce_test: 'control' },
+		],
+		[
+			'keeps a non-default variation',
+			{ woocommerce_test: 'treatment' },
+			{ woocommerce_test: { variation: 'treatment' } },
+			{ woocommerce_test: 'treatment' },
+		],
+		[
+			'keeps null when the traffic ramp leaves the store out',
+			{ woocommerce_test: null },
+			{ woocommerce_test: { variation: null } },
+			{ woocommerce_test: null },
+		],
+		[
+			'keeps null when the assignment entry is null',
+			{ woocommerce_test: null },
+			{ woocommerce_test: null },
+			{ woocommerce_test: null },
+		],
+		[ 'keeps the response when the experiment is not running', {}, {}, {} ],
+	] )( '%s', async ( _case, variations, assignments, expected ) => {
+		window.fetch.mockImplementation( () =>
+			Promise.resolve( {
+				json: () =>
+					Promise.resolve( { variations, assignments, ttl: 60 } ),
+				ok: true,
+				status: 200,
+			} )
+		);
+
+		const response =
+			await fetchExperimentAssignmentWithDefaultVariationName( {
+				experimentName: 'woocommerce_test',
+				anonId: '1234',
+			} );
+
+		expect( response.variations ).toEqual( expected );
+	} );
+} );
+
 describe( 'fetchExperimentAssignmentWithAuth', () => {
 	it( 'applies woocommerce_explat_request_args before constructing the full URL', async () => {
 		fetchMock.mockClear();
@@ -131,6 +179,7 @@ describe( 'fetchExperimentAssignmentWithAuth', () => {
 			anonId: 'abc',
 		} );
 
+		// This covers the client request only: the route does not forward `test` to WordPress.com.
 		expect( fetchMock ).toHaveBeenCalledWith(
 			'/wc-admin/experiments/assignment?experiment_name=123&anon_id=abc&test=test&_locale=user',
 			{

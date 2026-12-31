@@ -29,6 +29,9 @@ class Brands {
 		include_once WC_ABSPATH . 'includes/class-wc-brands-coupons.php';
 		include_once WC_ABSPATH . 'includes/class-wc-brands-brand-settings-manager.php';
 		include_once WC_ABSPATH . 'includes/wc-brands-functions.php';
+		include_once WC_ABSPATH . 'includes/class-wc-brands-import-export.php';
+
+		\WC_Brands_Import_Export::init();
 
 		if ( is_admin() ) {
 			include_once WC_ABSPATH . 'includes/admin/class-wc-admin-brands.php';

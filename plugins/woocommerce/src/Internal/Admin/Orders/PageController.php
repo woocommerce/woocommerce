@@ -65,7 +65,7 @@ class PageController {
 		}
 
 		if ( ! current_user_can( get_post_type_object( $this->order_type )->cap->edit_post, $this->order->get_id() ) && ! current_user_can( 'manage_woocommerce' ) ) {
-			wp_die( esc_html__( 'You do not have permission to edit this order.', 'woocommerce' ) );
+			wp_die( esc_html__( 'You do not have permission to edit this order.', 'woocommerce' ), 403 );
 		}
 
 		if ( 'trash' === $this->order->get_status() ) {
@@ -80,7 +80,7 @@ class PageController {
 	 */
 	private function verify_create_permission() {
 		if ( ! current_user_can( get_post_type_object( $this->order_type )->cap->publish_posts ) && ! current_user_can( 'manage_woocommerce' ) ) {
-			wp_die( esc_html__( 'You don\'t have permission to create a new order.', 'woocommerce' ) );
+			wp_die( esc_html__( 'You don\'t have permission to create a new order.', 'woocommerce' ), 403 );
 		}
 
 		if ( isset( $this->order ) ) {

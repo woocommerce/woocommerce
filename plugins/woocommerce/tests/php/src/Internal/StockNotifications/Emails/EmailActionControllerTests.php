@@ -54,7 +54,6 @@ class EmailActionControllerTests extends \WC_Unit_Test_Case {
 	 * Tear down test fixtures.
 	 */
 	public function tearDown(): void {
-		remove_filter( 'wp_redirect', array( $this, 'intercept_redirect' ) );
 		$this->restore_stock_notifications_feature_option();
 		parent::tearDown();
 	}
@@ -224,6 +223,32 @@ class EmailActionControllerTests extends \WC_Unit_Test_Case {
 		$updated = Factory::get_notification( $id );
 		$this->assertEquals( NotificationStatus::CANCELLED, $updated->get_status() );
 		$this->assertEquals( NotificationCancellationSource::USER, $updated->get_cancellation_source() );
+	}
+
+	/**
+	 * @testdox Should show an error and leave the sign-up pending when the product to verify was deleted.
+	 */
+	public function test_process_verification_action_with_deleted_product_leaves_status_pending() {
+		$id = $this->arrange_notification( NotificationStatus::PENDING, 'verification_action_key', time() . ':' . wp_fast_hash( 'test' ) );
+		Factory::get_notification( $id )->get_product()->delete( true );
+
+		$this->assert_request_redirects( $id, 'test', 'verify' );
+
+		$this->assertSame( NotificationStatus::PENDING, Factory::get_notification( $id )->get_status() );
+		$this->assertSame( 1, wc_notice_count( 'error' ) );
+	}
+
+	/**
+	 * @testdox Should still unsubscribe when the product was deleted.
+	 */
+	public function test_process_unsubscribe_action_with_deleted_product_cancels() {
+		$id = $this->arrange_notification( NotificationStatus::ACTIVE, 'unsubscribe_action_key', wp_fast_hash( 'test' ) );
+		Factory::get_notification( $id )->get_product()->delete( true );
+
+		$this->assert_request_redirects( $id, 'test', 'unsubscribe' );
+
+		$this->assertSame( NotificationStatus::CANCELLED, Factory::get_notification( $id )->get_status() );
+		$this->assertSame( 1, wc_notice_count( 'success' ) );
 	}
 
 	/**

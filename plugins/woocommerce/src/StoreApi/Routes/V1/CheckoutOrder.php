@@ -1,10 +1,14 @@
 <?php
 namespace Automattic\WooCommerce\StoreApi\Routes\V1;
 
+use Automattic\WooCommerce\Caches\OrderCache;
+use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\StoreApi\Payments\PaymentResult;
 use Automattic\WooCommerce\StoreApi\Exceptions\InvalidStockLevelsInCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderAuthorizationTrait;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 use Automattic\WooCommerce\StoreApi\Utilities\CheckoutTrait;
 
 /**
@@ -91,6 +95,46 @@ class CheckoutOrder extends AbstractCartRoute {
 	}
 
 	/**
+	 * Process an order as a request to its order-pay endpoint.
+	 *
+	 * Gateways decide whether they can pay an order from the order-pay endpoint, e.g. the shipping
+	 * method restrictions of offline gateways, and fall back to the cart otherwise. This request
+	 * pays an order and not the cart, so the endpoint is set for the order while it is processed.
+	 * It is restored afterwards because batched requests share it.
+	 *
+	 * @throws RouteException On error.
+	 * @throws InvalidStockLevelsInCartException On error.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 *
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	protected function get_route_post_response( \WP_REST_Request $request ) {
+		global $wp, $wp_query;
+
+		$order_id      = absint( $request['id'] );
+		$wp_query_vars = $wp->query_vars;
+		$had_query_var = isset( $wp_query->query_vars['order-pay'] );
+		$old_query_var = $had_query_var ? $wp_query->query_vars['order-pay'] : null;
+
+		// is_wc_endpoint_url() looks the endpoint up under its configured slug, get_query_var() under 'order-pay'.
+		$wp->query_vars[ WC()->query->get_query_vars()['order-pay'] ?? 'order-pay' ] = $order_id;
+		$wp->query_vars['order-pay'] = $order_id;
+		set_query_var( 'order-pay', $order_id );
+
+		try {
+			return $this->pay_for_order( $request );
+		} finally {
+			$wp->query_vars = $wp_query_vars;
+			if ( $had_query_var ) {
+				set_query_var( 'order-pay', $old_query_var );
+			} else {
+				unset( $wp_query->query_vars['order-pay'] );
+			}
+		}
+	}
+
+	/**
 	 * Process an order.
 	 *
 	 * 1. Process Request
@@ -102,17 +146,23 @@ class CheckoutOrder extends AbstractCartRoute {
 	 * @throws InvalidStockLevelsInCartException On error.
 	 *
 	 * @param \WP_REST_Request $request Request object.
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return \WP_REST_Response
+	 * @return \WP_REST_Response|\WP_Error
 	 */
-	protected function get_route_post_response( \WP_REST_Request $request ) {
+	private function pay_for_order( \WP_REST_Request $request ) {
 		$order_id = absint( $request['id'] );
-		$order    = wc_get_order( $order_id );
 
-		if ( ! $order instanceof \WC_Order || ! $order->needs_payment() ) {
+		// Checkout can resume this order in a parallel request, so hold it until payment is done.
+		$this->lock_order_or_throw( $order_id );
+
+		$order = $this->read_order_from_database( $order_id );
+
+		if ( ! $order instanceof \WC_Order || ! $order->needs_payment() || $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
 			return new \WP_Error(
 				'invalid_order_update_status',
-				__( 'This order cannot be paid for.', 'woocommerce' )
+				__( 'This order cannot be paid for.', 'woocommerce' ),
+				array( 'status' => 400 )
 			);
 		}
 		$this->order = $order;
@@ -183,6 +233,23 @@ class CheckoutOrder extends AbstractCartRoute {
 			],
 			$request
 		);
+	}
+
+	/**
+	 * Read an order without the copy cached when the authorization check loaded it, before this request held the lock.
+	 *
+	 * @param int $order_id Order ID.
+	 * @return \WC_Order|\WC_Order_Refund|false
+	 */
+	private function read_order_from_database( int $order_id ) {
+		wc_get_container()->get( OrderCache::class )->remove( $order_id );
+		clean_post_cache( $order_id );
+
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			wc_get_container()->get( OrdersTableDataStore::class )->clear_cached_data( array( $order_id ) );
+		}
+
+		return wc_get_order( $order_id );
 	}
 
 	/**

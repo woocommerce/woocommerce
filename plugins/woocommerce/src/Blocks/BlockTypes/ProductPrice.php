@@ -28,15 +28,6 @@ class ProductPrice extends AbstractBlock {
 	protected $api_version = '3';
 
 	/**
-	 * Get the frontend style handle for this block type.
-	 *
-	 * @return null
-	 */
-	protected function get_block_type_style() {
-		return null;
-	}
-
-	/**
 	 * Overwrite parent method to prevent script registration.
 	 *
 	 * It is necessary to register and enqueues assets during the render
@@ -56,9 +47,9 @@ class ProductPrice extends AbstractBlock {
 	/**
 	 * Include and render the block.
 	 *
-	 * @param array    $attributes Block attributes. Default empty array.
-	 * @param string   $content    Block content. Default empty string.
-	 * @param WP_Block $block      Block instance.
+	 * @param array     $attributes Block attributes. Default empty array.
+	 * @param string    $content    Block content. Default empty string.
+	 * @param \WP_Block $block      Block instance.
 	 * @return string Rendered block type output.
 	 */
 	protected function render( $attributes, $content, $block ) {
@@ -66,8 +57,10 @@ class ProductPrice extends AbstractBlock {
 		$product = wc_get_product( $post_id );
 
 		if ( $product ) {
-			$wrapper_class      = StyleAttributesUtils::get_classes_by_attributes( $attributes, array( 'extra_classes' ) );
-			$styles_and_classes = StyleAttributesUtils::get_classes_and_styles_by_attributes( $attributes, array(), array( 'extra_classes', 'margin' ) );
+			$styles_and_classes = StyleAttributesUtils::get_manual_serialization_styles( $attributes, $block->block_type );
+			if ( ! empty( $attributes['textAlign'] ) && is_string( $attributes['textAlign'] ) ) {
+				$styles_and_classes['classes'] .= ' has-text-align-' . $attributes['textAlign'];
+			}
 
 			$is_descendant_of_product_collection       = isset( $block->context['query']['isProductCollectionBlock'] );
 			$is_descendant_of_grouped_product_selector = isset( $block->context['isDescendantOfGroupedProductSelector'] );
@@ -86,9 +79,12 @@ class ProductPrice extends AbstractBlock {
 				}
 			}
 
-			$wrapper_attributes     = array(
-				'class' => $wrapper_class,
-			);
+			$price_html = $product->get_price_html();
+			if ( '' === $price_html && ! $is_interactive ) {
+				return '';
+			}
+
+			$wrapper_attributes     = array();
 			$interactive_attributes = '';
 			$context_directive      = '';
 
@@ -109,10 +105,10 @@ class ProductPrice extends AbstractBlock {
 				</div></div>',
 				get_block_wrapper_attributes( $wrapper_attributes ),
 				$context_directive,
-				esc_attr( $styles_and_classes['classes'] ?? '' ),
-				esc_attr( $styles_and_classes['styles'] ?? '' ),
+				esc_attr( $styles_and_classes['classes'] ),
+				esc_attr( $styles_and_classes['styles'] ),
 				$interactive_attributes,
-				$product->get_price_html()
+				$price_html
 			);
 		}
 	}

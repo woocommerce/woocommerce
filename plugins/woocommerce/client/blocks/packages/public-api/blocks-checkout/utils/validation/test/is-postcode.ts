@@ -140,8 +140,11 @@ describe( 'isPostcode', () => {
 		[ true, '99-440', 'PL' ],
 		[ false, '000-01', 'PL' ],
 		[ false, '994-40', 'PL' ],
-		[ false, '00001', 'PL' ],
-		[ false, '99440', 'PL' ],
+		[ true, '00001', 'PL' ],
+		[ true, '99440', 'PL' ],
+		[ true, '00950', 'PL' ],
+		[ false, '0000', 'PL' ],
+		[ false, '000001', 'PL' ],
 
 		// Puerto Rican postcodes
 		[ true, '00901', 'PR' ],

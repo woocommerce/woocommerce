@@ -1,5 +1,15 @@
 {
-	"version": "1",
+	"version": "2026-12-20",
+	"store_checks": {
+		"search_visible": { "required": true },
+		"price_decimals": { "required": true },
+		"payment_method": { "required": true },
+		"order_emails": { "required": true },
+		"privacy_page": { "required": true },
+		"terms_page": { "required": true },
+		"refund_returns_page": { "required": true },
+		"pages_public": { "required": false }
+	},
 	"checks": {
 		"missing_regular_price": {
 			"channels": {

@@ -4,6 +4,7 @@ namespace Automattic\WooCommerce\StoreApi\Utilities;
 use Automattic\WooCommerce\Checkout\Helpers\ReserveStock;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Enums\ProductType;
+use Automattic\WooCommerce\Internal\ProductVariations\VariationMatcher;
 use Automattic\WooCommerce\StoreApi\Exceptions\InvalidCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\NotPurchasableException;
 use Automattic\WooCommerce\StoreApi\Exceptions\OutOfStockException;
@@ -914,8 +915,6 @@ class CartController {
 	/**
 	 * Get shipping packages from the cart with calculated shipping rates.
 	 *
-	 * @todo this can be refactored once https://github.com/woocommerce/woocommerce/pull/26101 lands.
-	 *
 	 * @param bool $calculate_rates Should rates for the packages also be returned.
 	 * @return array
 	 */
@@ -1156,6 +1155,11 @@ class CartController {
 			);
 		}
 
+		// Later errors name the product or its attributes, so refuse unpublished products the shopper cannot view before reaching them.
+		if ( ! $product->is_viewable() && ! $product->is_purchasable() ) {
+			$this->throw_default_product_exception( $product );
+		}
+
 		return $product;
 	}
 
@@ -1180,13 +1184,13 @@ class CartController {
 	}
 
 	/**
-	 * Get product name, hiding it for draft and private products.
+	 * Get product name, hiding it for products the current user cannot view (unpublished products, or variations of one).
 	 *
 	 * @param \WC_Product $product Product instance.
 	 * @return string
 	 */
 	protected function get_product_name( \WC_Product $product ) {
-		if ( $product->get_status() === ProductStatus::DRAFT || $product->get_status() === ProductStatus::PRIVATE ) {
+		if ( ! $product->is_viewable() ) {
 			return '';
 		}
 		return $product->get_name();
@@ -1367,6 +1371,18 @@ class CartController {
 						wc_format_list_of_items( $missing_attributes )
 					)
 				),
+				400
+			);
+		}
+
+		$variation_product = wc_get_product( $request['id'] );
+		if (
+			$variation_product instanceof \WC_Product_Variation &&
+			wc_get_container()->get( VariationMatcher::class )->has_earlier_match( $variation_product, $request['variation'] )
+		) {
+			throw new RouteException(
+				'woocommerce_rest_invalid_variation_data',
+				esc_html__( 'The selected options belong to a different variation of this product.', 'woocommerce' ),
 				400
 			);
 		}

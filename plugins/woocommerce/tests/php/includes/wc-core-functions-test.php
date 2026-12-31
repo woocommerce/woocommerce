@@ -11,6 +11,32 @@
 class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 
 	/**
+	 * Registered permalink settings changed by a test, keyed by post type or taxonomy name.
+	 *
+	 * @var array
+	 */
+	private $original_rewrites = array();
+
+	/**
+	 * Taxonomies registered by a test.
+	 *
+	 * @var string[]
+	 */
+	private $added_taxonomies = array();
+
+	/**
+	 * Restore the registered permalink bases.
+	 */
+	public function tearDown(): void {
+		foreach ( $this->original_rewrites as $name => $rewrite ) {
+			$registered          = 'product' === $name ? get_post_type_object( $name ) : get_taxonomy( $name );
+			$registered->rewrite = $rewrite;
+		}
+		array_map( 'unregister_taxonomy', $this->added_taxonomies );
+		parent::tearDown();
+	}
+
+	/**
 	 * @testdox Missing permalink bases use the site locale without importing the request's MO catalog.
 	 */
 	public function test_wc_get_permalink_structure_uses_site_locale_for_missing_defaults(): void {
@@ -251,23 +277,50 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Shop subpage rules should follow the current paths instead of the stored derived flag.
+	 * Set the registered permalink base of the product post type or a product taxonomy, registering the taxonomy if needed.
 	 *
-	 * @testWith ["/shop", true]
-	 *           ["/shop/%product_cat%", true]
-	 *           ["/webshop", false]
-	 *           ["/shopper", false]
-	 *           ["/catalog/shop", false]
-	 *
-	 * @param string $product_base Product permalink base.
-	 * @param bool   $expected     Whether the Shop child rule should be added.
+	 * @param string $name Post type or taxonomy name.
+	 * @param string $base Permalink base.
 	 */
-	public function test_wc_fix_rewrite_rules_derives_shop_subpage_rules_from_paths( string $product_base, bool $expected ): void {
+	private function set_registered_base( string $name, string $base ): void {
+		if ( 'product' !== $name && ! taxonomy_exists( $name ) ) {
+			register_taxonomy( $name, 'product', array( 'rewrite' => array( 'slug' => $base ) ) );
+			$this->added_taxonomies[] = $name;
+			return;
+		}
+
+		$registered                       = 'product' === $name ? get_post_type_object( $name ) : get_taxonomy( $name );
+		$this->original_rewrites[ $name ] = $registered->rewrite;
+		$registered->rewrite              = array( 'slug' => $base );
+	}
+
+	/**
+	 * @testdox Shop subpage rules should follow the registered bases instead of the stored derived flag.
+	 *
+	 * @testWith ["product", "/shop", true]
+	 *           ["product", "/shop/%product_cat%", true]
+	 *           ["product", "/webshop", false]
+	 *           ["product", "/shopper", false]
+	 *           ["product", "/catalog/shop", false]
+	 *           ["product_cat", "shop", true]
+	 *           ["product_cat", "shop/category", true]
+	 *           ["product_cat", "shopper", false]
+	 *           ["product_tag", "shop", true]
+	 *           ["product_brand", "shop", true]
+	 *           ["pa_color", "shop/color", true]
+	 *           ["pa_color", "color", false]
+	 *
+	 * @param string $name     Post type or taxonomy whose base is set.
+	 * @param string $base     Registered permalink base.
+	 * @param bool   $expected Whether the Shop child rule should be added.
+	 */
+	public function test_wc_fix_rewrite_rules_derives_shop_subpage_rules_from_paths( string $name, string $base, bool $expected ): void {
 		$this->create_shop_page_tree();
+		$this->set_registered_base( $name, $base );
 		update_option(
 			'woocommerce_permalinks',
 			array(
-				'product_base'           => $product_base,
+				'product_base'           => '/product',
 				'use_verbose_page_rules' => ! $expected,
 			)
 		);
@@ -279,7 +332,42 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 			$this->assertSame( 'shop/sale/?$', array_key_first( $rules ), 'The Shop child rule should take priority over product rules.' );
 			$this->assertSame( 'index.php?pagename=shop/sale', $rules['shop/sale/?$'] );
 		} else {
-			$this->assertSame( $original_rules, $rules, 'Unrelated product paths should not add Shop child rules.' );
+			$this->assertSame( $original_rules, $rules, 'Unrelated permalink bases should not add Shop child rules.' );
+		}
+	}
+
+	/**
+	 * @testdox Shop subpage rules should follow bases that an extension registers, whatever the saved settings say.
+	 *
+	 * @testWith ["extension_vendor", "shop", true]
+	 *           ["extension_vendor", "shop/vendor", true]
+	 *           ["extension_vendor", "vendor", false]
+	 *           ["product_cat", "shop", true]
+	 *
+	 * @param string $taxonomy Taxonomy the extension adds or changes.
+	 * @param string $base     Base the extension registers.
+	 * @param bool   $expected Whether the Shop child rule should be added.
+	 */
+	public function test_wc_fix_rewrite_rules_follows_bases_registered_by_extensions( string $taxonomy, string $base, bool $expected ): void {
+		$this->create_shop_page_tree();
+		update_option(
+			'woocommerce_permalinks',
+			array(
+				'product_base'  => '/product',
+				'category_base' => 'product-category',
+				'tag_base'      => 'product-tag',
+			)
+		);
+		$this->set_registered_base( $taxonomy, $base );
+
+		$extension_rules = array( $base . '/(.+?)/?$' => 'index.php?' . $taxonomy . '=$matches[1]' );
+		$rules           = wc_fix_rewrite_rules( $extension_rules );
+
+		if ( $expected ) {
+			$this->assertSame( 'shop/sale/?$', array_key_first( $rules ), 'The Shop child rule should take priority over the extension rule.' );
+			$this->assertSame( 'index.php?pagename=shop/sale', $rules['shop/sale/?$'] );
+		} else {
+			$this->assertSame( $extension_rules, $rules, 'An extension base outside the Shop path should not add Shop child rules.' );
 		}
 	}
 
@@ -289,23 +377,17 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 	 * @testWith ["encoded"]
 	 *           ["decoded"]
 	 *
-	 * @param string $product_base_form Form the product base is stored in.
+	 * @param string $product_base_form Form the product base is registered in.
 	 */
 	public function test_wc_fix_rewrite_rules_matches_a_non_latin_shop_path( string $product_base_form ): void {
-		// WordPress stores a non-Latin page slug percent-encoded, while the product base is stored
+		// WordPress stores a non-Latin page slug percent-encoded, while the product base is registered
 		// as the merchant typed it, so the two only line up once both have been decoded.
 		$shop_page_id = $this->create_shop_page_tree( 0, 'магазин' );
 		$shop_uri     = (string) get_page_uri( $shop_page_id );
 		$this->assertStringContainsString( '%d0%', $shop_uri, 'WordPress should store the non-Latin Shop slug percent-encoded.' );
 
 		$product_base = 'encoded' === $product_base_form ? $shop_uri : rawurldecode( $shop_uri );
-		update_option(
-			'woocommerce_permalinks',
-			array(
-				'product_base'           => '/' . $product_base . '/%product_cat%',
-				'use_verbose_page_rules' => false,
-			)
-		);
+		$this->set_registered_base( 'product', '/' . $product_base . '/%product_cat%' );
 
 		$rules = wc_fix_rewrite_rules( array( 'fallback/?$' => 'index.php?fallback=1' ) );
 
@@ -331,13 +413,7 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 			)
 		);
 		$shop_page_id    = $this->create_shop_page_tree();
-		update_option(
-			'woocommerce_permalinks',
-			array(
-				'product_base'           => '/catalog/shop',
-				'use_verbose_page_rules' => false,
-			)
-		);
+		$this->set_registered_base( 'product', '/catalog/shop' );
 
 		$original_rules = array( 'fallback/?$' => 'index.php?fallback=1' );
 		$this->assertSame( $original_rules, wc_fix_rewrite_rules( $original_rules ) );
@@ -362,13 +438,7 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 		$configured_shop_page_id = $this->create_shop_page_tree();
 		$filtered_shop_page_id   = $this->create_shop_page_tree( 0, 'boutique' );
 		update_option( 'woocommerce_shop_page_id', $configured_shop_page_id );
-		update_option(
-			'woocommerce_permalinks',
-			array(
-				'product_base'           => '/shop/%product_cat%',
-				'use_verbose_page_rules' => true,
-			)
-		);
+		$this->set_registered_base( 'product', '/shop/%product_cat%' );
 
 		$filter_shop_page_id = static function () use ( $filtered_shop_page_id ) {
 			return $filtered_shop_page_id;
@@ -385,7 +455,7 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Shop subpage rules follow the persisted base despite language filters.
+	 * @testdox Shop subpage rules follow the registered base despite language filters.
 	 * @testWith ["", "shop", false]
 	 *           ["woocommerce_get_shop_page_id", "shop", true]
 	 *           ["option_woocommerce_shop_page_id", "shop", true]
@@ -393,7 +463,7 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 	 *           ["option_woocommerce_shop_page_id", "boutique", false]
 	 *
 	 * @param string $shop_filter       Filter translating the Shop page ID.
-	 * @param string $base              Persisted product base.
+	 * @param string $base              Registered product base.
 	 * @param bool   $expect_other_root Whether the other Shop tree should receive rules.
 	 */
 	public function test_wc_fix_rewrite_rules_ignores_request_language( string $shop_filter, string $base, bool $expect_other_root ): void {
@@ -403,7 +473,7 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 		);
 		$this->create_shop_page_tree( $shop_ids[ $base ], 'collection' );
 		update_option( 'woocommerce_shop_page_id', $shop_ids['shop'] );
-		update_option( 'woocommerce_permalinks', array( 'product_base' => '/' . $base . '/%product_cat%' ) );
+		$this->set_registered_base( 'product', '/' . $base . '/%product_cat%' );
 
 		if ( '' !== $shop_filter ) {
 			add_filter( $shop_filter, static fn() => $shop_ids['boutique'] );
@@ -438,7 +508,7 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 				'post_status' => 'publish',
 			)
 		);
-		update_option( 'woocommerce_permalinks', array( 'product_base' => '/shop/%product_cat%' ) );
+		$this->set_registered_base( 'product', '/shop/%product_cat%' );
 		add_filter( 'option_woocommerce_shop_page_id', static fn() => $translated_shop_page_id );
 
 		$this->assertSame( 'shop', get_page_uri( $translated_shop_page_id ), 'The translated Shop should share the stored Shop slug.' );
@@ -461,7 +531,7 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 				'post_status' => 'wc_hidden',
 			)
 		);
-		update_option( 'woocommerce_permalinks', array( 'product_base' => '/shop' ) );
+		$this->set_registered_base( 'product', '/shop' );
 
 		try {
 			$rules = wc_fix_rewrite_rules( array() );
@@ -548,6 +618,58 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox wc_postcode_location_matcher matches a ZIP+4 code against rules written for its 5-digit ZIP code.
+	 *
+	 * @testWith ["96801-1234", "US", "96701...96898", true]
+	 *           ["968011234", "US", "96701...96898", true]
+	 *           ["96801-1234", "US", "96801", true]
+	 *           ["00901-1234", "PR", "00901...00999", true]
+	 *           ["00901-1234", "PR", "901...999", true]
+	 *           ["00901-1234", "PR", "9010000...9019999", true]
+	 *           ["96801-1234", "US", "96801*", true]
+	 *           ["96801-1234", "US", "967010000...968989999", true]
+	 *           ["96801-1234", "US", "96801-1234", true]
+	 *           ["96900-1234", "US", "96701...96898", false]
+	 *           ["96801-1234", "US", "96802", false]
+	 *           ["96801-1234", "US", "96801-5678", false]
+	 *           ["96801", "US", "967010000...968989999", false]
+	 *           ["00901-1234", "PR", "9020000...9029999", false]
+	 *           ["968011234", "DE", "96701...96898", false]
+	 *           ["968011234", "DE", "96801", false]
+	 *
+	 * @param string $postcode Postcode entered by the shopper.
+	 * @param string $country  Country of the address.
+	 * @param string $rule     Postcode rule as stored for a zone or tax rate.
+	 * @param bool   $expected Whether the rule should match.
+	 */
+	public function test_wc_postcode_location_matcher_matches_zip_plus_four( string $postcode, string $country, string $rule, bool $expected ): void {
+		$rules = array(
+			(object) array(
+				'id'   => 1,
+				'code' => $rule,
+			),
+		);
+
+		$matches = wc_postcode_location_matcher( $postcode, $rules, 'id', 'code', $country );
+
+		$this->assertSame( $expected, isset( $matches[1] ), sprintf( '%s (%s) against rule %s', $postcode, $country, $rule ) );
+	}
+
+	/**
+	 * @testdox wc_get_wildcard_postcodes adds the 5-digit ZIP code for a ZIP+4 code, and only for ZIP+4 countries.
+	 */
+	public function test_wc_get_wildcard_postcodes_adds_zip_code_for_zip_plus_four(): void {
+		$this->assertContains( '96801', wc_get_wildcard_postcodes( '968011234', 'US' ), 'A normalized ZIP+4 code should include its ZIP code.' );
+		$this->assertContains( '96801', wc_get_wildcard_postcodes( '96801-1234', 'US' ), 'A hyphenated ZIP+4 code should include its ZIP code.' );
+		$this->assertNotContains( '96801', wc_get_wildcard_postcodes( '968011234', 'DE' ), 'A 9-digit postcode outside ZIP+4 countries should not.' );
+		$this->assertSame(
+			array( '96801', '96801', '96801*', '9680*', '968*', '96*', '9*', '*' ),
+			wc_get_wildcard_postcodes( '96801', 'US' ),
+			'A 5-digit ZIP code should be unchanged.'
+		);
+	}
+
+	/**
 	 * @testdDox wc_get_rounding_precision returns the value of wc_get_price_decimals()+2, but with a minimum of WC_ROUNDING_PRECISION (6)
 	 *
 	 * @testWith [0, 6]
@@ -570,8 +692,6 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 
 		$actual = wc_get_rounding_precision();
 		$this->assertEquals( $expected, $actual );
-
-		remove_all_filters( 'wc_get_price_decimals' );
 	}
 
 	/**
@@ -603,8 +723,6 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 
 		$actual = wc_add_number_precision( $value, $round );
 		$this->assertFloatEquals( $expected, $actual );
-
-		remove_all_filters( 'wc_get_price_decimals' );
 	}
 
 	/**
@@ -627,8 +745,6 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 
 		$actual = wc_remove_number_precision( $value );
 		$this->assertEquals( $expected, $actual );
-
-		remove_all_filters( 'wc_get_price_decimals' );
 	}
 
 	/**
@@ -728,7 +844,6 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 		$result = wc_get_customer_default_location();
 		$this->assertEquals( 'GB', $result['country'] );
 		$this->assertEquals( '', $result['state'] );
-		remove_all_filters( 'woocommerce_geolocate_ip' );
 	}
 
 	/**
@@ -777,5 +892,38 @@ class WC_Core_Functions_Test extends \WC_Unit_Test_Case {
 		$this->assertFalse( _wc_delete_transients( 123 ) );
 		$this->assertFalse( _wc_delete_transients( true ) );
 		$this->assertFalse( _wc_delete_transients( new stdClass() ) );
+	}
+
+	/**
+	 * @testdox _wc_delete_transients() removes the deleted transients from the options object cache.
+	 */
+	public function test_wc_delete_transients_clears_object_cache(): void {
+		set_transient( 'wc_test_cached_transient', 'cached_value', HOUR_IN_SECONDS );
+		get_transient( 'wc_test_cached_transient' );
+		$this->assertSame( 'cached_value', wp_cache_get( '_transient_wc_test_cached_transient', 'options' ), 'The transient should be in the object cache before deletion' );
+
+		_wc_delete_transients( array( 'wc_test_cached_transient' ) );
+
+		$this->assertFalse( wp_cache_get( '_transient_wc_test_cached_transient', 'options' ), 'The transient value should be removed from the object cache' );
+		$this->assertFalse( wp_cache_get( '_transient_timeout_wc_test_cached_transient', 'options' ), 'The transient timeout should be removed from the object cache' );
+	}
+
+	/**
+	 * @testdox wc_cache_get_multiple() returns values keyed by cache key, with false for missing keys.
+	 */
+	public function test_wc_cache_get_multiple(): void {
+		wp_cache_set( 'wc_test_key_1', 'value_1', 'wc_test_group' );
+		wp_cache_set( 'wc_test_key_2', 'value_2', 'wc_test_group' );
+
+		$result = wc_cache_get_multiple( array( 'wc_test_key_1', 'wc_test_key_2', 'wc_test_missing' ), 'wc_test_group' );
+
+		$this->assertSame(
+			array(
+				'wc_test_key_1'   => 'value_1',
+				'wc_test_key_2'   => 'value_2',
+				'wc_test_missing' => false,
+			),
+			$result
+		);
 	}
 }

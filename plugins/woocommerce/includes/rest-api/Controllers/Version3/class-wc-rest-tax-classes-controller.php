@@ -21,7 +21,7 @@ class WC_REST_Tax_Classes_Controller extends WC_REST_Tax_Classes_V2_Controller {
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v3';
 }

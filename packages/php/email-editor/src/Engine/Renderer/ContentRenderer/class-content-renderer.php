@@ -13,6 +13,8 @@ use Automattic\WooCommerce\EmailEditor\Engine\Renderer\Css_Inliner;
 use Automattic\WooCommerce\EmailEditor\Engine\Theme_Controller;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Fallback;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Post_Content;
+use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Html_Processing_Helper;
+use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Styles_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Table_Wrapper_Helper;
 use WP_Block_Template;
 use WP_Block_Type_Registry;
@@ -261,16 +263,40 @@ class Content_Renderer {
 
 		$this->set_template_globals( $post, $template );
 		$this->initialize();
+		$allows_color_functions = Styles_Helper::start_allowing_color_functions();
 		try {
+			$rendered_html = $this->render_template_html();
+			$styles        = $this->collect_styles( $post );
+		} finally {
+			if ( $allows_color_functions ) {
+				Styles_Helper::stop_allowing_color_functions();
+			}
+		}
+
+		return array(
+			'html'   => $rendered_html,
+			'styles' => $styles,
+		);
+	}
+
+	/**
+	 * Renders the block template, firing the render start and end actions around it.
+	 */
+	private function render_template_html(): string {
+		try {
+			$this->theme_controller->begin_render_cache();
 			/**
 			 * Fires when rendering an email's content is about to start.
 			 *
 			 * @since 2.9.2
 			 */
 			do_action( 'woocommerce_email_editor_render_start' );
+			// Listeners can change theme filters for the render, after a theme was already cached.
+			$this->theme_controller->clear_render_cache();
 			$rendered_html = get_the_block_template_html();
 		} finally {
 			$this->reset();
+			$this->theme_controller->end_render_cache();
 			/**
 			 * Fires when rendering an email's content has finished, whether it succeeded or threw.
 			 *
@@ -281,12 +307,10 @@ class Content_Renderer {
 			 * @since 2.18.0
 			 */
 			do_action( 'woocommerce_email_editor_render_end' );
+			$this->theme_controller->clear_render_cache();
 		}
 
-		return array(
-			'html'   => $rendered_html,
-			'styles' => $this->collect_styles( $post, $template ),
-		);
+		return $rendered_html;
 	}
 
 	/**
@@ -473,6 +497,10 @@ class Content_Renderer {
 	 * @return string The content wrapped with horizontal padding, or unchanged if no padding.
 	 */
 	private function add_root_horizontal_padding( string $content, array $email_attrs ): string {
+		if ( ! Html_Processing_Helper::has_visible_content( $content ) ) {
+			return $content;
+		}
+
 		$padding_left  = $this->sum_padding_values(
 			$email_attrs['root-padding-left'] ?? null,
 			$email_attrs['container-padding-left'] ?? null
@@ -661,11 +689,10 @@ class Content_Renderer {
 	/**
 	 * Collects CSS for the rendered content without inlining it.
 	 *
-	 * @param WP_Post                $post Post object.
-	 * @param WP_Block_Template|null $template Block template.
+	 * @param WP_Post $post Post object.
 	 * @return string The collected CSS string (without <style> wrapper).
 	 */
-	private function collect_styles( WP_Post $post, $template = null ): string {
+	private function collect_styles( WP_Post $post ): string {
 		$styles  = (string) file_get_contents( __DIR__ . '/' . self::CONTENT_STYLES_FILE );
 		$styles .= (string) file_get_contents( __DIR__ . '/../../content-shared.css' );
 
@@ -688,8 +715,16 @@ class Content_Renderer {
 			$layout['wideSize'] ?? $layout['contentSize']
 		);
 
+		// Paragraph blocks are each wrapped in their own table, so this only reaches paragraphs
+		// in one chunk of HTML (Classic, Custom HTML, shortcodes), which content.css resets to margin 0.
+		// get_styles() has already resolved spacing presets, so only a single length is accepted here.
+		$block_gap = Html_Processing_Helper::sanitize_dimension_value( $this->theme_controller->get_styles()['spacing']['blockGap'] ?? null );
+		if ( '' !== $block_gap ) {
+			$styles .= sprintf( 'p + p { margin-top: %s; }', $block_gap );
+		}
+
 		// Get styles from theme.
-		$styles              .= $this->theme_controller->get_stylesheet_for_rendering( $post, $template );
+		$styles              .= $this->theme_controller->get_stylesheet_for_rendering();
 		$block_support_styles = $this->theme_controller->get_stylesheet_from_context( 'block-supports', array() );
 		// Get styles from block-supports stylesheet. This includes rules such as layout (contentWidth) that some blocks use.
 		// @see https://github.com/WordPress/WordPress/blob/3c5da9c74344aaf5bf8097f2e2c6a1a781600e03/wp-includes/script-loader.php#L3134

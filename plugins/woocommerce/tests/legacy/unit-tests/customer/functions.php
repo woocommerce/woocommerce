@@ -137,8 +137,6 @@ class WC_Tests_Customer_Functions extends WC_Unit_Test_Case {
 			'woo_user_',
 			wc_create_new_customer_username( 'test@test.com' )
 		);
-
-		remove_filter( 'illegal_user_logins', array( $this, 'setup_illegal_user_logins' ) );
 	}
 
 	/**
@@ -254,6 +252,27 @@ class WC_Tests_Customer_Functions extends WC_Unit_Test_Case {
 			}
 		}
 		$this->assertCount( 1, wc_get_customer_available_downloads( $customer_id ) );
+	}
+
+	/**
+	 * @testdox Linking past orders should skip orders whose personal data has been removed.
+	 */
+	public function test_linking_past_orders_skips_anonymized_orders(): void {
+		$anonymized_order = WC_Helper_Order::create_order( 0 );
+		WC_Privacy_Erasers::remove_order_personal_data( $anonymized_order );
+		$placeholder_email = wc_get_order( $anonymized_order->get_id() )->get_billing_email();
+
+		// An ordinary guest order with the same email shows the email itself still matches.
+		$guest_order = WC_Helper_Order::create_order( 0 );
+		$guest_order->set_billing_email( $placeholder_email );
+		$guest_order->save();
+
+		$customer_id = wc_create_new_customer( $placeholder_email, 'placeholderuser', 'testpassword' );
+		$this->assertIsInt( $customer_id, 'An account can be registered with the placeholder email' );
+
+		$this->assertSame( 1, wc_update_new_customer_past_orders( $customer_id ), 'Only the ordinary guest order is linked' );
+		$this->assertSame( $customer_id, wc_get_order( $guest_order->get_id() )->get_customer_id(), 'The ordinary guest order now belongs to the customer' );
+		$this->assertSame( 0, wc_get_order( $anonymized_order->get_id() )->get_customer_id(), 'The anonymized order still belongs to no one' );
 	}
 
 	/**

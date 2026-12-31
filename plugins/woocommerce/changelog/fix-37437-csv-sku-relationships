@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Fix CSV updates that rename linked SKUs and warn when an unavailable SKU leaves an optional link field unchanged.

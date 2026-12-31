@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Accept the Security changelog type in PR descriptions and in the add-changelog-file command.

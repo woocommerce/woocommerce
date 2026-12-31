@@ -18,7 +18,7 @@ Explore the [WC REST API](./rest-api/) documentation.
 
 The Store API provides public REST API endpoints for the development of customer-facing cart, checkout, and product functionality. In contrast to the WooCommerce REST API, the Store API is unauthenticated and does not provide access to sensitive store data or other customer information.
 
-Explore the [Store API](./store-api/README.md) documentation.
+Explore the [Store API](./store-api/README.md) documentation, including the [UCP API](./store-api/ucp.md) for AI shopping integrations.
 
 ## Dual API (code + GraphQL, experimental)
 

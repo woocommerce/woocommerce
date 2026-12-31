@@ -1,5 +1,7 @@
 // admin-ui's Page has no width option, so this matches the column Core's own settings pages use.
+// Contain absolutely positioned descendants (e.g. visually hidden labels) within the scroll area.
 .woocommerce-settings__content {
+	position: relative;
 	box-sizing: border-box;
 	margin-inline: auto;
 	max-width: 680px;

@@ -12,7 +12,7 @@ jQuery( function( $ ) {
 			return {
 				'language': {
 					errorLoading: function() {
-						// Workaround for https://github.com/select2/select2/issues/4355 instead of i18n_ajax_error.
+						// SelectWoo also reports aborted requests as load errors, so show the searching text.
 						return wc_country_select_params.i18n_searching;
 					},
 					inputTooLong: function( args ) {

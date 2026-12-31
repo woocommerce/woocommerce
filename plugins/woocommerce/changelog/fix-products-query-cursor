@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Prevent products from being skipped or repeated when an agent scans a changing catalog.

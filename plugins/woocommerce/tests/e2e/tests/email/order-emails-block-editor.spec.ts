@@ -13,7 +13,7 @@ import {
  * Internal dependencies
  */
 import { ADMIN_STATE_PATH } from '../../playwright.config';
-import { expect, test as baseTest, locks } from '../../fixtures/fixtures';
+import { expect, test as baseTest, locks, tags } from '../../fixtures/fixtures';
 import { admin } from '../../test-data/data';
 import { deleteOption, setOption } from '../../utils/options';
 import { accessTheEmailEditor, expectEmail } from '../../utils/email';
@@ -190,7 +190,7 @@ const triggerOrderEmailAndOpenLog = async ( page, restApi ) => {
 
 test(
 	'saved email is sent from the customized post',
-	{ lock: locks.EMAIL_FEATURE_FLAGS },
+	{ tag: [ tags.GUTENBERG ], lock: locks.EMAIL_FEATURE_FLAGS },
 	async ( { page, restApi } ) => {
 		// Opening the editor creates this email type's draft scratchpad from the
 		// canonical file template.

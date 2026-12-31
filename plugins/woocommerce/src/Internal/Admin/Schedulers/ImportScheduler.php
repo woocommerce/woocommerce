@@ -49,18 +49,28 @@ abstract class ImportScheduler implements ImportInterface {
 				'group'    => self::$group,
 			)
 		);
-		if ( empty( $pending_jobs ) ) {
-			$in_progress = self::queue()->search(
-				array(
-					'status'   => 'in-progress',
-					'per_page' => 1,
-					'search'   => 'import',
-					'group'    => self::$group,
-				)
-			);
-		}
 
-		return ! empty( $pending_jobs ) || ! empty( $in_progress );
+		return ! empty( $pending_jobs ) || self::has_import_running();
+	}
+
+	/**
+	 * Returns true if an import action is running right now, ignoring queued ones.
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 * @return bool
+	 */
+	protected static function has_import_running(): bool {
+		$in_progress = self::queue()->search(
+			array(
+				'status'   => 'in-progress',
+				'per_page' => 1,
+				'search'   => 'import',
+				'group'    => self::$group,
+			)
+		);
+
+		return ! empty( $in_progress );
 	}
 
 	/**

@@ -1,0 +1,4 @@
+Significance: patch
+Type: tweak
+Comment: Stretch the unreleased Ship/Pickup indicator only along its path, so its height and border stay the same.
+

@@ -35,6 +35,7 @@ type ChipsContext = {
 type ChipsStore = {
 	state: {
 		items: ChipsItem[];
+		itemTitle: string | undefined;
 		swatchHidden: boolean;
 		swatchStyle: string;
 	};
@@ -117,6 +118,22 @@ const { state }: ChipsStore = store< ChipsStore >(
 							! item.selected &&
 							index >= normalizedDisplayLimit ),
 				} ) );
+			},
+			get itemTitle(): string | undefined {
+				const item = getCurrentItem();
+				if ( ! item ) {
+					return undefined;
+				}
+				if ( item.looksDisabled && item.ariaLabel ) {
+					return item.ariaLabel;
+				}
+				if ( item.visual ) {
+					// Swatch text is visually hidden, so the tooltip names the option.
+					return typeof item.label === 'string'
+						? item.label
+						: item.ariaLabel;
+				}
+				return undefined;
 			},
 			get swatchHidden(): boolean {
 				const item = getCurrentItem();

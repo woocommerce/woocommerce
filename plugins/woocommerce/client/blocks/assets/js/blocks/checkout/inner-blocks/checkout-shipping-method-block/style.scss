@@ -53,6 +53,91 @@ $component-background-hover: color-mix(in srgb, currentColor 12%, transparent);
 	}
 }
 
+// While the selection slides, the indicator shows the selected style, behind the content of the options.
+:where(.wp-block-woocommerce-checkout) {
+	.wc-block-checkout__shipping-method-container:has(> .wc-block-checkout__shipping-method-indicator) {
+		position: relative;
+		isolation: isolate;
+
+		.wc-block-checkout__shipping-method-option--selected {
+			border-color: transparent;
+			background: transparent;
+		}
+	}
+
+	.wc-block-checkout__shipping-method-indicator {
+		position: absolute;
+		z-index: -1;
+		pointer-events: none;
+
+		@include motion-safe {
+			animation: wc-shipping-method-indicator-move motion-duration(lg) motion-easing(balanced);
+		}
+
+		// The selected style. It stretches along the path by moving its edges out, so its border and corners keep
+		// their size.
+		&::before {
+			content: "";
+			position: absolute;
+			inset: 0;
+			box-sizing: border-box;
+			border: 2px solid currentColor;
+			border-radius: $universal-border-radius;
+			background: $input-background-light;
+
+			@include motion-safe {
+				animation: wc-shipping-method-indicator-stretch motion-duration(lg) motion-easing(balanced);
+			}
+		}
+
+		&--vertical::before {
+			@include motion-safe {
+				animation-name: wc-shipping-method-indicator-stretch-vertical;
+			}
+		}
+	}
+}
+
+.has-dark-controls .wc-block-checkout__shipping-method-indicator::before {
+	background: $input-background-dark;
+}
+
+// It moves from the box of the option it leaves, and changes its size if the options differ. It does not scale, so its
+// border and corners keep their size.
+@keyframes wc-shipping-method-indicator-move {
+	from {
+		translate: var(--wc-shipping-method-indicator-offset);
+		width: var(--wc-shipping-method-indicator-from-width);
+		height: var(--wc-shipping-method-indicator-from-height);
+	}
+}
+
+// Halfway, each edge is 6% of the indicator out, so it is 12% longer along its path. Physical sides, because the
+// indicator is placed with `left` and `top`.
+@keyframes wc-shipping-method-indicator-stretch {
+	from {
+		left: var(--wc-shipping-method-indicator-from-stretch);
+		right: var(--wc-shipping-method-indicator-from-stretch);
+	}
+
+	50% {
+		left: -6%;
+		right: -6%;
+	}
+}
+
+@keyframes wc-shipping-method-indicator-stretch-vertical {
+	from {
+		top: var(--wc-shipping-method-indicator-from-stretch);
+		bottom: var(--wc-shipping-method-indicator-from-stretch);
+	}
+
+	50% {
+		top: -6%;
+		bottom: -6%;
+	}
+}
+
 .wc-block-checkout__shipping-method-option-title-wrapper {
 	display: flex;
 	flex-direction: row;

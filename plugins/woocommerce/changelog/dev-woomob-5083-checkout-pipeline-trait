@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Move the Store API checkout pipeline into an internal trait; move only, no behaviour change.
+

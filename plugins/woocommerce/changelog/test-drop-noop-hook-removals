@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Remove hook removals in test tear-downs that the base test case already undoes; no production change.

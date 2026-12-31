@@ -7,23 +7,31 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderStatusPreviewTrait;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
  * The WooCommerce order update status ability. It runs the steps of
- * ActionableAbility. With the feature on, change() stages the status with
- * WC_Order::stage_status(), so validators see the new status before the save.
- * With the feature off, save() calls WC_Order::update_status() as before.
+ * ActionableAbility. The validators see the new status in memory, and save() then changes it with
+ * WC_Order::update_status(), so its hooks run as on the order screen.
  */
 class OrderUpdateStatus extends ActionableAbility {
 
 	use DomainAbilityHelpers;
 	use OrderAbilityTrait;
+	use OrderStatusPreviewTrait;
+
+	/**
+	 * The new status and its note, while save() still has to change it.
+	 *
+	 * @var array{0: string, 1: string}|null
+	 */
+	private ?array $pending_status = null;
 
 	/**
 	 * Ability name.
@@ -83,18 +91,16 @@ class OrderUpdateStatus extends ActionableAbility {
 	}
 
 	/**
-	 * Check the new status. With the feature on, stage it with
-	 * WC_Order::stage_status(), or refuse the change when the order class cannot
-	 * stage it. With the feature off, no field or validator runs before save(),
-	 * so this step changes the status with WC_Order::update_status(), which
-	 * also saves, and save() does nothing.
+	 * Check the new status, and show it to the fields and the validators with the feature on. With the feature off, change
+	 * it with WC_Order::update_status(), which also saves, so save() does nothing.
 	 *
 	 * @param \WC_Order $subject Order.
 	 * @param array     $input   Ability input.
 	 * @return null|\WP_Error
 	 */
 	public function change( $subject, array $input ) {
-		$status = $input['status'];
+		$this->pending_status = null;
+		$status               = $input['status'];
 
 		if ( $status === $subject->get_status() ) {
 			return new \WP_Error(
@@ -116,55 +122,34 @@ class OrderUpdateStatus extends ActionableAbility {
 			);
 		}
 
-		if ( ! ExtensibleAbilities::is_enabled() ) {
-			return self::update_status( $subject, $status, self::get_note( $input ) );
+		if ( ! ExtensibleAbilitiesRuntime::is_enabled() ) {
+			return self::update_status( $subject, $status, self::get_note( $input ), true );
 		}
 
-		$subject->stage_status( $status, self::get_note( $input ), true );
-
+		$this->pending_status = array( $status, self::get_note( $input ) );
+		self::preview_status( $subject, $status );
 		return null;
 	}
 
 	/**
-	 * Save the order. With the feature off, change() already saved it through
-	 * WC_Order::update_status().
+	 * Drop the preview, so save() changes it with its hooks to the status that the validators saw.
+	 *
+	 * @param object $subject Order.
+	 */
+	protected function after_validators( $subject ): void {
+		if ( null !== $this->pending_status && $subject instanceof \WC_Order ) {
+			$this->pending_status[0] = self::end_status_preview( $subject );
+		}
+	}
+
+	/**
+	 * Change the status and save the order. With the feature off, change() already did.
 	 *
 	 * @param \WC_Order $subject Order.
 	 * @return null|\WP_Error
 	 */
 	public function save( $subject ) {
-		return ExtensibleAbilities::is_enabled() ? parent::save( $subject ) : null;
-	}
-
-	/**
-	 * Change the status with WC_Order::update_status(), as a manual change. The
-	 * order's own rules run, and the order is saved.
-	 *
-	 * @param \WC_Order $order  Order.
-	 * @param string    $status New status, without the wc- prefix.
-	 * @param string    $note   Status change note.
-	 * @return null|\WP_Error
-	 */
-	private static function update_status( \WC_Order $order, string $status, string $note ): ?\WP_Error {
-		try {
-			$updated = $order->update_status( $status, $note, true );
-		} catch ( \Exception $e ) {
-			return new \WP_Error(
-				'woocommerce_order_status_update_failed',
-				$e->getMessage(),
-				array( 'status' => 400 )
-			);
-		}
-
-		if ( ! $updated ) {
-			return new \WP_Error(
-				'woocommerce_order_status_update_failed',
-				__( 'Failed to update order status.', 'woocommerce' ),
-				array( 'status' => 500 )
-			);
-		}
-
-		return null;
+		return null === $this->pending_status ? null : self::update_status( $subject, $this->pending_status[0], $this->pending_status[1], true );
 	}
 
 	/**

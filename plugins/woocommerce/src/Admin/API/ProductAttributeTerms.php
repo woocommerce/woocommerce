@@ -21,7 +21,7 @@ class ProductAttributeTerms extends \WC_REST_Product_Attribute_Terms_Controller 
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc-analytics';
 

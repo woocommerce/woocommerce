@@ -4,11 +4,10 @@ export interface ImporterRowResult {
 	message: string;
 	/**
 	 * Raw order number value from the CSV, so failed rows can still name the
-	 * order the file referred to. Current servers send it for every row;
-	 * optional for rows from before the field existed.
+	 * order the file referred to. The server sends it for every row.
 	 */
 	order_number?: string;
-	/** Stable failure code, present on failed rows only. */
+	/** Stable machine-readable reason, present on failed and skipped rows. */
 	code?: string;
 	order_id?: number;
 	/** HPOS-aware admin edit URL, present when the order was resolved. */
@@ -23,20 +22,23 @@ export interface ImporterSummary {
 	skipped: number;
 	failed: number;
 	notified: number;
+	/** Skipped rows per reason. Optional: the response guard checks only the five totals. */
+	skipped_duplicate?: number;
+	skipped_existing?: number;
+	skipped_unchanged?: number;
 	rows: ImporterRowResult[];
 }
 
 /**
  * Values arrive through wp_localize_script, which casts scalars to strings,
- * so numeric fields must be coerced before use. chunkSize and maxRows are
- * optional until the server localizes them; the client falls back to defaults.
+ * so numeric fields must be coerced before use.
  */
 export interface ImporterSettings {
 	importRoute: string;
 	chunkSize?: number | string;
 	maxRows?: number | string;
-	autoOpen?: boolean | string;
-	providers: Array< { key: string; label: string } >;
+	// '1' when the wizard should open as the page loads.
+	autoOpen?: string;
 }
 
 export type CanonicalColumnKey =
@@ -72,18 +74,16 @@ export interface PrepareResponse {
 	delimiter: string;
 }
 
-export interface RunChunkError {
-	row: number;
-	code: string;
-	message: string;
-}
-
 export interface RunChunkCounts {
 	created: number;
 	updated: number;
 	skipped: number;
 	failed: number;
 	notified: number;
+	/** Skipped rows per reason. Optional: the response guard checks only the five totals. */
+	skipped_duplicate?: number;
+	skipped_existing?: number;
+	skipped_unchanged?: number;
 }
 
 export interface RunChunkResponse {
@@ -92,6 +92,5 @@ export interface RunChunkResponse {
 	done: boolean;
 	counts: RunChunkCounts;
 	rows: ImporterRowResult[];
-	errors: RunChunkError[];
 	summary?: ImporterSummary;
 }

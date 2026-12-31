@@ -9,6 +9,7 @@ use Automattic\WooCommerce\Internal\AgentReadiness\AgentReadiness;
 use Automattic\WooCommerce\Internal\AgentReadiness\ReportAbility;
 use Automattic\WooCommerce\Internal\AgentReadiness\RunCheckAbility;
 use Automattic\WooCommerce\Internal\AgentReadiness\ScheduledScan;
+use Automattic\WooCommerce\Internal\AgentReadiness\StoreConditions;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
 
@@ -23,6 +24,13 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 	 * @var array<string, int|null>
 	 */
 	private array $action_counts = array();
+
+	/**
+	 * Abilities of this class that were registered before the test, which later tests rely on.
+	 *
+	 * @var string[]
+	 */
+	private array $registered_before = array();
 
 	/**
 	 * Register the abilities with the feature on, as an administrator.
@@ -48,19 +56,19 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 			do_action( 'wp_abilities_api_categories_init' );
 			remove_action( 'wp_abilities_api_categories_init', $category );
 		}
-		update_option( 'woocommerce_feature_agent_readiness_enabled', 'yes' );
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->registered_before = array_values( array_filter( array( ReportAbility::NAME, RunCheckAbility::NAME ), 'wp_has_ability' ) );
 		$this->register();
 	}
 
 	/**
-	 * Unregister the abilities and restore the action counts, which live outside the rollback.
+	 * Unregister the abilities that were not registered before and restore the action counts, which live outside the rollback.
 	 */
 	public function tearDown(): void {
 		global $wp_actions;
 		try {
 			foreach ( array( ReportAbility::NAME, RunCheckAbility::NAME ) as $name ) {
-				if ( wp_has_ability( $name ) ) {
+				if ( wp_has_ability( $name ) && ! in_array( $name, $this->registered_before, true ) ) {
 					wp_unregister_ability( $name );
 				}
 			}
@@ -93,9 +101,9 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox AbilitiesLoader registers the abilities with the Ability class, only while the feature is enabled.
+	 * @testdox AbilitiesLoader registers the abilities with the Ability class.
 	 */
-	public function test_registered_only_with_feature(): void {
+	public function test_registered_with_ability_class(): void {
 		$this->assertTrue( wp_has_ability( ReportAbility::NAME ) );
 		$this->assertInstanceOf( Ability::class, wp_get_ability( ReportAbility::NAME ) );
 		$this->assertInstanceOf( Ability::class, wp_get_ability( RunCheckAbility::NAME ) );
@@ -103,11 +111,6 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 		$this->assertTrue( $meta['mcp']['public'] );
 		$this->assertTrue( $meta['annotations']['readonly'] );
 		$this->assertFalse( wp_get_ability( RunCheckAbility::NAME )->get_meta()['annotations']['idempotent'] );
-
-		update_option( 'woocommerce_feature_agent_readiness_enabled', 'no' );
-		$this->register();
-		$this->assertFalse( wp_has_ability( ReportAbility::NAME ) );
-		$this->assertFalse( wp_has_ability( RunCheckAbility::NAME ) );
 	}
 
 	/**
@@ -125,12 +128,14 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Before the first scan the report is null; after one it matches the output schema, with store checks read now.
+	 * @testdox Before the first scan the report is left out; after one it matches the output schema, with store checks read now and no null field.
 	 */
 	public function test_report_matches_output_schema(): void {
 		delete_option( AgentReadiness::REPORT_OPTION );
 		$ability = wp_get_ability( ReportAbility::NAME );
-		$this->assertNull( $ability->execute()['report'] );
+		$before  = $ability->execute();
+		$this->assertArrayNotHasKey( 'report', $before, 'Core ability output is never null: an unavailable field is left out' );
+		$this->assertTrue( rest_validate_value_from_schema( $before, $ability->get_output_schema() ) );
 
 		WC_Helper_Product::create_simple_product();
 		wc_get_container()->get( AgentReadiness::class )->refresh_report();
@@ -139,12 +144,40 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 		$output = $ability->execute();
 
 		$this->assertTrue( rest_validate_value_from_schema( $output, $ability->get_output_schema() ) );
-		$store_checks = array_column( $output['report']['store_checks'], 'ok', 'id' );
-		$this->assertFalse( $store_checks['guest_checkout'], 'A setting changed after the scan shows its current state' );
+		$store_checks = array_column( $output['report']['store_checks'], null, 'id' );
+		$this->assertFalse( $store_checks['guest_checkout']['ok'], 'A setting changed after the scan shows its current state' );
 		$this->assertArrayHasKey( 'sitemap_lists_products', $store_checks, 'Store output checks come from the stored report' );
+		$this->assertArrayNotHasKey( 'ok', $store_checks['sitemap_lists_products'], 'The store can\'t load its own pages in tests, so the check couldn\'t run and ok is left out' );
+		$this->assertFalse( strpos( (string) wp_json_encode( $output ), ':null' ), 'No field anywhere is null' );
 		$this->assertContains( 'missing_brand', array_column( $output['report']['checks'], 'id' ) );
 		$this->assertFalse( $output['scan_pending'] );
 		$this->assertFalse( $output['scan_stalled'] );
+	}
+
+	/**
+	 * @testdox A store check keeps an http(s) address in seen_at and leaves out an empty or other one, so seen_at is always a URI.
+	 */
+	public function test_report_seen_at_is_a_uri_or_left_out(): void {
+		$ability = wp_get_ability( ReportAbility::NAME );
+		wc_get_container()->get( AgentReadiness::class )->refresh_report();
+		$report     = get_option( AgentReadiness::REPORT_OPTION );
+		$conditions = array_column( wc_get_container()->get( StoreConditions::class )->all(), 'id' );
+		$stored     = array_keys( array_filter( $report['store_checks'], static fn( array $check ): bool => ! in_array( $check['id'], $conditions, true ) ) );
+		$seen       = array( 'https://example.org/product/mug/', 'javascript:alert(1)', '' );
+		$ids        = array();
+		foreach ( array_slice( $stored, 0, 3 ) as $position => $index ) {
+			$report['store_checks'][ $index ]['seen_at'] = $seen[ $position ];
+			$ids[]                                       = $report['store_checks'][ $index ]['id'];
+		}
+		update_option( AgentReadiness::REPORT_OPTION, $report );
+
+		$output = $ability->execute();
+
+		$this->assertTrue( rest_validate_value_from_schema( $output, $ability->get_output_schema() ) );
+		$store_checks = array_column( $output['report']['store_checks'], null, 'id' );
+		$this->assertSame( $seen[0], $store_checks[ $ids[0] ]['seen_at'] );
+		$this->assertArrayNotHasKey( 'seen_at', $store_checks[ $ids[1] ], 'An address that is not http(s) is left out' );
+		$this->assertArrayNotHasKey( 'seen_at', $store_checks[ $ids[2] ], 'An empty address is left out' );
 	}
 
 	/**
@@ -205,8 +238,14 @@ class ReadinessAbilitiesTest extends WC_Unit_Test_Case {
 		$this->assertTrue( rest_validate_value_from_schema( $output, $ability->get_output_schema() ) );
 		$this->assertTrue( $output['scan_pending'] );
 		$this->assertFalse( $output['scan_stalled'] );
-		$this->assertNull( $output['report_generated_at'] );
+		$this->assertArrayNotHasKey( 'report_generated_at', $output, 'Left out before the first check' );
 		$this->assertNull( get_option( AgentReadiness::REPORT_OPTION, null ), 'Nothing ran in the request' );
+
+		wc_get_container()->get( AgentReadiness::class )->refresh_report();
+		$after = $ability->execute();
+		$this->assertTrue( rest_validate_value_from_schema( $after, $ability->get_output_schema() ) );
+		$this->assertSame( 'date-time', $ability->get_output_schema()['properties']['report_generated_at']['format'] );
+		$this->assertNotFalse( rest_parse_date( $after['report_generated_at'] ), 'The report time should be a date-time' );
 	}
 
 	/**

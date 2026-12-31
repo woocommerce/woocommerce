@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Add client logic for cart lines and quantities, which no store or block uses yet; no production change.
+

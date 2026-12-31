@@ -21,20 +21,15 @@
 		"color": {
 			"text": true,
 			"background": false,
-			"link": false,
-			"__experimentalSkipSerialization": true
+			"link": false
 		},
 		"spacing": {
 			"margin": true,
 			"padding": true
 		},
 		"typography": {
-			"fontSize": true,
-			"__experimentalSkipSerialization": true
+			"fontSize": true
 		}
-	},
-	"selectors": {
-		"root": ".wp-block-woocommerce-product-rating.wc-block-components-product-rating, .wp-block-woocommerce-product-rating .wc-block-components-product-rating"
 	},
 	"ancestor": [
 		"woocommerce/all-products",
@@ -43,7 +38,13 @@
 		"core/post-template"
 	],
 	"usesContext": [ "query", "queryId", "postId" ],
+	"style": [
+		"wc-blocks-style",
+		"wc-blocks-packages-style",
+		"file:../product-rating.css"
+	],
 	"keywords": [ "WooCommerce" ],
+	"viewScript": "file:../product-rating-frontend.js",
 	"textdomain": "woocommerce",
 	"apiVersion": 3,
 	"$schema": "https://schemas.wp.org/trunk/block.json"

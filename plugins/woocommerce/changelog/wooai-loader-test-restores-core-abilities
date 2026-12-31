@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Restore the Core abilities after each AbilitiesLoaderTest test, so later test classes that use them pass in any order; no production change.

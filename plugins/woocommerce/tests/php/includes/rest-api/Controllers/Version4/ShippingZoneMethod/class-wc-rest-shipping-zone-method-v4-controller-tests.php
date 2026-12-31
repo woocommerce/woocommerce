@@ -5,7 +5,7 @@ namespace Automattic\WooCommerce\Tests\Internal\RestApi\Routes\V4\ShippingZoneMe
 
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZoneMethod\Controller;
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZoneMethod\ShippingMethodSchema;
-use Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZoneMethod\ShippingZoneMethodService;
+use Automattic\WooCommerce\Internal\Shipping\ShippingZoneMethodService;
 use WC_REST_Unit_Test_Case;
 use WC_Shipping_Zone;
 use WP_Error;
@@ -18,6 +18,13 @@ use WP_REST_Request;
  * @package Automattic\WooCommerce\Tests\RestApi\Routes\V4\ShippingZoneMethod
  */
 class WC_REST_Shipping_Zone_Method_V4_Controller_Tests extends WC_REST_Unit_Test_Case {
+
+	/**
+	 * Tests register their own controller's routes, which a reused server would keep serving from the first test.
+	 *
+	 * @var bool
+	 */
+	protected static $reuse_rest_server = false;
 
 	/**
 	 * @var Controller
@@ -152,9 +159,6 @@ class WC_REST_Shipping_Zone_Method_V4_Controller_Tests extends WC_REST_Unit_Test
 		$this->assertInstanceOf( WP_Error::class, $result );
 		$this->assertEquals( 'rest_shipping_disabled', $result->get_error_code() );
 		$this->assertEquals( WP_Http::SERVICE_UNAVAILABLE, $result->get_error_data()['status'] );
-
-		// Re-enable shipping.
-		remove_filter( 'wc_shipping_enabled', '__return_false' );
 	}
 
 	/**
