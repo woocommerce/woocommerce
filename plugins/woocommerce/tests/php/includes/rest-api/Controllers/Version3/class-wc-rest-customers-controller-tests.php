@@ -274,4 +274,123 @@ class WC_REST_Customers_Controller_Test extends WC_Unit_Test_Case {
 		$this->assertEquals( 'test_value', $customer->get_meta( 'test_key' ) );
 		$this->assertEmpty( $customer->get_meta( '_internal_test_key' ) );
 	}
+
+	/**
+	 * @testdox Creating a customer, and updating billing_state through meta_data, stores address fields with HTML removed.
+	 */
+	public function test_billing_address_html_is_stripped_on_create_and_meta_update(): void {
+		$payload = '<img src=x onerror=alert(1)>';
+		$this->setExpectedIncorrectUsage( 'is_internal_meta_key' );
+		wp_set_current_user( $this->shop_manager_id );
+
+		$create = new WP_REST_Request( 'POST', '/wc/v3/customers' );
+		$create->set_body_params(
+			array(
+				'email'    => 'xss-customer@example.test',
+				'billing'  => array(
+					'state'   => $payload,
+					'country' => 'US',
+				),
+				'shipping' => array(
+					'city' => 'Town <b>name</b>',
+				),
+			)
+		);
+
+		$created = $this->sut->create_item( $create );
+
+		$this->assertNotWPError( $created );
+		$customer_id = $created->get_data()['id'];
+		$this->assertSame( wc_clean( $payload ), get_user_meta( $customer_id, 'billing_state', true ), 'POST billing.state must be stored cleaned.' );
+		$this->assertSame( 'Town name', get_user_meta( $customer_id, 'shipping_city', true ), 'POST shipping.city must be stored cleaned.' );
+		$this->assertSame( 'US', get_user_meta( $customer_id, 'billing_country', true ) );
+
+		$update = new WP_REST_Request( 'PUT', '/wc/v3/customers/' . $customer_id );
+		$update->set_body_params(
+			array(
+				'meta_data' => array(
+					array(
+						'key'   => 'billing_state',
+						'value' => 'Town <b>x</b>',
+					),
+				),
+			)
+		);
+		$update->set_param( 'id', $customer_id );
+
+		$updated = $this->sut->update_item( $update );
+
+		$this->assertNotWPError( $updated );
+		$this->assertSame( 'Town x', get_user_meta( $customer_id, 'billing_state', true ), 'meta_data billing_state must be stored cleaned.' );
+	}
+
+	/**
+	 * @testdox Billing email keeps a percent-encoded octet when it is sent in billing or in meta_data.
+	 */
+	public function test_billing_email_keeps_percent_encoded_octet(): void {
+		$this->setExpectedIncorrectUsage( 'is_internal_meta_key' );
+		wp_set_current_user( $this->shop_manager_id );
+
+		$create = new WP_REST_Request( 'POST', '/wc/v3/customers' );
+		$create->set_body_params(
+			array(
+				'email'   => 'percent-customer@example.test',
+				'billing' => array(
+					'email' => 'buyer%ab@example.com',
+				),
+			)
+		);
+
+		$created = $this->sut->create_item( $create );
+
+		$this->assertNotWPError( $created );
+		$customer_id = $created->get_data()['id'];
+		$this->assertSame( 'buyer%ab@example.com', get_user_meta( $customer_id, 'billing_email', true ), 'POST billing.email must keep the octet.' );
+
+		$update = new WP_REST_Request( 'PUT', '/wc/v3/customers/' . $customer_id );
+		$update->set_body_params(
+			array(
+				'meta_data' => array(
+					array(
+						'key'   => 'billing_email',
+						'value' => 'other%cd@example.com',
+					),
+				),
+			)
+		);
+		$update->set_param( 'id', $customer_id );
+
+		$updated = $this->sut->update_item( $update );
+
+		$this->assertNotWPError( $updated );
+		$this->assertSame( 'other%cd@example.com', get_user_meta( $customer_id, 'billing_email', true ), 'meta_data billing_email must keep the octet.' );
+	}
+
+	/**
+	 * @testdox Updating a customer keeps the stored text of the address fields that are not in the request.
+	 */
+	public function test_update_keeps_stored_address_text_not_in_request(): void {
+		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$stored_line = "Floor 2\nUnit 3";
+		update_user_meta( $customer_id, 'billing_address_1', $stored_line );
+		update_user_meta( $customer_id, 'billing_city', 'Gate < 3 & Co' );
+		wp_set_current_user( $this->shop_manager_id );
+
+		$update = new WP_REST_Request( 'PUT', '/wc/v3/customers/' . $customer_id );
+		$update->set_body_params(
+			array(
+				'billing' => array(
+					'postcode' => '90210',
+				),
+			)
+		);
+		$update->set_param( 'id', $customer_id );
+
+		$updated = $this->sut->update_item( $update );
+
+		$this->assertNotWPError( $updated );
+		$this->assertSame( '90210', get_user_meta( $customer_id, 'billing_postcode', true ) );
+		$this->assertSame( $stored_line, get_user_meta( $customer_id, 'billing_address_1', true ) );
+		$this->assertSame( 'Gate < 3 & Co', get_user_meta( $customer_id, 'billing_city', true ) );
+	}
 }
