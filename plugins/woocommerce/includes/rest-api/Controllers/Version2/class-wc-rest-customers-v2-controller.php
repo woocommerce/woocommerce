@@ -62,6 +62,9 @@ class WC_REST_Customers_V2_Controller extends WC_REST_Customers_V1_Controller {
 			$data[ $key . '_gmt' ] = wc_rest_prepare_date_response( $datetime );
 		}
 
+		$data['billing']  = $this->add_address_names( $data['billing'] );
+		$data['shipping'] = $this->add_address_names( $data['shipping'] );
+
 		$formatted_data = array(
 			'id'                 => $object->get_id(),
 			'date_created'       => $data['date_created'],
@@ -73,8 +76,8 @@ class WC_REST_Customers_V2_Controller extends WC_REST_Customers_V1_Controller {
 			'last_name'          => $data['last_name'],
 			'role'               => $data['role'],
 			'username'           => $data['username'],
-			'billing'            => $this->add_address_names( $data['billing'] ),
-			'shipping'           => $this->add_address_names( $data['shipping'] ),
+			'billing'            => $data['billing'],
+			'shipping'           => $data['shipping'],
 			'is_paying_customer' => $data['is_paying_customer'],
 			'avatar_url'         => $object->get_avatar_url(),
 		);
