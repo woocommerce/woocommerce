@@ -48,6 +48,17 @@ class WCRestFunctionsTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A request to the internal POS namespace loads that namespace only, and other known namespaces do not load it.
+	 */
+	public function test_wc_rest_should_load_namespace_pos(): void {
+		$this->assertTrue( wc_rest_should_load_namespace( 'wc/internal/pos/v1', 'wc/internal/pos/v1/cart' ) );
+		$this->assertFalse( wc_rest_should_load_namespace( 'wc/v3', 'wc/internal/pos/v1/cart' ) );
+		$this->assertFalse( wc_rest_should_load_namespace( 'wc/store', 'wc/internal/pos/v1/cart' ) );
+		$this->assertFalse( wc_rest_should_load_namespace( 'wc/internal/pos/v1', 'wc/v3/orders' ) );
+		$this->assertTrue( wc_rest_should_load_namespace( 'wc/internal/pos/v1', 'wp/v2/posts' ), 'A route outside the known namespaces loads every namespace.' );
+	}
+
+	/**
 	 * @testDox Test wc_rest_should_load_namespace known works with preload.
 	 */
 	public function test_wc_rest_should_load_namespace_known_works_with_preload() {
