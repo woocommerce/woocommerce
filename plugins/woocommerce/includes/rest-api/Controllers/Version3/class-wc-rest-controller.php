@@ -632,6 +632,33 @@ abstract class WC_REST_Controller extends WP_REST_Controller {
 	}
 
 	/**
+	 * Add the full country and state names to a billing or shipping address array, alongside their existing codes.
+	 *
+	 * @param array $address Address data, keyed by field name, with a 'country' code and optionally a 'state' code.
+	 * @return array Address data with 'country_name' and 'state_name' added.
+	 */
+	protected function add_address_names( $address ) {
+		$countries = WC()->countries->get_countries();
+
+		$address['country_name'] = isset( $address['country'] ) && isset( $countries[ $address['country'] ] )
+			? $countries[ $address['country'] ]
+			: (string) ( $address['country'] ?? '' );
+
+		if ( empty( $address['state'] ) ) {
+			$address['state_name'] = (string) ( $address['state'] ?? '' );
+			return $address;
+		}
+
+		$states = WC()->countries->get_states( $address['country'] ?? '' );
+
+		$address['state_name'] = is_array( $states ) && isset( $states[ $address['state'] ] )
+			? $states[ $address['state'] ]
+			: $address['state'];
+
+		return $address;
+	}
+
+	/**
 	 * Limit the contents of the meta_data property based on certain request parameters.
 	 *
 	 * Note that if both `include_meta` and `exclude_meta` are present in the request,
