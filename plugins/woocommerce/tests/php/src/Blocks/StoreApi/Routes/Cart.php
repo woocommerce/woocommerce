@@ -11,6 +11,8 @@ use Automattic\WooCommerce\StoreApi\Authentication;
 use Automattic\WooCommerce\StoreApi\SessionHandler;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
 use Automattic\WooCommerce\StoreApi\Utilities\JsonWebToken;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
+use Automattic\WooCommerce\Checkout\Helpers\ReserveStock;
 use Spy_REST_Server;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 
@@ -267,6 +269,48 @@ class Cart extends ControllerTestCase {
 				'code' => 'woocommerce_rest_cart_invalid_key',
 			)
 		);
+	}
+
+	/**
+	 * @testdox Removing an item releases the stock the session's draft order holds, unless another request holds the order's lock.
+	 * @testWith [false, 0]
+	 *           [true, 2]
+	 *
+	 * @param bool $locked_elsewhere Whether another request holds the lock of the draft order.
+	 * @param int  $reserved_after   Units the draft order holds after the request.
+	 */
+	public function test_remove_item_releases_draft_order_stock( bool $locked_elsewhere, int $reserved_after ): void {
+		global $wpdb;
+		$product = ( new FixtureData() )->get_simple_product( array( 'regular_price' => 10 ) );
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 5 );
+		$product->save();
+		$key   = wc()->cart->add_to_cart( $product->get_id(), 2 );
+		$order = wc_get_order( wc()->session->get( 'store_api_draft_order' ) );
+		$order->add_product( $product, 2 );
+		$order->save();
+		wc_reserve_stock_for_order( $order );
+		$reserve         = new ReserveStock();
+		$reserved_before = $reserve->get_reserved_stock( $product );
+		if ( $locked_elsewhere ) {
+			$wpdb->insert(
+				$wpdb->options,
+				array(
+					'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order->get_id(),
+					'option_value' => number_format( microtime( true ) + 60, 6, '.', '' ),
+					'autoload'     => 'no',
+				)
+			);
+		}
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/remove-item' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params( array( 'key' => $key ) );
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 2, $reserved_before, 'Setup: the draft order should hold 2 units.' );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $reserved_after, $reserve->get_reserved_stock( $product ) );
 	}
 
 	/**
@@ -670,6 +714,23 @@ class Cart extends ControllerTestCase {
 				),
 			)
 		);
+	}
+
+	/**
+	 * @testdox Removing a coupon is refused with 409 when it is valid but not applied, and with 404 when coupons are disabled.
+	 */
+	public function test_remove_coupon_that_is_not_applied_or_with_coupons_disabled(): void {
+		( new FixtureData() )->get_coupon( array( 'code' => 'not_applied' ) );
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/remove-coupon' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params( array( 'code' => 'not_applied' ) );
+
+		$this->assertAPIResponse( $request, 409, array( 'code' => 'woocommerce_rest_cart_coupon_invalid_code' ) );
+
+		update_option( 'woocommerce_enable_coupons', 'no' );
+		$request->set_body_params( array( 'code' => $this->coupon->get_code() ) );
+
+		$this->assertAPIResponse( $request, 404, array( 'code' => 'woocommerce_rest_cart_coupon_disabled' ) );
 	}
 
 	/**
@@ -1656,7 +1717,7 @@ class Cart extends ControllerTestCase {
 			)
 		);
 
-		$this->assertAPIResponse( $request, 200 );
+		$this->assertAPIResponse( $request, 200, array( 'items_count' => 3 ) );
 
 		$this->assertFalse( $action_fired, 'The update action should not fire when quantity is not set' );
 	}

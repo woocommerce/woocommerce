@@ -1219,6 +1219,34 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox A stock reservation that fails is answered with the code and status of the reservation error.
+	 */
+	public function test_checkout_reports_a_failed_stock_reservation(): void {
+		$product = ( new FixtureData() )->get_simple_product( array( 'regular_price' => 10 ) );
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 1 );
+		$product->save();
+		wc_empty_cart();
+		wc()->cart->add_to_cart( $product->get_id(), 1 );
+
+		// A rival checkout takes the last unit after this cart was validated and before its order reserves stock.
+		$rival = wc_create_order();
+		$rival->add_product( $product, 1 );
+		$rival->save();
+		add_action(
+			'woocommerce_store_api_checkout_update_order_from_request',
+			static function () use ( $rival ) {
+				wc_reserve_stock_for_order( $rival );
+			}
+		);
+
+		$response = $this->place_order_with_fallback_addresses();
+
+		$this->assertSame( 403, $response->get_status(), print_r( $response->get_data(), true ) );
+		$this->assertSame( 'woocommerce_product_not_enough_stock', $response->get_data()['code'] );
+	}
+
+	/**
 	 * Place an order that needs no shipping, with a billing address that has only an email.
 	 *
 	 * @return \WP_REST_Response
