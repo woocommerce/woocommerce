@@ -40,8 +40,11 @@ const typeDate = async ( label, value ) => {
 };
 
 describe( 'DateRangeFilterPicker', () => {
+	const originalWcSettings = window.wcSettings;
+
 	afterEach( () => {
 		resetLocaleData();
+		window.wcSettings = originalWcSettings;
 	} );
 
 	it.each( [
@@ -56,9 +59,34 @@ describe( 'DateRangeFilterPicker', () => {
 		[ 'cs_CZ', 'MM/DD/RRRR', 'MM/DD/YYYY', '09/25/2024', '10/04/2024' ],
 		[ 'et', 'KK/PP/AAAA', 'MM/DD/YYYY', '09/25/2024', '10/04/2024' ],
 		[ 'lowercase', 'dd/mm/aaaa', 'MM/DD/YYYY', '09/25/2024', '10/04/2024' ],
+		// Without a usable translation, stores outside the US get ISO dates.
+		[
+			'untranslated (store in Portugal)',
+			undefined,
+			'YYYY-MM-DD',
+			'2024-09-25',
+			'2024-10-04',
+			'PT',
+		],
 	] )(
 		'shows and parses typed dates for the %s translation',
-		async ( _, translatedFormat, format, afterText, typedBefore ) => {
+		async (
+			_,
+			translatedFormat,
+			format,
+			afterText,
+			typedBefore,
+			storeCountry = 'US'
+		) => {
+			window.wcSettings = {
+				...originalWcSettings,
+				admin: {
+					...originalWcSettings?.admin,
+					preloadSettings: {
+						general: { woocommerce_default_country: storeCountry },
+					},
+				},
+			};
 			if ( translatedFormat ) {
 				setLocaleData(
 					{ 'MM/DD/YYYY': [ translatedFormat ] },

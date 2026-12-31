@@ -51,6 +51,11 @@ declare global {
 			timeZone?: string;
 			admin?: {
 				timeZone?: string;
+				preloadSettings?: {
+					general?: {
+						woocommerce_default_country?: string;
+					};
+				};
 			};
 		};
 	}
@@ -1527,6 +1532,52 @@ describe( 'getShortDateFormat', () => {
 	] )( 'returns %s as %s', ( translation, expected ) => {
 		translateShortDateFormat( translation );
 		expect( getShortDateFormat() ).toBe( expected );
+	} );
+
+	describe( 'with a store country', () => {
+		const originalWcSettings = window.wcSettings;
+
+		afterEach( () => {
+			window.wcSettings = originalWcSettings;
+		} );
+
+		it.each( [
+			// Untranslated.
+			[ 'PT', 'MM/DD/YYYY', 'YYYY-MM-DD' ],
+			[ 'CA:ON', 'MM/DD/YYYY', 'YYYY-MM-DD' ],
+			// Padding makes this the US format, so it's treated as untranslated.
+			[ 'GB', 'M/D/YYYY', 'YYYY-MM-DD' ],
+			// Translations that aren't usable Moment.js formats.
+			[ 'CZ', 'MM/DD/RRRR', 'YYYY-MM-DD' ],
+			[ 'FR', 'L', 'YYYY-MM-DD' ],
+			[ 'US', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'US:CA', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'US:CA', 'MM/DD/RRRR', 'MM/DD/YYYY' ],
+			// US territories are separate countries in WooCommerce.
+			[ 'AS', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'GU', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'MP', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'PR', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'UM', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'VI', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ '', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			// Usable translations win whatever the store country is.
+			[ 'DE:DE-BE', 'DD.MM.YYYY', 'DD.MM.YYYY' ],
+			[ 'US:CA', 'DD/MM/YYYY', 'DD/MM/YYYY' ],
+		] )(
+			'for a store in "%s", returns %s as %s',
+			( country, translation, expected ) => {
+				window.wcSettings = {
+					admin: {
+						preloadSettings: {
+							general: { woocommerce_default_country: country },
+						},
+					},
+				};
+				translateShortDateFormat( translation );
+				expect( getShortDateFormat() ).toBe( expected );
+			}
+		);
 	} );
 
 	it( 'validates month names with the current locale', () => {

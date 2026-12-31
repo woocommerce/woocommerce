@@ -1440,7 +1440,34 @@ export function getDateFormatsForInterval(
 	}
 }
 
-const defaultShortDateFormat = 'MM/DD/YYYY';
+const usShortDateFormat = 'MM/DD/YYYY';
+
+// WooCommerce lists the US territories as countries, but they write dates in US order too.
+const usDateOrderCountries = [ 'US', 'AS', 'GU', 'MP', 'PR', 'UM', 'VI' ];
+
+/**
+ * Returns the date format to use when there is no usable translated one: ISO
+ * for stores outside the US and its territories, where "MM/DD/YYYY" is easily misread. Keeps
+ * "MM/DD/YYYY" when the store country isn't available.
+ *
+ * @return {string} Moment.js date format.
+ */
+function getFallbackShortDateFormat() {
+	// Stored as "country" or "country:state", like "US:CA".
+	const storeLocation =
+		typeof window === 'undefined'
+			? undefined
+			: window.wcSettings?.admin?.preloadSettings?.general
+					?.woocommerce_default_country;
+	const country =
+		typeof storeLocation === 'string'
+			? storeLocation.split( ':' )[ 0 ]
+			: '';
+
+	return ! country || usDateOrderCountries.includes( country )
+		? usShortDateFormat
+		: isoDateFormat;
+}
 
 /**
  * Pads single "D" and "M" tokens to "DD" and "MM", leaving literals, "Do",
@@ -1461,8 +1488,9 @@ function padShortDateTokens( format: string ) {
 
 /**
  * Returns the translated Moment.js format for typing a date, like "DD/MM/YYYY".
- * Some translations aren't Moment.js formats (e.g. "MM/DD/RRRR"), so fall back
- * to "MM/DD/YYYY" unless the translation formats and parses a date back to itself.
+ * Falls back to a format based on the store country when the string is untranslated
+ * or translated to `MM/DD/YYYY` itself, or when the translation doesn't format and parse
+ * a date back to itself because it isn't a Moment.js format (e.g. "MM/DD/RRRR").
  *
  * @return {string} Moment.js date format for date inputs.
  */
@@ -1471,15 +1499,20 @@ export function getShortDateFormat() {
 		/* translators: Moment.js date format for typed dates. Keep the DD, MM and YYYY tokens. */
 		__( 'MM/DD/YYYY', 'woocommerce' )
 	);
+	if ( format === usShortDateFormat ) {
+		return getFallbackShortDateFormat();
+	}
 	// Localized tokens ("L", "l", "LT", ...) round-trip, but loadLocaleData()
 	// would then define "L" in terms of itself.
 	if ( /[Ll]/.test( format.replace( /\[[^[]*\]|\\./g, '' ) ) ) {
-		return defaultShortDateFormat;
+		return getFallbackShortDateFormat();
 	}
 	// Created per call so month names format and parse in the current locale.
 	const checkDate = moment( '2001-02-03', isoDateFormat );
 	const parsed = moment( checkDate.format( format ), format, true );
-	return parsed.isSame( checkDate, 'day' ) ? format : defaultShortDateFormat;
+	return parsed.isSame( checkDate, 'day' )
+		? format
+		: getFallbackShortDateFormat();
 }
 
 /**
