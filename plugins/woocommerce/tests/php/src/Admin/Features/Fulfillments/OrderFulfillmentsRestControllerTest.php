@@ -1035,6 +1035,10 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 			array(
 				'meta_data' => array(
 					array(
+						'key'   => '_tracking_number',
+						'value' => 'NEW',
+					),
+					array(
 						'key'   => '_items',
 						'value' => null,
 					),
@@ -1046,6 +1050,7 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertSame( WP_Http::BAD_REQUEST, $response->get_status() );
 		$saved = new Fulfillment( $fulfillment->get_id() );
 		$this->assertSame( $fulfillment->get_items(), $saved->get_items() );
+		$this->assertSame( 'OLD', $saved->get_meta( '_tracking_number' ) );
 	}
 
 	/**
