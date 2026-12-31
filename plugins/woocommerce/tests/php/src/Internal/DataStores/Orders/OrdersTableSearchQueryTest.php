@@ -192,6 +192,13 @@ class OrdersTableSearchQueryTest extends \WC_Unit_Test_Case {
 	public function test_search_requires_all_indexed_words( string $search, array $expected_names ): void {
 		global $wpdb;
 
+		// Other InnoDB full-text settings make the search fall back to matching any word.
+		$get_fts_token_size_limits = new \ReflectionMethod( DatabaseUtil::class, 'get_fts_token_size_limits' );
+		$get_fts_token_size_limits->setAccessible( true );
+		if ( false === $get_fts_token_size_limits->invoke( wc_get_container()->get( DatabaseUtil::class ) ) ) {
+			$this->markTestSkipped( 'Requires InnoDB order tables with the default full-text stopwords.' );
+		}
+
 		$query = new OrdersTableQuery(
 			array(
 				's'      => $search,
