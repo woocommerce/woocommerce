@@ -53,24 +53,29 @@ jQuery( function( $ ) {
 			};
 		};
 
-		var normalizeSearchText = function( text ) {
-			return String( text || '' )
-				.normalize( 'NFD' )
-				.replace( /[\u0300-\u036f]/g, '' )
-				.toLowerCase()
-				.replace( /[\s()\-\/.,'\u2019]+/g, ' ' )
-				.trim();
-		};
-
 		// Rank matches so that the closest ones are listed first, and let states be found by their code.
 		var getEnhancedSelectSearch = function( isState ) {
 			var defaults = $.fn.selectWoo.defaults && $.fn.selectWoo.defaults.defaults,
+				amd      = $.fn.selectWoo.amd,
 				term     = '';
 
-			// Another plugin may have loaded a select2 version without these defaults.
-			if ( ! defaults || ! defaults.matcher || ! defaults.sorter ) {
+			// Another plugin may have loaded a select2 version without these.
+			if ( ! defaults || ! defaults.matcher || ! defaults.sorter || ! amd ) {
 				return {};
 			}
+
+			// Fold letters with the same table as the default matcher, so matching and ranking agree.
+			var diacritics = amd.require( 'select2/diacritics' );
+
+			var normalizeSearchText = function( text ) {
+				return String( text || '' )
+					.replace( /[^\u0000-\u007E]/g, function( character ) {
+						return diacritics[ character ] || character;
+					} )
+					.toLowerCase()
+					.replace( /[\s()\-\/.,'\u2019]+/g, ' ' )
+					.trim();
+			};
 
 			var isStateCode = function( item ) {
 				return isState && '' !== term && normalizeSearchText( item.id ) === term;

@@ -16,7 +16,9 @@ const COUNTRIES = {
 	PF: 'French Polynesia',
 	PL: 'Poland',
 	PT: 'Portugal',
+	SK: 'Slovakia',
 	US: 'United States (US)',
+	LV: '\u0141otwa',
 };
 
 const addSelect = ( id, className, options ) => {
@@ -79,6 +81,7 @@ describe( 'State and country search', () => {
 		[ 'po', [ 'Poland', 'Portugal', 'French Polynesia' ] ],
 		[ 'us', [ 'United States (US)', 'Australia' ] ],
 		[ 'cote', [ "C\u00f4te d'Ivoire" ] ],
+		[ 'lo', [ '\u0141otwa', 'Slovakia' ] ],
 		[ 'pf', [ 'No matches found' ] ],
 	] )( 'lists the closest countries first for "%s"', ( term, expected ) => {
 		expect( search( 'billing_country', term ) ).toEqual( expected );
