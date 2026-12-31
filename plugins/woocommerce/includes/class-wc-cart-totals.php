@@ -638,25 +638,18 @@ final class WC_Cart_Totals {
 	 * @return array
 	 */
 	protected function get_merged_taxes( $in_cents = false, $types = array( 'items', 'fees', 'shipping' ) ) {
-		$items = array();
 		$taxes = array();
 
-		if ( is_string( $types ) ) {
-			$types = array( $types );
-		}
-
-		foreach ( $types as $type ) {
-			if ( isset( $this->$type ) ) {
-				$items = array_merge( $items, $this->$type );
-			}
-		}
-
-		foreach ( $items as $item ) {
-			foreach ( $item->taxes as $rate_id => $rate ) {
-				if ( ! isset( $taxes[ $rate_id ] ) ) {
-					$taxes[ $rate_id ] = 0;
+		foreach ( (array) $types as $type ) {
+			foreach ( $this->$type ?? array() as $item ) {
+				// Fees and split items already store the filtered tax. Rounding it again can change the amount.
+				$already_rounded = 'fees' === $type || ! empty( $item->split );
+				foreach ( $item->taxes as $rate_id => $rate ) {
+					if ( ! isset( $taxes[ $rate_id ] ) ) {
+						$taxes[ $rate_id ] = 0;
+					}
+					$taxes[ $rate_id ] += $already_rounded ? $rate : $this->round_line_tax( $rate );
 				}
-				$taxes[ $rate_id ] += $this->round_line_tax( $rate );
 			}
 		}
 
