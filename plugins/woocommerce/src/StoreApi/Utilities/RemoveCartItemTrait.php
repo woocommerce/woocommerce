@@ -16,14 +16,12 @@ trait RemoveCartItemTrait {
 	/**
 	 * Remove the cart item the request names.
 	 *
-	 * @since 11.6.0
-	 *
 	 * @throws RouteException On error.
 	 * @param \WP_REST_Request $request Request object.
 	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 * @return void
 	 */
-	protected function remove_cart_item_from_request( \WP_REST_Request $request ) {
+	private function remove_cart_item_from_request( \WP_REST_Request $request ) {
 		$cart      = $this->cart_controller->get_cart_instance();
 		$cart_item = $this->cart_controller->get_cart_item( $request['key'] );
 

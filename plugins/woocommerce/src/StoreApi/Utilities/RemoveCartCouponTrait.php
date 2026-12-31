@@ -15,14 +15,12 @@ trait RemoveCartCouponTrait {
 	/**
 	 * Remove the coupon the request names from the cart.
 	 *
-	 * @since 11.6.0
-	 *
 	 * @throws RouteException When coupons are disabled, the code is not a valid coupon, or the coupon is not applied.
 	 * @param \WP_REST_Request $request Request object.
 	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 * @return void
 	 */
-	protected function remove_coupon_from_request( \WP_REST_Request $request ) {
+	private function remove_coupon_from_request( \WP_REST_Request $request ) {
 		if ( ! wc_coupons_enabled() ) {
 			throw new RouteException( 'woocommerce_rest_cart_coupon_disabled', esc_html__( 'Coupons are disabled.', 'woocommerce' ), 404 );
 		}

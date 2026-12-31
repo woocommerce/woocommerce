@@ -15,14 +15,12 @@ trait UpdateCartItemTrait {
 	/**
 	 * Give the cart item the request names the quantity the request carries. A request without a quantity changes nothing.
 	 *
-	 * @since 11.6.0
-	 *
 	 * @throws RouteException On error.
 	 * @param \WP_REST_Request $request Request object.
 	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 * @return void
 	 */
-	protected function update_cart_item_from_request( \WP_REST_Request $request ) {
+	private function update_cart_item_from_request( \WP_REST_Request $request ) {
 		if ( ! isset( $request['quantity'] ) ) {
 			return;
 		}

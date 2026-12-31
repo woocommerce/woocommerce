@@ -14,11 +14,9 @@ trait DiscardLoadedCartSessionTrait {
 	 * Clearing the session, cart, customer and the one-time load marker lets load_cart()
 	 * rebuild through the session handler in force, whatever ran earlier in the request.
 	 *
-	 * @since 11.6.0
-	 *
 	 * @return void
 	 */
-	protected function discard_loaded_cart_session(): void {
+	private function discard_loaded_cart_session(): void {
 		WC()->session  = null; // @phpstan-ignore assign.propertyType (Defaults to null; reset so load_cart() rebuilds it.)
 		WC()->customer = null; // @phpstan-ignore assign.propertyType (Same.)
 		WC()->cart     = null; // @phpstan-ignore assign.propertyType (Same.)
