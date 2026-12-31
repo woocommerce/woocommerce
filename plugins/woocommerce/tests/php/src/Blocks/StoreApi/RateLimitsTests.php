@@ -156,6 +156,73 @@ class RateLimitsTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Internal Store API requests in route callbacks should not consume direct or batched request quota.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $batched Whether to dispatch the outer requests in a batch.
+	 */
+	public function test_callback_internal_requests_do_not_consume_quota( bool $batched ): void {
+		$this->init_rest_api( $batched ? '/wc/store/v1/batch' : '/wc/store/v1/rate-limit-test' );
+		add_filter(
+			'woocommerce_store_api_rate_limit_options',
+			static function () {
+				return array(
+					'enabled' => true,
+					'limit'   => 2,
+					'seconds' => 60,
+				);
+			}
+		);
+
+		$identifier_calls = 0;
+		add_filter(
+			'woocommerce_store_api_rate_limit_id',
+			static function ( $id ) use ( &$identifier_calls ) {
+				++$identifier_calls;
+				return $id;
+			}
+		);
+
+		$nested_statuses = array();
+		register_rest_route(
+			'wc/store/v1',
+			'/rate-limit-test',
+			array(
+				'methods'             => 'POST',
+				'allow_batch'         => array( 'v1' => true ),
+				'permission_callback' => '__return_true',
+				'callback'            => static function () use ( &$nested_statuses ) {
+					for ( $index = 0; $index < 2; ++$index ) {
+						$nested_statuses[] = rest_do_request( new \WP_REST_Request( 'GET', '/wc/store/v1/cart' ) )->get_status();
+					}
+					return new \WP_REST_Response( array( 'success' => true ) );
+				},
+			)
+		);
+
+		if ( $batched ) {
+			$batch    = $this->dispatch_batch( array_fill( 0, 3, '/wc/store/v1/rate-limit-test' ) );
+			$statuses = array_column( $batch['responses'], 'status' );
+		} else {
+			$statuses = array();
+			for ( $index = 0; $index < 3; ++$index ) {
+				$statuses[] = rest_do_request( new \WP_REST_Request( 'POST', '/wc/store/v1/rate-limit-test' ) )->get_status();
+			}
+		}
+
+		$this->assertSame( 200, $statuses[0], 'The first outer request should be allowed.' );
+		$this->assertSame( 200, $statuses[1], 'Internal requests must leave quota for the second outer request.' );
+		$this->assertSame( 429, $statuses[2], 'The third outer request should exceed the quota.' );
+		$this->assertCount( 4, $nested_statuses, 'Both allowed callbacks should dispatch their internal requests.' );
+		foreach ( $nested_statuses as $status ) {
+			$this->assertSame( 200, $status, 'Internal requests must succeed even when the outer request uses the last quota unit.' );
+		}
+		$this->assertSame( 3, $identifier_calls, 'Only outer requests should resolve the rate-limit identifier.' );
+		$this->assertSame( 0, rest_get_server()->sent_headers['RateLimit-Remaining'], 'Internal requests must not overwrite outer quota headers.' );
+	}
+
+	/**
 	 * @testdox UCP requests are rate limited, however the route is cased.
 	 *
 	 * @testWith ["/wc/ucp/v1/catalog/search"]

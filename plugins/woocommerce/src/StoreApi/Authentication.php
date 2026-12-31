@@ -12,14 +12,11 @@ use Automattic\WooCommerce\Utilities\FeaturesUtil;
  */
 class Authentication {
 	/**
-	 * Whether a Store API request is currently being rate limited.
+	 * The non-batch request currently being rate limited or building its response.
 	 *
-	 * Set while identifying a request's rate-limit group so that nested internal requests dispatched during
-	 * that identification do not re-enter the rate limiting flow and re-invoke the identifier filter.
-	 *
-	 * @var bool
+	 * @var \WP_REST_Request|null
 	 */
-	private static $is_rate_limiting = false;
+	private static $active_request = null;
 
 	/**
 	 * Hook into WP lifecycle events. This is hooked by the StoreAPI class on `rest_api_init`.
@@ -28,6 +25,7 @@ class Authentication {
 		// Core's /batch/v1 also reaches Store API routes, so this runs for every REST request.
 		add_filter( 'rest_request_before_callbacks', array( $this, 'sanitize_batch_request' ), 10, 3 );
 		add_filter( 'rest_request_before_callbacks', array( $this, 'handle_rest_request_before_callbacks' ), 10, 3 );
+		add_filter( 'rest_request_after_callbacks', array( $this, 'handle_rest_request_after_callbacks' ), PHP_INT_MAX, 3 );
 
 		// UCP routes get rate limiting only: the other filters below assume a browser client with a nonce.
 		if ( 0 === stripos( $GLOBALS['wp']->query_vars['rest_route'] ?? '', '/wc/ucp/' ) ) {
@@ -248,11 +246,11 @@ class Authentication {
 	 * @param mixed $handler Route handler used for the request.
 	 * @param mixed $request Request used to generate the response.
 	 * @return mixed
+	 * @throws \Throwable When rate limiting fails.
 	 */
 	public function handle_rest_request_before_callbacks( $result, $handler, $request ) {
-		// A nested request dispatched while we are identifying the rate-limit group must not re-enter this flow
-		// and re-invoke the identifier filter.
-		if ( self::$is_rate_limiting ) {
+		// Internal requests share the outer request's quota, including while its response is being built.
+		if ( null !== self::$active_request ) {
 			return $result;
 		}
 
@@ -280,12 +278,31 @@ class Authentication {
 		}
 
 		try {
-			self::$is_rate_limiting = true;
+			self::$active_request = $request;
 			return $this->apply_rate_limiting( $result );
+		} catch ( \Throwable $error ) {
+			self::$active_request = null;
+			throw $error;
 		} finally {
 			remove_filter( 'woocommerce_store_api_rate_limit_options', $options_filter, 1 );
-			self::$is_rate_limiting = false;
 		}
+	}
+
+	/**
+	 * Allow the next independent request to be rate limited once this request's callbacks finish.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param mixed $result Response generated for the request.
+	 * @param mixed $handler Route handler used for the request.
+	 * @param mixed $request Request used to generate the response.
+	 * @return mixed
+	 */
+	public function handle_rest_request_after_callbacks( $result, $handler, $request ) {
+		if ( $request === self::$active_request ) {
+			self::$active_request = null;
+		}
+		return $result;
 	}
 
 	/**
