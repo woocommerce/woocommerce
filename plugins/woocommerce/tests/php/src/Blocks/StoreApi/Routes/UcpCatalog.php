@@ -115,6 +115,41 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox The search action reports total matches on the first page, including zero matches.
+	 */
+	public function test_search_action_reports_match_count_on_first_page_only(): void {
+		$calls    = array();
+		$listener = static function ( ...$args ) use ( &$calls ) {
+			$calls[] = $args;
+		};
+
+		add_action( 'woocommerce_ucp_catalog_search_completed', $listener, 10, 99 );
+		try {
+			$body = array(
+				'query'      => ' UCP ',
+				'pagination' => array( 'limit' => 1 ),
+			);
+			$data = $this->post( '/catalog/search', $body )->get_data();
+			$this->assertCount( 1, $data['products'] );
+			$this->assertArrayHasKey( 'cursor', $data['pagination'] );
+
+			$body['pagination']['cursor'] = $data['pagination']['cursor'];
+			$this->assertSame( 200, $this->post( '/catalog/search', $body )->get_status() );
+			$this->assertSame( 200, $this->post( '/catalog/search', array( 'query' => 'missing-ucp-item' ) )->get_status() );
+			$this->assertSame( 400, $this->post( '/catalog/search', array( 'query' => '   ' ) )->get_status() );
+
+			$filters = array( 'categories' => array( 'no-such-category-72808' ) );
+			$this->assertSame( 200, $this->post( '/catalog/search', array( 'filters' => $filters ) )->get_status() );
+		} finally {
+			remove_action( 'woocommerce_ucp_catalog_search_completed', $listener );
+		}
+
+		$this->assertCount( 2, $calls );
+		$this->assertSame( array( 'UCP', 2 ), $calls[0] );
+		$this->assertSame( array( 'missing-ucp-item', 0 ), $calls[1] );
+	}
+
+	/**
 	 * @testdox Search returns published products in the UCP shape, with amounts in minor units.
 	 */
 	public function test_search_returns_published_products_in_minor_units(): void {

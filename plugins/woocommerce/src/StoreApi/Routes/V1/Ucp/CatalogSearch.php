@@ -154,6 +154,20 @@ class CatalogSearch extends AbstractCatalogRoute {
 			$response['messages'] = $messages;
 		}
 
+		if ( '' !== $query && 0 === $offset ) {
+			/**
+			 * Fires after a successful first-page UCP catalog search with a free-text query.
+			 *
+			 * The query is untrusted input and may contain personal data.
+			 *
+			 * @since 11.6.0
+			 *
+			 * @param string $query Trimmed search phrase.
+			 * @param int    $total Total matching products across all pages, including zero.
+			 */
+			do_action( 'woocommerce_ucp_catalog_search_completed', $query, (int) $results['total'] );
+		}
+
 		return new \WP_REST_Response( $response, 200 );
 	}
 
