@@ -2554,6 +2554,47 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Should not decrease variation prices below zero with the bulk edit action.
+	 * @testWith ["regular_price", "15", "0"]
+	 *           ["regular_price", "150%", "0"]
+	 *           ["regular_price", "4", "6"]
+	 *           ["regular_price", "25%", "7.5"]
+	 *           ["sale_price", "15", "0"]
+	 *
+	 * @param string $field Price field to decrease: regular_price or sale_price.
+	 * @param string $decrease Amount or percentage to decrease the price by.
+	 * @param string $expected_price Expected price after the decrease.
+	 */
+	public function test_bulk_price_decrease_does_not_go_below_zero( string $field, string $decrease, string $expected_price ): void {
+		$this->_setRole( 'administrator' );
+
+		$product = new WC_Product_Variable();
+		$product->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $product->get_id() );
+		if ( 'sale_price' === $field ) {
+			// The sale price must stay below the regular price, or it is cleared on save.
+			$variation->set_regular_price( '20' );
+			$variation->set_sale_price( '10' );
+		} else {
+			$variation->set_regular_price( '10' );
+		}
+		$variation->save();
+
+		$_POST['security']    = wp_create_nonce( 'bulk-edit-variations' );
+		$_POST['product_id']  = $product->get_id();
+		$_POST['bulk_action'] = "variable_{$field}_decrease";
+		$_POST['data']        = array( 'value' => $decrease );
+
+		$this->do_ajax( 'woocommerce_bulk_edit_variations' );
+
+		$variation = wc_get_product( $variation->get_id() );
+
+		$this->assertSame( $expected_price, $variation->{"get_$field"}( 'edit' ), 'The decreased price should not be negative.' );
+	}
+
+	/**
 	 * @testdox Adding a custom field renders a Delete button with a valid delete nonce.
 	 */
 	public function test_order_add_meta_delete_button_uses_name_value_nonce(): void {

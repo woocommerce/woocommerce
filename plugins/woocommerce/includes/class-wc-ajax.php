@@ -3829,6 +3829,9 @@ class WC_AJAX {
 				$field_value += $value * "{$operator}1";
 			}
 
+			// Prices cannot be negative.
+			$field_value = max( 0, $field_value );
+
 			$variation->{"set_$field"}( $field_value );
 			$variation->save();
 		}
