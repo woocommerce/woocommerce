@@ -37,7 +37,7 @@ $item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $i
 $image_id   = $product ? (int) $product->get_image_id() : 0;
 $full_image = $image_id ? wp_get_attachment_image_url( $image_id, 'full' ) : false;
 
-if ( $full_image && $thumbnail && ! ( new WP_HTML_Tag_Processor( $thumbnail ) )->next_tag( 'a' ) ) {
+if ( $full_image && $thumbnail && ! ( new WP_HTML_Tag_Processor( $thumbnail ) )->next_tag( array( 'tag_name' => 'a' ) ) ) {
 	/* translators: %s: order item name */
 	$preview_label = sprintf( __( 'Preview image for %s', 'woocommerce' ), wp_strip_all_tags( $item_name ) );
 	$thumbnail     = sprintf(
