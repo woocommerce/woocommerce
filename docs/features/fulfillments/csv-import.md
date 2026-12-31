@@ -123,7 +123,7 @@ The file uses the same delimiter as the upload and is saved as UTF-8. A cell tha
 Each failed row has a code. The REST API reference lists [every row failure code](/docs/apis/rest-api/v3/order-fulfillments#row-failure-codes) and when it happens. Two common cases:
 
 - A fully refunded or fully fulfilled order has nothing left to fulfill, so a new fulfillment for it fails.
-- Another import that changes the same order at the same time makes the row fail with `order_busy`. Import that row again a few minutes later.
+- Another import or request that changes the same order at the same time makes the row fail with `order_busy`. Import that row again a few minutes later.
 
 ## Limits and long imports
 

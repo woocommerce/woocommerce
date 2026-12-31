@@ -97,7 +97,7 @@ class Controller extends AbstractController {
 					'methods'             => WP_REST_Server::CREATABLE,
 					'callback'            => array( $this, 'create_fulfillment' ),
 					'permission_callback' => array( $this, 'check_permission_for_fulfillments' ),
-					'args'                => $this->get_endpoint_args_for_item_schema( WP_REST_Server::CREATABLE ),
+					'args'                => array_merge( $this->get_endpoint_args_for_item_schema( WP_REST_Server::CREATABLE ), $this->get_quantity_check_args() ),
 				),
 			),
 		);
@@ -438,7 +438,23 @@ class Controller extends AbstractController {
 	private function get_update_args(): array {
 		$args = $this->get_endpoint_args_for_item_schema( WP_REST_Server::EDITABLE );
 		unset( $args['entity_id'], $args['entity_type'] );
-		return $args;
+		return array_merge( $args, $this->get_quantity_check_args() );
+	}
+
+	/**
+	 * Get the arg that turns off the item quantity limit on create and update.
+	 *
+	 * @return array The endpoint args.
+	 */
+	private function get_quantity_check_args(): array {
+		return array(
+			'skip_quantity_check' => array(
+				'description' => __( 'Whether to accept more of an order item than is left to fulfill, for example for a replacement shipment. Items that are not on the order are always rejected.', 'woocommerce' ),
+				'type'        => 'boolean',
+				'default'     => false,
+				'required'    => false,
+			),
+		);
 	}
 
 	/**

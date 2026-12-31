@@ -907,7 +907,7 @@ class FulfillmentsCsvImporter {
 	 * @return array<string, mixed>
 	 */
 	private static function order_busy( int $order_id ): array {
-		return self::fail( self::CODE_ORDER_BUSY, __( 'Another import was changing this order, or saving this row took too long. Import this row again in a few minutes.', 'woocommerce' ), $order_id );
+		return self::fail( self::CODE_ORDER_BUSY, __( 'Another import or request was changing this order, or saving this row took too long. Import this row again in a few minutes.', 'woocommerce' ), $order_id );
 	}
 
 	/**

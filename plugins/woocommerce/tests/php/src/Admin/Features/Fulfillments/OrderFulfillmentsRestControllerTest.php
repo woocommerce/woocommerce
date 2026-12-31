@@ -352,6 +352,7 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 
 		$order_a           = WC_Helper_Order::create_order();
 		$order_b           = WC_Helper_Order::create_order();
+		$item_id           = (int) current( $order_a->get_items() )->get_id();
 		$other_fulfillment = FulfillmentsHelper::create_fulfillment( array( 'entity_id' => (string) $order_b->get_id() ) );
 
 		$request = new WP_REST_Request( 'POST', '/wc/v3/orders/' . $order_a->get_id() . '/fulfillments' );
@@ -373,7 +374,7 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 							'key'   => '_items',
 							'value' => array(
 								array(
-									'item_id' => 1,
+									'item_id' => $item_id,
 									'qty'     => 2,
 								),
 							),
@@ -409,6 +410,7 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 		// Create a new order.
 		$order = WC_Helper_Order::create_order( get_current_user_id() );
 		$this->assertInstanceOf( WC_Order::class, $order );
+		$item_id = (int) current( $order->get_items() )->get_id();
 
 		// Create a fulfillment for the order.
 		wp_set_current_user( 1 );
@@ -437,12 +439,8 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 							'key'   => '_items',
 							'value' => array(
 								array(
-									'item_id' => 1,
+									'item_id' => $item_id,
 									'qty'     => 2,
-								),
-								array(
-									'item_id' => 2,
-									'qty'     => 3,
 								),
 							),
 						),
@@ -473,12 +471,8 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertEquals(
 			array(
 				array(
-					'item_id' => 1,
+					'item_id' => $item_id,
 					'qty'     => 2,
-				),
-				array(
-					'item_id' => 2,
-					'qty'     => 3,
 				),
 			),
 			$fulfillment['meta_data'][2]['value']
@@ -827,6 +821,7 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 		// Use a dedicated order to avoid mutating shared state used by other tests.
 		$order_id       = self::$created_order_ids[8];
 		$fulfillment_id = self::$created_fulfillment_ids[ $order_id ][0];
+		$item_id        = (int) current( wc_get_order( $order_id )->get_items() )->get_id();
 
 		// Update the fulfillment for the order.
 		wp_set_current_user( 1 );
@@ -856,12 +851,8 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 							'key'   => '_items',
 							'value' => array(
 								array(
-									'item_id' => 10,
-									'qty'     => 20,
-								),
-								array(
-									'item_id' => 20,
-									'qty'     => 30,
+									'item_id' => $item_id,
+									'qty'     => 4,
 								),
 							),
 						),
@@ -908,12 +899,8 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 					$this->assertEquals(
 						array(
 							array(
-								'item_id' => 10,
-								'qty'     => 20,
-							),
-							array(
-								'item_id' => 20,
-								'qty'     => 30,
+								'item_id' => $item_id,
+								'qty'     => 4,
 							),
 						),
 						$meta['value']
@@ -2193,6 +2180,7 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 	public function test_create_fulfillment_with_tracking_info_succeeds(): void {
 		$order = WC_Helper_Order::create_order( get_current_user_id() );
 		$this->assertInstanceOf( WC_Order::class, $order );
+		$item_id = (int) current( $order->get_items() )->get_id();
 
 		wp_set_current_user( 1 );
 		$request = new WP_REST_Request( 'POST', '/wc/v3/orders/' . $order->get_id() . '/fulfillments' );
@@ -2210,7 +2198,7 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 							'key'   => '_items',
 							'value' => array(
 								array(
-									'item_id' => 1,
+									'item_id' => $item_id,
 									'qty'     => 1,
 								),
 							),
@@ -2260,6 +2248,7 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 	public function test_create_fulfillment_without_tracking_info_succeeds(): void {
 		$order = WC_Helper_Order::create_order( get_current_user_id() );
 		$this->assertInstanceOf( WC_Order::class, $order );
+		$item_id = (int) current( $order->get_items() )->get_id();
 
 		wp_set_current_user( 1 );
 		$request = new WP_REST_Request( 'POST', '/wc/v3/orders/' . $order->get_id() . '/fulfillments' );
@@ -2277,7 +2266,7 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 							'key'   => '_items',
 							'value' => array(
 								array(
-									'item_id' => 1,
+									'item_id' => $item_id,
 									'qty'     => 1,
 								),
 							),
@@ -2569,7 +2558,8 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 	 * @return string|null
 	 */
 	private function dispatch_create_with_date_fulfilled_meta( string $date_fulfilled ): ?string {
-		$order = WC_Helper_Order::create_order( get_current_user_id() );
+		$order   = WC_Helper_Order::create_order( get_current_user_id() );
+		$item_id = (int) current( $order->get_items() )->get_id();
 
 		// Use is_fulfilled=false so the data store does not unconditionally overwrite
 		// date_fulfilled with current_time() during create; this isolates the test to
@@ -2595,7 +2585,7 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 							'key'   => '_items',
 							'value' => array(
 								array(
-									'item_id' => 1,
+									'item_id' => $item_id,
 									'qty'     => 1,
 								),
 							),
@@ -2624,7 +2614,8 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 	 * suffix instead of leaking the raw 'Y-m-d H:i:s' UTC storage form.
 	 */
 	public function test_get_fulfillment_meta_formats_date_fulfilled_as_iso8601() {
-		$order = WC_Helper_Order::create_order( get_current_user_id() );
+		$order   = WC_Helper_Order::create_order( get_current_user_id() );
+		$item_id = (int) current( $order->get_items() )->get_id();
 
 		wp_set_current_user( 1 );
 
@@ -2650,7 +2641,7 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 							'key'   => '_items',
 							'value' => array(
 								array(
-									'item_id' => 1,
+									'item_id' => $item_id,
 									'qty'     => 1,
 								),
 							),

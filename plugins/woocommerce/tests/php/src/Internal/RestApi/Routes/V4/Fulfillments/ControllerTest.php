@@ -178,6 +178,31 @@ class ControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Creating a fulfillment with more than the order has needs skip_quantity_check.
+	 *
+	 * @testWith [null, 400]
+	 *           ["false", 400]
+	 *           [true, 201]
+	 *
+	 * @param mixed $skip     Value of skip_quantity_check, null to leave it out.
+	 * @param int   $expected Expected HTTP status.
+	 */
+	public function test_create_fulfillment_with_more_than_ordered( $skip, int $expected ): void {
+		wp_set_current_user( self::$admin_user_id );
+		$test_data = $this->get_test_fulfillment_data( null === $skip ? array() : array( 'skip_quantity_check' => $skip ) );
+
+		$test_data['meta_data'][2]['value'][0]['qty'] = 1000;
+
+		$request = new WP_REST_Request( 'POST', '/wc/v4/fulfillments' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body( wp_json_encode( $test_data ) );
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( $expected, $response->get_status() );
+	}
+
+	/**
 	 * Test create_fulfillment without entity_id
 	 */
 	public function test_create_fulfillment_missing_entity_id() {
@@ -526,6 +551,7 @@ class ControllerTest extends WC_Unit_Test_Case {
 		$this->assertArrayHasKey( 'args', $put_endpoint );
 		$this->assertArrayNotHasKey( 'entity_id', $put_endpoint['args'], 'A fulfillment cannot be reparented on edit, so entity_id must not be a writable update field.' );
 		$this->assertArrayNotHasKey( 'entity_type', $put_endpoint['args'], 'A fulfillment cannot be reparented on edit, so entity_type must not be a writable update field.' );
+		$this->assertSame( 'boolean', $put_endpoint['args']['skip_quantity_check']['type'] );
 		$this->assertArrayHasKey( 'status', $put_endpoint['args'], 'Mutable fields such as status must remain writable on edit.' );
 	}
 
