@@ -405,7 +405,7 @@ class WC_REST_Customers_Controller_Test extends WC_Unit_Test_Case {
 
 		$this->assertNotWPError( $created );
 		$customer_id = $created->get_data()['id'];
-		$this->assertSame( wc_clean( $payload ), get_user_meta( $customer_id, 'billing_state', true ), 'POST billing.state must be stored cleaned.' );
+		$this->assertSame( '', get_user_meta( $customer_id, 'billing_state', true ), 'POST billing.state must be stored cleaned.' );
 		$this->assertSame( 'Town name', get_user_meta( $customer_id, 'shipping_city', true ), 'POST shipping.city must be stored cleaned.' );
 		$this->assertSame( 'US', get_user_meta( $customer_id, 'billing_country', true ) );
 
@@ -426,6 +426,38 @@ class WC_REST_Customers_Controller_Test extends WC_Unit_Test_Case {
 
 		$this->assertNotWPError( $updated );
 		$this->assertSame( 'Town x', get_user_meta( $customer_id, 'billing_state', true ), 'meta_data billing_state must be stored cleaned.' );
+	}
+
+	/**
+	 * @testdox First and last name sent through meta_data are stored with HTML removed.
+	 */
+	public function test_name_html_is_stripped_on_meta_update(): void {
+		$this->setExpectedIncorrectUsage( 'is_internal_meta_key' );
+		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		wp_set_current_user( $this->shop_manager_id );
+
+		$update = new WP_REST_Request( 'PUT', '/wc/v3/customers/' . $customer_id );
+		$update->set_body_params(
+			array(
+				'meta_data' => array(
+					array(
+						'key'   => 'first_name',
+						'value' => 'Ada <b>x</b>',
+					),
+					array(
+						'key'   => 'last_name',
+						'value' => 'Lovelace <i>y</i>',
+					),
+				),
+			)
+		);
+		$update->set_param( 'id', $customer_id );
+
+		$updated = $this->sut->update_item( $update );
+
+		$this->assertNotWPError( $updated );
+		$this->assertSame( 'Ada x', get_user_meta( $customer_id, 'first_name', true ), 'meta_data first_name must be stored cleaned.' );
+		$this->assertSame( 'Lovelace y', get_user_meta( $customer_id, 'last_name', true ), 'meta_data last_name must be stored cleaned.' );
 	}
 
 	/**

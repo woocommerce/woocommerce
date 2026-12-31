@@ -146,9 +146,9 @@ class WC_REST_Customers_V2_Controller extends WC_REST_Customers_V1_Controller {
 	}
 
 	/**
-	 * Clean the meta values that are stored as customer address fields.
+	 * Clean the meta values that are stored as customer name or address fields.
 	 *
-	 * A meta entry with an address key, such as `billing_state`, is saved through the address setter.
+	 * A meta entry with one of these keys, such as `first_name` or `billing_state`, is saved through the matching setter.
 	 * Billing email is left as it is: its setter runs sanitize_email().
 	 *
 	 * @since 11.4.2
@@ -166,10 +166,10 @@ class WC_REST_Customers_V2_Controller extends WC_REST_Customers_V1_Controller {
 			}
 		}
 
-		$address_keys = array_diff( $address_keys, array( 'billing_email' ) );
+		$keys_to_clean = array_merge( array( 'first_name', 'last_name' ), array_diff( $address_keys, array( 'billing_email' ) ) );
 
 		foreach ( $meta_data as $index => $meta ) {
-			if ( is_scalar( $meta['key'] ) && in_array( strtolower( trim( (string) $meta['key'] ) ), $address_keys, true ) ) {
+			if ( is_scalar( $meta['key'] ) && in_array( strtolower( trim( (string) $meta['key'] ) ), $keys_to_clean, true ) ) {
 				$meta_data[ $index ]['value'] = wc_clean( $meta['value'] );
 			}
 		}
