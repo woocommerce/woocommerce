@@ -8,7 +8,7 @@
  * @since   2.6.0
  */
 
-use Automattic\WooCommerce\Internal\RestApi\AddressNamesTrait;
+use Automattic\WooCommerce\Utilities\I18nUtil;
 use Automattic\WooCommerce\Utilities\MetaDataUtil;
 
 defined( 'ABSPATH' ) || exit;
@@ -20,8 +20,6 @@ defined( 'ABSPATH' ) || exit;
  * @extends WC_REST_Customers_V1_Controller
  */
 class WC_REST_Customers_V2_Controller extends WC_REST_Customers_V1_Controller {
-
-	use AddressNamesTrait;
 
 	/**
 	 * Endpoint namespace.
@@ -65,8 +63,10 @@ class WC_REST_Customers_V2_Controller extends WC_REST_Customers_V1_Controller {
 			$data[ $key . '_gmt' ] = wc_rest_prepare_date_response( $datetime );
 		}
 
-		$data['billing']  = $this->add_address_names( $data['billing'] );
-		$data['shipping'] = $this->add_address_names( $data['shipping'] );
+		foreach ( array( 'billing', 'shipping' ) as $address_type ) {
+			$data[ $address_type ]['country_name'] = I18nUtil::get_country_label( $data[ $address_type ]['country'] );
+			$data[ $address_type ]['state_name']   = I18nUtil::get_state_label( $data[ $address_type ]['country'], $data[ $address_type ]['state'] );
+		}
 
 		$formatted_data = array(
 			'id'                 => $object->get_id(),

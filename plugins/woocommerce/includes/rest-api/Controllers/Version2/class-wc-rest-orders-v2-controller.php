@@ -11,13 +11,13 @@
 defined( 'ABSPATH' ) || exit;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Internal\RestApi\AddressNamesTrait;
 use Automattic\WooCommerce\Internal\RestApi\OrderLineItemValidationTrait;
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\Orders\OrderLineMetaValidator;
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
+use Automattic\WooCommerce\Utilities\I18nUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Automattic\WooCommerce\Utilities\MetaDataUtil;
 use Automattic\WooCommerce\Utilities\StringUtil;
@@ -32,7 +32,6 @@ use Automattic\WooCommerce\Utilities\StringUtil;
 class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 
 	// phpcs:enable
-	use AddressNamesTrait;
 	use OrderLineItemValidationTrait;
 
 	/**
@@ -419,8 +418,10 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 
 		$data = $order->get_base_data();
 
-		$data['billing']  = $this->add_address_names( $data['billing'] );
-		$data['shipping'] = $this->add_address_names( $data['shipping'] );
+		foreach ( array( 'billing', 'shipping' ) as $address_type ) {
+			$data[ $address_type ]['country_name'] = I18nUtil::get_country_label( $data[ $address_type ]['country'] );
+			$data[ $address_type ]['state_name']   = I18nUtil::get_state_label( $data[ $address_type ]['country'], $data[ $address_type ]['state'] );
+		}
 
 		// Add extra data as necessary.
 		foreach ( $extra_fields as $field ) {
