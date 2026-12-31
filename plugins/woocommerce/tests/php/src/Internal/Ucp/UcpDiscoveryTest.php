@@ -51,6 +51,39 @@ class UcpDiscoveryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox With several versions served, the profile declares the newest and points each older one at its own complete profile.
+	 */
+	public function test_versioned_profiles(): void {
+		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'yes' );
+		add_action( 'rest_api_init', array( $this->sut, 'register_versioned_profile_route' ) );
+		// Rebuilt on the next rest_get_server() call, which fires rest_api_init.
+		$GLOBALS['wp_rest_server'] = null;
+
+		$profile = $this->sut->get_profile();
+		$route   = '/wc/ucp/v1/profile/' . Utils::VERSION;
+
+		$this->assertSame( '2026-08-25', $profile['ucp']['version'] );
+		$this->assertSame( '2026-08-25', $profile['ucp']['capabilities'][ Utils::CAPABILITY_CART ][0]['version'] );
+		$this->assertSame( array( Utils::VERSION => rest_url( $route ) ), $profile['ucp']['supported_versions'] );
+
+		$response = rest_get_server()->dispatch( new \WP_REST_Request( 'GET', $route ) );
+		$older    = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'public, max-age=300', $response->get_headers()['Cache-Control'] );
+		$this->assertSame( Utils::VERSION, $older['ucp']['version'] );
+		$this->assertSame( Utils::VERSION, $older['ucp']['capabilities'][ Utils::CAPABILITY_CART ][0]['version'] );
+		$this->assertArrayNotHasKey( 'supported_versions', $older['ucp'], 'A profile for one version points at no other' );
+		$this->assertSame( rest_url( $route ), $older['links'][0]['href'] );
+
+		$this->assertSame( 404, rest_get_server()->dispatch( new \WP_REST_Request( 'GET', '/wc/ucp/v1/profile/2026-08-25' ) )->get_status(), 'The current version is served at /.well-known/ucp only' );
+
+		delete_option( 'woocommerce_feature_ucp_multi_version_enabled' );
+		$this->assertSame( 404, rest_get_server()->dispatch( new \WP_REST_Request( 'GET', $route ) )->get_status() );
+		$this->assertArrayNotHasKey( 'supported_versions', $this->sut->get_profile()['ucp'] );
+	}
+
+	/**
 	 * @testdox The profile points at the local UCP REST namespace and lists every capability Utils declares.
 	 */
 	public function test_profile_shape(): void {

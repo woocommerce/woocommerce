@@ -172,6 +172,26 @@ final class ProtocolVersion {
 	}
 
 	/**
+	 * Versions the discovery profile advertises: those every capability is served for, newest first.
+	 *
+	 * The first is the store's current version; the rest are older ones it still serves.
+	 *
+	 * @return array<int, string>
+	 */
+	public static function advertised(): array {
+		$versions = array_intersect(
+			self::served( Utils::CAPABILITY_CATALOG_SEARCH ),
+			self::served( Utils::CAPABILITY_CATALOG_LOOKUP ),
+			self::served( Utils::CAPABILITY_CART ),
+			self::served( Utils::CAPABILITY_CHECKOUT )
+		);
+
+		rsort( $versions );
+
+		return $versions;
+	}
+
+	/**
 	 * Version a request is served under: the one its `UCP-Agent` header names, and Utils::VERSION when it names none.
 	 *
 	 * @param \WP_REST_Request $request Request object.
