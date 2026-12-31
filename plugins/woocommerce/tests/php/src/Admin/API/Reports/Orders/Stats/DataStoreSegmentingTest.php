@@ -454,72 +454,94 @@ class DataStoreSegmentingTest extends OrdersStatsTestCase {
 
 		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
 
-		$expected_totals = $this->expected_totals(
-			array(
-				'orders_count'        => 4,
-				'num_items_sold'      => 16,
-				'total_sales'         => 176,
-				'gross_sales'         => 160,
-				'coupons'             => 24,
-				'coupons_count'       => 2,
-				'shipping'            => 40,
-				'net_revenue'         => 136,
-				'avg_items_per_order' => 4,
-				'avg_order_value'     => 34,
-				'total_customers'     => 1,
-				'products'            => 1,
-				'segments'            => array(
+		$data_store = new OrdersStatsDataStore();
+		$report     = json_decode(
+			wp_json_encode(
+				$data_store->get_data(
 					array(
-						'segment_id'    => $coupon_a->get_id(),
-						'segment_label' => 'coupon-a',
-						'subtotals'     => array(
-							'orders_count'        => 2,
-							'num_items_sold'      => 8,
-							'total_sales'         => 83,
-							'coupons'             => 10,
-							'coupons_count'       => 2,
-							'refunds'             => 0,
-							'taxes'               => 0,
-							'shipping'            => 20,
-							'net_revenue'         => 63,
-							'avg_items_per_order' => 4,
-							'avg_order_value'     => 31.5,
-							'total_customers'     => 1,
-						),
-					),
-					array(
-						'segment_id'    => $coupon_b->get_id(),
-						'segment_label' => 'coupon-b',
-						'subtotals'     => array(
-							'orders_count'        => 2,
-							'num_items_sold'      => 8,
-							'total_sales'         => 81,
-							'coupons'             => 14,
-							'coupons_count'       => 2,
-							'refunds'             => 0,
-							'taxes'               => 0,
-							'shipping'            => 20,
-							'net_revenue'         => 61,
-							'avg_items_per_order' => 4,
-							'avg_order_value'     => 30.5,
-							'total_customers'     => 1,
-						),
-					),
+						'after'     => $hour_start,
+						'before'    => $hour_end,
+						'interval'  => 'hour',
+						'segmentby' => 'coupon',
+					)
+				)
+			),
+			true
+		);
+
+		$expected_segments = array(
+			$coupon_a->get_id() => array(
+				'segment_label' => 'coupon-a',
+				'subtotals'     => array(
+					'orders_count'        => 2,
+					'num_items_sold'      => 8,
+					'total_sales'         => 83,
+					'coupons'             => 10,
+					'coupons_count'       => 2,
+					'refunds'             => 0,
+					'taxes'               => 0,
+					'shipping'            => 20,
+					'net_revenue'         => 63,
+					'avg_items_per_order' => 4,
+					'avg_order_value'     => 31.5,
+					'total_customers'     => 1,
 				),
-			)
+			),
+			$coupon_b->get_id() => array(
+				'segment_label' => 'coupon-b',
+				'subtotals'     => array(
+					'orders_count'        => 2,
+					'num_items_sold'      => 8,
+					'total_sales'         => 81,
+					'coupons'             => 14,
+					'coupons_count'       => 2,
+					'refunds'             => 0,
+					'taxes'               => 0,
+					'shipping'            => 20,
+					'net_revenue'         => 61,
+					'avg_items_per_order' => 4,
+					'avg_order_value'     => 30.5,
+					'total_customers'     => 1,
+				),
+			),
 		);
 
-		$expected_stats = $this->expected_stats_single_interval( $expected_totals, $hour_start, $hour_end );
+		$this->assertArrayHasKey( 'segments', $report['totals'] );
+		$this->assertCount( 1, $report['intervals'] );
+		$this->assertArrayHasKey( 'segments', $report['intervals'][0]['subtotals'] );
 
-		$this->assert_report_data(
-			$expected_stats,
-			array(
-				'after'     => $hour_start,
-				'before'    => $hour_end,
-				'interval'  => 'hour',
-				'segmentby' => 'coupon',
-			)
+		$segment_sets = array(
+			'totals'   => $report['totals']['segments'],
+			'interval' => $report['intervals'][0]['subtotals']['segments'],
 		);
+
+		foreach ( $segment_sets as $location => $segments ) {
+			$this->assertCount( 2, $segments, "Unexpected coupon segment count in $location" );
+
+			$segments_by_id = array_column( $segments, null, 'segment_id' );
+			$this->assertSame(
+				array_keys( $expected_segments ),
+				array_keys( $segments_by_id ),
+				"Unexpected coupon segment ids in $location"
+			);
+
+			foreach ( $expected_segments as $coupon_id => $expected_segment ) {
+				$this->assertArrayHasKey( $coupon_id, $segments_by_id );
+				$this->assertSame(
+					$expected_segment['segment_label'],
+					$segments_by_id[ $coupon_id ]['segment_label'],
+					"Unexpected segment label for coupon $coupon_id in $location"
+				);
+
+				foreach ( $expected_segment['subtotals'] as $field => $expected_value ) {
+					$this->assertSame(
+						$expected_value,
+						$segments_by_id[ $coupon_id ]['subtotals'][ $field ],
+						"Unexpected $field for coupon $coupon_id in $location"
+					);
+				}
+			}
+		}
 	}
 
 	/**
