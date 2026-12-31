@@ -1,4 +1,4 @@
 Significance: patch
-Type: fix
+Type: update
 
-Stop asking guests who already verified their email on the payment page to verify it again on the order confirmation page.
+Stop asking guests to verify their email twice when paying for an order.
