@@ -10,7 +10,8 @@ defined( 'ABSPATH' ) || exit;
 /**
  * What a POS cart and checkout do differently from the web ones, as callbacks on existing filters.
  *
- * Every callback returns the value it was given unless a POS Store API route is being handled.
+ * Every callback returns the value it was given unless a POS Store API route is being handled. The one
+ * exception is the tax location of an order the POS checkout route placed, which holds outside it too.
  * They run at the default priority, like core's own callbacks on these filters, so a later callback
  * of an extension can adjust a rule.
  *
