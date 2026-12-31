@@ -29,12 +29,18 @@ final class ProtocolVersion {
 	private const CHANGE_FROZEN_CHECKOUT = 'frozen_checkout';
 
 	/**
+	 * A profile publishes its signing keys as a JWK Set.
+	 */
+	private const CHANGE_JWK_SET = 'jwk_set';
+
+	/**
 	 * Version that introduced each change.
 	 */
 	private const CHANGES = array(
 		self::CHANGE_INTEGER_CEILING => '2026-08-25',
 		self::CHANGE_QUANTITY_UNIT   => '2026-08-25',
 		self::CHANGE_FROZEN_CHECKOUT => '2026-08-25',
+		self::CHANGE_JWK_SET         => '2026-08-25',
 	);
 
 	/**
@@ -148,6 +154,15 @@ final class ProtocolVersion {
 	 */
 	public function returns_frozen_checkout(): bool {
 		return $this->has( self::CHANGE_FROZEN_CHECKOUT );
+	}
+
+	/**
+	 * Top-level profile field that lists the store's public signing keys.
+	 *
+	 * @return string
+	 */
+	public function signing_keys_field(): string {
+		return $this->has( self::CHANGE_JWK_SET ) ? 'keys' : 'signing_keys';
 	}
 
 	/**

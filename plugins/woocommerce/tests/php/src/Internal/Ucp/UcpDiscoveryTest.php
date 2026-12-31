@@ -3,6 +3,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Ucp;
 
+use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Internal\Ucp\SigningKey;
 use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
@@ -99,6 +101,57 @@ class UcpDiscoveryTest extends \WC_Unit_Test_Case {
 		}
 		$this->assertSame( home_url( '/.well-known/ucp' ), $profile['links'][0]['href'] );
 		$this->assertSame( '{}', wp_json_encode( $profile['ucp']['payment_handlers'] ) );
+	}
+
+	/**
+	 * @testdox The public half of the key constant is published, and a changed or removed constant updates the static file on the next sync.
+	 */
+	public function test_signing_key_follows_the_constant(): void {
+		$this->set_permalink_structure( '' );
+		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'yes' );
+		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+		$published = function (): ?array {
+			$this->sut->maybe_sync_file();
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+			return json_decode( file_get_contents( $this->file ), true )['keys'] ?? null;
+		};
+		$this->assertNull( $published() );
+
+		Constants::set_constant( SigningKey::CONSTANT, MessageSignaturesTest::private_key() );
+		$jwk = $this->sut->get_profile()['keys'][0];
+		$this->assertSame( array( 'kid', 'crv', 'kty', 'x', 'y', 'use', 'alg' ), array_keys( $jwk ), 'The private `d` must not be published' );
+		$this->assertMatchesRegularExpression( '/^[A-Za-z0-9_-]{43}$/', $jwk['x'] );
+		$this->assertMatchesRegularExpression( '/^[A-Za-z0-9_-]{43}$/', $jwk['y'] );
+		$this->assertSame( 'file_outdated', UcpDiscovery::serve_status() );
+		$this->assertSame( array( $jwk ), $published() );
+
+		Constants::set_constant( SigningKey::CONSTANT, MessageSignaturesTest::private_key() );
+		$this->assertNotSame( $jwk['kid'], $published()[0]['kid'] );
+
+		Constants::clear_single_constant( SigningKey::CONSTANT );
+		$this->assertNull( $published() );
+	}
+
+	/**
+	 * @testdox Each profile publishes the key only under the field its own version reads, and under none without a key.
+	 */
+	public function test_signing_key_field_follows_the_profile_version(): void {
+		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+		$fields = fn( array $profile ): array => array_values( array_intersect( array( 'keys', 'signing_keys' ), array_keys( $profile ) ) );
+		$older  = new \WP_REST_Request();
+		$older->set_param( 'version', Utils::VERSION );
+		foreach ( array( false, true ) as $has_key ) {
+			if ( $has_key ) {
+				Constants::set_constant( SigningKey::CONSTANT, MessageSignaturesTest::private_key() );
+			}
+
+			update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'no' );
+			$this->assertSame( $has_key ? array( 'signing_keys' ) : array(), $fields( $this->sut->get_profile() ) );
+
+			update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'yes' );
+			$this->assertSame( $has_key ? array( 'keys' ) : array(), $fields( $this->sut->get_profile() ) );
+			$this->assertSame( $has_key ? array( 'signing_keys' ) : array(), $fields( $this->sut->get_versioned_profile_response( $older )->get_data() ) );
+		}
 	}
 
 	/**

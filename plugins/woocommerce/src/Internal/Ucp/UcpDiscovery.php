@@ -87,10 +87,11 @@ final class UcpDiscovery implements RegisterHooksInterface {
 			return 'file_in_the_way';
 		}
 
-		// Compare the decoded `ucp` part, not the raw text, so formatting and the ownership link don't matter.
+		// Compare the decoded `ucp` and signing key parts, not the raw text, so formatting and the ownership link don't matter.
 		// The current profile goes through the same JSON round trip, so objects and arrays compare alike.
-		$current = json_decode( (string) wp_json_encode( ( new self() )->get_profile()['ucp'] ), true );
-		return ( $profile['ucp'] ?? null ) === $current ? 'ok' : 'file_outdated';
+		$current = json_decode( (string) wp_json_encode( ( new self() )->get_profile() ), true );
+		$parts   = array_flip( array( 'ucp', 'keys', 'signing_keys' ) );
+		return array_intersect_key( $profile, $parts ) === array_intersect_key( $current, $parts ) ? 'ok' : 'file_outdated';
 	}
 
 	/**
@@ -448,7 +449,8 @@ final class UcpDiscovery implements RegisterHooksInterface {
 	 * @return array
 	 */
 	private function build_profile( string $version, string $url ): array {
-		return array(
+		$protocol = new ProtocolVersion( $version );
+		$profile  = array(
 			'ucp'   => array(
 				'version'          => $version,
 				'services'         => array(
@@ -466,7 +468,7 @@ final class UcpDiscovery implements RegisterHooksInterface {
 					static function ( array $declaration ): array {
 						return array( $declaration );
 					},
-					Envelope::declarations( new ProtocolVersion( $version ) )
+					Envelope::declarations( $protocol )
 				),
 				// UCP requires the registry even when empty. Encodes as `{}`, since the store offers no payment handlers yet.
 				'payment_handlers' => new \stdClass(),
@@ -482,5 +484,12 @@ final class UcpDiscovery implements RegisterHooksInterface {
 				),
 			),
 		);
+
+		$key = SigningKey::public_jwk();
+		if ( null !== $key ) {
+			$profile[ $protocol->signing_keys_field() ] = array( $key );
+		}
+
+		return $profile;
 	}
 }
