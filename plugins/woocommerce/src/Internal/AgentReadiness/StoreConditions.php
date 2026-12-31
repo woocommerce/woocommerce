@@ -3,7 +3,9 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\AgentReadiness;
 
+use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\ComingSoon\ComingSoonHelper;
+use Automattic\WooCommerce\Internal\Ucp\SigningKey;
 use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
@@ -40,6 +42,11 @@ class StoreConditions {
 	public const SHOWN_REQUIRED = array( 'search_visible', 'price_decimals', 'payment_method', 'order_emails', 'privacy_page', 'terms_page', 'refund_returns_page' );
 
 	public const LEVEL_RECOMMENDED = 'recommended';
+
+	/**
+	 * Id of the UCP signing key condition, the only one left out while it doesn't apply.
+	 */
+	public const SIGNING_KEY = 'ucp_signing_key';
 
 	/**
 	 * Coming soon mode helper.
@@ -214,6 +221,24 @@ class StoreConditions {
 				'fix_url' => $settings_url( 'email&section=wc_email_customer_processing_order' ),
 			),
 		);
+		if ( SigningKey::is_active() ) {
+			$conditions[] = array(
+				'id'      => self::SIGNING_KEY,
+				'ok'      => null !== SigningKey::public_jwk(),
+				'blocks'  => 'ucp',
+				'group'   => 'access',
+				'level'   => self::LEVEL_RECOMMENDED,
+				'name'    => __( 'Signing key is set up', 'woocommerce' ),
+				'label'   => __( 'Set up a signing key', 'woocommerce' ),
+				'why'     => __( 'Without a signing key, AI assistants can’t verify that responses come from your store.', 'woocommerce' ),
+				'fix'     => Constants::is_defined( SigningKey::CONSTANT )
+					/* translators: %s: PHP constant name. */
+					? sprintf( __( 'WooCommerce can’t use the %s value in wp-config.php. Check that it’s an ES256 (P-256) private key and that PHP’s OpenSSL extension is on, or ask your hosting provider.', 'woocommerce' ), SigningKey::CONSTANT )
+					/* translators: %s: PHP constant name. */
+					: sprintf( __( 'Define %s in wp-config.php with an ES256 (P-256) private key, or ask your hosting provider to do it.', 'woocommerce' ), SigningKey::CONSTANT ),
+				'fix_url' => '',
+			);
+		}
 		return array_values( array_filter( $conditions, static fn( array $condition ): bool => ! self::is_off( $condition['id'], $condition['level'] ) ) );
 	}
 

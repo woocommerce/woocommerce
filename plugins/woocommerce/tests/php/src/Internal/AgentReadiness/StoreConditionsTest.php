@@ -3,11 +3,15 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\AgentReadiness;
 
+use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\AgentReadiness\AgenticCommerceSettings;
+use Automattic\WooCommerce\Internal\AgentReadiness\AgentReadiness;
 use Automattic\WooCommerce\Internal\AgentReadiness\StoreConditions;
 use Automattic\WooCommerce\Internal\AgentReadiness\StoreOutputChecks;
+use Automattic\WooCommerce\Internal\Ucp\SigningKey;
 use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
+use Automattic\WooCommerce\Tests\Internal\Ucp\MessageSignaturesTest;
 use WC_Unit_Test_Case;
 
 /**
@@ -318,6 +322,34 @@ class StoreConditionsTest extends WC_Unit_Test_Case {
 			}
 			self::remove_ucp_file( $path );
 		}
+	}
+
+	/**
+	 * @testdox The signing key is a recommended step that passes with a usable key, and is left out while the store wouldn't sign.
+	 */
+	public function test_signing_key_step(): void {
+		self::make_store_ready();
+		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'yes' );
+		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+		$step = fn() => array_column( $this->sut->all(), null, 'id' )[ StoreConditions::SIGNING_KEY ] ?? null;
+
+		$missing = $step();
+		$this->assertFalse( $missing['ok'] );
+		$this->assertStringStartsWith( 'Define WC_UCP_SIGNING_KEY in wp-config.php', $missing['fix'] );
+		$this->assertFalse( StoreConditions::shows_required( $missing ) );
+		$this->assertSame( array(), $this->sut->failing_required() );
+
+		Constants::set_constant( SigningKey::CONSTANT, 'not a key' );
+		$this->assertFalse( $step()['ok'] );
+		$this->assertStringStartsWith( 'WooCommerce can’t use the WC_UCP_SIGNING_KEY value', $step()['fix'] );
+
+		Constants::set_constant( SigningKey::CONSTANT, MessageSignaturesTest::private_key() );
+		$this->assertTrue( $step()['ok'] );
+
+		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'no' );
+		$this->assertNull( $step() );
+		$served = wc_get_container()->get( AgentReadiness::class )->get_store_checks( array( 'store_checks' => array( $missing ) ) );
+		$this->assertNotContains( StoreConditions::SIGNING_KEY, array_column( $served, 'id' ), 'A step stored by an earlier scan must not come back' );
 	}
 
 	/**
