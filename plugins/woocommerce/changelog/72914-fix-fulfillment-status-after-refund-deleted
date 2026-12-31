@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Update an order's fulfillment status when one of its refunds is deleted.
