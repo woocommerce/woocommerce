@@ -53,6 +53,66 @@ jQuery( function( $ ) {
 			};
 		};
 
+		var normalizeSearchText = function( text ) {
+			return String( text || '' )
+				.normalize( 'NFD' )
+				.replace( /[\u0300-\u036f]/g, '' )
+				.toLowerCase()
+				.replace( /[\s()\-\/.,'\u2019]+/g, ' ' )
+				.trim();
+		};
+
+		// Rank matches so that the closest ones are listed first, and let states be found by their code.
+		var getEnhancedSelectSearch = function( isState ) {
+			var defaults = $.fn.selectWoo.defaults && $.fn.selectWoo.defaults.defaults,
+				term     = '';
+
+			// Another plugin may have loaded a select2 version without these defaults.
+			if ( ! defaults || ! defaults.matcher || ! defaults.sorter ) {
+				return {};
+			}
+
+			var isStateCode = function( item ) {
+				return isState && '' !== term && normalizeSearchText( item.id ) === term;
+			};
+
+			var getRank = function( item ) {
+				var name     = normalizeSearchText( item.text ),
+					position = ( ' ' + name ).indexOf( ' ' + term );
+
+				if ( name === term || isStateCode( item ) ) {
+					return 0;
+				}
+
+				if ( 0 === position ) {
+					return 1;
+				}
+
+				// The start of a later word, then anywhere else.
+				return 0 < position ? 2 : 3;
+			};
+
+			return {
+				matcher: function( params, item ) {
+					term = normalizeSearchText( params.term );
+
+					return isStateCode( item ) ? item : defaults.matcher( params, item );
+				},
+				sorter: function( items ) {
+					var sorted = defaults.sorter( items );
+
+					if ( '' === term ) {
+						return sorted;
+					}
+
+					// Array.prototype.sort() is stable, so equal matches keep their order.
+					return sorted.slice().sort( function( a, b ) {
+						return getRank( a ) - getRank( b );
+					} );
+				}
+			};
+		};
+
 		var wc_country_select_select2 = function() {
 			$( 'select.country_select:visible, select.state_select:visible' ).each( function() {
 				var $this = $( this );
@@ -62,7 +122,7 @@ jQuery( function( $ ) {
 					label: $this.attr( 'data-label' ) || null,
 					required: $this.attr( 'aria-required' ) === 'true' || null,
 					width: '100%'
-				}, getEnhancedSelectFormatString() );
+				}, getEnhancedSelectFormatString(), getEnhancedSelectSearch( $this.hasClass( 'state_select' ) ) );
 
 				$( this )
 					.on( 'select2:select', function() {

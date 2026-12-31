@@ -1,0 +1,4 @@
+Significance: patch
+Type: enhancement
+
+List the closest match first when shoppers search for a state or country at checkout, and find states by their code.
