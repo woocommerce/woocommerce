@@ -1383,6 +1383,50 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 
 		$this->assertSame( 'renamed-while-importing-2', get_post_field( 'post_name', $product_id ), 'A later save of the same object should keep the new slug' );
 	}
+
+	/**
+	 * @testdox Creating variations applies default values that are data props and ignores the rest.
+	 */
+	public function test_create_all_product_variations_ignores_default_values_that_are_not_data_keys(): void {
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_name( 'color' );
+		$attribute->set_options( array( 'red' ) );
+		$attribute->set_visible( true );
+		$attribute->set_variation( true );
+
+		$product = new WC_Product_Variable();
+		$product->set_name( 'Variable product' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$existing = new WC_Product_Simple();
+		$existing->set_name( 'Existing product' );
+		$existing->set_regular_price( '5' );
+		$existing->save();
+
+		$data_store = WC_Data_Store::load( 'product' );
+		$count      = $data_store->create_all_product_variations(
+			wc_get_product( $product->get_id() ),
+			-1,
+			array(
+				'regular_price' => '12',
+				'id'            => $existing->get_id(),
+			)
+		);
+
+		$children = wc_get_product( $product->get_id() )->get_children();
+
+		$this->assertSame( 1, $count, 'One variation should be created' );
+		$this->assertCount( 1, $children, 'The variable product should have one child variation' );
+		$this->assertNotContains( $existing->get_id(), $children, 'A default id should not be reused as the new variation' );
+
+		$variation = wc_get_product( $children[0] );
+		$this->assertSame( '12', $variation->get_regular_price(), 'A default regular price should be stored on the new variation' );
+
+		$existing = wc_get_product( $existing->get_id() );
+		$this->assertSame( 'Existing product', $existing->get_name(), 'An unrelated product passed as a default id should be left unchanged' );
+		$this->assertSame( '5', $existing->get_regular_price(), 'An unrelated product passed as a default id should keep its price' );
+	}
 }
 
 // phpcs:disable Generic.Files.OneObjectStructurePerFile.MultipleFound -- Test double.
