@@ -1035,9 +1035,11 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should let two guests without an email each use a coupon limited to one use per customer, the first sale still unpaid.
+	 * @testdox Should refuse a second guest without an email a coupon limited to one use per customer only while the first sale is unpaid.
+	 *
+	 * Core holds the coupon under the empty email both guests share. Paying for the order releases the hold and records no use.
 	 */
-	public function test_coupon_usage_limit_per_user_does_not_count_guests_without_an_email_as_one(): void {
+	public function test_coupon_usage_limit_per_user_holds_guests_without_an_email_as_one_until_paid(): void {
 		( new FixtureData() )->get_coupon(
 			array(
 				'code'                 => 'once-each',
@@ -1045,16 +1047,22 @@ class CheckoutTest extends PosStoreApiTestCase {
 				'usage_limit_per_user' => 1,
 			)
 		);
-		$responses = array();
+		$tokens = array();
 		foreach ( array( 'first', 'second' ) as $guest ) {
-			$token = $this->pos_add_item( $this->product );
-			$this->pos_apply_coupon( $token, 'once-each' );
-			$responses[ $guest ] = $this->pos_checkout( $token );
+			$tokens[ $guest ] = $this->pos_add_item( $this->product );
+			$this->pos_apply_coupon( $tokens[ $guest ], 'once-each' );
 		}
 
-		$this->assertSame( 200, $responses['first']->get_status(), (string) wp_json_encode( $responses['first']->get_data() ) );
-		$this->assertSame( 200, $responses['second']->get_status(), (string) wp_json_encode( $responses['second']->get_data() ) );
-		$this->assertSame( '9.00', wc_get_order( $responses['second']->get_data()['order_id'] )->get_total() );
+		$first   = $this->pos_checkout( $tokens['first'] );
+		$refused = $this->pos_checkout( $tokens['second'] );
+		wc_get_order( $first->get_data()['order_id'] )->update_status( OrderStatus::COMPLETED );
+		$placed = $this->pos_checkout( $tokens['second'] );
+
+		$this->assertSame( 200, $first->get_status(), (string) wp_json_encode( $first->get_data() ) );
+		$this->assertSame( 400, $refused->get_status(), (string) wp_json_encode( $refused->get_data() ) );
+		$this->assertSame( 'woocommerce_rest_coupon_reserve_failed', $refused->get_data()['code'] );
+		$this->assertSame( 200, $placed->get_status(), (string) wp_json_encode( $placed->get_data() ) );
+		$this->assertSame( '9.00', wc_get_order( $placed->get_data()['order_id'] )->get_total() );
 	}
 
 	/**
