@@ -181,18 +181,12 @@ class Users {
 	 * @return bool
 	 */
 	public static function has_verified_order_payment_email( WC_Order $order ): bool {
-		$session = wc()->session;
-
-		if ( $order->get_customer_id() || ! is_a( $session, \WC_Session::class ) ) {
-			return false;
-		}
-
-		$hash = self::get_order_payment_email_verification_hash( $order, $session );
+		$hash = self::get_order_payment_email_verification_hash( $order );
 		if ( null === $hash ) {
 			return false;
 		}
 
-		$verification = $session->get( 'order_pay_email_verification' );
+		$verification = wc()->session->get( 'order_pay_email_verification' );
 
 		return is_array( $verification )
 			&& is_string( $verification['hash'] ?? null )
@@ -209,18 +203,12 @@ class Users {
 	 * @return void
 	 */
 	private static function remember_order_payment_email_verification( WC_Order $order ): void {
-		$session = wc()->session;
-
-		if ( $order->get_customer_id() || ! is_a( $session, \WC_Session::class ) ) {
-			return;
-		}
-
-		$hash = self::get_order_payment_email_verification_hash( $order, $session );
+		$hash = self::get_order_payment_email_verification_hash( $order );
 		if ( null === $hash ) {
 			return;
 		}
 
-		$session->set(
+		wc()->session->set(
 			'order_pay_email_verification',
 			array(
 				'hash'    => $hash,
@@ -233,13 +221,17 @@ class Users {
 	 * Builds the hash that ties a remembered email verification to this blog, order, order key, billing email, and
 	 * session, so it cannot be replayed for a different one of those.
 	 *
-	 * @param WC_Order    $order   The order being verified.
-	 * @param \WC_Session $session The current session.
-	 * @return string|null Null if the order has no billing email, or the hash cannot be built.
+	 * Null for a logged in customer's order, outside of a session, or without a billing email: none of those can
+	 * have a payment email verification to build or check a hash for.
+	 *
+	 * @param WC_Order $order The order being verified.
+	 * @return string|null
 	 */
-	private static function get_order_payment_email_verification_hash( WC_Order $order, \WC_Session $session ): ?string {
+	private static function get_order_payment_email_verification_hash( WC_Order $order ): ?string {
+		$session       = wc()->session;
 		$billing_email = (string) $order->get_billing_email();
-		if ( '' === $billing_email ) {
+
+		if ( $order->get_customer_id() || '' === $billing_email || ! is_a( $session, \WC_Session::class ) ) {
 			return null;
 		}
 

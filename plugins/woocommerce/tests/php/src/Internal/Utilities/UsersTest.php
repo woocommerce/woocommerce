@@ -225,10 +225,19 @@ class UsersTest extends WC_Unit_Test_Case {
 
 		$order = $this->create_aged_guest_order();
 
+		$this->assertFalse(
+			Users::has_verified_order_payment_email( $order ),
+			'Nothing has been verified yet'
+		);
+
 		// Verifying the billing email on the payment page is remembered for later requests.
 		$this->assertFalse(
 			Users::should_user_verify_order_email( $order->get_id(), $order->get_billing_email(), 'order-pay' ),
 			'A matching billing email verifies the shopper on the payment page'
+		);
+		$this->assertTrue(
+			Users::has_verified_order_payment_email( $order ),
+			'The verification is remembered directly, not just through should_user_verify_order_email()'
 		);
 		$this->assertFalse(
 			Users::should_user_verify_order_email( $order->get_id(), null, 'order-pay' ),
@@ -239,6 +248,10 @@ class UsersTest extends WC_Unit_Test_Case {
 
 		$order = wc_get_order( $order->get_id() );
 
+		$this->assertFalse(
+			Users::has_verified_order_payment_email( $order ),
+			'The remembered verification no longer stands in once the order has been anonymized'
+		);
 		$this->assertTrue(
 			Users::should_user_verify_order_email( $order->get_id(), null, 'order-pay' ),
 			'The remembered verification no longer stands in once the order has been anonymized'
@@ -246,31 +259,6 @@ class UsersTest extends WC_Unit_Test_Case {
 		$this->assertTrue(
 			Users::should_user_verify_order_email( $order->get_id(), $order->get_billing_email(), 'order-pay' ),
 			'The placeholder billing email cannot restore the verification'
-		);
-	}
-
-	/**
-	 * @testdox has_verified_order_payment_email() reports a payment-page verification directly.
-	 */
-	public function test_has_verified_order_payment_email(): void {
-		wp_set_current_user( 0 );
-
-		if ( is_null( wc()->session ) ) {
-			wc()->initialize_session();
-		}
-
-		$order = $this->create_aged_guest_order();
-
-		$this->assertFalse(
-			Users::has_verified_order_payment_email( $order ),
-			'Nothing has been verified yet'
-		);
-
-		Users::should_user_verify_order_email( $order->get_id(), $order->get_billing_email(), 'order-pay' );
-
-		$this->assertTrue(
-			Users::has_verified_order_payment_email( $order ),
-			'Verifying the billing email on the payment page is remembered for the rest of the session'
 		);
 	}
 
