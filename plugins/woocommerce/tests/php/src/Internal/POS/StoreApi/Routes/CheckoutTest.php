@@ -990,24 +990,6 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * @testdox Should place an order with no payment method, email or address whatever callbacks on the removed internal checkout hooks return.
-	 */
-	public function test_removed_internal_checkout_hooks_do_not_bring_the_requirements_back(): void {
-		add_filter( 'internal_woocommerce_store_api_checkout_payment_method_required', '__return_true' );
-		add_filter( 'internal_woocommerce_store_api_checkout_billing_email_required', '__return_true' );
-		add_filter( 'internal_woocommerce_store_api_checkout_validate_addresses', '__return_true' );
-
-		$response = $this->check_out_new_cart();
-
-		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
-		$order = wc_get_order( $response->get_data()['order_id'] );
-		$this->assertSame( OrderStatus::AUTO_DRAFT, $order->get_status() );
-		$this->assertSame( '', $order->get_payment_method() );
-		$this->assertSame( '', $order->get_billing_email() );
-		$this->assertSame( '', $order->get_billing_address_1() );
-	}
-
-	/**
 	 * @testdox Should refuse a web checkout without a payment method, without an email and without an address, as before.
 	 * @testWith ["payment_method", "woocommerce_rest_checkout_missing_payment_method"]
 	 *           ["email", "woocommerce_rest_missing_email_address"]

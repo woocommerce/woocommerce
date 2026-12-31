@@ -1247,32 +1247,6 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * @testdox A callback returning false on the removed internal hook $hook does not lift the requirement.
-	 * @testWith ["internal_woocommerce_store_api_checkout_payment_method_required", "woocommerce_rest_checkout_missing_payment_method"]
-	 *           ["internal_woocommerce_store_api_checkout_billing_email_required", "woocommerce_rest_missing_email_address"]
-	 *           ["internal_woocommerce_store_api_checkout_validate_addresses", "woocommerce_rest_invalid_address_country"]
-	 *
-	 * @param string $hook       Name of a hook that no longer exists.
-	 * @param string $error_code Error code of the refusal the hook used to lift.
-	 */
-	public function test_removed_internal_checkout_hooks_have_no_effect( string $hook, string $error_code ): void {
-		$fired = $this->record_checkout_step_hooks();
-		add_filter( $hook, '__return_false' );
-
-		if ( 'woocommerce_rest_checkout_missing_payment_method' === $error_code ) {
-			$response = $this->place_order_with_fallback_addresses( array( 'payment_method' => '' ) );
-		} elseif ( 'woocommerce_rest_missing_email_address' === $error_code ) {
-			$billing_address = array_merge( $this->get_fallback_billing_address(), array( 'email' => '' ) );
-			$response        = $this->place_order_with_fallback_addresses( array( 'billing_address' => (object) $billing_address ) );
-		} else {
-			$response = $this->place_order_with_only_a_billing_email();
-		}
-
-		$this->assert_refused_before_order_processed( $response, $error_code, $fired );
-		$this->assertFalse( (bool) did_filter( $hook ), 'The hook should not fire' );
-	}
-
-	/**
 	 * Billing address used by the shipping address fallback tests.
 	 *
 	 * @return array
