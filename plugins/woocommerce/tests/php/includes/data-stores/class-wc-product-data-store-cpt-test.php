@@ -514,6 +514,28 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Saving a product repairs a changed or missing lookup table row even when the cached row still matches the product.
+	 */
+	public function test_save_repairs_lookup_row_when_cached_row_matches(): void {
+		global $wpdb;
+
+		$product                 = WC_Helper_Product::create_simple_product();
+		$product_id              = $product->get_id();
+		$get_lookup_stock_status = fn() => $wpdb->get_var(
+			$wpdb->prepare( "SELECT stock_status FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $product_id )
+		);
+		$this->assertNotFalse( wp_cache_get( 'lookup_table', 'object_' . $product_id ), 'Creating the product should cache its lookup row.' );
+
+		$wpdb->update( $wpdb->wc_product_meta_lookup, array( 'stock_status' => ProductStockStatus::OUT_OF_STOCK ), array( 'product_id' => $product_id ) );
+		wc_get_product( $product_id )->save();
+		$this->assertSame( ProductStockStatus::IN_STOCK, $get_lookup_stock_status(), 'Saving the product should repair a changed row.' );
+
+		$wpdb->delete( $wpdb->wc_product_meta_lookup, array( 'product_id' => $product_id ) );
+		wc_get_product( $product_id )->save();
+		$this->assertSame( ProductStockStatus::IN_STOCK, $get_lookup_stock_status(), 'Saving the product should recreate a missing row.' );
+	}
+
+	/**
 	 * Test that only one product is created with a unique SKU
 	 * during concurrent requests and when request is initiated via REST API.
 	 *
