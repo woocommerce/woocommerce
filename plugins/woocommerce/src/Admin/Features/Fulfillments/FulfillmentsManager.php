@@ -467,7 +467,7 @@ class FulfillmentsManager {
 			}
 		}
 
-		// If all refunded items can be removed from pending items, we can skip the fulfillment update.
+		// If all refunded items can be removed from pending items, only the order's status can change.
 		$items_need_removal_from_fulfillments = array_filter(
 			$items_refunded,
 			function ( $actual_qty ) {
@@ -476,6 +476,15 @@ class FulfillmentsManager {
 		);
 
 		if ( empty( $items_need_removal_from_fulfillments ) ) {
+			try {
+				$this->update_fulfillment_status( $order, $fulfillments );
+			} catch ( \Throwable $e ) {
+				// An exception here could make wc_create_refund() delete the refund.
+				wc_get_logger()->error(
+					sprintf( 'Failed to update the fulfillment status for order %d after a refund: %s', $order_id, $e->getMessage() ),
+					array( 'source' => 'fulfillments' )
+				);
+			}
 			return;
 		}
 

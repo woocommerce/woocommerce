@@ -231,6 +231,88 @@ class FulfillmentsRefundTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Refunding units that are not in a fulfillment updates the order's fulfillment status.
+	 *
+	 * @testWith [2, "fulfilled"]
+	 *           [1, "partially_fulfilled"]
+	 *
+	 * @param int    $refunded Refunded quantity, of the two units that are not fulfilled.
+	 * @param string $expected Expected fulfillment status.
+	 */
+	public function test_refunding_pending_units_updates_fulfillment_status( int $refunded, string $expected ) {
+		$order   = $this->create_test_order( 1, 5 );
+		$item_id = $this->fulfill_three_units( $order );
+		$this->assertSame( 'partially_fulfilled', wc_get_order( $order->get_id() )->get_meta( '_fulfillment_status' ) );
+
+		$this->create_test_refund(
+			$order,
+			array(
+				$item_id => array(
+					'qty'          => $refunded,
+					'refund_total' => $refunded * 10,
+				),
+			),
+			$refunded * 10.0
+		);
+
+		$this->assertSame( $expected, wc_get_order( $order->get_id() )->get_meta( '_fulfillment_status' ) );
+	}
+
+	/**
+	 * @testdox A callback that throws while the fulfillment status is updated does not undo the refund.
+	 */
+	public function test_refunding_pending_units_survives_throwing_status_callback() {
+		$order   = $this->create_test_order( 1, 5 );
+		$item_id = $this->fulfill_three_units( $order );
+		$calls   = 0;
+		add_filter(
+			'woocommerce_fulfillment_calculate_order_fulfillment_status',
+			function () use ( &$calls ) {
+				++$calls;
+				throw new \RuntimeException( 'Broken status callback.' );
+			}
+		);
+
+		$refund = wc_create_refund(
+			array(
+				'order_id'   => $order->get_id(),
+				'amount'     => 20,
+				'line_items' => array(
+					$item_id => array(
+						'qty'          => 2,
+						'refund_total' => 20,
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 1, $calls, 'The status callback should have run.' );
+		$this->assertInstanceOf( \WC_Order_Refund::class, $refund );
+		$this->assertCount( 1, wc_get_order( $order->get_id() )->get_refunds() );
+	}
+
+	/**
+	 * Fulfill three units of the first item of an order.
+	 *
+	 * @param WC_Order $order The order.
+	 * @return int The order item ID.
+	 */
+	private function fulfill_three_units( WC_Order $order ): int {
+		$item_id = array_key_first( $order->get_items() );
+		$this->create_test_fulfillment(
+			$order,
+			array(
+				array(
+					'item_id' => $item_id,
+					'qty'     => 3,
+				),
+			),
+			true
+		);
+		return $item_id;
+	}
+
+	/**
 	 * Test refunds with only pending items (no fulfillments).
 	 */
 	public function test_refund_with_only_pending_items() {
