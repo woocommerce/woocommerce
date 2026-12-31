@@ -1683,14 +1683,14 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				// Hold coupon for when usage limit per customer is enabled.
 				if ( 0 < $coupon->get_usage_limit_per_user() ) {
 
+					// A guest without an email has no alias to hold under: no use is recorded for them either, and one shared hold would block every other such guest.
+					if ( ! get_current_user_id() && '' === sanitize_email( (string) $billing_email ) ) {
+						continue;
+					}
+
 					if ( ! isset( $user_ids_and_emails ) ) {
 						$user_alias          = get_current_user_id() ? wp_get_current_user()->ID : sanitize_email( $billing_email );
 						$user_ids_and_emails = $this->get_billing_and_current_user_ids_and_aliases( $billing_email );
-					}
-
-					// A guest without an email has no alias to hold under: no use is recorded for them either, and one shared hold would block every other such guest.
-					if ( '' === (string) $user_alias ) {
-						continue;
 					}
 
 					$coupon_data_store = $coupon->get_data_store();
