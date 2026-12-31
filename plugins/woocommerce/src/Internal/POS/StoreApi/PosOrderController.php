@@ -78,6 +78,25 @@ final class PosOrderController extends OrderController {
 	}
 
 	/**
+	 * Skips the limit per customer for a guest without an email: there is nobody to count the uses of.
+	 *
+	 * The parent would look the empty email up and count the uses of unrelated accounts and guests.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @throws \Exception When the customer has used the coupon as often as it allows.
+	 * @param \WC_Coupon $coupon Coupon object applied to the cart.
+	 * @param \WC_Order  $order  Order object.
+	 */
+	protected function validate_coupon_usage_limit( \WC_Coupon $coupon, \WC_Order $order ) {
+		if ( 0 === $order->get_customer_id() && '' === $order->get_billing_email() ) {
+			return;
+		}
+
+		parent::validate_coupon_usage_limit( $coupon, $order );
+	}
+
+	/**
 	 * Skips the address checks: a POS order is handed over at the counter and may have no address.
 	 *
 	 * @since 11.6.0

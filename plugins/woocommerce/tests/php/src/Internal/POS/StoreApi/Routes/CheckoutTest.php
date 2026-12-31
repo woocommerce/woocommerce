@@ -1330,6 +1330,29 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
+	 * @testdox Should let two guests without an email each use a coupon limited to one use per customer, the first sale still unpaid.
+	 */
+	public function test_coupon_usage_limit_per_user_does_not_count_guests_without_an_email_as_one(): void {
+		( new FixtureData() )->get_coupon(
+			array(
+				'code'                 => 'once-each',
+				'amount'               => 1,
+				'usage_limit_per_user' => 1,
+			)
+		);
+		$responses = array();
+		foreach ( array( 'first', 'second' ) as $guest ) {
+			$token = $this->pos_add_item( $this->product );
+			$this->pos_request( 'POST', '/cart/apply-coupon', $token, array( 'code' => 'once-each' ) );
+			$responses[ $guest ] = $this->pos_checkout( $token );
+		}
+
+		$this->assertSame( 200, $responses['first']->get_status(), (string) wp_json_encode( $responses['first']->get_data() ) );
+		$this->assertSame( 200, $responses['second']->get_status(), (string) wp_json_encode( $responses['second']->get_data() ) );
+		$this->assertSame( '9.00', wc_get_order( $responses['second']->get_data()['order_id'] )->get_total() );
+	}
+
+	/**
 	 * @testdox Should ignore a customer id on the web checkout route.
 	 */
 	public function test_web_checkout_ignores_the_customer_id(): void {
