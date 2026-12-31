@@ -663,9 +663,18 @@ class WC_Cart_Totals_Tests extends WC_Unit_Test_Case {
 		$cart->calculate_totals();
 
 		$line_tax = $cart->get_cart_item( $key )['line_tax'];
-		$this->assertGreaterThan( 0, $line_tax );
+		$this->assertEquals( 6.37, $line_tax );
 		$this->assertEquals( $line_tax, $cart->get_cart_contents_tax() );
+		$this->assertEquals( $cart->get_cart_item( $key )['line_subtotal_tax'], $cart->get_subtotal_tax() );
 		$this->assertEquals( $line_tax, $cart->get_total_tax() );
+		$this->assertEquals( 70.00, $cart->get_total( 'edit' ) );
+
+		// A replacement tax in minor units still needs to go through the rounding filter once.
+		add_filter( 'woocommerce_calculate_item_totals_taxes', static fn( $taxes ) => array( array_key_first( $taxes ) => 500.6 ) );
+		$cart->calculate_totals();
+
+		$this->assertEquals( 5.02, $cart->get_cart_item( $key )['line_tax'] );
+		$this->assertEquals( 5.02, $cart->get_total_tax() );
 		$this->assertEquals( 70.00, $cart->get_total( 'edit' ) );
 	}
 
