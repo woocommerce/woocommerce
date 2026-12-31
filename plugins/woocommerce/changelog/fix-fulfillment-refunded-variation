@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Fulfillments: take a refund off the variation that was refunded, not off another variation of the same product.
