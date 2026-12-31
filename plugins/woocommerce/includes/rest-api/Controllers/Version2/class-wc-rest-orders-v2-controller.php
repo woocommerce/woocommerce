@@ -11,6 +11,7 @@
 defined( 'ABSPATH' ) || exit;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\RestApi\AddressNamesTrait;
 use Automattic\WooCommerce\Internal\RestApi\OrderLineItemValidationTrait;
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\Orders\OrderLineMetaValidator;
 use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
@@ -31,6 +32,7 @@ use Automattic\WooCommerce\Utilities\StringUtil;
 class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 
 	// phpcs:enable
+	use AddressNamesTrait;
 	use OrderLineItemValidationTrait;
 
 	/**
