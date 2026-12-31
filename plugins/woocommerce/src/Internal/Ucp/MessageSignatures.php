@@ -3,7 +3,6 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Ucp;
 
-use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Automattic\WooCommerce\Internal\RegisterHooksInterface;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
@@ -27,22 +26,7 @@ final class MessageSignatures implements RegisterHooksInterface {
 	 * Register hooks.
 	 */
 	public function register(): void {
-		add_action( FeaturesController::FEATURE_ENABLED_CHANGED_ACTION, array( $this, 'maybe_create_key' ), 10, 2 );
 		add_filter( 'rest_pre_serve_request', array( $this, 'handle_request' ), PHP_INT_MAX, 4 );
-	}
-
-	/**
-	 * Create the signing key when a feature it depends on is turned on.
-	 *
-	 * @internal
-	 *
-	 * @param string $feature_id Feature being toggled.
-	 * @param bool   $is_enabled Whether the feature is now enabled.
-	 */
-	public function maybe_create_key( $feature_id, $is_enabled = true ): void {
-		if ( $is_enabled && in_array( $feature_id, array( Utils::FEATURE_ID, 'ucp_multi_version' ), true ) ) {
-			SigningKey::ensure();
-		}
 	}
 
 	/**

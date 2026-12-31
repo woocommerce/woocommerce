@@ -3,13 +3,14 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Ucp;
 
+use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
 /**
- * The store's ES256 key pair for UCP HTTP Message Signatures.
+ * The store's ES256 key for UCP HTTP Message Signatures, read from a constant in wp-config.php.
  *
- * Without the openssl extension, or while UCP 2026-08-25 is not served, there is no key: none is published and nothing is signed.
+ * Without a usable key, or while UCP 2026-08-25 is not served, none is published and nothing is signed.
  *
  * @since 11.6.0
  * @internal Just for internal use.
@@ -17,45 +18,18 @@ use Automattic\WooCommerce\Utilities\FeaturesUtil;
 final class SigningKey {
 
 	/**
-	 * Option holding the private key as PEM. Never autoloaded.
+	 * Constant holding the P-256 private key: PEM text, or a `file://` path to it.
 	 */
-	public const OPTION = 'woocommerce_ucp_signing_key';
+	public const CONSTANT = 'WC_UCP_SIGNING_KEY';
 
 	/**
-	 * Whether the store publishes its key and signs with it.
+	 * Whether the store publishes its key and signs with it, once it has a usable one.
 	 *
 	 * @return bool
 	 */
 	public static function is_active(): bool {
 		// `keys[]` belongs to UCP 2026-08-25, which this feature gates.
 		return Utils::is_enabled() && FeaturesUtil::feature_is_enabled( 'ucp_multi_version' );
-	}
-
-	/**
-	 * Create the key pair when the store needs one and has none it can use.
-	 */
-	public static function ensure(): void {
-		if ( self::is_active() && null === self::public_jwk() ) {
-			self::generate();
-		}
-	}
-
-	/**
-	 * Replace the key pair. The old public key is unpublished at once.
-	 *
-	 * @return bool False when no new key could be created, which leaves the old one in place.
-	 */
-	public static function rotate(): bool {
-		if ( ! self::generate() ) {
-			return false;
-		}
-
-		// A static discovery file would keep publishing the old key.
-		if ( Utils::is_enabled() ) {
-			wc_get_container()->get( UcpDiscovery::class )->maybe_sync_file();
-		}
-
-		return true;
 	}
 
 	/**
@@ -107,28 +81,7 @@ final class SigningKey {
 	}
 
 	/**
-	 * Create a key pair and store it over any existing one.
-	 *
-	 * @return bool
-	 */
-	private static function generate(): bool {
-		if ( ! function_exists( 'openssl_pkey_new' ) ) {
-			return false;
-		}
-
-		$pem = '';
-		$key = openssl_pkey_new(
-			array(
-				'private_key_type' => OPENSSL_KEYTYPE_EC,
-				'curve_name'       => 'prime256v1',
-			)
-		);
-
-		return $key && openssl_pkey_export( $key, $pem ) && update_option( self::OPTION, $pem, false );
-	}
-
-	/**
-	 * Load the private key. PHP 8 returns an OpenSSLAsymmetricKey object instead of a resource.
+	 * Load the private key, if it is on P-256. PHP 8 returns an OpenSSLAsymmetricKey object instead of a resource.
 	 *
 	 * @return resource|false
 	 */
@@ -137,9 +90,13 @@ final class SigningKey {
 			return false;
 		}
 
-		$pem = get_option( self::OPTION );
+		$value = Constants::get_constant( self::CONSTANT );
+		// A file outside open_basedir raises a warning, which must not reach the response.
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		$key     = is_string( $value ) ? @openssl_pkey_get_private( $value ) : false;
+		$details = $key ? openssl_pkey_get_details( $key ) : false;
 
-		return is_string( $pem ) ? openssl_pkey_get_private( $pem ) : false;
+		return 'prime256v1' === ( $details['ec']['curve_name'] ?? '' ) ? $key : false;
 	}
 
 	/**

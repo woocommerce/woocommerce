@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Ucp;
 
+use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\Ucp\SigningKey;
 
 /**
@@ -19,13 +20,14 @@ class MessageSignaturesTest extends \WC_Unit_Test_Case {
 	private array $logged = array();
 
 	/**
-	 * Turn UCP on with later versions served, and capture the log.
+	 * Turn UCP on with later versions served and a signing key, and capture the log.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 		add_filter( 'woocommerce_ucp_discovery_file_path', fn() => get_temp_dir() . uniqid( 'wc-ucp-' ) . '/ucp' );
 		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'yes' );
 		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+		Constants::set_constant( SigningKey::CONSTANT, self::private_key() );
 		$logger = $this->createMock( \WC_Logger_Interface::class );
 		$logger->method( 'log' )->willReturnCallback(
 			function ( $level, $message, $context ) {
@@ -63,6 +65,34 @@ class MessageSignaturesTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 1, preg_match( '/^sig1=:(.+):$/', $sent['headers']['Signature'], $signature ) );
 		$this->assertTrue( self::verifies( $base, $signature[1], $jwk ) );
 		$this->assertFalse( self::verifies( str_replace( '200', '201', $base ), $signature[1], $jwk ) );
+	}
+
+	/**
+	 * @testdox Without a P-256 private key, no key is published and the response is served unsigned.
+	 * @testWith ["missing"]
+	 *           ["not a key"]
+	 *           ["file:///nonexistent/key.pem"]
+	 *           ["P-384"]
+	 *           ["RSA"]
+	 *
+	 * @param string $value Constant value, or which key to put in it.
+	 */
+	public function test_unusable_key_signs_nothing( string $value ): void {
+		if ( 'missing' === $value ) {
+			Constants::clear_single_constant( SigningKey::CONSTANT );
+		} elseif ( 'P-384' === $value ) {
+			Constants::set_constant( SigningKey::CONSTANT, self::private_key( array( 'curve_name' => 'secp384r1' ) ) );
+		} elseif ( 'RSA' === $value ) {
+			Constants::set_constant( SigningKey::CONSTANT, self::private_key( array( 'private_key_type' => OPENSSL_KEYTYPE_RSA ) ) );
+		} else {
+			Constants::set_constant( SigningKey::CONSTANT, $value );
+		}
+
+		$sent = $this->serve( array() );
+
+		$this->assertNull( SigningKey::public_jwk() );
+		$this->assertSame( 'success', json_decode( $sent['body'], true )['ucp']['status'] );
+		$this->assertSame( array(), array_intersect( array( 'Signature', 'Signature-Input', 'Content-Digest' ), array_keys( $sent['headers'] ) ) );
 	}
 
 	/**
@@ -104,6 +134,26 @@ class MessageSignaturesTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( 'success', json_decode( $sent['body'], true )['ucp']['status'] );
 		$this->assertSame( array( $code ), array_column( $this->logged, 'code' ) );
+	}
+
+	/**
+	 * Generate a private key as PEM, on P-256 by default.
+	 *
+	 * @param array<string, int|string> $options Options for openssl_pkey_new().
+	 * @return string
+	 */
+	public static function private_key( array $options = array() ): string {
+		$pem = '';
+		openssl_pkey_export(
+			openssl_pkey_new(
+				$options + array(
+					'private_key_type' => OPENSSL_KEYTYPE_EC,
+					'curve_name'       => 'prime256v1',
+				)
+			),
+			$pem
+		);
+		return $pem;
 	}
 
 	/**

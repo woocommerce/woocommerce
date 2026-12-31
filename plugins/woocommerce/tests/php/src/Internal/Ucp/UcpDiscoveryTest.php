@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Ucp;
 
+use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\Ucp\SigningKey;
 use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
@@ -70,33 +71,36 @@ class UcpDiscoveryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Turning UCP on with later versions served publishes a public P-256 JWK, and rotation replaces it, in the static file too.
+	 * @testdox The public half of the key constant is published, and a changed or removed constant updates the static file on the next sync.
 	 */
-	public function test_signing_key_is_published_and_rotated(): void {
+	public function test_signing_key_follows_the_constant(): void {
 		$this->set_permalink_structure( '' );
 		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'yes' );
-		$this->assertFalse( get_option( SigningKey::OPTION ), 'No key while UCP is off' );
 		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+		$published = function (): ?array {
+			$this->sut->maybe_sync_file();
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+			return json_decode( file_get_contents( $this->file ), true )['keys'] ?? null;
+		};
+		$this->assertNull( $published() );
 
+		Constants::set_constant( SigningKey::CONSTANT, MessageSignaturesTest::private_key() );
 		$jwk = $this->sut->get_profile()['keys'][0];
 		$this->assertSame( array( 'kid', 'crv', 'kty', 'x', 'y', 'use', 'alg' ), array_keys( $jwk ), 'The private `d` must not be published' );
 		$this->assertMatchesRegularExpression( '/^[A-Za-z0-9_-]{43}$/', $jwk['x'] );
 		$this->assertMatchesRegularExpression( '/^[A-Za-z0-9_-]{43}$/', $jwk['y'] );
-		$this->assertArrayNotHasKey( SigningKey::OPTION, wp_load_alloptions( true ), 'The private key must not be autoloaded' );
+		$this->assertSame( 'file_outdated', UcpDiscovery::serve_status() );
+		$this->assertSame( array( $jwk ), $published() );
 
-		// phpcs:disable WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
-		$this->assertSame( array( $jwk ), json_decode( file_get_contents( $this->file ), true )['keys'] );
+		Constants::set_constant( SigningKey::CONSTANT, MessageSignaturesTest::private_key() );
+		$this->assertNotSame( $jwk['kid'], $published()[0]['kid'] );
 
-		$this->assertTrue( SigningKey::rotate() );
-		$rotated = $this->sut->get_profile()['keys'];
-		$this->assertCount( 1, $rotated );
-		$this->assertNotSame( $jwk['kid'], $rotated[0]['kid'] );
-		$this->assertSame( $rotated, json_decode( file_get_contents( $this->file ), true )['keys'] );
-		// phpcs:enable WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		Constants::clear_single_constant( SigningKey::CONSTANT );
+		$this->assertNull( $published() );
 
+		Constants::set_constant( SigningKey::CONSTANT, MessageSignaturesTest::private_key() );
 		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'no' );
 		$this->assertArrayNotHasKey( 'keys', $this->sut->get_profile(), 'The 2026-04-08 profile is unchanged' );
-		$this->assertSame( 'file_outdated', UcpDiscovery::serve_status() );
 	}
 
 	/**
