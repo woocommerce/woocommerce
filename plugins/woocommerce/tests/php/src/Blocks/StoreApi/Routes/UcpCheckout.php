@@ -1452,6 +1452,44 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox A line on backorder carries a warning only when its product notifies customers, and never blocks the checkout.
+	 *
+	 * @testWith ["notify", ["$.line_items[1]"]]
+	 *           ["yes", []]
+	 *
+	 * @param string   $backorders Backorders setting of the product.
+	 * @param string[] $expected Paths of the expected warnings.
+	 */
+	public function test_backorder_warning_follows_the_product_setting( string $backorders, array $expected ): void {
+		$product = \WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'manage_stock'   => true,
+				'stock_quantity' => 1,
+				'backorders'     => $backorders,
+			)
+		);
+		$created = $this->create_ready_checkout();
+
+		$data = $this->request(
+			'PUT',
+			'/checkout-sessions/' . $created['id'],
+			array(
+				'line_items' => array(
+					$this->line_item( 0, 1 ),
+					array(
+						'item'     => array( 'id' => (string) $product->get_id() ),
+						'quantity' => 2,
+					),
+				),
+			)
+		)->get_data();
+
+		$this->assertSame( 'ready_for_complete', $data['status'] );
+		$this->assertSame( $expected, array_column( wp_list_filter( $data['messages'] ?? array(), array( 'code' => 'delayed_fulfillment' ) ), 'path' ) );
+	}
+
+	/**
 	 * @testdox Complete leaves an incomplete checkout as it is and creates no order.
 	 */
 	public function test_complete_refuses_an_incomplete_checkout(): void {

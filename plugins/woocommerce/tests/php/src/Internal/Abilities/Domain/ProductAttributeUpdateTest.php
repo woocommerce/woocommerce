@@ -190,7 +190,7 @@ class ProductAttributeUpdateTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_attribute_slug_change_unconfirmed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_slug_change_unconfirmed', $result->get_error_code() );
 		$this->assertSame( 409, $result->get_error_data()['status'] );
 		$this->assertSame(
 			array(
@@ -282,7 +282,7 @@ class ProductAttributeUpdateTest extends WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $refused );
-		$this->assertSame( 'woocommerce_ability_product_attribute_type_unavailable', $refused->get_error_code() );
+		$this->assertSame( 'woocommerce_product_attribute_type_unavailable', $refused->get_error_code() );
 		$this->assertSame( 'color', wc_get_attribute( $id )->type );
 
 		$replaced = $this->sut->execute(
@@ -298,13 +298,13 @@ class ProductAttributeUpdateTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should refuse an update it cannot store, with an ability error code, and change nothing.
-	 * @testWith [{"slug": "size"}, "woocommerce_ability_product_attribute_slug_exists"]
-	 *           [{"slug": "type"}, "woocommerce_ability_product_attribute_slug_reserved"]
-	 *           [{"slug": "abcdefghijklmnopqrstuvwxyz0123"}, "woocommerce_ability_product_attribute_slug_too_long"]
-	 *           [{"slug": "!!!"}, "woocommerce_ability_product_attribute_slug_empty"]
-	 *           [{"name": "SIZE"}, "woocommerce_ability_product_attribute_name_exists"]
-	 *           [{"name": "Size!"}, "woocommerce_ability_product_attribute_name_ambiguous"]
-	 *           [{"name": "<b></b>"}, "woocommerce_ability_product_attribute_name_empty"]
+	 * @testWith [{"slug": "size"}, "woocommerce_product_attribute_slug_exists"]
+	 *           [{"slug": "type"}, "woocommerce_product_attribute_slug_reserved"]
+	 *           [{"slug": "abcdefghijklmnopqrstuvwxyz0123"}, "woocommerce_product_attribute_slug_too_long"]
+	 *           [{"slug": "!!!"}, "woocommerce_product_attribute_slug_empty"]
+	 *           [{"name": "SIZE"}, "woocommerce_product_attribute_name_exists"]
+	 *           [{"name": "Size!"}, "woocommerce_product_attribute_name_ambiguous"]
+	 *           [{"name": "<b></b>"}, "woocommerce_product_attribute_name_empty"]
 	 * @param array  $change Fields to send.
 	 * @param string $code   Expected error code.
 	 */
@@ -334,7 +334,7 @@ class ProductAttributeUpdateTest extends WC_Unit_Test_Case {
 
 		$empty = $this->sut->execute( array( 'id' => $id ) );
 		$this->assertWPError( $empty );
-		$this->assertSame( 'woocommerce_ability_product_attribute_no_fields', $empty->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_no_fields', $empty->get_error_code() );
 
 		$missing = $this->sut->execute(
 			array(
@@ -343,7 +343,7 @@ class ProductAttributeUpdateTest extends WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $missing );
-		$this->assertSame( 'woocommerce_ability_product_attribute_not_found', $missing->get_error_code() );
+		$this->assertSame( 'woocommerce_product_attribute_not_found', $missing->get_error_code() );
 		$this->assertSame( 404, $missing->get_error_data()['status'] );
 	}
 

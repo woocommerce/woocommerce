@@ -45,9 +45,6 @@
 /plugins/woocommerce/includes/admin/class-wc-admin-api-keys*.php @woocommerce/rubik
 /plugins/woocommerce/includes/admin/class-wc-admin-profile.php @woocommerce/rubik
 /plugins/woocommerce/src/Internal/Session/ @woocommerce/rubik
-/plugins/woocommerce/src/Admin/API/MobileApp*.php @woocommerce/rubik
-/plugins/woocommerce/src/Internal/MCP/ @woocommerce/rubik
-/plugins/woocommerce/src/Internal/PushNotifications/Traits/AuthorizesPushNotificationRequests.php @woocommerce/rubik
 
 # Customer and download access
 /plugins/woocommerce/includes/class-wc-customer*.php @woocommerce/kirigami
@@ -63,16 +60,6 @@
 /plugins/woocommerce/templates/myaccount/form-login.php @woocommerce/kirigami
 /plugins/woocommerce/templates/myaccount/form-lost-password.php @woocommerce/kirigami
 /plugins/woocommerce/templates/myaccount/form-reset-password.php @woocommerce/kirigami
-
-# Privacy and webhooks
-/plugins/woocommerce/includes/class-wc-privacy*.php @woocommerce/rubik
-/plugins/woocommerce/includes/abstracts/abstract-wc-privacy.php @woocommerce/rubik
-/plugins/woocommerce/includes/class-wc-webhook.php @woocommerce/rubik
-/plugins/woocommerce/includes/wc-webhook-functions.php @woocommerce/rubik
-/plugins/woocommerce/includes/data-stores/class-wc-webhook*.php @woocommerce/rubik
-/plugins/woocommerce/includes/admin/class-wc-admin-webhooks*.php @woocommerce/rubik
-/plugins/woocommerce/src/Internal/Webhooks/ @woocommerce/rubik
-/plugins/woocommerce/src/Internal/Utilities/WebhookUtil.php @woocommerce/rubik
 
 # Payment processing and tokens
 /plugins/woocommerce/includes/gateways/ @woocommerce/moltres
@@ -109,7 +96,6 @@
 /plugins/woocommerce/client/legacy/js/frontend/cart.js @woocommerce/rubik
 /plugins/woocommerce/client/legacy/js/frontend/cart-fragments.js @woocommerce/rubik
 /plugins/woocommerce/client/legacy/js/frontend/checkout.js @woocommerce/rubik
-/plugins/woocommerce/client/legacy/js/frontend/order-review.js @woocommerce/rubik
 /plugins/woocommerce/src/Internal/Checkout/ @woocommerce/rubik
 /plugins/woocommerce/src/Blocks/Domain/Services/CheckoutLink.php @woocommerce/rubik
 /plugins/woocommerce/templates/cart/ @woocommerce/rubik
@@ -133,6 +119,7 @@
 
 # Store API UCP routes, schemas, and utilities
 /plugins/woocommerce/src/StoreApi/Routes/V1/Ucp/ @woocommerce/big-ocean
+/plugins/woocommerce/src/StoreApi/Routes/V1/Ucp/AbstractCartRoute.php @woocommerce/big-ocean @woocommerce/rubik
 /plugins/woocommerce/src/StoreApi/Schemas/V1/Ucp/ @woocommerce/big-ocean
 /plugins/woocommerce/src/StoreApi/Utilities/Ucp/ @woocommerce/big-ocean
 /plugins/woocommerce/src/StoreApi/Utilities/UcpUtils.php @woocommerce/big-ocean
@@ -150,14 +137,7 @@
 /plugins/woocommerce/includes/wc-rest-functions.php @woocommerce/rubik
 /plugins/woocommerce/includes/rest-api/ @woocommerce/rubik
 /plugins/woocommerce/src/Internal/RestApi*.php @woocommerce/rubik
-/plugins/woocommerce/src/Admin/API/Init.php @woocommerce/rubik
-/plugins/woocommerce/src/Admin/API/Options.php @woocommerce/rubik
-/plugins/woocommerce/src/Admin/API/Setting*.php @woocommerce/rubik
-/plugins/woocommerce/src/Admin/API/Plugins.php @woocommerce/rubik
-/plugins/woocommerce/src/Admin/API/Themes.php @woocommerce/rubik
-/plugins/woocommerce/src/Admin/API/Customers.php @woocommerce/rubik
 /plugins/woocommerce/src/Admin/API/Orders.php @woocommerce/rubik
-/plugins/woocommerce/src/Admin/API/DataDownloadIPs.php @woocommerce/rubik
 /plugins/woocommerce/src/Admin/API/OnboardingPlugins.php @woocommerce/rubik
 
 # Legacy REST API order controllers
@@ -280,9 +260,26 @@
 /plugins/woocommerce/client/admin/client/task-lists/fills/shipping/ @woocommerce/escargot
 /plugins/woocommerce/client/admin/client/task-lists/fills/shipping-recommendation/ @woocommerce/escargot
 
-# Fulfillment CSV imports
-/plugins/woocommerce/src/Admin/Features/Fulfillments/Importer/ @woocommerce/escargot
+# Review Order page and review request email
+/plugins/woocommerce/src/Internal/OrderReviews/ @woocommerce/escargot
+/plugins/woocommerce/templates/order/customer-review-order*.php @woocommerce/escargot
+/plugins/woocommerce/client/legacy/js/frontend/order-review.js @woocommerce/escargot
+/plugins/woocommerce/client/legacy/css/order-review.scss @woocommerce/escargot
+/plugins/woocommerce/includes/emails/class-wc-email-customer-review-request.php @woocommerce/escargot
+/plugins/woocommerce/templates/emails/customer-review-request.php @woocommerce/escargot
+/plugins/woocommerce/templates/emails/block/customer-review-request.php @woocommerce/escargot
+/plugins/woocommerce/templates/emails/plain/customer-review-request.php @woocommerce/escargot
+
+# Order fulfillments
+/plugins/woocommerce/src/Admin/Features/Fulfillments/ @woocommerce/escargot
+/plugins/woocommerce/client/admin/client/wp-admin-scripts/fulfillments/ @woocommerce/escargot
 /plugins/woocommerce/client/admin/client/wp-admin-scripts/fulfillments-importer/ @woocommerce/escargot
+/plugins/woocommerce/includes/emails/class-wc-email-customer-fulfillment-*.php @woocommerce/escargot
+/plugins/woocommerce/templates/emails/*fulfillment*.php @woocommerce/escargot
+/plugins/woocommerce/templates/emails/block/*fulfillment*.php @woocommerce/escargot
+/plugins/woocommerce/templates/emails/plain/*fulfillment*.php @woocommerce/escargot
+/plugins/woocommerce/templates/order/order-details-fulfillment*.php @woocommerce/escargot
+/plugins/woocommerce/src/Internal/RestApi/Routes/V4/Fulfillments/ @woocommerce/escargot
 
 # Tax calculation
 /plugins/woocommerce/includes/class-wc-tax.php @woocommerce/escargot
@@ -301,8 +298,8 @@
 # Tax REST API and abilities
 /plugins/woocommerce/includes/rest-api/Controllers/Version*/class-wc-rest-tax*.php @woocommerce/escargot
 /plugins/woocommerce/src/Admin/API/Taxes.php @woocommerce/escargot
-/plugins/woocommerce/src/Internal/Abilities/Domain/TaxRate*.php @woocommerce/escargot
-/plugins/woocommerce/src/Internal/Abilities/Domain/Traits/TaxRateAbilityTrait.php @woocommerce/escargot
+/plugins/woocommerce/src/Internal/Abilities/Domain/TaxRate*.php @woocommerce/escargot @woocommerce/big-ocean
+/plugins/woocommerce/src/Internal/Abilities/Domain/Traits/TaxRateAbilityTrait.php @woocommerce/escargot @woocommerce/big-ocean
 
 # Tax onboarding
 /plugins/woocommerce/src/Admin/Features/OnboardingTasks/Tasks/Tax.php @woocommerce/escargot
@@ -317,13 +314,6 @@
 
 # Tracking and consent
 /packages/php/woocommerce-analytics/src/ @woocommerce/ventures
-
-# Logging and temporary files
-/plugins/woocommerce/src/Internal/Admin/Logging/ @woocommerce/rubik
-/plugins/woocommerce/src/Internal/Logging/ @woocommerce/rubik
-/plugins/woocommerce/src/Internal/TransientFiles/ @woocommerce/rubik
-/plugins/woocommerce/includes/log-handlers/ @woocommerce/rubik
-/plugins/woocommerce/includes/class-wc-logger.php @woocommerce/rubik
 
 # Email Editor packages
 /packages/js/email-editor/ @woocommerce/ballade

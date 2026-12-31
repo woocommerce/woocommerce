@@ -43,7 +43,8 @@ class CartMapper {
 
 		$messages = array_merge(
 			is_array( $context['messages'] ?? null ) ? $context['messages'] : array(),
-			$this->error_messages( (array) ( $cart['errors'] ?? array() ) )
+			$this->error_messages( (array) ( $cart['errors'] ?? array() ) ),
+			$this->backorder_messages( (array) $cart['items'], $payload['line_items'] )
 		);
 		$warning  = Utils::minor_unit_warning( $payload['currency'], (int) ( $cart['totals']['currency_minor_unit'] ?? wc_get_price_decimals() ) );
 		if ( null !== $warning ) {
@@ -226,16 +227,46 @@ class CartMapper {
 	}
 
 	/**
+	 * Warn about each line on backorder whose product is set to notify the customer.
+	 *
+	 * @param array $items Store API cart items.
+	 * @param array $line_items UCP line items built from them, in the same order.
+	 * @return array
+	 */
+	private function backorder_messages( array $items, array $line_items ): array {
+		$messages = array();
+
+		foreach ( array_values( $items ) as $index => $cart_item ) {
+			if ( empty( $cart_item['show_backorder_badge'] ) ) {
+				continue;
+			}
+
+			$messages[] = array(
+				'type'         => 'warning',
+				'code'         => 'delayed_fulfillment',
+				/* translators: %s: product name. */
+				'content'      => sprintf( __( '"%s" is available on backorder.', 'woocommerce' ), $line_items[ $index ]['item']['title'] ),
+				'path'         => sprintf( '$.line_items[%d]', $index ),
+				'content_type' => 'plain',
+			);
+		}
+
+		return $messages;
+	}
+
+	/**
 	 * Build the URL that hands the cart to the buyer's own browser.
 	 *
 	 * `WC_Session_Handler` clones the cart of the guest session named by the `session`
 	 * argument. That is a link token, never the cart id: the URL is shared, and the id is a credential.
+	 * The token is for the session the route bound after validating the id, not read off the id again,
+	 * which may expire mid-request.
 	 *
-	 * @param string $cart_id Cart identifier.
+	 * @param string $cart_id Cart identifier, passed to the filter.
 	 * @return string
 	 */
 	public function continue_url( string $cart_id ): string {
-		$customer_id  = Utils::session_id_payload( $cart_id )['user_id'];
+		$customer_id  = WC()->session ? (string) WC()->session->get_customer_id() : '';
 		$continue_url = wc_get_cart_url();
 
 		if ( '' !== $customer_id ) {

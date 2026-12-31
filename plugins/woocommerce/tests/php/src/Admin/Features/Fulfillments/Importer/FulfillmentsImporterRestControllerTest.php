@@ -2331,6 +2331,35 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox handle_run reports the skipped rows of every chunk per reason.
+	 */
+	public function test_run_reports_skip_reasons_across_chunks(): void {
+		$first_order  = $this->make_order();
+		$second_order = $this->make_order();
+		$row          = "{$first_order},SKIP-1,ups\n";
+		$file         = $this->make_staged_file( "order_number,tracking_number,shipment_provider\n{$row}{$row}{$row}{$second_order},SKIP-2,ups\n" );
+		$session      = ImportSession::create( get_current_user_id(), $file, ',', array( 'order_number', 'tracking_number', 'shipment_provider' ), 4, false, true );
+
+		$first = $this->run_chunk( $session->token(), 0, 2 );
+		$last  = $this->run_chunk( $session->token(), $first['processed'], 2 );
+
+		$expected = array(
+			'created'           => 2,
+			'updated'           => 0,
+			'skipped'           => 2,
+			'failed'            => 0,
+			'notified'          => 0,
+			'skipped_duplicate' => 2,
+			'skipped_existing'  => 0,
+			'skipped_unchanged' => 0,
+		);
+		$this->assertSame( 1, $first['counts']['skipped_duplicate'] );
+		$this->assertTrue( $last['done'] );
+		$this->assertSame( $expected, $last['counts'] );
+		$this->assertSame( $expected, array_intersect_key( $last['summary'], $expected ) );
+	}
+
+	/**
 	 * @testdox handle_run records the completed event once with the counts and options of the import, also when the last chunk is sent again.
 	 */
 	public function test_run_records_the_completed_event_once(): void {
@@ -2603,6 +2632,60 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 
 		$remembered = $this->remembered_option();
 		$this->assertSame( $headers, $remembered['headers'], 'The stored headers still match the file' );
+	}
+
+	/**
+	 * Build a one-row run session from the given data row, so a test can decide what
+	 * the row does.
+	 *
+	 * @param string $row Data row of the file, without its newline.
+	 * @return ImportSession
+	 */
+	private function make_run_session_for_row( string $row ): ImportSession {
+		$headers = array( 'order_number', 'tracking_number', 'shipment_provider' );
+		$session = ImportSession::create(
+			get_current_user_id(),
+			$this->make_staged_file( implode( ',', $headers ) . "\n{$row}\n" ),
+			',',
+			$headers,
+			1,
+			false,
+			true,
+			0
+		);
+		$this->assertTrue( $session->persisted() );
+		return $session;
+	}
+
+	/**
+	 * @testdox handle_run does not remember the mapping when the import wrote nothing.
+	 */
+	public function test_run_does_not_remember_the_mapping_when_every_row_failed(): void {
+		$session = $this->make_run_session_for_row( 'no-such-order,RUN-1,ups' );
+
+		$result = $this->run_chunk( $session->token(), 0 );
+
+		$this->assertTrue( $result['done'], 'The import still finishes' );
+		$this->assertSame( 1, $result['counts'][ FulfillmentsCsvImporter::STATUS_FAILED ] );
+		$this->assertFalse( $this->remembered_option(), 'A mapping that read nothing is not worth offering again' );
+	}
+
+	/**
+	 * @testdox handle_run remembers the mapping when every row was skipped.
+	 */
+	public function test_run_remembers_the_mapping_when_every_row_was_skipped(): void {
+		list( $session, $order_ids ) = $this->make_run_session( 1 );
+		$this->run_chunk( $session->token(), 0 );
+		delete_user_option( get_current_user_id(), self::MAPPING_OPTION );
+		$again = $this->make_run_session_for_row( "{$order_ids[0]},RUN-1,ups" );
+
+		$result = $this->run_chunk( $again->token(), 0 );
+
+		$this->assertSame( 1, $result['counts'][ FulfillmentsCsvImporter::STATUS_SKIPPED ], 'The repeated row changes nothing' );
+		$remembered = $this->remembered_option();
+		$this->assertIsArray( $remembered, 'A skipped row still shows the mapping read the file' );
+		$this->assertSame( array( 'order_number', 'tracking_number', 'shipment_provider' ), $remembered['headers'] ?? null );
+		$this->assertSame( self::RUN_MAPPING, $remembered['mapping'] ?? null );
 	}
 
 	/**

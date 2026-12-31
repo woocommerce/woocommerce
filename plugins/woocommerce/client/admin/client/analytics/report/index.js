@@ -131,6 +131,11 @@ export default compose(
 
 		const report = getReportParam( props );
 
+		// The report comes from the URL and becomes the REST path, so only search registered reports.
+		if ( ! find( props.reports, { report } ) ) {
+			return {};
+		}
+
 		// Single category view in Categories Report uses the products endpoint, so search must also.
 		const mappedReport =
 			report === 'categories' && query.filter === 'single_category'

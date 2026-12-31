@@ -165,7 +165,6 @@ const coreModules = [
 	'@wordpress/wordcount',
 	'@woocommerce/blocks-test-utils',
 	'babel-jest',
-	'dotenv',
 	'lodash/kebabCase',
 	'lodash',
 	'react',
@@ -302,9 +301,6 @@ export default [
 		// These build/tooling scripts run in Node; eslint-env comments are gone in v9+.
 		languageOptions: {
 			globals: { ...globals.node },
-		},
-		rules: {
-			'you-dont-need-lodash-underscore/omit': 'off',
 		},
 	},
 	{

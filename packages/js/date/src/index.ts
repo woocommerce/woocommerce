@@ -4,12 +4,24 @@
 import moment from 'moment';
 import { getTimezoneOffset } from 'date-fns-tz';
 import { getSettings as getDateSettings } from '@wordpress/date';
-import { find, memoize } from 'lodash';
 import { __ } from '@wordpress/i18n';
-import { parse } from 'qs';
 
 type Query = {
 	[ key: string ]: string | undefined;
+};
+
+const memoize = < T extends ( ...args: never[] ) => unknown >(
+	fn: T,
+	getKey: ( ...args: Parameters< T > ) => string
+) => {
+	const cache = new Map< string, ReturnType< T > >();
+	return ( ...args: Parameters< T > ) => {
+		const key = getKey( ...args );
+		if ( ! cache.has( key ) ) {
+			cache.set( key, fn( ...args ) as ReturnType< T > );
+		}
+		return cache.get( key ) as ReturnType< T >;
+	};
 };
 
 export const isoDateFormat = 'YYYY-MM-DD';
@@ -525,9 +537,9 @@ export function getStoreTimeZoneMoment() {
 
 	// Named IANA zone (e.g. `America/New_York`). Resolve the current UTC
 	// offset with `date-fns-tz` (which uses the browser `Intl` API) rather
-	// than `moment-timezone`'s `.tz()`: the admin build externalises
-	// `moment-timezone` to the global `window.moment`, so a plugin replacing
-	// `window.moment` strips `.tz` and crashes Analytics (#64020).
+	// than `moment-timezone`'s `.tz()`: the admin build externalises `moment`
+	// to the global `window.moment`, so a plugin replacing `window.moment`
+	// can strip `.tz` and crash Analytics (#64020).
 	const offsetInMinutes = getTimezoneOffset( timeZone ) / 60000;
 
 	if ( Number.isNaN( offsetInMinutes ) ) {
@@ -901,8 +913,8 @@ const getDateParamsFromQueryMemoized = memoize<
 				before: beforeMoment,
 			};
 		}
-		const queryDefaults = parse(
-			defaultDateRange.replace( /&amp;/g, '&' )
+		const queryDefaults = Object.fromEntries(
+			new URLSearchParams( defaultDateRange.replace( /&amp;/g, '&' ) )
 		);
 
 		if ( typeof queryDefaults.period !== 'string' ) {
@@ -1011,17 +1023,17 @@ const getCurrentDatesMemoized = memoize<
 		secondaryEnd,
 		secondaryShift
 	) => {
-		const primaryItem = find(
-			presetValues,
+		const primaryItem = presetValues.find(
 			( item ) => item.value === period
 		);
 		if ( ! primaryItem ) {
 			throw new Error( `Cannot find period: ${ period }` );
 		}
-		const secondaryItem = find(
-			getComparePeriods( period, primaryStart, primaryEnd ),
-			( item ) => item.value === compare
-		);
+		const secondaryItem = getComparePeriods(
+			period,
+			primaryStart,
+			primaryEnd
+		).find( ( item ) => item.value === compare );
 		if ( ! secondaryItem ) {
 			throw new Error( `Cannot find compare: ${ compare }` );
 		}
@@ -1428,7 +1440,34 @@ export function getDateFormatsForInterval(
 	}
 }
 
-const defaultShortDateFormat = 'MM/DD/YYYY';
+const usShortDateFormat = 'MM/DD/YYYY';
+
+// WooCommerce lists the US territories as countries, but they write dates in US order too.
+const usDateOrderCountries = [ 'US', 'AS', 'GU', 'MP', 'PR', 'UM', 'VI' ];
+
+/**
+ * Returns the date format to use when there is no usable translated one: ISO
+ * for stores outside the US and its territories, where "MM/DD/YYYY" is easily misread. Keeps
+ * "MM/DD/YYYY" when the store country isn't available.
+ *
+ * @return {string} Moment.js date format.
+ */
+function getFallbackShortDateFormat() {
+	// Stored as "country" or "country:state", like "US:CA".
+	const storeLocation =
+		typeof window === 'undefined'
+			? undefined
+			: window.wcSettings?.admin?.preloadSettings?.general
+					?.woocommerce_default_country;
+	const country =
+		typeof storeLocation === 'string'
+			? storeLocation.split( ':' )[ 0 ]
+			: '';
+
+	return ! country || usDateOrderCountries.includes( country )
+		? usShortDateFormat
+		: isoDateFormat;
+}
 
 /**
  * Pads single "D" and "M" tokens to "DD" and "MM", leaving literals, "Do",
@@ -1449,8 +1488,9 @@ function padShortDateTokens( format: string ) {
 
 /**
  * Returns the translated Moment.js format for typing a date, like "DD/MM/YYYY".
- * Some translations aren't Moment.js formats (e.g. "MM/DD/RRRR"), so fall back
- * to "MM/DD/YYYY" unless the translation formats and parses a date back to itself.
+ * Falls back to a format based on the store country when the string is untranslated
+ * or translated to `MM/DD/YYYY` itself, or when the translation doesn't format and parse
+ * a date back to itself because it isn't a Moment.js format (e.g. "MM/DD/RRRR").
  *
  * @return {string} Moment.js date format for date inputs.
  */
@@ -1459,15 +1499,20 @@ export function getShortDateFormat() {
 		/* translators: Moment.js date format for typed dates. Keep the DD, MM and YYYY tokens. */
 		__( 'MM/DD/YYYY', 'woocommerce' )
 	);
+	if ( format === usShortDateFormat ) {
+		return getFallbackShortDateFormat();
+	}
 	// Localized tokens ("L", "l", "LT", ...) round-trip, but loadLocaleData()
 	// would then define "L" in terms of itself.
 	if ( /[Ll]/.test( format.replace( /\[[^[]*\]|\\./g, '' ) ) ) {
-		return defaultShortDateFormat;
+		return getFallbackShortDateFormat();
 	}
 	// Created per call so month names format and parse in the current locale.
 	const checkDate = moment( '2001-02-03', isoDateFormat );
 	const parsed = moment( checkDate.format( format ), format, true );
-	return parsed.isSame( checkDate, 'day' ) ? format : defaultShortDateFormat;
+	return parsed.isSame( checkDate, 'day' )
+		? format
+		: getFallbackShortDateFormat();
 }
 
 /**

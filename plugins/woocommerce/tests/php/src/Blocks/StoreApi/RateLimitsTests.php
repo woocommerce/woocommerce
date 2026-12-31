@@ -302,10 +302,27 @@ class RateLimitsTests extends \WC_Unit_Test_Case {
 				'override' => null,
 				'expected' => false,
 			),
-			'GET request with POST override - method precedence' => array(
+			'GET overridden to POST via header is dispatched as POST' => array(
 				'method'   => 'GET',
 				'override' => 'POST',
-				'expected' => false,
+				'expected' => true,
+			),
+			'PUT overridden to POST via header reaches the POST handler' => array(
+				'method'   => 'PUT',
+				'override' => 'POST',
+				'expected' => true,
+			),
+			'PUT with _method=POST query reaches the POST handler' => array(
+				'method'       => 'PUT',
+				'override'     => null,
+				'expected'     => true,
+				'query_method' => 'POST',
+			),
+			'POST with _method=PUT query is dispatched as PUT' => array(
+				'method'       => 'POST',
+				'override'     => null,
+				'expected'     => false,
+				'query_method' => 'PUT',
 			),
 			'PUT request without override header'          => array(
 				'method'   => 'PUT',
@@ -336,14 +353,15 @@ class RateLimitsTests extends \WC_Unit_Test_Case {
 	 *
 	 * @dataProvider provide_is_only_post_request_test_cases
 	 *
-	 * @param string      $method   The REQUEST_METHOD value.
-	 * @param string|null $override The X-HTTP-Method-Override header value, or null if unset.
-	 * @param bool        $expected The expected return value.
+	 * @param string      $method       The REQUEST_METHOD value.
+	 * @param string|null $override     The X-HTTP-Method-Override header value, or null if unset.
+	 * @param bool        $expected     The expected return value.
+	 * @param string|null $query_method The `_method` query arg, or null if unset.
 	 *
 	 * @return void
 	 * @throws ReflectionException On failing invoked private method through reflection class.
 	 */
-	public function test_is_only_post_request_method( string $method, ?string $override, bool $expected ) {
+	public function test_is_only_post_request_method( string $method, ?string $override, bool $expected, ?string $query_method = null ) {
 		$authentication          = new ReflectionClass( Authentication::class );
 		$is_only_post_request    = $authentication->getMethod( 'is_only_post_request' );
 		$authentication_instance = $authentication->newInstance();
@@ -357,14 +375,25 @@ class RateLimitsTests extends \WC_Unit_Test_Case {
 			$_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] = $override;
 		}
 
+		if ( null === $query_method ) {
+			unset( $_GET['_method'] );
+		} else {
+			$_GET['_method'] = $query_method;
+		}
+
+		$result = $is_only_post_request->invoke( $authentication_instance );
+
+		unset( $_GET['_method'] );
+
 		$this->assertSame(
 			$expected,
-			$is_only_post_request->invoke( $authentication_instance ),
+			$result,
 			sprintf(
-				'is_only_post_request() should return %s for REQUEST_METHOD=%s with override=%s',
+				'is_only_post_request() should return %s for REQUEST_METHOD=%s with override=%s and _method=%s',
 				$expected ? 'true' : 'false',
 				$method,
-				$override ?? 'null'
+				$override ?? 'null',
+				$query_method ?? 'null'
 			)
 		);
 	}

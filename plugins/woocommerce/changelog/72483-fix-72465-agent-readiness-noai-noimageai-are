@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop AI shopping health from flagging stores that opt out of AI training with noai or noimageai robots tags.

@@ -68,7 +68,6 @@
 		"lint:js:report": "pnpm run lint:js -- --output-file eslint_report.json --format json",
 		"lint:js-fix": "pnpm lint:js --fix",
 		"lint:md:docs": "wp-scripts lint-md-docs",
-		"pre-commit": "lint-staged",
 		"reformat-files": "prettier --write \"**/*.{js,jsx,ts,tsx,css,scss}\"",
 		"rimraf": "./node_modules/rimraf/bin.js",
 		"start": "rimraf ../../assets/client/blocks/* && BABEL_ENV=default CHECK_CIRCULAR_DEPS=true webpack --watch",
@@ -91,10 +90,8 @@
 	},
 	"devDependencies": {
 		"@automattic/color-studio": "4.0.0",
-		"@babel/cli": "catalog:tooling",
 		"@babel/core": "catalog:tooling",
 		"@babel/plugin-syntax-jsx": "catalog:tooling",
-		"@babel/preset-react": "catalog:tooling",
 		"@babel/preset-typescript": "catalog:tooling",
 		"@bartekbp/typescript-checkstyle": "5.0.0",
 		"@storybook/addon-a11y": "10.6.5",
@@ -108,7 +105,6 @@
 		"@types/gtag.js": "0.0.10",
 		"@types/jest": "catalog:types",
 		"@types/jquery": "3.5.14",
-		"@types/lodash": "4.14.182",
 		"@types/md5": "^2.3.5",
 		"@types/prop-types": "catalog:types",
 		"@types/react": "catalog:types",
@@ -146,7 +142,6 @@
 		"@wordpress/is-shallow-equal": "catalog:wp-min",
 		"@wordpress/jest-preset-default": "catalog:tooling",
 		"@wordpress/patterns": "catalog:wp-min",
-		"@wordpress/postcss-themes": "next",
 		"@wordpress/preferences": "catalog:wp-min",
 		"@wordpress/private-apis": "catalog:wp-min",
 		"@wordpress/rich-text": "catalog:wp-min",
@@ -165,7 +160,6 @@
 		"css-loader": "catalog:tooling",
 		"cssnano": "5.1.12",
 		"deep-freeze": "0.0.1",
-		"dotenv": "^16.3.1",
 		"eslint": "catalog:tooling",
 		"eslint-import-resolver-typescript": "^4.4.5",
 		"eslint-import-resolver-webpack": "^0.13.11",
@@ -174,16 +168,12 @@
 		"gh-pages": "5.0.0",
 		"glob": "^10.3.10",
 		"globals": "^16.5.0",
-		"handlebars": "^4.7.8",
 		"ignore-loader": "0.1.x",
 		"jest": "catalog:tooling",
-		"jest-circus": "catalog:tooling",
 		"jest-environment-jsdom": "catalog:tooling",
 		"jest-fixed-jsdom": "catalog:tooling",
 		"json2md": "1.12.0",
 		"knip": "^5.60.2",
-		"lint-staged": "13.2.0",
-		"lodash": "4.18.1",
 		"mini-css-extract-plugin": "catalog:tooling",
 		"msw": "2.10.4",
 		"postcss": "catalog:tooling",
@@ -246,24 +236,11 @@
 		"react-number-format": "5.4.5",
 		"react-transition-group": "^4.4.5",
 		"temporal-polyfill": "1.0.4",
-		"use-debounce": "9.0.4",
-		"wordpress-components-slotfill": "npm:@wordpress/components@29.5.4"
+		"use-debounce": "9.0.4"
 	},
 	"peerDependencies": {
 		"react": "18.3.x",
 		"react-dom": "18.3.x"
-	},
-	"lint-staged": {
-		"*.scss": [
-			"pnpm run lint:css"
-		],
-		"*.{js,ts,tsx}": [
-			"prettier --write",
-			"pnpm run lint:js"
-		],
-		"*.md": [
-			"pnpm run lint:md:docs"
-		]
 	},
 	"files": [
 		"build"

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Escape the social link icon alt text in emails.

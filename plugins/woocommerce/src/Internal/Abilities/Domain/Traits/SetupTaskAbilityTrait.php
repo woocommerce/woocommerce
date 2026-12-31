@@ -27,7 +27,7 @@ trait SetupTaskAbilityTrait {
 		$lists = TaskLists::get_lists();
 		if ( empty( $lists ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_setup_task_list_unavailable',
+				'woocommerce_setup_task_list_unavailable',
 				__( 'The store setup task list is not available on this store.', 'woocommerce' ),
 				array( 'status' => 404 )
 			);
@@ -68,7 +68,7 @@ trait SetupTaskAbilityTrait {
 		}
 
 		return new \WP_Error(
-			'woocommerce_ability_setup_task_not_found',
+			'woocommerce_setup_task_not_found',
 			/* translators: %s: setup task ID. */
 			sprintf( __( 'There is no setup task %s.', 'woocommerce' ), $id ),
 			array( 'status' => 404 )

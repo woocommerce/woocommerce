@@ -204,7 +204,7 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 
 		if ( ! $email instanceof \WC_Email || ( ! $email->is_manual() && ! $email->is_enabled() ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_email_disabled',
+				'woocommerce_order_email_disabled',
 				/* translators: %s: email name. */
 				sprintf( __( 'The %s email is turned off on this store. Ask the store owner to turn it on in WooCommerce > Settings > Emails.', 'woocommerce' ), $email_name ),
 				array( 'status' => 400 )
@@ -213,7 +213,7 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 
 		if ( $email->is_customer_email() && ! is_email( $order->get_billing_email() ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_email_no_recipient',
+				'woocommerce_order_email_no_recipient',
 				__( 'The order has no valid billing email. Set billing.email with the woocommerce/order-update ability, then send the email again.', 'woocommerce' ),
 				array( 'status' => 400 )
 			);
@@ -247,7 +247,7 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 
 		if ( ! $sent && $failed ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_email_send_failed',
+				'woocommerce_order_email_send_failed',
 				/* translators: %s: email name. */
 				sprintf( __( 'The %s email failed with an error before the site sent it. Ask the store owner to check the extensible-abilities log in WooCommerce > Status > Logs.', 'woocommerce' ), $email_name ),
 				array( 'status' => 500 )
@@ -256,7 +256,7 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 
 		if ( ! $sent ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_email_send_failed',
+				'woocommerce_order_email_send_failed',
 				/* translators: %s: email name. */
 				sprintf( __( 'The site could not send the %s email. Ask the store owner to check the mail setup of the site.', 'woocommerce' ), $email_name ),
 				array( 'status' => 500 )
@@ -300,7 +300,7 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 			: sprintf( __( 'Send an email that applies to this status (%s), or change the status with the woocommerce/order-update-status ability first.', 'woocommerce' ), implode( ', ', $applicable ) );
 
 		return new \WP_Error(
-			'woocommerce_ability_order_email_status_mismatch',
+			'woocommerce_order_email_status_mismatch',
 			sprintf(
 				/* translators: 1: email name, 2: comma-separated order status slugs, 3: order status slug, 4: what to do instead. */
 				__( 'The %1$s email only applies to an order with the status %2$s, and this order has the "%3$s" status. %4$s', 'woocommerce' ),

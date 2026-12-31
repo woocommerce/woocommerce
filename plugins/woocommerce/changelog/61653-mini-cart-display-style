@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Mini-Cart block: add Icon and Text display options to show the cart icon, a "Cart" text label with the item count, or both.

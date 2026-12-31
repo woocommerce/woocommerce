@@ -387,6 +387,9 @@ class WC_Install {
 			// Run again for stores whose database was already at 11.3.0 or later, as they skip the 11.2.2 key.
 			'wc_update_1122_remove_objects_from_default_attributes',
 		),
+		'11.4.2'   => array(
+			'wc_update_1142_delete_api_keys_for_deleted_users',
+		),
 		'11.5.0'   => array(
 			'wc_update_1150_remove_ptk_patterns',
 			'wc_update_1150_set_stock_notification_defaults',
@@ -435,6 +438,7 @@ class WC_Install {
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'disable_legacy_variation_price_hash_for_newly_installed' ), 20 );
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_ai_shopping_for_newly_installed' ), 20 );
 		add_action( 'woocommerce_updated', array( __CLASS__, 'enable_email_improvements_for_existing_merchants' ), 20 );
+		add_action( 'woocommerce_updated', array( __CLASS__, 'clear_update_offers' ) );
 		add_action( 'woocommerce_run_update_callback', array( __CLASS__, 'run_update_callback' ) );
 		add_action( 'woocommerce_update_db_to_current_version', array( __CLASS__, 'update_db_version' ) );
 		add_action( 'admin_init', array( __CLASS__, 'install_actions' ) );
@@ -1442,6 +1446,39 @@ class WC_Install {
 			$feature_controller->change_feature_enable( 'ucp', true );
 			// As when the switch turns it on: plain permalinks are served from the static file, which this request would not write.
 			wc_get_container()->get( UcpDiscovery::class )->maybe_sync_file();
+		}
+	}
+
+	/**
+	 * Clears the plugin and theme updates WordPress has stored when one was held back for a WooCommerce version the store now runs.
+	 *
+	 * The stored list was built while the old WooCommerce was loaded, and leaves out the package of
+	 * any WooCommerce.com extension update that needed a newer WooCommerce than that one.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return void
+	 */
+	public static function clear_update_offers(): void {
+		$version = explode( '-', (string) WC()->version, 2 )[0];
+
+		foreach ( array( 'update_plugins', 'update_themes' ) as $transient ) {
+			$stored = get_site_transient( $transient );
+			$offers = is_object( $stored ) && isset( $stored->response ) ? $stored->response : array();
+
+			foreach ( (array) $offers as $offer ) {
+				$offer = (array) $offer;
+				if ( empty( $offer['requires_wc_unmet'] ) || ! is_string( $offer['requires_wc'] ?? null ) ) {
+					continue;
+				}
+
+				if ( version_compare( $version, $offer['requires_wc'], '>=' ) ) {
+					delete_site_transient( $transient );
+					break;
+				}
+			}
 		}
 	}
 

@@ -62,6 +62,26 @@ trait CheckoutTrait {
 	}
 
 	/**
+	 * Give this request exclusive use of an order, or confirm that it still has it, and refuse the request otherwise.
+	 *
+	 * Checkout and other order writers must hold the same lock so an order cannot change between validation and placement.
+	 *
+	 * @see OrderController::lock_order()
+	 *
+	 * @throws RouteException If another request is using the order. Returns HTTP 409 with the cart so the client can refresh.
+	 * @param int $order_id Order ID.
+	 */
+	private function lock_order_or_throw( int $order_id ): void {
+		if ( ! OrderController::lock_order( $order_id ) ) {
+			throw new RouteException(
+				'woocommerce_rest_checkout_order_locked',
+				esc_html( OrderController::get_order_lock_error_message() ),
+				409
+			);
+		}
+	}
+
+	/**
 	 * Stops the request when the order could not be saved, removing a draft order from the session so a later
 	 * request does not resume it.
 	 *
@@ -97,8 +117,10 @@ trait CheckoutTrait {
 	private function process_without_payment( \WP_REST_Request $request, PaymentResult $payment_result ) {
 		$order = $this->get_order_or_throw();
 
-		// A cancelled order can reach this path after a stale cache read; never revive it without payment.
-		if ( 0 < $order->get_total() && ! $order->is_paid() && $order->has_status( OrderStatus::CANCELLED ) ) {
+		// Another request, an extension, or a stale cache read can move the order on before this runs. Never mark it paid without payment.
+		$is_unpaid = 0 < $order->get_total() && ! $order->is_paid();
+
+		if ( $is_unpaid && $order->has_status( OrderStatus::CANCELLED ) ) {
 			throw new RouteException(
 				'woocommerce_rest_checkout_payment_required',
 				esc_html__( 'This order cannot be completed without payment. Please try again.', 'woocommerce' ),
@@ -106,7 +128,11 @@ trait CheckoutTrait {
 			);
 		}
 
-		$order->payment_complete();
+		// An unpaid on-hold order is placed as it is, the same as an offline gateway would leave it.
+		if ( ! ( $is_unpaid && $order->has_status( OrderStatus::ON_HOLD ) ) ) {
+			$order->payment_complete();
+		}
+
 		$this->validate_order_was_saved();
 
 		// Mark the payment as successful.
