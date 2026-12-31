@@ -49,13 +49,6 @@ class ProbeRoute extends AbstractPosRoute {
 	}
 
 	/**
-	 * The operator id the route base exposes to its routes.
-	 */
-	public function operator_id(): int {
-		return $this->get_operator_id();
-	}
-
-	/**
 	 * Run the handler for a GET request.
 	 *
 	 * @param \WP_REST_Request $request Request object.

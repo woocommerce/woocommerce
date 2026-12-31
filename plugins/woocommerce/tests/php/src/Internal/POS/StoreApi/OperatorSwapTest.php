@@ -4,7 +4,6 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi;
 
 use Automattic\WooCommerce\Internal\POS\StoreApi\OperatorSwap;
-use Automattic\WooCommerce\Tests\Internal\POS\StoreApi\Routes\ProbeRoute;
 
 /**
  * Tests for the OperatorSwap class and its use by the POS route base.
@@ -59,12 +58,12 @@ class OperatorSwapTest extends PosStoreApiTestCase {
 	public function test_route_handler_sees_a_guest( string $method ): void {
 		$operator_id = $this->log_in_as_operator();
 		$this->register_probe_route(
-			static function ( ProbeRoute $route ) {
+			static function () {
 				return array(
 					'user_id'     => get_current_user_id(),
 					'customer_id' => WC()->customer->get_id(),
 					'session_id'  => (string) WC()->session->get_customer_id(),
-					'operator_id' => $route->operator_id(),
+					'operator_id' => OperatorSwap::get_operator_id(),
 				);
 			}
 		);

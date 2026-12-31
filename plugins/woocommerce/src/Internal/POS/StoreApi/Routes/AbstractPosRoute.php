@@ -53,13 +53,6 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	private ?array $cart_session = null;
 
 	/**
-	 * Whether the request being handled asked the loader for a session, so the loader has a token to restore.
-	 *
-	 * @var bool
-	 */
-	private bool $session_load_started = false;
-
-	/**
 	 * Constructor.
 	 *
 	 * @since 11.6.0
@@ -133,25 +126,15 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	protected function get_pos_response( \WP_REST_Request $request ) {
 		return OperatorSwap::run_as_guest(
 			function () use ( $request ) {
-				$this->cart_session         = null;
-				$this->session_load_started = false;
+				$this->cart_session = null;
 
 				try {
 					return parent::get_response( $request );
 				} finally {
-					$this->restore_request_cart_token();
+					$this->session_loader->restore();
 				}
 			}
 		);
-	}
-
-	/**
-	 * The user id of the operator who sent the request being handled.
-	 *
-	 * @since 11.6.0
-	 */
-	protected function get_operator_id(): int {
-		return OperatorSwap::get_operator_id();
 	}
 
 	/**
@@ -162,16 +145,6 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	protected function discard_cart_session(): void {
 		$this->session_loader->discard();
 		$this->cart_session = null;
-	}
-
-	/**
-	 * Put the request's own cart token back, if this request swapped it for the session handler.
-	 */
-	private function restore_request_cart_token(): void {
-		if ( $this->session_load_started ) {
-			$this->session_loader->restore();
-			$this->session_load_started = false;
-		}
 	}
 
 	/**
@@ -191,8 +164,7 @@ abstract class AbstractPosRoute extends AbstractCartRoute {
 	 * @return void
 	 */
 	protected function load_cart_session( \WP_REST_Request $request ) {
-		$this->session_load_started = true;
-		$this->cart_session         = $this->session_loader->load( $this->cart_controller );
+		$this->cart_session = $this->session_loader->load( $this->cart_controller );
 	}
 
 	/**
