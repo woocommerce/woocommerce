@@ -567,7 +567,7 @@ class ProductGalleryUtils {
 		}
 
 		// Only include existing images, including when falling back to the legacy gallery.
-		$product_image_ids = array_filter( $product_image_ids, 'wp_attachment_is_image' );
+		$product_image_ids = array_filter( $product_image_ids, array( ProductMediaGallery::class, 'is_displayable_image_attachment' ) );
 
 		// If no valid product or gallery images remain, use a placeholder image.
 		if ( empty( $product_image_ids ) ) {

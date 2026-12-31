@@ -341,13 +341,7 @@ class ProductGalleryUtilsTest extends \WP_UnitTestCase {
 	 */
 	public function test_get_product_gallery_media_data_preserves_legacy_gallery_without_featured_image() {
 		$product  = \WC_Helper_Product::create_simple_product();
-		$image_id = wp_insert_attachment(
-			array(
-				'post_title'     => 'Gallery Image',
-				'post_type'      => 'attachment',
-				'post_mime_type' => 'image/jpeg',
-			)
-		);
+		$image_id = $this->create_image_attachment( 'Gallery Image', 'gallery.jpg' );
 
 		$product->set_image_id( 0 );
 		$product->set_gallery_image_ids( array( $image_id ) );
@@ -437,20 +431,8 @@ class ProductGalleryUtilsTest extends \WP_UnitTestCase {
 
 		$product = \WC_Helper_Product::create_simple_product();
 
-		$image_id  = wp_insert_attachment(
-			array(
-				'post_title'     => 'Gallery Image',
-				'post_type'      => 'attachment',
-				'post_mime_type' => 'image/jpeg',
-			)
-		);
-		$poster_id = wp_insert_attachment(
-			array(
-				'post_title'     => 'Video Poster',
-				'post_type'      => 'attachment',
-				'post_mime_type' => 'image/jpeg',
-			)
-		);
+		$image_id  = $this->create_image_attachment( 'Gallery Image', 'gallery.jpg' );
+		$poster_id = $this->create_image_attachment( 'Video Poster', 'poster.jpg' );
 		$video_id  = wp_insert_attachment(
 			array(
 				'post_title'     => 'Product Video',
@@ -503,13 +485,7 @@ class ProductGalleryUtilsTest extends \WP_UnitTestCase {
 
 		$product = \WC_Helper_Product::create_simple_product();
 
-		$featured_image_id = wp_insert_attachment(
-			array(
-				'post_title'     => 'Featured Image',
-				'post_type'      => 'attachment',
-				'post_mime_type' => 'image/jpeg',
-			)
-		);
+		$featured_image_id = $this->create_image_attachment( 'Featured Image', 'featured.jpg' );
 		$video_id          = wp_insert_attachment(
 			array(
 				'post_title'     => 'Product Video',
@@ -553,13 +529,7 @@ class ProductGalleryUtilsTest extends \WP_UnitTestCase {
 	public function test_get_product_gallery_media_count_ignores_stored_videos_when_feature_disabled() {
 		$product = \WC_Helper_Product::create_simple_product();
 
-		$featured_image_id = wp_insert_attachment(
-			array(
-				'post_title'     => 'Featured Image',
-				'post_type'      => 'attachment',
-				'post_mime_type' => 'image/jpeg',
-			)
-		);
+		$featured_image_id = $this->create_image_attachment( 'Featured Image', 'featured.jpg' );
 		$video_id          = wp_insert_attachment(
 			array(
 				'post_title'     => 'Product Video',
@@ -591,5 +561,114 @@ class ProductGalleryUtilsTest extends \WP_UnitTestCase {
 		$product->delete( true );
 		wp_delete_attachment( $featured_image_id, true );
 		wp_delete_attachment( $video_id, true );
+	}
+
+
+	/**
+	 * Image providers can supply renderable images without a local attached file.
+	 */
+	public function test_get_product_gallery_media_data_preserves_filter_provided_image(): void {
+		$product  = \WC_Helper_Product::create_simple_product();
+		$image_id = wp_insert_attachment(
+			array(
+				'post_title'     => 'External Gallery Image',
+				'post_mime_type' => 'image/jpeg',
+				'guid'           => 'https://example.com/external.jpg',
+			)
+		);
+		$image_url      = 'https://example.com/renderable.jpg';
+		$image_downsize = static function ( $downsize, $attachment_id ) use ( $image_id, $image_url ) {
+			return $image_id === $attachment_id ? array( $image_url, 100, 100, false ) : $downsize;
+		};
+
+		add_filter( 'image_downsize', $image_downsize, 10, 2 );
+
+		try {
+			$product->set_gallery_image_ids( array( $image_id ) );
+			$product->save();
+
+			$this->assertFalse( wp_attachment_is_image( $image_id ) );
+			$this->assertSame( array( (string) $image_id ), ProductGalleryUtils::get_product_gallery_image_ids( $product ) );
+
+			$media_data = ProductGalleryUtils::get_product_gallery_media_data( $product, 'woocommerce_single' );
+			$this->assertSame( array( $image_id ), array_column( $media_data, 'id' ) );
+			$this->assertSame( $image_url, $media_data[0]['src'] );
+		} finally {
+			remove_filter( 'image_downsize', $image_downsize, 10 );
+			$product->delete( true );
+			wp_delete_attachment( $image_id, true );
+		}
+	}
+
+	/**
+	 * An image attachment with no usable source should not add an empty slide.
+	 */
+	public function test_get_product_gallery_media_data_ignores_unrenderable_guid_only_image(): void {
+		$product  = \WC_Helper_Product::create_simple_product();
+		$image_id = wp_insert_attachment(
+			array(
+				'post_title'     => 'Missing Gallery Image',
+				'post_mime_type' => 'image/jpeg',
+				'guid'           => 'https://example.com/missing.jpg',
+			)
+		);
+
+		try {
+			$product->set_gallery_image_ids( array( $image_id ) );
+			$product->save();
+
+			$this->assertFalse( wp_get_attachment_image_src( $image_id, 'full' ) );
+			$this->assertSame( array( '0' ), ProductGalleryUtils::get_product_gallery_image_ids( $product ) );
+
+			$media_data = ProductGalleryUtils::get_product_gallery_media_data( $product, 'woocommerce_single' );
+			$this->assertSame( array( 0 ), array_column( $media_data, 'id' ) );
+			$this->assertNotEmpty( $media_data[0]['src'] );
+		} finally {
+			$product->delete( true );
+			wp_delete_attachment( $image_id, true );
+		}
+	}
+
+	/**
+	 * WordPress supports renderable image metadata even without an attached file.
+	 */
+	public function test_get_product_gallery_media_data_preserves_metadata_image(): void {
+		$product  = \WC_Helper_Product::create_simple_product();
+		$image_id = wp_insert_attachment(
+			array(
+				'post_title'     => 'Metadata Gallery Image',
+				'post_mime_type' => 'image/jpeg',
+				'guid'           => 'https://example.com/original.jpg',
+			)
+		);
+
+		update_post_meta(
+			$image_id,
+			'_wp_attachment_metadata',
+			array(
+				'sizes' => array(
+					'full' => array(
+						'file'   => 'preview.jpg',
+						'width'  => 100,
+						'height' => 100,
+					),
+				),
+			)
+		);
+
+		try {
+			$product->set_gallery_image_ids( array( $image_id ) );
+			$product->save();
+
+			$this->assertFalse( wp_attachment_is_image( $image_id ) );
+			$this->assertSame( array( (string) $image_id ), ProductGalleryUtils::get_product_gallery_image_ids( $product ) );
+
+			$media_data = ProductGalleryUtils::get_product_gallery_media_data( $product, 'woocommerce_single' );
+			$this->assertSame( array( $image_id ), array_column( $media_data, 'id' ) );
+			$this->assertSame( 'https://example.com/preview.jpg', $media_data[0]['src'] );
+		} finally {
+			$product->delete( true );
+			wp_delete_attachment( $image_id, true );
+		}
 	}
 }

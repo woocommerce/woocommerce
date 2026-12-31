@@ -127,7 +127,7 @@ class ProductMediaGallery {
 				static function ( $media_item ) {
 					return 'image' !== $media_item['media_type']
 						|| 0 === $media_item['id']
-						|| wp_attachment_is_image( $media_item['id'] );
+						|| self::is_displayable_image_attachment( $media_item['id'] );
 				}
 			)
 		);
@@ -187,6 +187,21 @@ class ProductMediaGallery {
 		self::update_video_gallery_meta( $product, $video_gallery );
 
 		return $video_gallery;
+	}
+
+	/**
+	 * Check whether a gallery attachment can provide an image for display.
+	 *
+	 * @internal For exclusive usage of WooCommerce core, backwards compatibility not guaranteed.
+	 * @param int $attachment_id Attachment ID.
+	 * @return bool
+	 */
+	public static function is_displayable_image_attachment( int $attachment_id ): bool {
+		return wp_attachment_is_image( $attachment_id ) || (
+			'attachment' === get_post_type( $attachment_id ) &&
+			0 === strpos( (string) get_post_mime_type( $attachment_id ), 'image/' ) &&
+			(bool) wp_get_attachment_image_src( $attachment_id, 'full' )
+		);
 	}
 
 	/**

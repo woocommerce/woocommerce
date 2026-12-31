@@ -67,6 +67,7 @@ class ProductGallery extends \WP_UnitTestCase {
 				'post_mime_type' => 'image/jpeg',
 			)
 		);
+		update_post_meta( $main_image_id, '_wp_attached_file', 'main-product.jpg' );
 		$product->set_image_id( $main_image_id );
 
 		// Create gallery images.
@@ -79,6 +80,7 @@ class ProductGallery extends \WP_UnitTestCase {
 					'post_mime_type' => 'image/jpeg',
 				)
 			);
+			update_post_meta( $gallery_image_ids[ $i ], '_wp_attached_file', 'gallery-image-' . ( $i + 1 ) . '.jpg' );
 		}
 		$product->set_gallery_image_ids( $gallery_image_ids );
 		$product->save();
