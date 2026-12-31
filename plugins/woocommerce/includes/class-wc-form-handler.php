@@ -7,11 +7,14 @@
 
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
+use Automattic\WooCommerce\Caches\OrderCache;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\PaymentGatewayFeature;
 use Automattic\WooCommerce\Enums\ProductType;
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -836,6 +839,13 @@ class WC_Form_Handler {
 			if ( ! OrderController::lock_order( $order_id ) ) {
 				wc_add_notice( OrderController::get_order_lock_error_message(), 'error' );
 				return;
+			}
+
+			wc_get_container()->get( OrderCache::class )->remove( $order_id );
+			clean_post_cache( $order_id );
+
+			if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+				wc_get_container()->get( OrdersTableDataStore::class )->clear_cached_data( array( $order_id ) );
 			}
 
 			$order = wc_get_order( $order_id );

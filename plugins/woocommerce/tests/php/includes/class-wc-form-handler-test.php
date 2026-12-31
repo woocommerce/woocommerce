@@ -9,6 +9,7 @@ declare( strict_types = 1 );
 
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
+use Automattic\WooCommerce\Caches\OrderCache;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
@@ -187,6 +188,27 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		$this->post_pay_form( $order );
 
 		$this->assertSame( $expect_processed, $processed, 'pay_action() must take on a pending order and leave a draft alone.' );
+	}
+
+	/**
+	 * @testdox pay_action() refreshes an order cached before its payment lock was acquired.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_refreshes_order_after_acquiring_lock(): void {
+		$order         = $this->create_payable_order();
+		$gateway       = $this->register_stub_gateway();
+		$stale_order   = wc_get_order( $order->get_id() );
+		$current_order = clone $stale_order;
+		$current_order->set_status( OrderStatus::PROCESSING );
+		$current_order->save();
+
+		wc_get_container()->get( OrderCache::class )->set( $stale_order, $stale_order->get_id() );
+
+		$this->post_pay_form( $stale_order, array( 'payment_method' => $gateway->id ) );
+
+		$this->assertFalse( $gateway->was_called, 'Payment must not start from the stale pending order.' );
+		$this->assertTrue( wc_get_order( $order->get_id() )->has_status( OrderStatus::PROCESSING ), 'The current paid status must be preserved.' );
 	}
 
 	/**
