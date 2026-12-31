@@ -8,6 +8,7 @@
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\Admin\Analytics;
 use Automattic\WooCommerce\Internal\ProductFilters\TaxonomyHierarchyData;
+use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\Testing\Tools\CodeHacking\CodeHacker;
 use Automattic\WooCommerce\Utilities\OrderUtil;
@@ -261,6 +262,7 @@ class WC_Unit_Test_Case extends WP_HTTP_TestCase {
 
 			$this->reset_analytics_reload_flag();
 			$this->reset_product_filters_term_trees();
+			$this->reset_tax_rate_rows();
 			$this->clear_wc_singleton_state();
 		} finally {
 			// The parent teardown must always run: it rolls back the database
@@ -487,6 +489,14 @@ class WC_Unit_Test_Case extends WP_HTTP_TestCase {
 		foreach ( get_taxonomies( array( 'hierarchical' => true ) ) as $taxonomy ) {
 			$hierarchy_data->clear_cache( $taxonomy );
 		}
+	}
+
+	/**
+	 * Drop the cached tax rate rows. The rollback removes a test's rates without going through WC_Tax, so
+	 * the next test to insert a rate with the same ID would get the old row.
+	 */
+	private function reset_tax_rate_rows(): void {
+		wc_get_container()->get( TaxRateDataStore::class )->reset_cache();
 	}
 
 	/**

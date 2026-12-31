@@ -1,0 +1,4 @@
+Significance: minor
+Type: performance
+
+Load less JavaScript when parsing the default date range in Analytics.

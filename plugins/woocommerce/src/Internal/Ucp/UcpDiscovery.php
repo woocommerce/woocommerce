@@ -5,6 +5,8 @@ namespace Automattic\WooCommerce\Internal\Ucp;
 
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Automattic\WooCommerce\Internal\RegisterHooksInterface;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Envelope;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\ProtocolVersion;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
@@ -33,6 +35,11 @@ final class UcpDiscovery implements RegisterHooksInterface {
 	 * Href of the WooCommerce profile link.
 	 */
 	private const LINK_HREF = 'https://developer.woocommerce.com/docs/';
+
+	/**
+	 * REST namespace of the UCP routes.
+	 */
+	private const REST_NAMESPACE = 'wc/ucp/v1';
 
 	/**
 	 * Register hooks.
@@ -161,6 +168,7 @@ final class UcpDiscovery implements RegisterHooksInterface {
 		if ( $enabled ) {
 			add_action( 'parse_request', array( $this, 'maybe_render' ), 0 );
 			add_action( 'admin_init', array( $this, 'maybe_sync_file' ) );
+			add_action( 'rest_api_init', array( $this, 'register_versioned_profile_route' ) );
 			register_deactivation_hook( WC_PLUGIN_FILE, array( $this, 'delete_file' ) );
 		}
 
@@ -374,17 +382,84 @@ final class UcpDiscovery implements RegisterHooksInterface {
 	 * @return array
 	 */
 	public function get_profile(): array {
+		$older   = ProtocolVersion::advertised();
+		$profile = $this->build_profile( (string) array_shift( $older ), home_url( '/.well-known/ucp' ) );
+
+		foreach ( $older as $version ) {
+			$profile['ucp']['supported_versions'][ $version ] = self::get_versioned_profile_url( $version );
+		}
+
+		return $profile;
+	}
+
+	/**
+	 * Address of the profile for an older version, which the current profile's `supported_versions` points at.
+	 *
+	 * @param string $version Version date.
+	 * @return string
+	 */
+	private static function get_versioned_profile_url( string $version ): string {
+		return rest_url( self::REST_NAMESPACE . '/profile/' . $version );
+	}
+
+	/**
+	 * Register the route serving the profile of each older version.
+	 */
+	public function register_versioned_profile_route(): void {
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/profile/(?P<version>\d{4}-\d{2}-\d{2})',
+			array(
+				'methods'             => \WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'get_versioned_profile_response' ),
+				'permission_callback' => '__return_true',
+			)
+		);
+	}
+
+	/**
+	 * Answer a request for the profile of an older version.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function get_versioned_profile_response( \WP_REST_Request $request ) {
+		$version = (string) $request['version'];
+
+		// The current version is not served here: `/.well-known/ucp` is its only address.
+		if ( ! in_array( $version, array_slice( ProtocolVersion::advertised(), 1 ), true ) ) {
+			return new \WP_Error( 'woocommerce_rest_ucp_profile_not_found', __( 'There is no UCP profile for this version.', 'woocommerce' ), array( 'status' => 404 ) );
+		}
+
+		$response = new \WP_REST_Response( $this->build_profile( $version, self::get_versioned_profile_url( $version ) ) );
+		// UCP requires a publicly cacheable profile with a max-age of at least 60 seconds.
+		$response->header( 'Cache-Control', 'public, max-age=300' );
+
+		return $response;
+	}
+
+	/**
+	 * Build the complete profile of one version, without the pointers to other versions.
+	 *
+	 * @param string $version Version date.
+	 * @param string $url     Address the profile is served at.
+	 * @return array
+	 */
+	private function build_profile( string $version, string $url ): array {
 		$profile = array(
 			'ucp'   => array(
-				'version'          => Utils::VERSION,
+				'version'          => $version,
 				'services'         => array(
 					'dev.ucp.shopping' => array(
 						array(
-							'version'   => Utils::VERSION,
+							'version'   => $version,
 							'transport' => 'rest',
-							'endpoint'  => rest_url( 'wc/ucp/v1' ),
-							'spec'      => 'https://ucp.dev/' . Utils::VERSION . '/specification/overview',
-							'schema'    => 'https://ucp.dev/' . Utils::VERSION . '/services/shopping/rest.openapi.json',
+							'endpoint'  => rest_url( self::REST_NAMESPACE ),
+							'spec'      => 'https://ucp.dev/' . $version . '/specification/overview',
+							'schema'    => 'https://ucp.dev/' . $version . '/services/shopping/rest.openapi.json',
 						),
 					),
 				),
@@ -392,7 +467,7 @@ final class UcpDiscovery implements RegisterHooksInterface {
 					static function ( array $declaration ): array {
 						return array( $declaration );
 					},
-					Utils::capability_declarations()
+					Envelope::declarations( new ProtocolVersion( $version ) )
 				),
 				// UCP requires the registry even when empty. Encodes as `{}`, since the store offers no payment handlers yet.
 				'payment_handlers' => new \stdClass(),
@@ -400,7 +475,7 @@ final class UcpDiscovery implements RegisterHooksInterface {
 			'links' => array(
 				array(
 					'rel'  => 'self',
-					'href' => home_url( '/.well-known/ucp' ),
+					'href' => $url,
 				),
 				array(
 					'rel'  => self::LINK_REL,

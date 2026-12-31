@@ -383,28 +383,31 @@ class Authentication {
 	}
 
 	/**
-	 * Returns true only for POST requests that are NOT overridden to another method
-	 * via the X-HTTP-Method-Override header (used by wp.apiFetch for PUT/DELETE).
+	 * Returns true only when the request will be dispatched as a POST.
+	 *
+	 * WordPress rewrites the REST method from the `_method` query arg or the
+	 * `X-HTTP-Method-Override` header before authentication and dispatch, so the raw
+	 * REQUEST_METHOD is not what the handler runs as. Resolve the method the same way
+	 * WP_REST_Server::serve_request() does, or a non-POST request carrying an override
+	 * reaches the order-placing handler while slipping past the limit.
 	 *
 	 * @see https://github.com/wordpress/gutenberg/blob/trunk/packages/api-fetch/src/middlewares/http-v1.ts#L21-L43
 	 *
 	 * @return bool
 	 */
 	private function is_only_post_request() {
-		// Check that REQUEST_METHOD is POST.
-		if ( ! isset( $_SERVER['REQUEST_METHOD'] ) || 'POST' !== $_SERVER['REQUEST_METHOD'] ) {
-			return false;
+		// _method wins over the override header, which wins over the real method, as in core. An empty value is ignored rather than dispatched as a blank method.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read to mirror core's pre-dispatch method resolution, not to process input.
+		if ( isset( $_GET['_method'] ) && is_string( $_GET['_method'] ) && '' !== $_GET['_method'] ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$method = sanitize_text_field( wp_unslash( $_GET['_method'] ) );
+		} elseif ( ! empty( $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ) ) {
+			$method = sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ) );
+		} else {
+			$method = sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ?? '' ) );
 		}
 
-		// Check X-HTTP-Method-Override header if it exists and is not empty - it must also be POST.
-		if ( isset( $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ) ) {
-			$method_override = strtoupper( sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ) ) );
-			if ( '' !== $method_override && 'POST' !== $method_override ) {
-				return false;
-			}
-		}
-
-		return true;
+		return 'POST' === strtoupper( $method );
 	}
 
 	/**

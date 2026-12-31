@@ -1,9 +1,4 @@
 /**
- * External dependencies
- */
-import { concat } from 'lodash';
-
-/**
  * Internal dependencies
  */
 import { ACTION_TYPES as TYPES } from './action-types';
@@ -28,10 +23,7 @@ const reducer = (
 					...state,
 					active: payload.replace
 						? payload.active
-						: ( concat(
-								state.active,
-								payload.active
-							) as string[] ),
+						: ( state.active ?? [] ).concat( payload.active ),
 					requesting: {
 						...state.requesting,
 						getActivePlugins: false,
@@ -49,10 +41,7 @@ const reducer = (
 					...state,
 					installed: payload.replace
 						? payload.installed
-						: ( concat(
-								state.installed,
-								payload.installed
-							) as string[] ),
+						: ( state.installed ?? [] ).concat( payload.installed ),
 					requesting: {
 						...state.requesting,
 						getInstalledPlugins: false,

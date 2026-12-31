@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+UCP: Advertise protocol version 2026-08-25 in the discovery profile, with a separate profile for 2026-04-08, behind a feature flag.

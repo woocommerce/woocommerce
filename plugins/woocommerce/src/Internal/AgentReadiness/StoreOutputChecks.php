@@ -9,6 +9,7 @@ use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\ComingSoon\ComingSoonHelper;
 use Automattic\WooCommerce\Internal\LlmsTxt\LlmsTxt;
 use Automattic\WooCommerce\Internal\StructuredData\ShippingDestinations;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\ProtocolVersion;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils as UcpUtils;
 
 defined( 'ABSPATH' ) || exit;
@@ -661,7 +662,7 @@ class StoreOutputChecks {
 			'test'     => fn( StoreResponses $responses ): ?bool => self::profile_version_matches( $responses ),
 			'blocks'   => 'ucp',
 			/* translators: %s: UCP version, a date such as 2026-04-08. */
-			'name'     => sprintf( __( 'UCP profile declares version %s', 'woocommerce' ), UcpUtils::VERSION ),
+			'name'     => sprintf( __( 'UCP profile declares version %s', 'woocommerce' ), self::profile_version() ),
 			'label'    => __( 'UCP profile declares a different version', 'woocommerce' ),
 			'why'      => __( 'AI assistants use the version to know which requests your store accepts. A different version usually means another plugin serves its own UCP profile.', 'woocommerce' ),
 			'fix'      => __( 'Look for another plugin that adds UCP or agentic commerce, and turn off its UCP profile.', 'woocommerce' ),
@@ -1305,7 +1306,14 @@ class StoreOutputChecks {
 	 */
 	private static function served_version( StoreResponses $responses ): string {
 		$version = self::served_profile( $responses )['ucp']['version'] ?? '';
-		return is_string( $version ) && preg_match( '/^\d{4}-\d{2}-\d{2}$/', $version ) && strcmp( $version, UcpUtils::VERSION ) < 0 ? $version : '';
+		return is_string( $version ) && preg_match( '/^\d{4}-\d{2}-\d{2}$/', $version ) && strcmp( $version, self::profile_version() ) < 0 ? $version : '';
+	}
+
+	/**
+	 * The UCP version WooCommerce's own profile declares.
+	 */
+	private static function profile_version(): string {
+		return ProtocolVersion::advertised()[0];
 	}
 
 	/**
@@ -1316,7 +1324,7 @@ class StoreOutputChecks {
 	 */
 	private static function profile_version_matches( StoreResponses $responses ): ?bool {
 		$profile = self::served_profile( $responses );
-		return null === $profile ? null : UcpUtils::VERSION === ( $profile['ucp']['version'] ?? null );
+		return null === $profile ? null : self::profile_version() === ( $profile['ucp']['version'] ?? null );
 	}
 
 	/**
