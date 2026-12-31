@@ -36,8 +36,8 @@ trait ReadinessMarkup {
 	 * @return array{0:string,1:string,2:string,3:string,4:string} The action, why, where to do it, the link text when the URL alone doesn't say it, and the fix line.
 	 */
 	private static function check_action( array $check ): array {
-		// The connection URL step names its cause in the fix line: Plain permalinks, or a file in the way.
-		if ( 'ucp_discovery' === $check['id'] ) {
+		// The connection URL and signing key steps name their cause in the fix line, such as Plain permalinks or a file in the way.
+		if ( in_array( $check['id'], array( 'ucp_discovery', StoreConditions::SIGNING_KEY ), true ) ) {
 			return array( $check['label'] ?? '', $check['why'], $check['fix_url'], '' !== $check['fix_url'] ? __( 'Change permalinks', 'woocommerce' ) : '', (string) ( $check['fix'] ?? '' ) );
 		}
 		// The privacy field is a WordPress setting. A user who can open this page but not manage

@@ -488,7 +488,8 @@ class AgentReadiness {
 			if ( ! is_array( $check ) || ! isset( $check['id'], $check['name'] ) || in_array( $check['id'], $live_ids, true ) ) {
 				continue;
 			}
-			if ( StoreConditions::is_off( (string) $check['id'] ) ) {
+			// The signing key condition is always read live, so a stored one no longer applies.
+			if ( StoreConditions::SIGNING_KEY === $check['id'] || StoreConditions::is_off( (string) $check['id'] ) ) {
 				continue;
 			}
 			$checks[] = array(
