@@ -145,6 +145,32 @@ const reduceItems = (
 };
 
 /**
+ * Get the ID of the order item that a refund line item belongs to.
+ *
+ * Order items can share a product ID, such as two variations of one product, so the product ID
+ * is only used when the refund does not say which item was refunded.
+ *
+ * @param {LineItem} refundItem The refund line item.
+ * @param {Order}    order      The refunded order.
+ * @return {number} The ID of the refunded order item.
+ */
+const getRefundedItemId = ( refundItem: LineItem, order: Order ): number => {
+	const refundedItemId = Number(
+		refundItem.meta_data?.find(
+			( meta ) => meta.key === '_refunded_item_id'
+		)?.value
+	);
+
+	return (
+		refundedItemId ||
+		order.line_items.find(
+			( orderItem ) => orderItem.product_id === refundItem.product_id
+		)?.id ||
+		refundItem.id
+	);
+};
+
+/**
  * Get the items that are not in any fulfillment.
  * If there are no fulfillments, return all items from the order.
  *
@@ -164,11 +190,7 @@ export const getItemsNotInAnyFulfillment = (
 			const refundedItems = refund.line_items.map(
 				( item: LineItem ) => ( {
 					// Refunded items have a different item_id, find the original item in the order.
-					item_id:
-						itemsFromOrder.find(
-							( orderItem ) =>
-								orderItem.item.product_id === item.product_id
-						)?.item_id || item.id,
+					item_id: getRefundedItemId( item, order ),
 					item,
 					selection: range( -item.quantity ).map( ( index ) => ( {
 						index,
