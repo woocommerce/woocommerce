@@ -343,10 +343,13 @@ describe( 'FulfillmentEditor', () => {
 
 	it( 'shows a dialog for a deleted fulfillment and loads the latest ones when it is closed', async () => {
 		await openDeletedDialog( 1 );
+		const meta_data = [
+			{ id: 1, key: '_fulfillment_status', value: 'unfulfilled' },
+		];
 		apiFetch.mockImplementation( async ( { path } ) =>
 			path.endsWith( '/fulfillments' )
 				? []
-				: { ...mockProps.order, refunds: [], meta_data: [] }
+				: { ...mockProps.order, refunds: [], meta_data }
 		);
 
 		fireEvent.click( screen.getByText( 'Refresh fulfillments' ) );
@@ -354,6 +357,11 @@ describe( 'FulfillmentEditor', () => {
 		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 		await waitFor( () =>
 			expect( select( store ).readFulfillments( 1 ) ).toEqual( [] )
+		);
+		await waitFor( () =>
+			expect( select( store ).getOrder( 1 ).meta_data ).toEqual(
+				meta_data
+			)
 		);
 	} );
 
