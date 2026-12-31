@@ -165,6 +165,7 @@ class Checkout extends AbstractPosRoute {
 			$this->pos_order_controller->set_customer_id( absint( $request['customer_id'] ) );
 			$this->lock_order_or_throw( absint( $this->get_draft_order_id() ) );
 			$this->throw_if_persisted_session_changed();
+			$this->forget_session_customer_details();
 
 			$response = $this->process_order_and_save_on_failure( $request );
 		} catch ( InvalidCartException $error ) {
@@ -199,6 +200,39 @@ class Checkout extends AbstractPosRoute {
 	private function ensure_auto_draft_cleanup_is_scheduled(): void {
 		if ( ! wp_next_scheduled( 'wp_scheduled_auto_draft_delete' ) ) {
 			wp_schedule_event( time(), 'daily', 'wp_scheduled_auto_draft_delete' );
+		}
+	}
+
+	/**
+	 * Start from a guest customer without addresses and additional checkout fields.
+	 *
+	 * A failed checkout leaves what it posted in the session, and a retry may be for another shopper.
+	 */
+	private function forget_session_customer_details(): void {
+		$customer = WC()->customer;
+
+		if ( ! $customer instanceof \WC_Customer || ! WC()->session ) {
+			return;
+		}
+
+		WC()->session->set( 'customer', null );
+		$guest     = new \WC_Customer( 0, true );
+		$addresses = array(
+			'billing'  => $guest->get_billing(),
+			'shipping' => $guest->get_shipping(),
+		);
+		$details   = array();
+
+		foreach ( $addresses as $type => $address ) {
+			foreach ( $address as $key => $value ) {
+				$details[ "{$type}_{$key}" ] = $value;
+			}
+		}
+
+		$customer->set_props( $details );
+
+		foreach ( $customer->get_meta_data() as $meta ) {
+			$customer->delete_meta_data( $meta->key );
 		}
 	}
 

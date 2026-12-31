@@ -1303,6 +1303,39 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
+	 * @testdox Should leave nothing of the billing details a failed checkout posted on the order of a retry that posts none.
+	 */
+	public function test_retry_on_the_same_cart_does_not_inherit_posted_billing_details(): void {
+		$token = $this->pos_add_item( $this->product );
+
+		$refused = $this->pos_checkout(
+			$token,
+			array(
+				'expected_total'  => '1',
+				'billing_address' => array(
+					'first_name' => 'Alice',
+					'address_1'  => '1 Main St',
+					'city'       => 'London',
+					'country'    => 'GB',
+					'phone'      => '555-0100',
+					'email'      => 'alice@example.com',
+				),
+			)
+		);
+		$placed  = $this->pos_checkout( $token );
+
+		$this->assertSame( 409, $refused->get_status(), (string) wp_json_encode( $refused->get_data() ) );
+		$this->assertSame( 200, $placed->get_status(), (string) wp_json_encode( $placed->get_data() ) );
+		$order = wc_get_order( $placed->get_data()['order_id'] );
+		$this->assertSame(
+			array( '', '', '', '', '', 'US' ),
+			array( $order->get_billing_first_name(), $order->get_billing_email(), $order->get_billing_address_1(), $order->get_billing_city(), $order->get_billing_phone(), $order->get_billing_country() ),
+			'A guest order must not carry the details of the shopper of an earlier attempt.'
+		);
+		$this->assertSame( '', $order->get_shipping_first_name() );
+	}
+
+	/**
 	 * @testdox Should check a coupon limited to one use per customer against the attached customer, and not against a guest.
 	 */
 	public function test_coupon_usage_limit_per_user_counts_the_attached_customer(): void {
