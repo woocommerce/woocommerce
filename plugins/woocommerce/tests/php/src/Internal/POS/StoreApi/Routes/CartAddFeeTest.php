@@ -145,6 +145,7 @@ class CartAddFeeTest extends PosStoreApiTestCase {
 			'too large amount'     => array( array( 'amount' => '1000000000000' ) ),
 			'empty id'             => array( array( 'id' => '' ) ),
 			'id with other chars'  => array( array( 'id' => 'fee 1<b>' ) ),
+			'id zero'              => array( array( 'id' => '0' ) ),
 			'blank name'           => array( array( 'name' => '  ' ) ),
 			'unknown tax class'    => array( array( 'tax_class' => 'no-such-class' ) ),
 		);

@@ -54,7 +54,8 @@ class CartAddFee extends AbstractPosRoute {
 						'description' => __( 'Identifier the client generated for the fee. A fee sent again with the same identifier replaces the earlier one.', 'woocommerce' ),
 						'type'        => 'string',
 						'required'    => true,
-						'pattern'     => '^[A-Za-z0-9_-]{1,64}$',
+						// WC_Cart_Fees takes the id "0" for no id and generates another one.
+						'pattern'     => '^(?!0$)[A-Za-z0-9_-]{1,64}$',
 					),
 					'name'      => array(
 						'description' => __( 'Fee name.', 'woocommerce' ),
