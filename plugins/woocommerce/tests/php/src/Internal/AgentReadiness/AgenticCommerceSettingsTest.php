@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\AgentReadiness;
 
+use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\AgentReadiness\AgenticCommerceSettings;
 use Automattic\WooCommerce\Internal\AgentReadiness\AgenticCommerceSettingsPage;
 use Automattic\WooCommerce\Internal\AgentReadiness\AgentReadiness;
@@ -14,7 +15,9 @@ use Automattic\WooCommerce\Internal\AgentReadiness\RemoteRules;
 use Automattic\WooCommerce\Internal\AgentReadiness\ScheduledScan;
 use Automattic\WooCommerce\Internal\AgentReadiness\StoreConditions;
 use Automattic\WooCommerce\Internal\AgentReadiness\SupportReport;
+use Automattic\WooCommerce\Internal\Ucp\SigningKey;
 use Automattic\WooCommerce\Tests\Helpers\JetpackConnectionManagerTrait;
+use Automattic\WooCommerce\Tests\Internal\Ucp\MessageSignaturesTest;
 use WC_Admin_Settings;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
@@ -3048,6 +3051,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	 * Make every setup step pass, recommended ones too, so a test counts only the scanned checks.
 	 */
 	private function make_every_step_pass(): void {
+		Constants::set_constant( SigningKey::CONSTANT, MessageSignaturesTest::private_key() );
 		StoreConditionsTest::make_store_ready( $this );
 		update_option( AgenticCommerceSettings::SHIPPING_POLICY_PAGE_OPTION, get_option( AgenticCommerceSettings::TERMS_PAGE_OPTION ) );
 		update_option( 'blog_public', '1' );

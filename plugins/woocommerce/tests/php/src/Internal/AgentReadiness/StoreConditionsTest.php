@@ -325,11 +325,10 @@ class StoreConditionsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The signing key is a recommended step that passes with a usable key, and is left out while the store wouldn't sign.
+	 * @testdox The signing key is a recommended step that passes with a usable key, and is left out while AI shopping is off.
 	 */
 	public function test_signing_key_step(): void {
 		self::make_store_ready();
-		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'yes' );
 		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
 		$step = fn() => array_column( $this->sut->all(), null, 'id' )[ StoreConditions::SIGNING_KEY ] ?? null;
 
@@ -346,7 +345,7 @@ class StoreConditionsTest extends WC_Unit_Test_Case {
 		Constants::set_constant( SigningKey::CONSTANT, MessageSignaturesTest::private_key() );
 		$this->assertTrue( $step()['ok'] );
 
-		update_option( 'woocommerce_feature_ucp_multi_version_enabled', 'no' );
+		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
 		$this->assertNull( $step() );
 		$served = wc_get_container()->get( AgentReadiness::class )->get_store_checks( array( 'store_checks' => array( $missing ) ) );
 		$this->assertNotContains( StoreConditions::SIGNING_KEY, array_column( $served, 'id' ), 'A step stored by an earlier scan must not come back' );
