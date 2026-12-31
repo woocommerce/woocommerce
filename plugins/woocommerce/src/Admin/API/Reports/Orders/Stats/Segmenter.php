@@ -412,8 +412,19 @@ class Segmenter extends ReportsSegmenter {
 			$segments = $this->get_product_related_segments( $type, $segmenting_selections, $segmenting_from, $segmenting_where, $segmenting_groupby, $segmenting_dimension_name, $table_name, $query_params, $unique_orders_table );
 		} elseif ( 'coupon' === $this->query_args['segmentby'] ) {
 			// As there can be 2 or more coupons applied per one order, coupon amount needs to be split.
+			// Both coupon joins must match the segment's coupon so each order contributes once.
+			$coupon_condition      = 'coupon_lookup_left_join.coupon_id = coupon_lookup.coupon_id';
 			$coupon_override       = array(
-				'coupons' => 'SUM(coupon_lookup.discount_amount) AS coupons',
+				'num_items_sold'      => "SUM( CASE WHEN $coupon_condition THEN $table_name.num_items_sold ELSE 0 END ) AS num_items_sold",
+				'total_sales'         => "SUM( CASE WHEN $coupon_condition THEN $table_name.total_sales ELSE 0 END ) AS total_sales",
+				'coupons'             => "SUM( CASE WHEN $coupon_condition THEN coupon_lookup.discount_amount ELSE 0 END ) AS coupons",
+				'refunds'             => "SUM( CASE WHEN $coupon_condition AND $table_name.parent_id != 0 THEN $table_name.total_sales ELSE 0 END ) AS refunds",
+				'taxes'               => "SUM( CASE WHEN $coupon_condition THEN $table_name.tax_total ELSE 0 END ) AS taxes",
+				'shipping'            => "SUM( CASE WHEN $coupon_condition THEN $table_name.shipping_total ELSE 0 END ) AS shipping",
+				'net_revenue'         => "SUM( CASE WHEN $coupon_condition THEN $table_name.net_total ELSE 0 END ) AS net_revenue",
+				'orders_count'        => "COUNT( DISTINCT $table_name.order_id ) AS orders_count",
+				'avg_items_per_order' => "AVG( CASE WHEN $coupon_condition THEN $table_name.num_items_sold END ) AS avg_items_per_order",
+				'avg_order_value'     => "SUM( CASE WHEN $coupon_condition THEN $table_name.net_total ELSE 0 END ) / COUNT( DISTINCT $table_name.order_id ) AS avg_order_value",
 			);
 			$coupon_level_columns  = $this->segment_selections_orders( $table_name, $coupon_override );
 			$segmenting_selections = $this->prepare_selections( $coupon_level_columns );
