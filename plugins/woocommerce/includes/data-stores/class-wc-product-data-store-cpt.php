@@ -1043,7 +1043,11 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 		if ( $this->cogs_feature_is_enabled() ) {
 			$props_in_lookup_table[] = 'cogs_value';
 		}
-		if ( array_intersect( $this->updated_props, $props_in_lookup_table ) || $this->lookup_stock_status_is_stale( $product->get_id() ) ) {
+		if ( array_intersect( $this->updated_props, $props_in_lookup_table ) ) {
+			$this->update_lookup_table( $product->get_id(), 'wc_product_meta_lookup' );
+		} elseif ( $this->lookup_stock_status_is_stale( $product->get_id() ) ) {
+			// The cached row can still match the computed one, which would make update_lookup_table() skip the write.
+			wp_cache_delete( 'lookup_table', 'object_' . $product->get_id() );
 			$this->update_lookup_table( $product->get_id(), 'wc_product_meta_lookup' );
 		}
 
