@@ -3,9 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi\Routes;
 
-use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\POS\StoreApi\CartToken;
-use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 use Automattic\WooCommerce\Tests\Internal\POS\StoreApi\PosStoreApiTestCase;
 
@@ -56,21 +54,16 @@ class CartAddItemsTest extends PosStoreApiTestCase {
 	 * @testdox Should add every item of the request and return the cart in the shared schema.
 	 */
 	public function test_adds_several_items(): void {
-		$response = $this->pos_request(
-			'POST',
-			'/cart/add-items',
-			'',
+		$response = $this->pos_add_items(
 			array(
-				'items' => array(
-					array(
-						'id'       => $this->products[0]->get_id(),
-						'quantity' => 2,
-					),
-					array( 'id' => $this->products[1]->get_id() ),
-					array(
-						'id'       => $this->products[2]->get_id(),
-						'quantity' => 1,
-					),
+				array(
+					'id'       => $this->products[0]->get_id(),
+					'quantity' => 2,
+				),
+				array( 'id' => $this->products[1]->get_id() ),
+				array(
+					'id'       => $this->products[2]->get_id(),
+					'quantity' => 1,
 				),
 			)
 		);
@@ -85,7 +78,7 @@ class CartAddItemsTest extends PosStoreApiTestCase {
 		$this->assertSame( array( 2, 1, 1 ), wp_list_pluck( $data['items'], 'quantity' ) );
 		$this->assertSame( '3000', $data['totals']->total_items );
 
-		$next = $this->pos_request( 'GET', '/cart', $response->get_headers()['Cart-Token'] )->get_data();
+		$next = $this->pos_get_cart( $response->get_headers()['Cart-Token'] );
 
 		$this->assertSame( 4, $next['items_count'], 'The items must be saved to the cart session.' );
 	}
@@ -121,24 +114,19 @@ class CartAddItemsTest extends PosStoreApiTestCase {
 			2
 		);
 
-		$response = $this->pos_request(
-			'POST',
-			'/cart/add-items',
-			'',
+		$response = $this->pos_add_items(
 			array(
-				'items' => array(
-					array(
-						'id'   => $this->products[0]->get_id(),
-						'note' => 'first',
-					),
-					array(
-						'id'   => $this->products[1]->get_id(),
-						'note' => 'second',
-					),
-					array(
-						'id'   => $this->products[2]->get_id(),
-						'note' => 'third',
-					),
+				array(
+					'id'   => $this->products[0]->get_id(),
+					'note' => 'first',
+				),
+				array(
+					'id'   => $this->products[1]->get_id(),
+					'note' => 'second',
+				),
+				array(
+					'id'   => $this->products[2]->get_id(),
+					'note' => 'third',
 				),
 			)
 		);
@@ -185,27 +173,22 @@ class CartAddItemsTest extends PosStoreApiTestCase {
 	public function test_failing_item_leaves_the_cart_untouched(): void {
 		$this->products[2]->set_status( 'draft' );
 		$this->products[2]->save();
-		$first = $this->pos_request( 'POST', '/cart/add-items', '', array( 'items' => array( array( 'id' => $this->products[0]->get_id() ) ) ) );
-		$token = $first->get_headers()['Cart-Token'];
+		$token = $this->pos_add_item( $this->products[0] );
 
-		$response = $this->pos_request(
-			'POST',
-			'/cart/add-items',
-			$token,
+		$response = $this->pos_add_items(
 			array(
-				'items' => array(
-					array(
-						'id'       => $this->products[1]->get_id(),
-						'quantity' => 2,
-					),
-					array( 'id' => $this->products[2]->get_id() ),
-					array(
-						'id'       => $this->products[0]->get_id(),
-						'quantity' => 5,
-					),
-					array( 'id' => 999999 ),
+				array(
+					'id'       => $this->products[1]->get_id(),
+					'quantity' => 2,
 				),
-			)
+				array( 'id' => $this->products[2]->get_id() ),
+				array(
+					'id'       => $this->products[0]->get_id(),
+					'quantity' => 5,
+				),
+				array( 'id' => 999999 ),
+			),
+			$token
 		);
 		$data     = $response->get_data();
 
@@ -246,7 +229,7 @@ class CartAddItemsTest extends PosStoreApiTestCase {
 			)
 		);
 
-		$cart = $this->pos_request( 'GET', '/cart', $token )->get_data();
+		$cart = $this->pos_get_cart( $token );
 
 		$this->assertSame( array( $this->products[0]->get_id() ), wp_list_pluck( $cart['items'], 'id' ) );
 		$this->assertSame( 1, $cart['items'][0]['quantity'] );
@@ -271,18 +254,9 @@ class CartAddItemsTest extends PosStoreApiTestCase {
 				'quantity' => 2,
 			),
 		);
-		$token = (string) $this->pos_request( 'POST', '/cart/add-items', '', array( 'items' => $items ) )->get_headers()['Cart-Token'];
-		$this->pos_request( 'POST', '/cart/apply-coupon', $token, array( 'code' => 'one-off' ) );
-		$this->pos_request(
-			'POST',
-			'/cart/add-fee',
-			$token,
-			array(
-				'id'     => 'fee-1',
-				'name'   => 'Gift wrapping',
-				'amount' => '250',
-			)
-		);
+		$token = (string) $this->pos_add_items( $items )->get_headers()['Cart-Token'];
+		$this->pos_apply_coupon( $token, 'one-off' );
+		$this->pos_add_fee( $token );
 
 		return $token;
 	}
@@ -312,7 +286,7 @@ class CartAddItemsTest extends PosStoreApiTestCase {
 	public function test_adds_to_the_cart_by_default( array $params ): void {
 		$token = $this->start_cart_with_coupon_and_fee();
 
-		$response = $this->pos_request( 'POST', '/cart/add-items', $token, array_merge( $params, array( 'items' => array( array( 'id' => $this->products[0]->get_id() ) ) ) ) );
+		$response = $this->pos_request( 'POST', '/cart/add-items', $token, $params + array( 'items' => array( array( 'id' => $this->products[0]->get_id() ) ) ) );
 
 		$this->assertSame( 201, $response->get_status() );
 		$this->assertSame(
@@ -351,7 +325,7 @@ class CartAddItemsTest extends PosStoreApiTestCase {
 			'total'   => '700',
 		);
 		$this->assertSame( $expected, $this->summarize_cart( $response->get_data() ) );
-		$this->assertSame( $expected, $this->summarize_cart( $this->pos_request( 'GET', '/cart', $token )->get_data() ), 'The stored cart is the replaced one.' );
+		$this->assertSame( $expected, $this->summarize_cart( $this->pos_get_cart( $token ) ), 'The stored cart is the replaced one.' );
 	}
 
 	/**
@@ -359,7 +333,7 @@ class CartAddItemsTest extends PosStoreApiTestCase {
 	 */
 	public function test_failed_replace_leaves_the_cart_untouched(): void {
 		$token  = $this->start_cart_with_coupon_and_fee();
-		$before = $this->summarize_cart( $this->pos_request( 'GET', '/cart', $token )->get_data() );
+		$before = $this->summarize_cart( $this->pos_get_cart( $token ) );
 
 		$response = $this->pos_request(
 			'POST',
@@ -385,7 +359,7 @@ class CartAddItemsTest extends PosStoreApiTestCase {
 			),
 			$before
 		);
-		$this->assertSame( $before, $this->summarize_cart( $this->pos_request( 'GET', '/cart', $token )->get_data() ) );
+		$this->assertSame( $before, $this->summarize_cart( $this->pos_get_cart( $token ) ) );
 	}
 
 	/**
@@ -393,11 +367,8 @@ class CartAddItemsTest extends PosStoreApiTestCase {
 	 */
 	public function test_failed_replace_keeps_the_session_order(): void {
 		$token    = $this->start_cart_with_coupon_and_fee();
-		$callback = static function () {
-			throw new RouteException( 'test_extension_failure', 'An extension refused the order.', 400 );
-		};
-		add_action( 'woocommerce_store_api_checkout_order_processed', $callback );
-		$this->pos_request( 'POST', '/checkout', $token );
+		$callback = $this->fail_checkout_after_order_is_placed();
+		$this->pos_checkout( $token );
 		remove_action( 'woocommerce_store_api_checkout_order_processed', $callback );
 		$this->pos_request(
 			'POST',
@@ -409,10 +380,10 @@ class CartAddItemsTest extends PosStoreApiTestCase {
 			)
 		);
 
-		$response = $this->pos_request( 'POST', '/checkout', $token );
+		$response = $this->pos_checkout( $token );
 
 		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
-		$this->assertCount( 1, wc_get_orders( array( 'status' => array_merge( array_keys( wc_get_order_statuses() ), array( 'wc-checkout-draft', OrderStatus::AUTO_DRAFT ) ) ) ), 'The retried checkout reuses the order of the failed one.' );
+		$this->assertCount( 1, $this->get_order_ids(), 'The retried checkout reuses the order of the failed one.' );
 	}
 
 	/**
@@ -435,21 +406,16 @@ class CartAddItemsTest extends PosStoreApiTestCase {
 			);
 		};
 
-		$response = $this->pos_request(
-			'POST',
-			'/cart/add-items',
-			'',
+		$response = $this->pos_add_items(
 			array(
-				'items' => array(
-					array(
-						'id'        => $small->get_id(),
-						'variation' => $attribute( 'small' ),
-					),
-					array(
-						'id'        => $variable->get_id(),
-						'quantity'  => 2,
-						'variation' => $attribute( 'large' ),
-					),
+				array(
+					'id'        => $small->get_id(),
+					'variation' => $attribute( 'small' ),
+				),
+				array(
+					'id'        => $variable->get_id(),
+					'quantity'  => 2,
+					'variation' => $attribute( 'large' ),
 				),
 			)
 		);
@@ -486,16 +452,5 @@ class CartAddItemsTest extends PosStoreApiTestCase {
 			'items not array' => array( array( 'items' => 'x' ) ),
 			'item without id' => array( array( 'items' => array( array( 'quantity' => 1 ) ) ) ),
 		);
-	}
-
-	/**
-	 * @testdox Should refuse a caller who cannot manage WooCommerce.
-	 */
-	public function test_requires_permission(): void {
-		wp_set_current_user( 0 );
-
-		$response = $this->pos_request( 'POST', '/cart/add-items', '', array( 'items' => array( array( 'id' => $this->products[0]->get_id() ) ) ) );
-
-		$this->assertSame( 401, $response->get_status() );
 	}
 }

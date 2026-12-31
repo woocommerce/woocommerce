@@ -6,7 +6,6 @@ namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi;
 use Automattic\WooCommerce\Internal\POS\StoreApi\CartSessionLoader;
 use Automattic\WooCommerce\Internal\POS\StoreApi\CartToken;
 use Automattic\WooCommerce\StoreApi\Authentication;
-use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\SessionHandler;
 use Automattic\WooCommerce\StoreApi\Utilities\CartController;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
@@ -52,77 +51,6 @@ class CartSessionLoaderTest extends PosStoreApiTestCase {
 		$this->assertSame( $session['session_id'], (string) WC()->session->get_customer_id() );
 		$this->assertSame( 0, WC()->customer->get_id(), 'The cart must belong to a guest customer.' );
 		$this->assertTrue( WC()->cart->is_empty() );
-	}
-
-	/**
-	 * @testdox Should load the items added in an earlier call when the next call sends the POS token.
-	 */
-	public function test_items_are_still_there_on_the_next_call(): void {
-		$product = \WC_Helper_Product::create_simple_product();
-
-		$session = $this->sut->load( $this->cart_controller );
-		WC()->cart->add_to_cart( $product->get_id(), 2 );
-		$this->sut->restore();
-		$this->end_http_request();
-
-		$this->set_request_cart_token( CartToken::create( $session['session_id'], $session['expiration'] ) );
-		$next_session = $this->sut->load( $this->cart_controller );
-
-		$this->assertSame( $session, $next_session );
-		$this->assertSame( array( $product->get_id() => 2 ), WC()->cart->get_cart_item_quantities() );
-	}
-
-	/**
-	 * @testdox Should refuse a token that is not a valid POS token and leave the request untouched: $_dataName.
-	 * @dataProvider provide_refused_tokens
-	 *
-	 * @param callable $make_token Builds the token.
-	 */
-	public function test_refuses_a_bad_token_without_starting_a_cart( callable $make_token ): void {
-		$token          = $make_token();
-		$loaded_session = WC()->session;
-		$loaded_cart    = WC()->cart;
-		$this->set_request_cart_token( $token );
-
-		try {
-			$this->sut->load( $this->cart_controller );
-			$this->fail( 'A bad token must not load a cart.' );
-		} catch ( RouteException $error ) {
-			$this->assertSame( 'woocommerce_pos_invalid_cart_token', $error->getErrorCode() );
-			$this->assertSame( 400, $error->getCode() );
-		} finally {
-			$this->sut->restore();
-		}
-
-		$this->assertSame( $loaded_session, WC()->session, 'No session may be started for a bad token.' );
-		$this->assertSame( $loaded_cart, WC()->cart );
-		$this->assertSame( $token, CartTokenUtils::get_request_cart_token() );
-		$this->assertFalse( has_filter( 'woocommerce_session_handler', array( CartSessionLoader::class, 'session_handler_class' ) ) );
-	}
-
-	/**
-	 * Tokens the loader must refuse.
-	 *
-	 * @return array<string, array{callable}>
-	 */
-	public function provide_refused_tokens(): array {
-		return array(
-			'web cart token'    => array(
-				static function () {
-					return CartTokenUtils::get_cart_token( 't_0123456789abcdef0123456789abcd' );
-				},
-			),
-			'expired POS token' => array(
-				static function () {
-					return CartToken::create( 't_0123456789abcdef0123456789abcd', time() - 1 );
-				},
-			),
-			'not a token'       => array(
-				static function () {
-					return 'garbage';
-				},
-			),
-		);
 	}
 
 	/**

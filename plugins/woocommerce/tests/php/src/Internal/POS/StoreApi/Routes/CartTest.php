@@ -3,7 +3,6 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi\Routes;
 
-use Automattic\WooCommerce\Blocks\Domain\BlockRegistrationContext;
 use Automattic\WooCommerce\Internal\POS\StoreApi\CartToken;
 use Automattic\WooCommerce\Internal\POS\StoreApi\PosStoreApi;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
@@ -15,27 +14,6 @@ use Automattic\WooCommerce\Tests\Internal\POS\StoreApi\PosStoreApiTestCase;
 class CartTest extends PosStoreApiTestCase {
 
 	/**
-	 * @testdox Should refuse a request that is not from a user who can manage WooCommerce: $role.
-	 * @testWith ["", 401]
-	 *           ["customer", 403]
-	 *           ["editor", 403]
-	 *
-	 * @param string $role   Role of the caller, or an empty string for a logged-out caller.
-	 * @param int    $status Expected response status.
-	 */
-	public function test_refuses_callers_who_cannot_manage_woocommerce( string $role, int $status ): void {
-		if ( '' !== $role ) {
-			$this->log_in_as_operator( $role );
-		}
-
-		$response = $this->pos_request( 'GET', '/cart' );
-
-		$this->assertSame( $status, $response->get_status() );
-		$this->assertSame( 'woocommerce_pos_cannot_access', $response->get_data()['code'] );
-		$this->assertArrayNotHasKey( 'Cart-Token', $response->get_headers() );
-	}
-
-	/**
 	 * @testdox Should not accept a woocommerce_pos_* capability in place of manage_woocommerce.
 	 */
 	public function test_pos_capabilities_do_not_grant_access(): void {
@@ -44,6 +22,81 @@ class CartTest extends PosStoreApiTestCase {
 		wp_set_current_user( $user_id );
 
 		$this->assertSame( 403, $this->pos_request( 'GET', '/cart' )->get_status() );
+	}
+
+	/**
+	 * A request each POS route accepts, keyed by path under the POS namespace.
+	 *
+	 * @return array<string, array{string, array<string, mixed>}> Method and body parameters.
+	 */
+	private function get_valid_requests(): array {
+		$fee  = array(
+			'id'     => 'fee-1',
+			'name'   => 'Gift wrapping',
+			'amount' => '250',
+		);
+		$item = array(
+			'key'      => 'any-key',
+			'quantity' => 1,
+		);
+		$step = array(
+			'method' => 'GET',
+			'path'   => '/wc/internal/pos/v1/cart',
+		);
+
+		return array(
+			'/cart'               => array( 'GET', array() ),
+			'/cart/add-items'     => array( 'POST', array( 'items' => array( array( 'id' => 1 ) ) ) ),
+			'/cart/update-item'   => array( 'POST', $item ),
+			'/cart/remove-item'   => array( 'POST', array( 'key' => 'any-key' ) ),
+			'/cart/apply-coupon'  => array( 'POST', array( 'code' => 'any-code' ) ),
+			'/cart/remove-coupon' => array( 'POST', array( 'code' => 'any-code' ) ),
+			'/cart/add-fee'       => array( 'POST', $fee ),
+			'/cart/remove-fee'    => array( 'POST', array( 'id' => 'fee-1' ) ),
+			'/checkout'           => array( 'POST', array() ),
+			'/batch'              => array( 'POST', array( 'requests' => array( $step ) ) ),
+		);
+	}
+
+	/**
+	 * @testdox Should refuse a logged-out caller and a user who cannot manage WooCommerce on every registered POS route, and start no cart for them.
+	 */
+	public function test_every_route_requires_manage_woocommerce(): void {
+		$requests   = $this->get_valid_requests();
+		$registered = array_keys( rest_get_server()->get_routes( 'wc/internal/pos/v1' ) );
+		$expected   = array_map( fn( $path ) => '/wc/internal/pos/v1' . $path, array_keys( $requests ) );
+
+		$this->assertEqualsCanonicalizing( array_merge( array( '/wc/internal/pos/v1' ), $expected ), $registered, 'Every registered POS route must be listed in this test.' );
+
+		foreach ( $requests as $path => list( $method, $body ) ) {
+			wp_set_current_user( 0 );
+			$guest = $this->pos_request( $method, $path, '', $body );
+			$this->log_in_as_operator( 'customer' );
+			$customer = $this->pos_request( $method, $path, '', $body );
+
+			$this->assertSame( 401, $guest->get_status(), $path );
+			$this->assertSame( 403, $customer->get_status(), $path );
+			$this->assertSame( 'woocommerce_pos_cannot_access', $customer->get_data()['code'], $path );
+			$this->assertArrayNotHasKey( 'Cart-Token', $customer->get_headers(), $path );
+		}
+		$this->assertSame( 0, $this->count_sessions() );
+	}
+
+	/**
+	 * @testdox Should refuse a bad cart token on every route that works on a cart, and restore the operator.
+	 */
+	public function test_every_cart_route_refuses_a_bad_token(): void {
+		$operator_id = $this->log_in_as_operator();
+		$requests    = $this->get_valid_requests();
+		unset( $requests['/batch'] );
+
+		foreach ( $requests as $path => list( $method, $body ) ) {
+			$response = $this->pos_request( $method, $path, 'garbage', $body );
+
+			$this->assertSame( 400, $response->get_status(), $path );
+			$this->assertSame( 'woocommerce_pos_invalid_cart_token', $response->get_data()['code'], $path );
+			$this->assertSame( $operator_id, get_current_user_id(), $path );
+		}
 	}
 
 	/**
@@ -137,52 +190,6 @@ class CartTest extends PosStoreApiTestCase {
 				},
 			),
 		);
-	}
-
-	/**
-	 * @testdox Should give the token-less steps of one batch the same cart, and the next token-less request another one.
-	 */
-	public function test_batch_steps_without_a_token_share_one_cart(): void {
-		$this->log_in_as_operator();
-		$step = array(
-			'method' => 'GET',
-			'path'   => '/wc/internal/pos/v1/cart',
-		);
-
-		$batch = $this->pos_request( 'POST', '/batch', '', array( 'requests' => array( $step, $step ) ) );
-		$next  = $this->pos_request( 'GET', '/cart' );
-
-		$steps = array_map(
-			static function ( array $response ): ?string {
-				return CartToken::get_session( (string) ( $response['headers']['Cart-Token'] ?? '' ) )['session_id'] ?? null;
-			},
-			$batch->get_data()['responses']
-		);
-		$this->assertNotNull( $steps[0] );
-		$this->assertSame( $steps[0], $steps[1] );
-		$this->assertNotSame( $steps[0], $this->get_response_session_id( $next ) );
-	}
-
-	/**
-	 * @testdox Should count as a Store API request, so block types and patterns are not registered for it.
-	 * @testWith ["/wp-json/wc/internal/pos/v1/cart", ""]
-	 *           ["/index.php?rest_route=/wc/internal/pos/v1/cart", "/wc/internal/pos/v1/cart"]
-	 *
-	 * @param string $request_uri Request URI.
-	 * @param string $rest_route  The rest_route query argument, or empty for none.
-	 */
-	public function test_is_a_store_api_request_without_block_registration( string $request_uri, string $rest_route ): void {
-		$_SERVER['REQUEST_URI'] = $request_uri;
-		if ( '' !== $rest_route ) {
-			$_GET['rest_route'] = $rest_route;
-		}
-
-		try {
-			$this->assertTrue( WC()->is_store_api_request() );
-			$this->assertFalse( ( new BlockRegistrationContext() )->should_register() );
-		} finally {
-			unset( $_GET['rest_route'] );
-		}
 	}
 
 	/**

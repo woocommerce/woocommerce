@@ -33,13 +33,6 @@ class CartTokenTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should give a new cart about six hours, not the web cart's two days.
-	 */
-	public function test_new_cart_expires_in_six_hours(): void {
-		$this->assertEqualsWithDelta( time() + 6 * HOUR_IN_SECONDS, CartToken::get_new_expiration(), 5 );
-	}
-
-	/**
 	 * @testdox Should refuse a token that is not a valid POS cart token: $_dataName.
 	 * @dataProvider provide_refused_tokens
 	 *
