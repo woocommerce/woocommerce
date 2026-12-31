@@ -3,8 +3,10 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\POS\StoreApi;
 
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\POS\StoreApi\CartToken;
 use Automattic\WooCommerce\Internal\POS\StoreApi\PosStoreApi;
+use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\SchemaController;
 use Automattic\WooCommerce\StoreApi\StoreApi;
 use Automattic\WooCommerce\Tests\Internal\POS\StoreApi\Routes\ProbeRoute;
@@ -194,6 +196,119 @@ abstract class PosStoreApiTestCase extends WC_Unit_Test_Case {
 	 */
 	protected function pos_checkout( string $token, array $body = array() ): \WP_REST_Response {
 		return $this->pos_request( 'POST', '/checkout', $token, $body );
+	}
+
+	/**
+	 * Send an add-fee request.
+	 *
+	 * @param string               $token Cart token, or an empty string for a new cart.
+	 * @param array<string, mixed> $fee   Body parameters, merged over a fee "fee-1" of 2.50.
+	 * @return \WP_REST_Response
+	 */
+	protected function pos_add_fee( string $token, array $fee = array() ): \WP_REST_Response {
+		$default = array(
+			'id'     => 'fee-1',
+			'name'   => 'Gift wrapping',
+			'amount' => '250',
+		);
+
+		return $this->pos_request( 'POST', '/cart/add-fee', $token, array_merge( $default, $fee ) );
+	}
+
+	/**
+	 * Send an apply-coupon request.
+	 *
+	 * @param string $token Cart token.
+	 * @param string $code  Coupon code.
+	 * @return \WP_REST_Response
+	 */
+	protected function pos_apply_coupon( string $token, string $code ): \WP_REST_Response {
+		return $this->pos_request( 'POST', '/cart/apply-coupon', $token, array( 'code' => $code ) );
+	}
+
+	/**
+	 * Read a cart.
+	 *
+	 * @param string $token Cart token.
+	 * @return array<string, mixed> The cart response data.
+	 */
+	protected function pos_get_cart( string $token ): array {
+		return $this->pos_request( 'GET', '/cart', $token )->get_data();
+	}
+
+	/**
+	 * Make checkout fail after the order is placed as an auto-draft, the way a faulty extension would.
+	 *
+	 * @return callable The callback, to remove it again.
+	 */
+	protected function fail_checkout_after_order_is_placed(): callable {
+		$callback = static function () {
+			throw new RouteException( 'test_extension_failure', 'An extension refused the order.', 400 );
+		};
+		add_action( 'woocommerce_store_api_checkout_order_processed', $callback );
+
+		return $callback;
+	}
+
+	/**
+	 * Put the store in California, taxed at 10%, with a 20% rate for the United Kingdom.
+	 *
+	 * @param string $tax_based_on The "Calculate tax based on" setting.
+	 */
+	protected function tax_the_store_base_at_10_and_gb_at_20( string $tax_based_on ): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'no' );
+		update_option( 'woocommerce_tax_based_on', $tax_based_on );
+		update_option( 'woocommerce_default_country', 'US:CA' );
+		update_option( 'woocommerce_store_postcode', '94110' );
+		update_option( 'woocommerce_store_city', 'San Francisco' );
+		foreach ( array( array( 'US', 'CA', '10.0000' ), array( 'GB', '', '20.0000' ) ) as $rate ) {
+			\WC_Tax::_insert_tax_rate(
+				array(
+					'tax_rate_country' => $rate[0],
+					'tax_rate_state'   => $rate[1],
+					'tax_rate'         => $rate[2],
+					'tax_rate_name'    => 'TAX ' . $rate[0],
+				)
+			);
+		}
+	}
+
+	/**
+	 * Ids of every order in the store, drafts included, oldest first.
+	 *
+	 * @return int[]
+	 */
+	protected function get_order_ids(): array {
+		return wc_get_orders(
+			array(
+				'limit'   => 20,
+				'return'  => 'ids',
+				'status'  => array_merge( array_keys( wc_get_order_statuses() ), array( 'wc-checkout-draft', OrderStatus::AUTO_DRAFT ) ),
+				'orderby' => 'ID',
+				'order'   => 'ASC',
+			)
+		);
+	}
+
+	/**
+	 * The number of holds on a coupon.
+	 *
+	 * @param \WC_Coupon $coupon Coupon.
+	 */
+	protected function count_coupon_holds( \WC_Coupon $coupon ): int {
+		global $wpdb;
+
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $wpdb->postmeta WHERE post_id = %d AND meta_key LIKE %s", $coupon->get_id(), '_coupon_held_%' ) );
+	}
+
+	/**
+	 * The number of stored cart sessions.
+	 */
+	protected function count_sessions(): int {
+		global $wpdb;
+
+		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}woocommerce_sessions" );
 	}
 
 	/**

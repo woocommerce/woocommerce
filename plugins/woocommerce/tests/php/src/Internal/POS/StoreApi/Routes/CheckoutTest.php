@@ -52,25 +52,6 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * Make checkout fail after the order is placed as an auto-draft, the way a faulty extension would.
-	 *
-	 * @param string|null $status Status to move the order to before failing, or null to leave it an auto-draft.
-	 * @return callable The callback, to remove it again.
-	 */
-	private function fail_checkout_after_order_is_placed( ?string $status = null ): callable {
-		$callback = static function ( \WC_Order $order ) use ( $status ) {
-			if ( null !== $status ) {
-				wc_get_order( $order->get_id() )->update_status( $status );
-			}
-
-			throw new RouteException( 'test_extension_failure', 'An extension refused the order.', 400 );
-		};
-		add_action( 'woocommerce_store_api_checkout_order_processed', $callback );
-
-		return $callback;
-	}
-
-	/**
 	 * A coupon that can be used once, so checkout puts a hold on it.
 	 */
 	private function create_single_use_coupon(): \WC_Coupon {
@@ -79,34 +60,6 @@ class CheckoutTest extends PosStoreApiTestCase {
 				'code'        => 'once',
 				'amount'      => 1,
 				'usage_limit' => 1,
-			)
-		);
-	}
-
-	/**
-	 * The number of holds on a coupon.
-	 *
-	 * @param \WC_Coupon $coupon Coupon.
-	 */
-	private function count_coupon_holds( \WC_Coupon $coupon ): int {
-		global $wpdb;
-
-		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM $wpdb->postmeta WHERE post_id = %d AND meta_key LIKE %s", $coupon->get_id(), '_coupon_held_%' ) );
-	}
-
-	/**
-	 * Ids of every order in the store, oldest first.
-	 *
-	 * @return int[]
-	 */
-	private function get_order_ids(): array {
-		return wc_get_orders(
-			array(
-				'limit'   => 20,
-				'return'  => 'ids',
-				'status'  => array_merge( array_keys( wc_get_order_statuses() ), array( 'wc-checkout-draft', OrderStatus::AUTO_DRAFT ) ),
-				'orderby' => 'ID',
-				'order'   => 'ASC',
 			)
 		);
 	}
@@ -399,28 +352,6 @@ class CheckoutTest extends PosStoreApiTestCase {
 				-2,
 			),
 		);
-	}
-
-	/**
-	 * Put the store in California, taxed at 10%, with a 20% rate for the United Kingdom.
-	 *
-	 * @param string $tax_based_on The "Calculate tax based on" setting.
-	 */
-	private function tax_the_store_base_at_10_and_gb_at_20( string $tax_based_on ): void {
-		update_option( 'woocommerce_calc_taxes', 'yes' );
-		update_option( 'woocommerce_prices_include_tax', 'no' );
-		update_option( 'woocommerce_tax_based_on', $tax_based_on );
-		update_option( 'woocommerce_default_country', 'US:CA' );
-		foreach ( array( array( 'US', 'CA', '10.0000' ), array( 'GB', '', '20.0000' ) ) as $rate ) {
-			\WC_Tax::_insert_tax_rate(
-				array(
-					'tax_rate_country' => $rate[0],
-					'tax_rate_state'   => $rate[1],
-					'tax_rate'         => $rate[2],
-					'tax_rate_name'    => 'TAX ' . $rate[0],
-				)
-			);
-		}
 	}
 
 	/**

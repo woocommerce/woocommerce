@@ -106,30 +106,6 @@ class BatchTest extends PosStoreApiTestCase {
 	}
 
 	/**
-	 * The number of orders in the store.
-	 */
-	private function count_orders(): int {
-		return count(
-			wc_get_orders(
-				array(
-					'limit'  => 20,
-					'return' => 'ids',
-					'status' => array_merge( array_keys( wc_get_order_statuses() ), array( 'wc-checkout-draft', OrderStatus::AUTO_DRAFT ) ),
-				)
-			)
-		);
-	}
-
-	/**
-	 * The number of stored cart sessions.
-	 */
-	private function count_sessions(): int {
-		global $wpdb;
-
-		return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}woocommerce_sessions" );
-	}
-
-	/**
 	 * @testdox Should run a whole sale as one request and leave an auto-draft POS order for a guest.
 	 */
 	public function test_batch_runs_a_sale(): void {
@@ -175,7 +151,7 @@ class BatchTest extends PosStoreApiTestCase {
 		$this->assertSame( (string) $this->operator_id, $order->get_meta( OperatorSwap::ORDER_META_KEY ) );
 		$this->assertSame( array( 201, 200, 200, 400 ), $this->get_step_statuses( $unknown ) );
 		$this->assertSame( 'woocommerce_pos_checkout_invalid_customer', $unknown->get_data()['responses'][3]['body']['code'] );
-		$this->assertSame( 1, $this->count_orders() );
+		$this->assertSame( 1, count( $this->get_order_ids() ) );
 		$this->assertSame( $this->operator_id, get_current_user_id() );
 	}
 
@@ -189,7 +165,7 @@ class BatchTest extends PosStoreApiTestCase {
 
 		$this->assertSame( 403, $response->get_status() );
 		$this->assertSame( 'woocommerce_pos_cannot_access', $response->get_data()['code'] );
-		$this->assertSame( 0, $this->count_orders() );
+		$this->assertSame( 0, count( $this->get_order_ids() ) );
 		$this->assertSame( 0, $this->count_sessions() );
 	}
 
@@ -252,7 +228,7 @@ class BatchTest extends PosStoreApiTestCase {
 		$this->assertSame( $statuses, $this->get_step_statuses( $response ) );
 		$responses = $response->get_data()['responses'];
 		$this->assertSame( $code, end( $responses )['body']['code'] );
-		$this->assertSame( 0, $this->count_orders() );
+		$this->assertSame( 0, count( $this->get_order_ids() ) );
 		$this->assertSame( $this->operator_id, get_current_user_id() );
 		$this->assertSame( 0, OperatorSwap::get_operator_id() );
 	}
@@ -292,7 +268,7 @@ class BatchTest extends PosStoreApiTestCase {
 
 		$this->assertSame( 400, $response->get_status() );
 		$this->assertSame( 'woocommerce_pos_batch_invalid_path', $response->get_data()['code'] );
-		$this->assertSame( 0, $this->count_orders() );
+		$this->assertSame( 0, count( $this->get_order_ids() ) );
 		$this->assertSame( 0, $this->count_sessions() );
 	}
 
@@ -322,7 +298,7 @@ class BatchTest extends PosStoreApiTestCase {
 		$this->assertSame( $first->get_data()['responses'][1]['headers']['Cart-Token'], $token );
 		$this->assertSame( array( 200, 200 ), $this->get_step_statuses( $second ), (string) wp_json_encode( $second->get_data() ) );
 		$this->assertSame( '11.50', wc_get_order( $second->get_data()['responses'][1]['body']['order_id'] )->get_total() );
-		$this->assertSame( 1, $this->count_orders() );
+		$this->assertSame( 1, count( $this->get_order_ids() ) );
 	}
 
 	/**
@@ -402,6 +378,6 @@ class BatchTest extends PosStoreApiTestCase {
 
 		$this->assertSame( array( 201, 200, 200, 200 ), $this->get_step_statuses( $second ) );
 		$this->assertNotSame( $first->get_data()['responses'][3]['body']['order_id'], $second->get_data()['responses'][3]['body']['order_id'] );
-		$this->assertSame( 2, $this->count_orders() );
+		$this->assertSame( 2, count( $this->get_order_ids() ) );
 	}
 }
