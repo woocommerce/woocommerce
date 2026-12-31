@@ -48,7 +48,9 @@ final class MessageSignatures implements RegisterHooksInterface {
 			return $served;
 		}
 
-		$this->log_request_check( $request );
+		if ( null !== $request->get_header( 'Signature-Input' ) || null !== $request->get_header( 'Signature' ) ) {
+			$this->log_request_check( $request );
+		}
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		if ( $served || isset( $_GET['_jsonp'] ) ) {
@@ -112,7 +114,7 @@ final class MessageSignatures implements RegisterHooksInterface {
 	}
 
 	/**
-	 * Log why a request is not authenticated by a signature.
+	 * Log why a request's signature does not authenticate it.
 	 *
 	 * @param \WP_REST_Request $request Request.
 	 *

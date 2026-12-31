@@ -113,32 +113,35 @@ class MessageSignaturesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A request is served whatever its signature, and the log says why it is not authenticated.
-	 * @testWith [null, true, "signature_missing"]
+	 * @testdox A request is served whatever its signature, and the log says why a signed one is not authenticated.
+	 * @testWith [null, true, null]
+	 *           ["", true, "signature_missing"]
 	 *           ["not a signature input", true, "signature_invalid"]
 	 *           ["sig1=(\"@authority\");keyid=\"a\"", true, "coverage_insufficient"]
 	 *           ["sig1=(\"@method\" \"@authority\" \"@path\" \"content-digest\" \"content-type\");keyid=\"a\"", false, "digest_mismatch"]
 	 *           ["sig1=(\"@method\" \"@authority\" \"@path\" \"content-digest\" \"content-type\");keyid=\"a\"", true, "key_not_resolved"]
 	 *           ["sig0=(\"@authority\");keyid=\"b\", sig1=(\"@method\" \"@authority\" \"@path\" \"content-digest\" \"content-type\");keyid=\"a\"", true, "key_not_resolved"]
 	 *
-	 * @param string|null $signature_input Signature-Input header, or null for an unsigned request.
+	 * @param string|null $signature_input Signature-Input header, empty to send only Signature, or null for an unsigned request.
 	 * @param bool        $digest_matches  Whether Content-Digest is the digest of the body.
-	 * @param string      $code            Expected log code.
+	 * @param string|null $code            Expected log code, or null when nothing is logged.
 	 */
-	public function test_request_check_only_logs( ?string $signature_input, bool $digest_matches, string $code ): void {
+	public function test_request_check_only_logs( ?string $signature_input, bool $digest_matches, ?string $code ): void {
 		$headers = array();
 		if ( null !== $signature_input ) {
-			$headers = array(
-				'HTTP_SIGNATURE_INPUT' => $signature_input,
-				'HTTP_SIGNATURE'       => 'sig0=:AAAA:, sig1=:AAAA:',
-				'HTTP_CONTENT_DIGEST'  => 'sha-256=:' . base64_encode( hash( 'sha256', $digest_matches ? self::BODY : 'other', true ) ) . ':', // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+			$headers = array_filter(
+				array(
+					'HTTP_SIGNATURE_INPUT' => $signature_input,
+					'HTTP_SIGNATURE'       => 'sig0=:AAAA:, sig1=:AAAA:',
+					'HTTP_CONTENT_DIGEST'  => 'sha-256=:' . base64_encode( hash( 'sha256', $digest_matches ? self::BODY : 'other', true ) ) . ':', // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+				)
 			);
 		}
 
 		$sent = $this->serve( $headers );
 
 		$this->assertSame( 'success', json_decode( $sent['body'], true )['ucp']['status'] );
-		$this->assertSame( array( $code ), array_column( $this->logged, 'code' ) );
+		$this->assertSame( null === $code ? array() : array( $code ), array_column( $this->logged, 'code' ) );
 	}
 
 	/**
