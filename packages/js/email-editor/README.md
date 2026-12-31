@@ -272,6 +272,8 @@ The email editor package depends on a few `@wordpress/*` packages that are **not
 
 -   `@wordpress/global-styles-engine` (since 1.4.3)
 -   `@wordpress/ui` (since 2.5.0)
+-   `@wordpress/dataviews` (since 3.0.0)
+-   `@wordpress/kebab-case` and `@wordpress/react-inert-value` (since 3.0.0, imported by `@wordpress/dataviews`)
 
 **Impact**: If your build configuration marks all `@wordpress/*` packages as externals (common in webpack configs), you will encounter runtime errors such as `"Cannot find module '@wordpress/global-styles-engine'"`.
 
@@ -282,7 +284,10 @@ new DependencyExtractionWebpackPlugin( {
     requestToExternal( request ) {
         if (
             request === '@wordpress/global-styles-engine' ||
-            request === '@wordpress/ui'
+            request === '@wordpress/ui' ||
+            request === '@wordpress/dataviews' ||
+            request === '@wordpress/kebab-case' ||
+            request === '@wordpress/react-inert-value'
         ) {
             // Return null to bundle this package instead of treating it as external
             return null;
