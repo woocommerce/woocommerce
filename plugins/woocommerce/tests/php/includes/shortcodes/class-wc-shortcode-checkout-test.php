@@ -705,7 +705,8 @@ class WC_Shortcode_Checkout_Test extends WC_Unit_Test_Case {
 		$this->assertStringContainsString( '&lt;img src=x onerror=', $output, 'Fee label markup should be rendered as text.' );
 		$this->assertStringNotContainsString( '<img src=x onerror="alert(\'label\')">', $output, 'Fee label markup should not be rendered as HTML.' );
 		$this->assertStringContainsString( '<strong>Cheque</strong>', $output, 'Allowed payment title markup should be preserved.' );
-		$this->assertMatchesRegularExpression( '/<td class="product-total"><span class="woocommerce-Price-amount amount"><bdi>/', $output, 'Bidirectional isolation of prices should be preserved.' );
+		$this->assertStringContainsString( '<td class="product-total"><span class="woocommerce-Price-amount amount"><bdi>', $output, 'Bidirectional isolation of prices should be preserved.' );
+		$this->assertStringContainsString( '<span class="woocommerce-Price-currencySymbol" translate="no" dir="auto">', $output, 'Currency symbols should be excluded from browser translation.' );
 		$this->assertStringNotContainsString( 'alert(\'value\')', $output, 'Unsafe payment title attributes should be removed.' );
 	}
 
