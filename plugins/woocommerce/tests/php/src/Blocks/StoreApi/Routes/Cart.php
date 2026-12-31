@@ -211,6 +211,29 @@ class Cart extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox Should return the translated remove-item error message as it is, without HTML-encoding it.
+	 */
+	public function test_remove_bad_cart_item_message_is_not_html_encoded(): void {
+		$message = "L'article n'existe plus & n'est pas valide.";
+		add_filter(
+			'gettext',
+			static function ( $translation, $text ) use ( $message ) {
+				return 'Cart item no longer exists or is invalid.' === $text ? $message : $translation;
+			},
+			10,
+			2
+		);
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/remove-item' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params( array( 'key' => 'bad_item_key_123' ) );
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( $message, $response->get_data()['message'] );
+	}
+
+	/**
 	 * Test remove cart item.
 	 */
 	public function test_remove_cart_item() {

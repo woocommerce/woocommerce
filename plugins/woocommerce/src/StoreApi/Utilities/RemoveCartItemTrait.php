@@ -28,7 +28,7 @@ trait RemoveCartItemTrait {
 		$cart_item = $this->cart_controller->get_cart_item( $request['key'] );
 
 		if ( empty( $cart_item ) ) {
-			throw new RouteException( 'woocommerce_rest_cart_invalid_key', esc_html__( 'Cart item no longer exists or is invalid.', 'woocommerce' ), 409 );
+			throw new RouteException( 'woocommerce_rest_cart_invalid_key', __( 'Cart item no longer exists or is invalid.', 'woocommerce' ), 409 ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
 		}
 
 		$removed = $cart->remove_cart_item( $request['key'] );
