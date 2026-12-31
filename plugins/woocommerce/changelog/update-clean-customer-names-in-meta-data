@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Remove HTML from customer first and last names sent as meta data through the REST API, as already happens for the name fields.
