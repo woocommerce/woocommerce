@@ -1,3 +1,3 @@
 Significance: patch
 Type: dev
-Comment: Add a customer ID to the internal POS Store API checkout route and routes for editing a POS cart; web checkout is unchanged.
+Comment: Add cart editing and a customer to the internal POS Store API routes; web checkout is unchanged.

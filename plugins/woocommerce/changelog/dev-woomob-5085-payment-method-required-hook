@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Let a Store API checkout route that uses the shared checkout code place orders without a payment method and in a status of its own; web checkout is unchanged.

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Let guests without a billing email each use a coupon limited to one use per customer while an earlier order is unpaid.
