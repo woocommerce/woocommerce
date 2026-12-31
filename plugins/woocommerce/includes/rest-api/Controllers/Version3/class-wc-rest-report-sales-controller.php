@@ -21,7 +21,7 @@ class WC_REST_Report_Sales_Controller extends WC_REST_Report_Sales_V2_Controller
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v3';
 

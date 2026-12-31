@@ -19,22 +19,24 @@ const commands = [
 const [ command, ...args ] = process.argv.slice( 2 );
 const localCiCommands = [ 'local-ci-plan', 'local-ci-prepare', 'local-ci-run' ];
 
-if ( localCiCommands.includes( command ) ) {
+async function runLocalCi() {
 	const localCi = require( '../src/local-ci' );
-	try {
-		if ( command === 'local-ci-plan' ) {
-			process.stdout.write(
-				JSON.stringify( localCi.plan( args ) ) + '\n'
-			);
-		} else if ( command === 'local-ci-prepare' ) {
-			localCi.prepare( args );
-		} else {
-			localCi.run( args );
-		}
-	} catch ( error ) {
+	if ( command === 'local-ci-plan' ) {
+		process.stdout.write(
+			JSON.stringify( await localCi.plan( args ) ) + '\n'
+		);
+	} else if ( command === 'local-ci-prepare' ) {
+		localCi.prepare( args );
+	} else {
+		localCi.run( args );
+	}
+}
+
+if ( localCiCommands.includes( command ) ) {
+	runLocalCi().catch( ( error ) => {
 		process.stderr.write( `${ error.message }\n` );
 		process.exitCode = 1;
-	}
+	} );
 } else if ( commands.includes( command ) ) {
 	const result = spawnSync(
 		'bash',

@@ -67,6 +67,25 @@ class CartTokenUtilsTests extends TestCase {
 	}
 
 	/**
+	 * @testdox Token validation rejects a token whose payload is not a JSON object.
+	 * @testWith ["null"]
+	 *           ["\"text\""]
+	 *           ["42"]
+	 *           ["false"]
+	 *           ["[]"]
+	 *
+	 * @param string $payload_json JSON-encoded token payload.
+	 */
+	public function test_non_object_payload_fails_validation( string $payload_json ): void {
+		$base64_url = static function ( string $value ): string {
+			return rtrim( strtr( base64_encode( $value ), '+/', '-_' ), '=' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+		};
+		$token      = $base64_url( '{"typ":"JWT","alg":"HS256"}' ) . '.' . $base64_url( $payload_json ) . '.c2ln';
+
+		$this->assertFalse( CartTokenUtils::validate_cart_token( $token ), "A {$payload_json} payload should not validate." );
+	}
+
+	/**
 	 * Test that an expired token fails validation.
 	 */
 	public function test_expired_token_fails_validation() {

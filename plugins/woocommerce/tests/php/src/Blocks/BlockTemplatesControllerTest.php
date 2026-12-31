@@ -189,6 +189,35 @@ class BlockTemplatesControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Shipped WooCommerce templates resolve from files.
+	 * @testWith ["checkout-header", "wp_template_part"]
+	 *           ["single-product", "wp_template"]
+	 *
+	 * @param string $slug          Shipped template slug.
+	 * @param string $template_type Template type.
+	 */
+	public function test_shipped_woocommerce_template_resolves( string $slug, string $template_type ): void {
+		$this->sut->init();
+		$template = get_block_template( BlockTemplateUtils::PLUGIN_SLUG . '//' . $slug, $template_type );
+
+		$this->assertInstanceOf( \WP_Block_Template::class, $template, 'The shipped template should resolve.' );
+		$this->assertSame( 'plugin', $template->source, 'The template should come from WooCommerce.' );
+		$this->assertNotEmpty( $template->content, 'The shipped template should have content.' );
+	}
+
+	/**
+	 * @testdox Template part slugs cannot read files outside the template parts directory.
+	 */
+	public function test_template_part_slug_cannot_escape_directory(): void {
+		$slug = '../templates/single-product';
+		$id   = BlockTemplateUtils::PLUGIN_SLUG . '//' . $slug;
+
+		$this->assertFileExists( BlockTemplateUtils::get_templates_directory( 'wp_template_part' ) . '/' . $slug . '.html', 'The target outside the parts directory must exist.' );
+		$this->assertNull( $this->sut->get_block_file_template( null, $id, 'wp_template_part' ), 'An invalid slug must not return a file template.' );
+		$this->assertNull( get_block_template( $id, 'wp_template_part' ), 'An invalid slug must not resolve through WordPress.' );
+	}
+
+	/**
 	 * @testdox BC filters (render_block_data, render_block, render_block_core/template-part) fire for WooCommerce template parts.
 	 */
 	public function test_bc_filters_fire_for_woocommerce_template_part(): void {

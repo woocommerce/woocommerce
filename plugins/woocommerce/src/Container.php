@@ -11,10 +11,11 @@ use Automattic\WooCommerce\Internal\DependencyManagement\ContainerException;
 use Automattic\WooCommerce\Internal\DependencyManagement\RuntimeContainer;
 
 /**
- * PSR11 compliant dependency injection container for WooCommerce.
+ * Dependency injection container for WooCommerce. It has the `get` and `has` methods of PSR-11,
+ * but it does not implement \Psr\Container\ContainerInterface.
  *
  * Classes in the `src` directory should specify dependencies from that directory via an 'init' method having arguments
- * with type hints. If an instance of the container itself is needed, the type hint to use is \Psr\Container\ContainerInterface.
+ * with type hints. If an instance of the container itself is needed, the type hint to use is \Automattic\WooCommerce\Container.
  *
  * Classes in the `src` directory should interact with anything outside (especially code in the `includes` directory
  * and WordPress functions) by using the classes in the `Proxies` directory. The exception is idempotent

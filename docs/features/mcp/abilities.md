@@ -22,12 +22,16 @@ Each ability also declares [annotations](#tool-annotations-and-client-approval) 
 | `woocommerce/product-delete` | Moves a product to the trash or deletes it permanently. | Write |
 | `woocommerce/product-attributes-query` | Lists global product attributes and their terms. | Read |
 | `woocommerce/product-attribute-create` | Creates a global product attribute. | Write |
-| `woocommerce/product-terms-query` | Finds product terms, such as categories or tags. | Read |
-| `woocommerce/product-term-create` | Creates a product term, such as a category or tag. | Write |
+| `woocommerce/product-attribute-update` | Renames or changes the settings of a global product attribute. | Write |
+| `woocommerce/product-attribute-delete` | Permanently deletes a global product attribute and its terms. | Write |
+| `woocommerce/product-terms-query` | Finds product terms, such as categories, tags or shipping classes. | Read |
+| `woocommerce/product-term-create` | Creates a product term, such as a category, tag or shipping class. | Write |
 | `woocommerce/product-term-update` | Updates an existing product term. | Write |
 | `woocommerce/product-reviews-query` | Finds product reviews and their ratings and moderation status. | Read |
 | `woocommerce/product-review-update` | Changes the moderation status of a product review or reply. | Write |
 | `woocommerce/product-review-reply` | Publishes a reply to a product review. | Write |
+
+The product term abilities accept categories, tags, brands, shipping classes and global attributes. An extension adds a taxonomy it registers for products with the `woocommerce_ability_product_term_taxonomies` filter. The abilities then check access with that taxonomy's own capabilities.
 
 ## Orders
 
@@ -49,6 +53,7 @@ Each ability also declares [annotations](#tool-annotations-and-client-approval) 
 | Ability ID | What it does | Effect |
 | --- | --- | --- |
 | `woocommerce/customers-query` | Finds registered and guest customers and summarizes their order activity. | Read |
+| `woocommerce/customer-create` | Creates a customer account and emails the customer a link to set a password, when the "New account" email is enabled. | Write |
 | `woocommerce/customer-update` | Updates a registered customer's details, such as their name or address. | Write |
 
 ## Coupons
@@ -59,19 +64,31 @@ Each ability also declares [annotations](#tool-annotations-and-client-approval) 
 | `woocommerce/coupon-create` | Creates a coupon. | Write |
 | `woocommerce/coupon-update` | Updates a coupon's details, such as its amount, expiry date, or usage limits. | Write |
 
+## Marketing
+
+| Ability ID | What it does | Effect |
+| --- | --- | --- |
+| `woocommerce/marketing-channels-query` | Lists the marketing channels that active extensions register, with their setup, sync, and error status, and a link to finish setup. | Read |
+
 ## Shipping
 
 | Ability ID | What it does | Effect |
 | --- | --- | --- |
 | `woocommerce/shipping-zones-query` | Lists shipping zones with their regions and methods. | Read |
 | `woocommerce/shipping-zone-create` | Creates a shipping zone for a set of regions. | Write |
+| `woocommerce/shipping-zone-update` | Renames a shipping zone, changes its regions, or moves it in the matching order. | Write |
+| `woocommerce/shipping-zone-delete` | Permanently deletes a shipping zone and its methods. | Write |
 | `woocommerce/shipping-zone-method-create` | Adds a supported shipping method to a zone. | Write |
 | `woocommerce/shipping-zone-method-update` | Changes a shipping method's settings or position in a zone. | Write |
+| `woocommerce/shipping-zone-method-delete` | Permanently removes a shipping method from its zone. | Write |
 
 ## Taxes
 
 | Ability ID | What it does | Effect |
 | --- | --- | --- |
+| `woocommerce/tax-classes-query` | Lists the tax classes, with the standard class first. | Read |
+| `woocommerce/tax-class-create` | Adds a tax class. | Write |
+| `woocommerce/tax-class-delete` | Permanently deletes a tax class and its tax rates. | Write |
 | `woocommerce/tax-rates-query` | Lists tax rates across tax classes. | Read |
 | `woocommerce/tax-rate-create` | Adds a tax rate to a tax class. | Write |
 | `woocommerce/tax-rate-update` | Updates specified fields of an existing tax rate. | Write |
@@ -98,8 +115,14 @@ Each ability also declares [annotations](#tool-annotations-and-client-approval) 
 | Ability ID | What it does | Effect |
 | --- | --- | --- |
 | `woocommerce/system-status-get` | Reports store diagnostics such as the WooCommerce version, order storage, enabled features, and installed plugins. | Read |
+| `woocommerce/store-logs-query` | Reads recent entries from WooCommerce's own error and update logs, masking values that may identify a person. | Read |
 | `woocommerce/system-status-tools-query` | Lists WooCommerce maintenance tools and identifies which ones can run through an ability. | Read |
 | `woocommerce/system-status-tool-run` | Runs a supported maintenance tool, such as clearing a cache or rebuilding a lookup table. | Write |
+| `woocommerce/scheduled-actions-query` | Lists background jobs from Action Scheduler with their status and dates, without their arguments. | Read |
+| `woocommerce/scheduled-action-run` | Runs a pending background job, or retries a failed one. Core allows analytics imports and product lookup table jobs. | Write |
+| `woocommerce/scheduled-action-cancel` | Cancels a pending background job. Core allows analytics report exports. | Write |
+
+An extension makes its own background jobs available with the `woocommerce_ability_scheduled_action_run_hooks` and `woocommerce_ability_scheduled_action_cancel_hooks` filters, which take the hook names of the jobs. Add a job to the first one only when it can run early and more than once without harm, and to the second one only when the store keeps working without it.
 
 ## Agent readiness
 

@@ -38,7 +38,7 @@ class Controller extends AbstractController {
 	/**
 	 * Route base.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $rest_base = 'fulfillments';
 

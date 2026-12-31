@@ -77,7 +77,8 @@ final class ValidationContext {
 	}
 
 	/**
-	 * The object to check, after Core's changes and the field callbacks, before the save.
+	 * The object to check, after Core's changes and the field callbacks, before the save. Values that the save calculates, such as
+	 * an order total, are the old ones.
 	 *
 	 * @return object
 	 */
@@ -108,7 +109,7 @@ final class ValidationContext {
 	}
 
 	/**
-	 * Every object the call will delete or trash.
+	 * Every object the call will delete or trash, of every resource.
 	 *
 	 * @return object[]
 	 */

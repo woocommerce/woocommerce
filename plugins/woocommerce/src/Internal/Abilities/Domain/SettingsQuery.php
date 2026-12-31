@@ -72,7 +72,7 @@ class SettingsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		$option_names = array();
 		foreach ( $fields as $setting ) {
 			$id = $setting['id'];
-			if ( ! empty( $input['include'] ) && ! in_array( $id, $input['include'], true ) ) {
+			if ( isset( $input['include'] ) && ! in_array( $id, $input['include'], true ) ) {
 				continue;
 			}
 			$matched[] = $id;
@@ -137,7 +137,7 @@ class SettingsQuery extends AbstractDomainAbility implements AbilityDefinition {
 	 */
 	public static function get_group_fields( string $group ) {
 		if ( ! in_array( $group, array_column( SettingsGroupsQuery::get_groups(), 'id' ), true ) ) {
-			return new \WP_Error( 'woocommerce_ability_settings_group_not_found', __( 'Settings group not found.', 'woocommerce' ), array( 'status' => 404 ) );
+			return new \WP_Error( 'woocommerce_settings_group_not_found', __( 'Settings group not found.', 'woocommerce' ), array( 'status' => 404 ) );
 		}
 		/**
 		 * Filters registered fields for a settings group.
@@ -248,6 +248,7 @@ class SettingsQuery extends AbstractDomainAbility implements AbilityDefinition {
 						'type'      => 'string',
 						'minLength' => 1,
 					),
+					'minItems' => 1,
 					'maxItems' => 100,
 				),
 				'page'     => array(

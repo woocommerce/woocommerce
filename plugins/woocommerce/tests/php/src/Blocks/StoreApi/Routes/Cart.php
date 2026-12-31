@@ -211,6 +211,34 @@ class Cart extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox Cart data callbacks receive the failed request when a 409 error response includes the cart.
+	 */
+	public function test_cart_data_callback_receives_the_request_in_a_conflict_error_response(): void {
+		$received_requests = array();
+		$this->mock_extend->register_endpoint_data(
+			array(
+				'endpoint'      => 'cart',
+				'namespace'     => 'test-plugin',
+				'data_callback' => function ( $request ) use ( &$received_requests ) {
+					$received_requests[] = $request;
+					return array();
+				},
+			)
+		);
+		$routes  = new \Automattic\WooCommerce\StoreApi\RoutesController( new \Automattic\WooCommerce\StoreApi\SchemaController( $this->mock_extend ) );
+		$route   = $routes->get( 'cart-remove-item' );
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/remove-item' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params( array( 'key' => 'bad_item_key_123' ) );
+
+		$response = $route->get_response( $request );
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertNotEmpty( $received_requests, 'The cart data callback should run while building the error response.' );
+		$this->assertSame( $request, end( $received_requests ), 'The cart data callback should receive the failed request.' );
+	}
+
+	/**
 	 * Test remove cart item.
 	 */
 	public function test_remove_cart_item() {
@@ -1347,6 +1375,79 @@ class Cart extends ControllerTestCase {
 				'code' => 'woocommerce_rest_product_invalid_quantity',
 			)
 		);
+	}
+
+	/**
+	 * @testdox Should add the item to the cart with the data returned by the woocommerce_store_api_add_to_cart_data filter.
+	 */
+	public function test_add_item_adds_filtered_data_to_cart(): void {
+		wc_empty_cart();
+
+		$filter_args = array();
+		add_filter(
+			'woocommerce_store_api_add_to_cart_data',
+			function ( $add_to_cart_data, $request ) use ( &$filter_args ) {
+				$filter_args                        = array( $add_to_cart_data, $request );
+				$add_to_cart_data['quantity']       = 3;
+				$add_to_cart_data['cart_item_data'] = array( 'test_gift_note' => 'Happy birthday' );
+				return $add_to_cart_data;
+			},
+			10,
+			2
+		);
+
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/add-item' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params(
+			array(
+				'id'       => $this->products[0]->get_id(),
+				'quantity' => 1,
+			)
+		);
+
+		$this->assertAPIResponse(
+			$request,
+			201,
+			array(
+				'items_count' => 3,
+			)
+		);
+
+		$this->assertSame( array( 'id', 'quantity', 'variation', 'cart_item_data' ), array_keys( $filter_args[0] ) );
+		$this->assertSame( $this->products[0]->get_id(), $filter_args[0]['id'] );
+		$this->assertEquals( 1, $filter_args[0]['quantity'] );
+		$this->assertSame( array(), $filter_args[0]['cart_item_data'] );
+		$this->assertSame( $request, $filter_args[1], 'The filter should receive the request' );
+
+		$cart_items = wc()->cart->get_cart();
+		$cart_item  = reset( $cart_items );
+		$this->assertSame( 'Happy birthday', $cart_item['test_gift_note'], 'The filtered cart item data should be stored on the cart item' );
+	}
+
+	/**
+	 * @testdox Should refuse to add an item when the request has a cart item key.
+	 */
+	public function test_add_item_with_key_shows_error(): void {
+		wc_empty_cart();
+
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/add-item' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params(
+			array(
+				'id'       => $this->products[0]->get_id(),
+				'quantity' => 1,
+				'key'      => 'existing-key',
+			)
+		);
+
+		$this->assertAPIResponse(
+			$request,
+			400,
+			array(
+				'code' => 'woocommerce_rest_cart_item_exists',
+			)
+		);
+		$this->assertTrue( wc()->cart->is_empty() );
 	}
 
 	/**

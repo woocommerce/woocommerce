@@ -553,18 +553,17 @@ class WC_REST_Authentication {
 	}
 
 	/**
-	 * Perform OAuth 1.0a "one-legged" (http://oauthbible.com/#oauth-10a-one-legged) authentication for non-SSL requests.
+	 * Perform OAuth 1.0a "one-legged" authentication for non-SSL requests.
 	 *
 	 * This is required so API credentials cannot be sniffed or intercepted when making API requests over plain HTTP.
 	 *
-	 * This follows the spec for simple OAuth 1.0a authentication (RFC 5849) as closely as possible, with two exceptions:
+	 * This follows the spec for simple OAuth 1.0a authentication (RFC 5849) as closely as possible, with one exception:
+	 * there is no token associated with request/responses, only consumer keys/secrets are used.
 	 *
-	 * 1) There is no token associated with request/responses, only consumer keys/secrets are used.
+	 * OAuth parameters are read from the Authorization header, the request query string or a form-encoded POST body
+	 * ($_POST), as RFC 5849 section 3.5 allows. Bodies of other methods, such as PUT, are not read.
 	 *
-	 * 2) The OAuth parameters are included as part of the request query string instead of part of the Authorization header,
-	 *    This is because there is no cross-OS function within PHP to get the raw Authorization header.
-	 *
-	 * @link http://tools.ietf.org/html/rfc5849 for the full spec.
+	 * @link https://www.rfc-editor.org/rfc/rfc5849 for the full spec.
 	 *
 	 * @return int|bool
 	 */
@@ -720,15 +719,54 @@ class WC_REST_Authentication {
 			return new WP_Error( 'woocommerce_rest_authentication_error', __( 'Invalid timestamp.', 'woocommerce' ), array( 'status' => 401 ) );
 		}
 
-		$used_nonces = maybe_unserialize( $user->nonces );
+		// Write back only if the row still matches this copy, otherwise re-read and retry.
+		$stored_nonces = $user->nonces;
 
-		if ( empty( $used_nonces ) || ! is_array( $used_nonces ) ) {
-			$used_nonces = array();
+		for ( $attempt = 0; $attempt < 5; $attempt++ ) {
+			$used_nonces = maybe_unserialize( $stored_nonces );
+			$used_nonces = is_array( $used_nonces ) ? $used_nonces : array();
+
+			if ( ! $this->append_nonce( $used_nonces, $timestamp, $nonce, $valid_window ) ) {
+				return new WP_Error( 'woocommerce_rest_authentication_error', __( 'Invalid nonce - nonce has already been used.', 'woocommerce' ), array( 'status' => 401 ) );
+			}
+
+			$updated = $wpdb->query(
+				$wpdb->prepare(
+					"UPDATE {$wpdb->prefix}woocommerce_api_keys SET nonces = %s WHERE key_id = %d AND CAST( COALESCE( nonces, '' ) AS BINARY ) = %s",
+					maybe_serialize( $used_nonces ),
+					$user->key_id,
+					(string) $stored_nonces
+				)
+			);
+
+			if ( $updated ) {
+				return true;
+			}
+
+			// A real query failure (false), as opposed to losing the compare-and-swap (0 rows), isn't worth retrying.
+			if ( false === $updated ) {
+				break;
+			}
+
+			$stored_nonces = $wpdb->get_var( $wpdb->prepare( "SELECT nonces FROM {$wpdb->prefix}woocommerce_api_keys WHERE key_id = %d", $user->key_id ) );
 		}
 
+		return new WP_Error( 'woocommerce_rest_authentication_error', __( 'Invalid nonce - nonce could not be recorded.', 'woocommerce' ), array( 'status' => 401 ) );
+	}
+
+	/**
+	 * Add a nonce to the list, unless it's already there. Also drops nonces outside the valid window.
+	 *
+	 * @param array  $used_nonces  Nonces already recorded, keyed by timestamp. Updated in place.
+	 * @param int    $timestamp    The unix timestamp for when the request was made.
+	 * @param string $nonce        A unique (for the given user) 32 alphanumeric string, consumer-generated.
+	 * @param int    $valid_window How many seconds either side of now a nonce stays valid for.
+	 * @return bool False if the nonce was already in the list.
+	 */
+	private function append_nonce( array &$used_nonces, $timestamp, $nonce, $valid_window ): bool {
 		foreach ( $used_nonces as $timestamp_nonces ) {
 			if ( in_array( $nonce, (array) $timestamp_nonces, true ) ) {
-				return new WP_Error( 'woocommerce_rest_authentication_error', __( 'Invalid nonce - nonce has already been used.', 'woocommerce' ), array( 'status' => 401 ) );
+				return false;
 			}
 		}
 
@@ -739,22 +777,11 @@ class WC_REST_Authentication {
 			$used_nonces[ $timestamp ] = $nonce;
 		}
 
-		// Remove expired nonces.
 		foreach ( array_keys( $used_nonces ) as $nonce_timestamp ) {
 			if ( ! is_numeric( $nonce_timestamp ) || $nonce_timestamp < ( time() - $valid_window ) ) {
 				unset( $used_nonces[ $nonce_timestamp ] );
 			}
 		}
-
-		$used_nonces = maybe_serialize( $used_nonces );
-
-		$wpdb->update(
-			$wpdb->prefix . 'woocommerce_api_keys',
-			array( 'nonces' => $used_nonces ),
-			array( 'key_id' => $user->key_id ),
-			array( '%s' ),
-			array( '%d' )
-		);
 
 		return true;
 	}

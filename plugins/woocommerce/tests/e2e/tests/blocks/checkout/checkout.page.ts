@@ -7,11 +7,7 @@ import { expect, RequestUtils } from '@woocommerce/e2e-utils';
 /**
  * Internal dependencies
  */
-import {
-	FREE_SHIPPING_NAME,
-	SIMPLE_PHYSICAL_PRODUCT_NAME,
-	SIMPLE_VIRTUAL_PRODUCT_NAME,
-} from './constants';
+import { FREE_SHIPPING_NAME } from './constants';
 
 export class CheckoutPage {
 	public page: Page;
@@ -501,7 +497,10 @@ export class CheckoutPage {
 		return await this.isShippingRateSelected( shippingName, shippingPrice );
 	}
 
-	async verifyOrderConfirmationDetails( toBeVisible = true ) {
+	async verifyOrderConfirmationDetails(
+		toBeVisible = true,
+		productNames: string[] = []
+	) {
 		const statusSection = this.page.locator(
 			'[data-block-name="woocommerce/order-confirmation-status"]'
 		);
@@ -546,18 +545,12 @@ export class CheckoutPage {
 			await expect(
 				this.page.getByText( FREE_SHIPPING_NAME )
 			).toBeVisible();
-			await expect(
-				this.page.getByText( SIMPLE_PHYSICAL_PRODUCT_NAME )
-			).toBeVisible();
-			await expect(
-				this.page
-					.locator(
-						'table.wc-block-order-confirmation-totals__table '
-					)
-					.getByRole( 'link', {
-						name: SIMPLE_VIRTUAL_PRODUCT_NAME,
-					} )
-			).toBeVisible();
+			// Hidden products have no link, so check the text.
+			for ( const productName of productNames ) {
+				await expect(
+					totalsSection.getByText( productName )
+				).toBeVisible();
+			}
 			await expect(
 				this.page
 					.getByText(

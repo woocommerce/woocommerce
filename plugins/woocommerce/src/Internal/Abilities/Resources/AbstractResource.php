@@ -7,12 +7,13 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Resources;
 
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * A Core resource that registers itself with ExtensibleAbilities. Each callback of the resource is a static method
+ * A Core resource that registers itself with ExtensibleAbilitiesRuntime. Each callback of the resource is a static method
  * of its class.
  *
  * @internal
@@ -24,7 +25,7 @@ abstract class AbstractResource {
 	/**
 	 * Slug of the resource, such as `product`.
 	 *
-	 * @return string
+	 * @return ExtensibleAbilitiesResource::*
 	 */
 	abstract protected static function get_name(): string;
 
@@ -77,11 +78,11 @@ abstract class AbstractResource {
 	}
 
 	/**
-	 * Register the resource with ExtensibleAbilities.
+	 * Register the resource with ExtensibleAbilitiesRuntime.
 	 *
 	 * @return void
 	 */
 	public static function register(): void {
-		ExtensibleAbilities::register_resource( static::get_name(), static::get_args() );
+		ExtensibleAbilitiesRuntime::register_resource( static::get_name(), static::get_args() );
 	}
 }

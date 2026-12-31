@@ -125,6 +125,7 @@ class ShippingAndTaxAbilitiesTest extends \WC_Unit_Test_Case {
 		$this->assertNotWPError( $result );
 		$by_id = array_column( $result['zones'], null, 'id' );
 		$this->assertArrayHasKey( 0, $by_id, 'The catch-all zone should be listed.' );
+		$this->assertSame( count( $result['zones'] ), $result['total'] );
 		$item = $by_id[ $zone->get_id() ];
 		$this->assertSame(
 			array(
@@ -344,13 +345,13 @@ class ShippingAndTaxAbilitiesTest extends \WC_Unit_Test_Case {
 
 		$error = $this->run_ability( 'woocommerce/tax-rates-query', array( 'class' => 'reduced-rat' ) );
 		$this->assertWPError( $error );
-		$this->assertSame( 'woocommerce_ability_tax_rate_class_not_found', $error->get_error_code() );
+		$this->assertSame( 'woocommerce_tax_rate_class_not_found', $error->get_error_code() );
 		$this->assertSame( 400, $error->get_error_data()['status'] );
 		$this->assertSame( 'There is no tax class reduced-rat. Use one of: standard, reduced-rate, zero-rate.', $error->get_error_message() );
 
 		$blank = $this->run_ability( 'woocommerce/tax-rates-query', array( 'class' => '  ' ) );
 		$this->assertWPError( $blank );
-		$this->assertSame( 'woocommerce_ability_tax_rate_class_not_found', $blank->get_error_code() );
+		$this->assertSame( 'woocommerce_tax_rate_class_not_found', $blank->get_error_code() );
 		$this->assertSame( 'Tax class cannot be blank. Use one of: standard, reduced-rate, zero-rate.', $blank->get_error_message() );
 	}
 

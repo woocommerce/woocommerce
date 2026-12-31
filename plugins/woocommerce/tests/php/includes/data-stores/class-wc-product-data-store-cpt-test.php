@@ -447,6 +447,53 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Saving an unpriced product stores NULL for min_price and max_price in the lookup table.
+	 */
+	public function test_get_data_for_lookup_table_normalizes_empty_price_to_null(): void {
+		global $wpdb;
+
+		// 1. Unpriced product (empty regular price).
+		$unpriced_product = new WC_Product_Simple();
+		$unpriced_product->set_name( 'Unpriced Product' );
+		$unpriced_product->save();
+
+		$unpriced_row = $wpdb->get_row(
+			$wpdb->prepare( "SELECT min_price, max_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $unpriced_product->get_id() ),
+			ARRAY_A
+		);
+		$this->assertNull( $unpriced_row['min_price'], 'Unpriced product min_price should be NULL.' );
+		$this->assertNull( $unpriced_row['max_price'], 'Unpriced product max_price should be NULL.' );
+
+		// 2. Free product ($0 regular price).
+		$free_product = new WC_Product_Simple();
+		$free_product->set_name( 'Free Product' );
+		$free_product->set_regular_price( 0 );
+		$free_product->save();
+
+		$free_row = $wpdb->get_row(
+			$wpdb->prepare( "SELECT min_price, max_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $free_product->get_id() ),
+			ARRAY_A
+		);
+		$this->assertNotNull( $free_row['min_price'], 'Free product min_price should not be NULL.' );
+		$this->assertNotNull( $free_row['max_price'], 'Free product max_price should not be NULL.' );
+		$this->assertSame( 0.0, (float) $free_row['min_price'], 'Free product min_price should be 0.0.' );
+		$this->assertSame( 0.0, (float) $free_row['max_price'], 'Free product max_price should be 0.0.' );
+
+		// 3. Priced product.
+		$priced_product = new WC_Product_Simple();
+		$priced_product->set_name( 'Priced Product' );
+		$priced_product->set_regular_price( 15.5 );
+		$priced_product->save();
+
+		$priced_row = $wpdb->get_row(
+			$wpdb->prepare( "SELECT min_price, max_price FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $priced_product->get_id() ),
+			ARRAY_A
+		);
+		$this->assertSame( 15.5, (float) $priced_row['min_price'], 'Priced product min_price should match.' );
+		$this->assertSame( 15.5, (float) $priced_row['max_price'], 'Priced product max_price should match.' );
+	}
+
+	/**
 	 * Test that only one product is created with a unique SKU
 	 * during concurrent requests and when request is initiated via REST API.
 	 *
@@ -1335,6 +1382,50 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 		clean_post_cache( $product_id );
 
 		$this->assertSame( 'renamed-while-importing-2', get_post_field( 'post_name', $product_id ), 'A later save of the same object should keep the new slug' );
+	}
+
+	/**
+	 * @testdox Creating variations applies default values that are data props and ignores the rest.
+	 */
+	public function test_create_all_product_variations_ignores_default_values_that_are_not_data_keys(): void {
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_name( 'color' );
+		$attribute->set_options( array( 'red' ) );
+		$attribute->set_visible( true );
+		$attribute->set_variation( true );
+
+		$product = new WC_Product_Variable();
+		$product->set_name( 'Variable product' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$existing = new WC_Product_Simple();
+		$existing->set_name( 'Existing product' );
+		$existing->set_regular_price( '5' );
+		$existing->save();
+
+		$data_store = WC_Data_Store::load( 'product' );
+		$count      = $data_store->create_all_product_variations(
+			wc_get_product( $product->get_id() ),
+			-1,
+			array(
+				'regular_price' => '12',
+				'id'            => $existing->get_id(),
+			)
+		);
+
+		$children = wc_get_product( $product->get_id() )->get_children();
+
+		$this->assertSame( 1, $count, 'One variation should be created' );
+		$this->assertCount( 1, $children, 'The variable product should have one child variation' );
+		$this->assertNotContains( $existing->get_id(), $children, 'A default id should not be reused as the new variation' );
+
+		$variation = wc_get_product( $children[0] );
+		$this->assertSame( '12', $variation->get_regular_price(), 'A default regular price should be stored on the new variation' );
+
+		$existing = wc_get_product( $existing->get_id() );
+		$this->assertSame( 'Existing product', $existing->get_name(), 'An unrelated product passed as a default id should be left unchanged' );
+		$this->assertSame( '5', $existing->get_regular_price(), 'An unrelated product passed as a default id should keep its price' );
 	}
 }
 

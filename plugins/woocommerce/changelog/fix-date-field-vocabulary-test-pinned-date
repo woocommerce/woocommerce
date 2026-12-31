@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Pin the date used by a checkout date field unit test so it passes on any day; no production change.
+

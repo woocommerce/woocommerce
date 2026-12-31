@@ -6,6 +6,9 @@ namespace Automattic\WooCommerce\Vendor\Psr\Container;
 
 /**
  * Describes the interface of a container that exposes methods to read its entries.
+ *
+ * @deprecated 11.6.0 WooCommerce does not use this interface and will remove it in a future release.
+ *                    Use \Psr\Container\ContainerInterface from your own copy of psr/container instead.
  */
 interface ContainerInterface
 {

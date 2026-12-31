@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+AI shopping health: a check you start runs ahead of other queued background jobs, such as a large import.

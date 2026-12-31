@@ -102,7 +102,8 @@ class RestApiUtil {
 		if ( '' === $callback_filter_id ) {
 			$callback_filter    = function ( $filter_result, $server, $request ) use ( $route_namespace, $callback, &$callback_filter_id ) {
 				if ( is_callable( array( $request, 'get_route' ) ) ) {
-					$this->attach_lazy_loaded_namespace( $route_namespace, $callback, $request->get_route(), $callback_filter_id );
+					// The route is null for a batch sub-request whose path has no path part, e.g. "?a=1".
+					$this->attach_lazy_loaded_namespace( $route_namespace, $callback, (string) $request->get_route(), $callback_filter_id );
 				}
 
 				return $filter_result;

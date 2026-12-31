@@ -168,6 +168,10 @@ class WC_Admin_Duplicate_Product {
 		if ( '' !== $product->get_global_unique_id( 'edit' ) ) {
 			$duplicate->set_global_unique_id( '' );
 		}
+		// Keep an MPN set on the object but not yet saved, such as one sent with a REST duplicate request.
+		if ( '' !== $product->get_mpn( 'edit' ) && ! array_key_exists( 'mpn', $product->get_changes() ) ) {
+			$duplicate->set_mpn( '' );
+		}
 		$duplicate->set_status( ProductStatus::DRAFT );
 		$duplicate->set_date_created( null );
 		$duplicate->set_slug( '' );
@@ -224,6 +228,9 @@ class WC_Admin_Duplicate_Product {
 				}
 				if ( '' !== $child->get_global_unique_id( 'edit' ) ) {
 					$child_duplicate->set_global_unique_id( '' );
+				}
+				if ( '' !== $child->get_mpn( 'edit' ) ) {
+					$child_duplicate->set_mpn( '' );
 				}
 
 				foreach ( $meta_to_exclude as $meta_key ) {

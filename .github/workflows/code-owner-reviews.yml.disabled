@@ -1,0 +1,71 @@
+name: Show pending code owner reviews
+
+on:
+    pull_request_target:
+        types: [opened, reopened, ready_for_review, synchronize, converted_to_draft, edited]
+    push:
+        branches: [trunk]
+        paths: [CODEOWNERS]
+    # Reviews on forks cannot write the shared comment. Pick up submissions
+    # and dismissals from trunk without running the contributor's workflow.
+    schedule:
+        - cron: '7,22,37,52 * * * *'
+    workflow_dispatch:
+        inputs:
+            number:
+                description: Pull request number to refresh
+                required: true
+                type: number
+
+permissions: {}
+
+jobs:
+    select:
+        # A branch filter would hide edits that move a PR away from trunk.
+        if: >-
+            github.repository == 'woocommerce/woocommerce' &&
+            ((github.event_name == 'pull_request_target' &&
+              (github.event.pull_request.base.ref == 'trunk' ||
+               github.event.changes.base.ref.from == 'trunk' ||
+               github.event.action == 'reopened')) ||
+             (github.event_name != 'pull_request_target' && github.ref == 'refs/heads/trunk'))
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            actions: read
+            contents: read
+            pull-requests: read
+        outputs:
+            batches: ${{ steps.select.outputs.result }}
+        steps:
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+              with:
+                  ref: refs/heads/trunk
+                  sparse-checkout: .github/workflows/scripts
+                  persist-credentials: false
+            - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+              id: select
+              with:
+                  script: |
+                      const { batchPulls, selectPulls } = require('./.github/workflows/scripts/code-owner-reviews');
+                      return batchPulls(await selectPulls({ github, context }));
+
+    # A single matrix cannot expand beyond 256 jobs. Run one batch at a
+    # time so the per-PR writers still share a four-job parallelism limit.
+    update:
+        name: Refresh batch ${{ strategy.job-index }}
+        needs: select
+        if: needs.select.outputs.batches != '[]'
+        permissions:
+            contents: read
+            pull-requests: write
+        strategy:
+            fail-fast: false
+            max-parallel: 1
+            matrix:
+                batch: ${{ fromJSON(needs.select.outputs.batches) }}
+        uses: ./.github/workflows/code-owner-review-batch.yml
+        with:
+            numbers: ${{ matrix.batch }}
+        secrets:
+            PR_ASSIGN_TOKEN: ${{ secrets.PR_ASSIGN_TOKEN }}

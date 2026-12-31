@@ -50,6 +50,8 @@ class SignupServiceTests extends \WC_Unit_Test_Case {
 		$_SERVER['REMOTE_ADDR'] = '192.0.2.10';
 
 		update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
+		// Unset now means double opt-in, so tests that expect an immediate sign-up turn it off.
+		update_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'no' );
 
 		$eligibility_service = new EligibilityService();
 		$eligibility_service->init( new StockManagementHelper() );

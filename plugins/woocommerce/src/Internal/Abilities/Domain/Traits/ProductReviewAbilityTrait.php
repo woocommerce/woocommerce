@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -140,7 +140,7 @@ trait ProductReviewAbilityTrait {
 
 		if ( null === $review ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_review_not_found',
+				'woocommerce_product_review_not_found',
 				/* translators: %d: review ID. */
 				sprintf( __( 'Product review %d does not exist. Use the woocommerce/product-reviews-query ability to find the review ID.', 'woocommerce' ), $input['id'] ),
 				array( 'status' => 404 )
@@ -231,7 +231,7 @@ trait ProductReviewAbilityTrait {
 		if ( $with_status ) {
 			$review['status'] = self::get_review_status( $comment );
 		}
-		return ExtensibleAbilities::add_fields_to_object( $review, 'product_review', $comment );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( $review, 'product_review', $comment );
 	}
 
 	/**
@@ -254,7 +254,7 @@ trait ProductReviewAbilityTrait {
 			),
 		);
 
-		return ExtensibleAbilities::add_fields_schema( $schema, 'product_review' );
+		return ExtensibleAbilitiesRuntime::add_fields_schema( $schema, 'product_review' );
 	}
 
 	/**
@@ -266,7 +266,7 @@ trait ProductReviewAbilityTrait {
 	protected static function get_stored_comment( \WP_Comment $comment ) {
 		$stored = get_comment( (int) $comment->comment_ID );
 		if ( ! $stored instanceof \WP_Comment ) {
-			return new \WP_Error( 'woocommerce_ability_product_review_not_read_back', __( 'The review was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
+			return new \WP_Error( 'woocommerce_product_review_not_read_back', __( 'The review was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
 		return $stored;
@@ -290,7 +290,7 @@ trait ProductReviewAbilityTrait {
 			$output['date_created'] = $date_created;
 		}
 
-		return ExtensibleAbilities::add_fields_to_object( $output, 'product_review', $reply );
+		return ExtensibleAbilitiesRuntime::add_fields_to_object( $output, 'product_review', $reply );
 	}
 
 	/**

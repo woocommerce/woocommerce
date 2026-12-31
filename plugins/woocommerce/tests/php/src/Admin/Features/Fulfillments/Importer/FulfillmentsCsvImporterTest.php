@@ -163,7 +163,13 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 	private function import_csv( string $csv, array $options = array(), int $limit = 200 ): array {
 		$file   = $this->make_csv( $csv );
 		$state  = array();
-		$counts = array_fill_keys( array( FulfillmentsCsvImporter::STATUS_CREATED, FulfillmentsCsvImporter::STATUS_UPDATED, FulfillmentsCsvImporter::STATUS_SKIPPED, FulfillmentsCsvImporter::STATUS_FAILED, 'notified' ), 0 );
+		$counts = array_fill_keys(
+			array_merge(
+				array( FulfillmentsCsvImporter::STATUS_CREATED, FulfillmentsCsvImporter::STATUS_UPDATED, FulfillmentsCsvImporter::STATUS_SKIPPED, FulfillmentsCsvImporter::STATUS_FAILED, 'notified' ),
+				array_values( FulfillmentsCsvImporter::SKIP_COUNT_KEYS )
+			),
+			0
+		);
 		$rows   = array();
 		$chunks = 0;
 		do {
@@ -1534,7 +1540,7 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox A matching fulfillment is left alone when updates are off or when it is locked.
-	 * @testWith [false, false, "skipped", null]
+	 * @testWith [false, false, "skipped", "tracking_exists"]
 	 *           [true, true, "failed", "fulfillment_locked"]
 	 *
 	 * @param bool        $update_existing Importer update_existing option.
@@ -1555,6 +1561,50 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 		$this->assertSame( $status, $result['rows'][0]['status'] );
 		$this->assertSame( $code, $result['rows'][0]['code'] ?? null );
 		$this->assertSame( 'ups', $this->fulfillments_of( $order )[0]->get_shipment_provider() );
+	}
+
+	/**
+	 * @testdox Each reason a row was skipped is counted on its own key, and the three account for the skipped total.
+	 * @testWith ["skipped_duplicate", "{fresh},TRK-9,ups\n{fresh},TRK-9,ups\n", true, "duplicate_in_file"]
+	 *           ["skipped_existing", "{imported},TRK-1,fedex\n", false, "tracking_exists"]
+	 *           ["skipped_unchanged", "{imported},TRK-1,ups\n", true, "unchanged"]
+	 *
+	 * @param string $key             Count key expected to hold the skip.
+	 * @param string $body            Data rows to import, with {imported} and {fresh} standing for the two order IDs.
+	 * @param bool   $update_existing Importer update_existing option.
+	 * @param string $code            Expected code on the skipped row.
+	 */
+	public function test_each_skip_reason_is_counted_on_its_own_key( string $key, string $body, bool $update_existing, string $code ): void {
+		// A duplicate row needs an order with its items still free, so the fulfillment
+		// the other two reasons match is imported onto a second order.
+		$imported = OrderHelper::create_order();
+		$fresh    = OrderHelper::create_order();
+		$header   = "order_number,tracking_number,shipment_provider\n";
+		$this->import_csv( $header . "{$imported->get_id()},TRK-1,ups\n" );
+
+		$result = $this->import_csv(
+			$header . strtr(
+				$body,
+				array(
+					'{imported}' => (string) $imported->get_id(),
+					'{fresh}'    => (string) $fresh->get_id(),
+				)
+			),
+			array( 'update_existing' => $update_existing )
+		);
+
+		$skipped = array_values( array_filter( $result['rows'], fn( $row ) => FulfillmentsCsvImporter::STATUS_SKIPPED === $row['status'] ) );
+		$this->assertCount( 1, $skipped );
+		$this->assertSame( $code, $skipped[0]['code'] );
+
+		$expected         = array_fill_keys( array_values( FulfillmentsCsvImporter::SKIP_COUNT_KEYS ), 0 );
+		$expected[ $key ] = 1;
+		$this->assertSame( $expected, array_intersect_key( $result['counts'], $expected ) );
+		$this->assertSame(
+			$result['counts'][ FulfillmentsCsvImporter::STATUS_SKIPPED ],
+			array_sum( array_intersect_key( $result['counts'], $expected ) ),
+			'Every skipped row carries one of the counted codes'
+		);
 	}
 
 	/**
@@ -1680,23 +1730,49 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 	 * @testdox A row whose order fulfillments cannot be read fails without caching the failure.
 	 */
 	public function test_unreadable_fulfillments_fail_the_row(): void {
-		$order = OrderHelper::create_order();
-		$reads = 0;
-		add_filter(
-			'query',
-			function ( $query ) use ( &$reads ) {
-				if ( false !== strpos( $query, 'wc_order_fulfillments WHERE entity_type' ) ) {
-					++$reads;
-					return str_replace( 'wc_order_fulfillments', 'wc_order_fulfillments_missing', $query );
+		global $wpdb;
+
+		$order           = OrderHelper::create_order();
+		$reads           = 0;
+		$logger          = new \WC_Logger( array( new \WC_Log_Handler_DB() ) );
+		$previous_logger = wc_get_logger();
+		$use_test_logger = static fn() => $logger;
+
+		try {
+			add_filter( 'woocommerce_logging_class', $use_test_logger, PHP_INT_MAX );
+
+			add_filter(
+				'query',
+				function ( $query ) use ( &$reads ) {
+					if ( false !== strpos( $query, 'wc_order_fulfillments WHERE entity_type' ) ) {
+						++$reads;
+						return str_replace( 'wc_order_fulfillments', 'wc_order_fulfillments_missing', $query );
+					}
+					return $query;
 				}
-				return $query;
+			);
+
+			$result = $this->without_db_errors( fn() => $this->import_csv( "order_number,tracking_number,shipment_provider\n{$order->get_id()},TRK-1,ups\n{$order->get_id()},TRK-2,ups\n" ) );
+
+			$this->assertSame( array( FulfillmentsCsvImporter::CODE_STORE_READ_FAILED, FulfillmentsCsvImporter::CODE_STORE_READ_FAILED ), array_column( $result['rows'], 'code' ) );
+			$this->assertSame( 2, $reads, 'Every row reads the fulfillments of its order' );
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the entries just written by the database log handler.
+			$messages = $wpdb->get_col( $wpdb->prepare( "SELECT message FROM {$wpdb->prefix}woocommerce_log WHERE source = %s", 'fulfillments-importer' ) );
+			$this->assertCount( 2, $messages, 'Each failed read writes an importer log entry' );
+			foreach ( $messages as $message ) {
+				$this->assertStringStartsWith( 'Fulfillments import could not read the fulfillments of order ' . $order->get_id() . ': ', $message );
+				$this->assertStringContainsString( $wpdb->prefix . 'wc_order_fulfillments_missing', $message, 'The importer log includes the database error' );
 			}
-		);
+		} finally {
+			remove_filter( 'woocommerce_logging_class', $use_test_logger, PHP_INT_MAX );
 
-		$result = $this->without_db_errors( fn() => $this->import_csv( "order_number,tracking_number,shipment_provider\n{$order->get_id()},TRK-1,ups\n{$order->get_id()},TRK-2,ups\n" ) );
-
-		$this->assertSame( array( FulfillmentsCsvImporter::CODE_STORE_READ_FAILED, FulfillmentsCsvImporter::CODE_STORE_READ_FAILED ), array_column( $result['rows'], 'code' ) );
-		$this->assertSame( 2, $reads, 'Every row reads the fulfillments of its order' );
+			// The cached test logger also matches the default WC_Logger class.
+			$restore_logger = static fn() => $previous_logger;
+			add_filter( 'woocommerce_logging_class', $restore_logger, PHP_INT_MAX );
+			wc_get_logger();
+			remove_filter( 'woocommerce_logging_class', $restore_logger, PHP_INT_MAX );
+		}
 	}
 
 	/**

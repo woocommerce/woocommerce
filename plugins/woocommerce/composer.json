@@ -2,7 +2,7 @@
 	"name": "woocommerce/woocommerce",
 	"description": "An eCommerce toolkit that helps you sell anything. Beautifully.",
 	"homepage": "https://woocommerce.com/",
-	"version": "11.5.0",
+	"version": "11.6.0",
 	"type": "wordpress-plugin",
 	"license": "GPL-2.0-or-later",
 	"prefer-stable": true,
@@ -52,10 +52,11 @@
 		"automattic/jetpack-config": "4.0.1",
 		"automattic/jetpack-connection": "^9.13.0",
 		"automattic/jetpack-constants": "^4.0.1",
+		"automattic/jetpack-status": "^7.1.1",
 		"automattic/tracks-shared-utils": "^1.1",
 		"composer/installers": "^1.9",
 		"maxmind-db/reader": "^1.11",
-		"opis/json-schema": "*",
+		"opis/json-schema": "^2.3",
 		"woocommerce/action-scheduler": "4.2.0",
 		"woocommerce/blueprint": "*",
 		"woocommerce/email-editor": "*"
@@ -66,15 +67,14 @@
 		"dms/phpunit-arraysubset-asserts": "^0.4.0",
 		"johnkary/phpunit-speedtrap": "*",
 		"mockery/mockery": "^1.6.10",
-		"php-stubs/wordpress-stubs": "^6.8",
+		"php-stubs/wordpress-stubs": "~7.1.0",
 		"phpstan/phpstan": "^2.3.4",
 		"phpunit/phpunit": "^9.6",
-		"sebastian/comparator": "^4.0",
 		"spatie/phpunit-watcher": "^1.23",
 		"szepeviktor/phpstan-wordpress": "^2.0",
 		"woocommerce/monorepo-plugin": "*",
 		"wordpress/abilities-api": "^0.4.0",
-		"yoast/phpunit-polyfills": "^2.0"
+		"yoast/phpunit-polyfills": "^4.0"
 	},
 	"config": {
 		"preferred-install": {
@@ -126,6 +126,12 @@
 		]
 	},
 	"scripts": {
+		"pre-install-cmd": [
+			"sh ./bin/pre-install.sh"
+		],
+		"pre-update-cmd": [
+			"sh ./bin/pre-install.sh"
+		],
 		"post-install-cmd": [
 			"sh ./bin/post-install.sh"
 		],

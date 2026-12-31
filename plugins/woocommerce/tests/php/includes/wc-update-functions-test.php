@@ -470,6 +470,52 @@ class WC_Update_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The 11.5.0 update fills only unset stock notification options: live stores keep today's behaviour, others get double opt-in.
+	 *
+	 * @dataProvider provide_wc_update_1150_set_stock_notification_defaults
+	 *
+	 * @param string|null $enabled         Stored enable option, or null when unset.
+	 * @param string|null $allow_signups   Stored sign-ups option, or null when unset.
+	 * @param string|null $double_opt_in   Stored double opt-in option, or null when unset.
+	 * @param string      $expected_allow  Expected sign-ups option.
+	 * @param string      $expected_double Expected double opt-in option.
+	 */
+	public function test_wc_update_1150_set_stock_notification_defaults( ?string $enabled, ?string $allow_signups, ?string $double_opt_in, string $expected_allow, string $expected_double ): void {
+		include_once WC_ABSPATH . 'includes/wc-update-functions.php';
+
+		$options = array(
+			'woocommerce_feature_customer_stock_notifications_enabled'       => $enabled,
+			'woocommerce_customer_stock_notifications_allow_signups'         => $allow_signups,
+			'woocommerce_customer_stock_notifications_require_double_opt_in' => $double_opt_in,
+		);
+		foreach ( $options as $option => $value ) {
+			delete_option( $option );
+			if ( null !== $value ) {
+				update_option( $option, $value );
+			}
+		}
+
+		wc_update_1150_set_stock_notification_defaults();
+
+		$this->assertSame( $expected_allow, get_option( 'woocommerce_customer_stock_notifications_allow_signups' ) );
+		$this->assertSame( $expected_double, get_option( 'woocommerce_customer_stock_notifications_require_double_opt_in' ) );
+		$this->assertSame( $enabled ?? false, get_option( 'woocommerce_feature_customer_stock_notifications_enabled' ), 'The enable option is never written.' );
+	}
+
+	/**
+	 * Store states for the 11.5.0 stock notification defaults update.
+	 *
+	 * @return array<string, array<string|null>>
+	 */
+	public function provide_wc_update_1150_set_stock_notification_defaults(): array {
+		return array(
+			'never enabled, all unset' => array( null, null, null, 'yes', 'yes' ),
+			'on, sub-options unset'    => array( 'yes', null, null, 'no', 'no' ),
+			'on, merchant choices'     => array( 'yes', 'yes', 'no', 'yes', 'no' ),
+		);
+	}
+
+	/**
 	 * @testdox Migration sanitizes dirty coupon codes and invalidates every coupon code lookup entry once, on the last batch.
 	 */
 	public function test_wc_update_450_sanitize_coupons_code_invalidates_the_lookup_cache(): void {
@@ -1388,6 +1434,42 @@ class WC_Update_Functions_Test extends \WC_Unit_Test_Case {
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name is code-defined.
 		$row = $wpdb->get_row( $wpdb->prepare( "SELECT payment_method FROM {$stats_table} WHERE order_id = %d", $order->get_id() ), ARRAY_A );
 		$this->assertSame( array( 'payment_method' => null ), $row, 'The row keeps a NULL payment method after a failed write.' );
+	}
+
+	/**
+	 * @testdox wc_update_1142_delete_api_keys_for_deleted_users deletes an orphaned key while leaving a valid key untouched.
+	 */
+	public function test_wc_update_1142_delete_api_keys_for_deleted_users(): void {
+		global $wpdb;
+
+		include_once WC_ABSPATH . 'includes/wc-update-functions.php';
+
+		$valid_user_id = $this->factory->user->create( array( 'role' => 'customer' ) );
+
+		foreach ( array( $valid_user_id, $valid_user_id + 1 ) as $user_id ) {
+			$wpdb->insert(
+				$wpdb->prefix . 'woocommerce_api_keys',
+				array(
+					'user_id'         => $user_id,
+					'description'     => 'Test key',
+					'permissions'     => 'read',
+					'consumer_key'    => wc_api_hash( 'ck_test_' . $user_id ),
+					'consumer_secret' => 'cs_test',
+					'truncated_key'   => 'ck_test',
+				)
+			);
+		}
+
+		wc_update_1142_delete_api_keys_for_deleted_users();
+
+		$this->assertNotNull(
+			$wpdb->get_var( $wpdb->prepare( "SELECT key_id FROM {$wpdb->prefix}woocommerce_api_keys WHERE user_id = %d", $valid_user_id ) ),
+			'A key for a user that still exists must be left untouched.'
+		);
+		$this->assertNull(
+			$wpdb->get_var( $wpdb->prepare( "SELECT key_id FROM {$wpdb->prefix}woocommerce_api_keys WHERE user_id = %d", $valid_user_id + 1 ) ),
+			'A key for a user that no longer exists should be deleted.'
+		);
 	}
 
 	/**
