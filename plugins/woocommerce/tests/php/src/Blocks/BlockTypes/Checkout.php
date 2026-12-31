@@ -137,6 +137,29 @@ class Checkout extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The local pickup title and cost are sent to the page as they are stored.
+	 */
+	public function test_enqueue_data_sends_local_pickup_title_and_cost_as_text(): void {
+		update_option(
+			'woocommerce_pickup_location_settings',
+			array(
+				'enabled'    => 'yes',
+				'title'      => 'time',
+				'cost'       => 'time',
+				'tax_status' => 'taxable',
+			)
+		);
+		$checkout = new CheckoutMock( $this->asset_api, $this->registry, $this->integration_registry, 'checkout-mock' );
+
+		$checkout->mock_enqueue_data();
+		$this->registry->execute_lazy_data();
+
+		$data = $this->registry->get();
+		$this->assertSame( 'time', $data['localPickupText'], 'The pickup title should be sent as text' );
+		$this->assertSame( 'time', $data['localPickupCost'], 'The pickup cost should be sent as text' );
+	}
+
+	/**
 	 * @testdox Checkout is told whether woocommerce_checkout_show_terms hides the terms.
 	 */
 	public function test_enqueue_data_exposes_checkout_show_terms(): void {
