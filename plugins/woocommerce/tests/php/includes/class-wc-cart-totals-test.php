@@ -611,6 +611,65 @@ class WC_Cart_Totals_Tests extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Make a second rounding pass observable by adding one cent to positive line taxes.
+	 */
+	private function enable_custom_tax_rounding(): void {
+		update_option( 'woocommerce_price_num_decimals', 2 );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		add_filter(
+			'wc_round_tax_total',
+			static fn( $rounded, $value, $precision ) => 0 === $precision && $rounded > 0 ? $rounded + 1 : $rounded,
+			10,
+			3
+		);
+	}
+
+	/**
+	 * @testdox Merging a fee's taxes keeps the amount already rounded on the fee.
+	 */
+	public function test_merged_fee_tax_preserves_custom_rounding(): void {
+		$this->enable_custom_tax_rounding();
+		add_action( 'woocommerce_cart_calculate_fees', static fn( $cart ) => $cart->add_fee( 'Handling', 70, true ) );
+		add_filter( 'woocommerce_cart_totals_get_fees_from_cart_taxes', static fn() => array( 1 => 10.4 ) );
+
+		$cart = new WC_Cart();
+		new WC_Cart_Totals( $cart );
+
+		$this->assertEquals( 0.11, $cart->get_fee_tax() );
+		$this->assertEquals( $cart->get_fee_tax(), $cart->get_total_tax() );
+		$this->assertEquals( 70.11, $cart->get_total( 'edit' ) );
+	}
+
+	/**
+	 * @testdox Merging a split item's taxes keeps the line tax and the tax-inclusive price.
+	 */
+	public function test_merged_split_item_tax_preserves_custom_rounding(): void {
+		$this->enable_custom_tax_rounding();
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate'          => '10.0000',
+				'tax_rate_name'     => 'Tax',
+				'tax_rate_priority' => '1',
+				'tax_rate_order'    => '1',
+			)
+		);
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '70' ) );
+		$cart    = WC()->cart;
+		$cart->empty_cart();
+		$key = $cart->add_to_cart( $product->get_id() );
+		$cart->calculate_totals();
+
+		$line_tax = $cart->get_cart_item( $key )['line_tax'];
+		$this->assertGreaterThan( 0, $line_tax );
+		$this->assertEquals( $line_tax, $cart->get_cart_contents_tax() );
+		$this->assertEquals( $line_tax, $cart->get_total_tax() );
+		$this->assertEquals( 70.00, $cart->get_total( 'edit' ) );
+	}
+
+	/**
 	 * @testdox A fixed cart coupon larger than the cart stops at the line price when removing the base tax leaves half a cent.
 	 */
 	public function test_fixed_cart_coupon_stops_at_line_price_with_half_cent_price(): void {
