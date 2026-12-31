@@ -142,6 +142,35 @@ class Checkout extends AbstractPosRoute {
 	}
 
 	/**
+	 * Refuse a customer the operator may not read, while the operator is still the current user.
+	 *
+	 * The response shows the customer's billing details, which the REST API keeps to users who can list users.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return \WP_REST_Response
+	 */
+	protected function get_pos_response( \WP_REST_Request $request ) {
+		$customer_id = absint( $request['customer_id'] );
+
+		if ( $customer_id > 0 && ! wc_rest_check_user_permissions( 'read', $customer_id ) ) {
+			$error = $this->get_route_error_response(
+				'woocommerce_pos_checkout_cannot_view_customer',
+				__( 'Sorry, you are not allowed to place an order for this customer.', 'woocommerce' ),
+				rest_authorization_required_code()
+			);
+
+			return $this->add_response_headers( $this->error_to_response( $error ) );
+		}
+
+		return parent::get_pos_response( $request );
+	}
+
+	/**
 	 * Place the order and end the cart session, or leave the session as it is and report what went wrong.
 	 *
 	 * The steps around the shared pipeline are the web checkout route's, from the shared trait and in the

@@ -1205,6 +1205,57 @@ class CheckoutTest extends PosStoreApiTestCase {
 	}
 
 	/**
+	 * @testdox Should refuse a customer id from an operator who may not list users, show none of the customer's details, and create no order.
+	 */
+	public function test_checkout_refuses_a_customer_the_operator_may_not_read(): void {
+		$customer_id = $this->create_customer_with_billing();
+		add_role(
+			'pos_cashier',
+			'POS cashier',
+			array(
+				'read'               => true,
+				'manage_woocommerce' => true,
+			)
+		);
+
+		try {
+			$operator_id = $this->log_in_as_operator( 'pos_cashier' );
+			$token       = $this->pos_add_item( $this->product );
+
+			$refused = $this->pos_checkout( $token, array( 'customer_id' => $customer_id ) );
+			$unknown = $this->pos_checkout( $token, array( 'customer_id' => 999999 ) );
+			$guest   = $this->pos_checkout( $token );
+		} finally {
+			remove_role( 'pos_cashier' );
+		}
+
+		$this->assertSame( 403, $refused->get_status(), (string) wp_json_encode( $refused->get_data() ) );
+		$this->assertSame( 'woocommerce_pos_checkout_cannot_view_customer', $refused->get_data()['code'] );
+		$this->assertStringNotContainsString( 'grace@example.com', (string) wp_json_encode( $refused->get_data() ) );
+		$this->assertSame( 403, $unknown->get_status(), 'The refusal must not tell whether the user exists.' );
+		$this->assertSame( $operator_id, get_current_user_id() );
+		$this->assertSame( 200, $guest->get_status(), 'The cart must survive the refusal, and a guest sale needs no such permission.' );
+		$this->assertSame( array( $guest->get_data()['order_id'] ), $this->get_order_ids() );
+	}
+
+	/**
+	 * @testdox Should let a default $role place an order for a customer.
+	 * @testWith ["shop_manager"]
+	 *           ["administrator"]
+	 *
+	 * @param string $role Role of the operator.
+	 */
+	public function test_default_roles_may_name_a_customer( string $role ): void {
+		$customer_id = $this->create_customer_with_billing();
+		$this->log_in_as_operator( $role );
+
+		$response = $this->check_out_new_cart( array( 'customer_id' => $customer_id ) );
+
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$this->assertSame( $customer_id, $response->get_data()['customer_id'] );
+	}
+
+	/**
 	 * @testdox Should give the order the customer's saved billing address and billing email when the request has none.
 	 */
 	public function test_billing_falls_back_to_the_customer(): void {
