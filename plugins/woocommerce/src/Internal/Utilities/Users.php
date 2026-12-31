@@ -164,7 +164,16 @@ class Users {
 
 		// The email challenge and payment form are separate requests. Remember only an explicitly verified guest email.
 		if ( ! $email_verification_required && $supplied_email_match && 'order-pay' === $context ) {
-			self::remember_order_payment_email_verification( $order );
+			$hash = self::get_order_payment_email_verification_hash( $order );
+			if ( null !== $hash ) {
+				wc()->session->set(
+					'order_pay_email_verification',
+					array(
+						'hash'    => $hash,
+						'expires' => time() + HOUR_IN_SECONDS,
+					)
+				);
+			}
 		}
 
 		return $email_verification_required;
@@ -193,28 +202,6 @@ class Users {
 			&& is_int( $verification['expires'] ?? null )
 			&& $verification['expires'] > time()
 			&& hash_equals( $hash, $verification['hash'] );
-	}
-
-	/**
-	 * Remembers, for the rest of the session, that its visitor supplied this order's billing email address while
-	 * paying for it. See has_verified_order_payment_email().
-	 *
-	 * @param WC_Order $order The order being paid for.
-	 * @return void
-	 */
-	private static function remember_order_payment_email_verification( WC_Order $order ): void {
-		$hash = self::get_order_payment_email_verification_hash( $order );
-		if ( null === $hash ) {
-			return;
-		}
-
-		wc()->session->set(
-			'order_pay_email_verification',
-			array(
-				'hash'    => $hash,
-				'expires' => time() + HOUR_IN_SECONDS,
-			)
-		);
 	}
 
 	/**
