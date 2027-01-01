@@ -8,7 +8,6 @@ on:
       - '**'
       - '!docs/**'
       - '!**/changelog/**'
-      - '!.cursor/**'
       - '!**/*.md'
       - '!**/changelog.txt'
       - '!.gitignore'
@@ -65,7 +64,6 @@ env:
     "{,**/}changelog/!(*.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.php|*.json|*.scss|*.css)",
     ".github/**",
     ".husky/**",
-    ".cursor/**",
     ".gitignore",
     "{,**/}readme.txt"]
 

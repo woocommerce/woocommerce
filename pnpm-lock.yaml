@@ -3698,9 +3698,6 @@ importers:
       figlet:
         specifier: ^1.7.0
         version: 1.12.0
-      glob:
-        specifier: ^10.3.10
-        version: 10.5.0
       graphql:
         specifier: ^16.8.1
         version: 16.13.2
