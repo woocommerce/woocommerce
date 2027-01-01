@@ -1,33 +1,21 @@
 const { getAutoAssignMilestoneSelection } = require('./milestone-selection');
 
 /**
- * Finds the PRs merged by a push to trunk. The merge queue can land several PRs in one push, one commit each.
+ * Finds the PR that a commit merged.
  *
  * @param {Object} params - The parameters object
  * @param {Object} params.github - GitHub API client
  * @param {Object} params.context - GitHub Actions context
- * @return {Promise<Object[]>} Merged PRs, in merge order.
+ * @param {string} params.sha - The commit on trunk
+ * @return {Promise<Object|undefined>} The merged PR, if any.
  */
-const findMergedPullRequests = async ({ github, context }) => {
-    const { before, after } = context.payload;
-    const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead({
+const findMergedPullRequest = async ({ github, context, sha }) => {
+    const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
         ...context.repo,
-        basehead: `${before}...${after}`,
+        commit_sha: sha,
     });
-
-    const merged = [];
-    for (const { sha } of comparison.commits) {
-        const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
-            ...context.repo,
-            commit_sha: sha,
-        });
-        // A commit can also be listed under PRs that only contain it in their history.
-        const pr = prs.find((candidate) => candidate.merged_at && candidate.merge_commit_sha === sha);
-        if (pr) {
-            merged.push(pr);
-        }
-    }
-    return merged;
+    // A commit can also be listed under PRs that only contain it in their history.
+    return prs.find((pr) => pr.merged_at && pr.merge_commit_sha === sha);
 };
 
 /**
@@ -136,7 +124,7 @@ const assignMilestone = async ({ github, context, core, pr }) => {
 };
 
 /**
- * Assigns milestones to every PR merged by a push to trunk.
+ * Assigns milestones to every PR merged by a push to trunk. The merge queue can land several PRs in one push, one commit each.
  *
  * @param {Object} params - The parameters object
  * @param {Object} params.github - GitHub API client
@@ -144,18 +132,23 @@ const assignMilestone = async ({ github, context, core, pr }) => {
  * @param {Object} params.core - GitHub Actions core utilities
  */
 module.exports = async ({ github, context, core }) => {
-    const prs = await findMergedPullRequests({ github, context });
-    if (!prs.length) {
-        core.info('No pull request was merged by this push.');
-        return;
-    }
+    const { before, after } = context.payload;
+    const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead({
+        ...context.repo,
+        basehead: `${before}...${after}`,
+    });
 
     const failures = [];
-    for (const pr of prs) {
+    for (const { sha } of comparison.commits) {
         try {
-            await assignMilestone({ github, context, core, pr });
+            const pr = await findMergedPullRequest({ github, context, sha });
+            if (pr) {
+                await assignMilestone({ github, context, core, pr });
+            } else {
+                core.info(`No pull request was merged as ${sha}.`);
+            }
         } catch (error) {
-            failures.push(`PR #${pr.number}: ${error.message}`);
+            failures.push(`${sha}: ${error.message}`);
         }
     }
 

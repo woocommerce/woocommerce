@@ -34,7 +34,12 @@ const run = async (prsByCommit) => {
                     assert.equal(basehead, 'old...new');
                     return { data: { commits: Object.keys(prsByCommit).map((sha) => ({ sha })) } };
                 },
-                listPullRequestsAssociatedWithCommit: async ({ commit_sha }) => ({ data: prsByCommit[commit_sha] }),
+                listPullRequestsAssociatedWithCommit: async ({ commit_sha }) => {
+                    if (!prsByCommit[commit_sha]) {
+                        throw new Error('Bad Gateway');
+                    }
+                    return { data: prsByCommit[commit_sha] };
+                },
                 getContent: async ({ ref }) => {
                     if (ref !== 'trunk') {
                         throw notFound();
@@ -90,15 +95,17 @@ test('comments on a PR without a selection and still assigns the others', async 
     assert.deepEqual(failures, []);
 });
 
-test('fails the run when a milestone cannot be set and still assigns the others', async () => {
+test('fails the run when a lookup or an update fails and still assigns the others', async () => {
     const { updates, failures } = await run({
+        'failed-lookup': null,
         'sha-500': [mergedPr(FAILING_PR)],
         'sha-2': [mergedPr(2)],
     });
 
     assert.deepEqual(updates, [[2, 42]]);
     assert.equal(failures.length, 1);
-    assert.match(failures[0], /#500/);
+    assert.match(failures[0], /failed-lookup/);
+    assert.match(failures[0], /sha-500/);
 });
 
 test('keeps an existing milestone', async () => {
