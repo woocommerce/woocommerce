@@ -1,0 +1,32 @@
+name: Label community issues
+
+on:
+    issues:
+        types: [opened]
+
+permissions: {}
+
+jobs:
+    add-community-label:
+        name: Add community label
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            issues: write
+        steps:
+            - name: Add the label unless the author can write to the repository
+              uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+              with:
+                  script: |
+                      const username = context.payload.issue.user.login;
+                      const { data: { permission } } = await github.rest.repos.getCollaboratorPermissionLevel( {
+                          ...context.repo,
+                          username,
+                      } );
+                      if ( [ 'read', 'none' ].includes( permission ) && ! [ 'gglobalstep', 'linear[bot]' ].includes( username ) ) {
+                          await github.rest.issues.addLabels( {
+                              ...context.repo,
+                              issue_number: context.issue.number,
+                              labels: [ 'type: community contribution' ],
+                          } );
+                      }
