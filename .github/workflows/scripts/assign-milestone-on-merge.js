@@ -43,7 +43,7 @@ const assignMilestone = async ({ github, context, core, pr }) => {
     const nextVersionSelection = getAutoAssignMilestoneSelection(pr.body);
 
     if (!nextVersionSelection.checked) {
-        const warningMessage = 'This pull request was merged without a milestone, and the checkbox to assign one automatically was not selected. Please assign a milestone manually.';
+        const warningMessage = 'This pull request was merged without a milestone and without the auto-assign checkbox selected. Please assign a milestone manually.';
 
         await github.rest.issues.createComment({
             owner: owner,

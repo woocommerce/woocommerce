@@ -40,7 +40,7 @@ These workflows are triggered automatically by GitHub events such as pull reques
 | Workflow | Trigger | What it does |
 | -------- | ------- | ------------ |
 | [Auto-Add Milestone to Release PRs](https://github.com/woocommerce/woocommerce/blob/trunk/.github/workflows/auto-milestone-release-prs.yml) | PR opened or reopened on a `release/x.y` branch | Assigns the matching milestone to PRs targeting a release branch. |
-| [Auto-assign milestone on merge](https://github.com/woocommerce/woocommerce/blob/trunk/.github/workflows/pr-auto-milestone-on-merge.yml) | PR closed on `trunk` | Assigns a milestone to PRs merged to `trunk` that don't already have one. |
+| [Auto-assign milestone on merge](https://github.com/woocommerce/woocommerce/blob/trunk/.github/workflows/pr-auto-milestone-on-merge.yml) | Push to `trunk` | Assigns a milestone to PRs merged to `trunk` that don't already have one. |
 
 ### Release events and validation
 
