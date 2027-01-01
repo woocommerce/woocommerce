@@ -237,6 +237,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+    env:
+      CHERRY_PICK_BRANCH: ${{ needs.verify.outputs.cherry_pick_branch }}
     outputs:
       status: ${{ steps.aggregate-status.outputs.status }}
       error_message: ${{ steps.aggregate-status.outputs.error_message }}
@@ -253,7 +255,6 @@ jobs:
         id: cherry-pick
         env:
           GH_TOKEN: ${{ github.token }}
-          CHERRY_PICK_BRANCH: ${{ needs.verify.outputs.cherry_pick_branch }}
           MERGE_COMMIT_SHA: ${{ needs.verify.outputs.merge_commit_sha }}
         run: |
           set -e
@@ -349,7 +350,6 @@ jobs:
         if: steps.cherry-pick.outputs.needs_push == 'true'
         env:
           GH_TOKEN: ${{ secrets.WC_BOT_PR_CREATE_TOKEN || secrets.GITHUB_TOKEN }}
-          CHERRY_PICK_BRANCH: ${{ needs.verify.outputs.cherry_pick_branch }}
         run: git push origin "$CHERRY_PICK_BRANCH"
 
       - name: Create cherry-pick pull request
@@ -357,7 +357,6 @@ jobs:
         if: steps.cherry-pick.outputs.status != 'skipped'
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
-          CHERRY_PICK_BRANCH: ${{ needs.verify.outputs.cherry_pick_branch }}
           CONFLICT_STATUS: ${{ steps.cherry-pick.outputs.conflict_status }}
           HAS_CONFLICTS: ${{ steps.cherry-pick.outputs.has_conflicts }}
         with:
