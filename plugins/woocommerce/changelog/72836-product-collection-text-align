@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Center headings and product names again in newly inserted Product Collection, Product Query and Featured Product blocks on WordPress 7.1 and later.
