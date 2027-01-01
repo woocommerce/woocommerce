@@ -52,8 +52,8 @@ For urgent fixes near release deadlines, reach out to the release lead in the `#
 1. **Target the release branch** (e.g. `release/9.8`) as the base branch.
 2. **Include a changelog entry** and set the milestone to the release series (`X.Y.0`).
 3. **Get the PR reviewed and merged** into the release branch.
-4. **Cherry-pick it to `trunk`.** Whoever merged the PR runs the [Shared Cherry Pick workflow](https://github.com/woocommerce/woocommerce/actions/workflows/shared-cherry-pick.yml) with the PR number and `trunk` as the target branch. This needs write access to the repository. The workflow opens a PR against `trunk` with the same milestone. If no PR appears, check the workflow run for the reason.
+4. **Cherry-pick it to `trunk`.** Whoever merged the PR runs the [Shared Cherry Pick workflow](https://github.com/woocommerce/woocommerce/actions/workflows/shared-cherry-pick.yml) with the PR number and `trunk` as the target branch. This needs write access to the repository. The workflow opens a PR against `trunk` with the same milestone. If no PR appears, check the workflow run for the reason. If the cherry-pick failed, add the `cherry pick failed` label to the original PR so the release checks catch it, and remove it once the fix is on `trunk`.
 5. **The author** reviews and merges the `trunk` PR promptly, keeping its milestone. If there is a [frozen release branch](#what-frozen-release-means), the automation then opens a PR against it.
 6. **The author** reviews and merges the frozen release PR, if there is one. All of these PRs must land before the release is published.
 
-If the fix isn't needed on `trunk` but is needed on the frozen release branch, run the workflow with that branch as the target instead. Then change the new PR's milestone to the original PR's milestone, so the release checks for that version include it.
+If the fix isn't needed on `trunk` but is needed on the frozen release branch, run the workflow with that branch as the target instead. Once the new PR's "Auto-Add Milestone to Release PRs" check has finished, change its milestone to the original PR's milestone, so the release checks for that version include it.
