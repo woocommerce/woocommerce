@@ -180,5 +180,3 @@ You can customize the logging behavior by:
 4. Use debug level for detailed troubleshooting information
 5. Use warning level for potential issues that don't prevent functionality
 6. Use error level for issues that affect functionality
-
-<!-- Throwaway change for a workflow check. -->
