@@ -47,7 +47,7 @@ jobs:
 
             try {
               const today = new Date();
-              const events = await ical.async.fromURL('https://calendar.google.com/calendar/ical/${{ secrets.RELEASE_CALENDAR_ID }}/public/basic.ics');
+              const events = await ical.async.fromURL('https://calendar.google.com/calendar/ical/${{ vars.RELEASE_CALENDAR_ID }}/public/basic.ics');
               const dayEvents = Object.values(events)
                 .filter(event => event.type === 'VEVENT')
                 .filter(event => {
@@ -258,7 +258,7 @@ jobs:
         uses: archive/github-actions-slack@f530f3aa696b2eef0e5aba82450e387bd7723903 #v2.0.0
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.CODE_FREEZE_BOT_TOKEN }}
-          slack-channel: ${{ secrets.WOO_RELEASE_SLACK_CHANNEL }}
+          slack-channel: ${{ vars.WOO_RELEASE_SLACK_CHANNEL }}
           slack-text: |
             :ice_cube: *Feature Freeze completed for ${{ needs.prepare-for-feature-freeze.outputs.nextReleaseVersion }} (`${{ needs.prepare-for-feature-freeze.outputs.nextReleaseBranch }}`)*
 
@@ -315,7 +315,7 @@ jobs:
         uses: archive/github-actions-slack@f530f3aa696b2eef0e5aba82450e387bd7723903 #v2.0.0
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.CODE_FREEZE_BOT_TOKEN }}
-          slack-channel: ${{ secrets.WOO_RELEASE_SLACK_CHANNEL }}
+          slack-channel: ${{ vars.WOO_RELEASE_SLACK_CHANNEL }}
           slack-text: |
             *Currently open PRs in <${{ steps.find-prs.outputs.milestone-url }}|`${{ needs.prepare-for-feature-freeze.outputs.nextReleaseVersion }}` milestone>:*
 
@@ -385,7 +385,7 @@ jobs:
         env:
           WPCOM_WEBHOOK_SECRET: ${{ secrets.WPCOM_WEBHOOK_SECRET }}
           WPCOM_RELEASE_WEBHOOK_URL: ${{ secrets.WPCOM_RELEASE_WEBHOOK_URL }}
-          ENVIRONMENT: ${{ secrets.ENVIRONMENT }}
+          ENVIRONMENT: ${{ vars.ENVIRONMENT }}
 
   notify-slack-on-failure:
     name: Notify Slack on Failure
@@ -398,7 +398,7 @@ jobs:
         uses: archive/github-actions-slack@f530f3aa696b2eef0e5aba82450e387bd7723903 #v2.0.0
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.CODE_FREEZE_BOT_TOKEN }}
-          slack-channel: ${{ secrets.WOO_RELEASE_SLACK_CHANNEL }}
+          slack-channel: ${{ vars.WOO_RELEASE_SLACK_CHANNEL }}
           slack-text: |
             :x: Some steps in the Feature Freeze workflow failed. Please check the logs for details and re-run if needed.
             <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View workflow run>
