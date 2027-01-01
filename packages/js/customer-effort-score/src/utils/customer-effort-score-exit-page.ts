@@ -142,6 +142,7 @@ export const removeExitPage = ( pageId: string ) => {
 };
 
 type ExitPageListeners = {
+	storage: ( event: StorageEvent ) => void;
 	pageHide: () => void;
 	pageShow: ( event: PageTransitionEvent ) => void;
 };
@@ -163,6 +164,7 @@ export const removeCustomerEffortScoreExitPageListener = ( pageId: string ) => {
 			'pageshow',
 			eventListeners[ pageId ].pageShow
 		);
+		window.removeEventListener( 'storage', eventListeners[ pageId ].storage );
 		delete eventListeners[ pageId ];
 	}
 };
@@ -184,6 +186,7 @@ export const addCustomerEffortScoreExitPageListener = (
 	// Pre-fetch the tracking option so that it is available synchronously on pagehide.
 	let cachedAllowTracking: boolean | undefined;
 	let recordedByThisPage = false;
+	let retryCleanup = false;
 	let exitAttemptId = 0;
 	void isTrackingAllowed().then(
 		( allowTracking ) => {
@@ -193,7 +196,24 @@ export const addCustomerEffortScoreExitPageListener = (
 	);
 
 	const listeners: ExitPageListeners = {
+		storage: ( event: StorageEvent ) => {
+			// A different document may now own the same page ID.
+			if (
+				event.key === null ||
+				event.key === CUSTOMER_EFFORT_SCORE_EXIT_PAGE_KEY
+			) {
+				retryCleanup = false;
+			}
+		},
 		pageHide: () => {
+			if ( retryCleanup ) {
+				retryCleanup = false;
+				try {
+					removeExitPage( pageId );
+				} catch {
+					// Storage is still unavailable. Continue the normal exit path.
+				}
+			}
 			recordedByThisPage = false;
 
 			if ( ! hasUnsavedChanges() ) {
@@ -226,7 +246,7 @@ export const addCustomerEffortScoreExitPageListener = (
 					removeExitPage( pageId );
 				}
 			} catch {
-				// Ignore storage errors during bfcache restore so state still resets.
+				retryCleanup = true;
 			} finally {
 				recordedByThisPage = false;
 				++exitAttemptId;
@@ -235,6 +255,7 @@ export const addCustomerEffortScoreExitPageListener = (
 	};
 
 	eventListeners[ pageId ] = listeners;
+	window.addEventListener( 'storage', listeners.storage );
 	window.addEventListener( 'pagehide', listeners.pageHide );
 	window.addEventListener( 'pageshow', listeners.pageShow );
 };

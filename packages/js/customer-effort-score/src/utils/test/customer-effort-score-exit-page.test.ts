@@ -370,6 +370,42 @@ describe( 'customerEffortScoreExitPageListener', () => {
 		).toEqual( JSON.stringify( [ 'settings_change' ] ) );
 	} );
 
+	it.each( [ false, true ] )(
+		'retries failed restore cleanup unless another tab changed the list (changed: %s)',
+		async ( changed ) => {
+			const key = 'customer-effort-score-exit-page';
+			let unsaved = true;
+			addCustomerEffortScoreExitPageListener(
+				'settings_change',
+				() => unsaved
+			);
+			await Promise.resolve();
+			await Promise.resolve();
+			window.dispatchEvent( new Event( 'pagehide' ) );
+			const entry = JSON.stringify( [ 'settings_change' ] );
+			expect( window.localStorage.getItem( key ) ).toBe( entry );
+
+			const spy = jest
+				.spyOn( Storage.prototype, 'setItem' )
+				.mockImplementationOnce( () => {
+					throw new Error( 'Storage blocked' );
+				} );
+			const show = new Event( 'pageshow' );
+			Object.defineProperty( show, 'persisted', { value: true } );
+			window.dispatchEvent( show );
+			spy.mockRestore();
+
+			if ( changed ) {
+				window.dispatchEvent( new StorageEvent( 'storage', { key } ) );
+			}
+			unsaved = false;
+			window.dispatchEvent( new Event( 'pagehide' ) );
+			expect( window.localStorage.getItem( key ) ).toBe(
+				changed ? entry : '[]'
+			);
+		}
+	);
+
 	it( 'should swallow storage failures on bfcache pageshow and still reset state', async () => {
 		addCustomerEffortScoreExitPageListener(
 			'settings_change',
