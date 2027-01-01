@@ -144,7 +144,7 @@ jobs:
           TARGET_VERSION: ${{ steps.extract-version.outputs.version }}
         run: |
           echo "🔄 Checking if SVN tag $TARGET_VERSION exists..."
-          if svn list "${{ vars.WPORG_SVN_URL }}/tags/$TARGET_VERSION" --username "${{ vars.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive > /dev/null 2>&1; then
+          if svn list "${{ vars.WPORG_SVN_URL }}/tags/$TARGET_VERSION" --username "${{ secrets.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive > /dev/null 2>&1; then
             echo "✅ SVN tag '$TARGET_VERSION' exists"
           else
             echo "::error::SVN tag '$TARGET_VERSION' does not exist in the SVN repository"
@@ -157,7 +157,7 @@ jobs:
           TARGET_VERSION: ${{ steps.extract-version.outputs.version }}
         run: |
           echo "🔄 Checking current stable tag in trunk's readme.txt..."
-          CURRENT_STABLE=$(svn cat "${{ vars.WPORG_SVN_URL }}/trunk/readme.txt" --username "${{ vars.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive | grep "^Stable tag:" | sed 's/^Stable tag: *//')
+          CURRENT_STABLE=$(svn cat "${{ vars.WPORG_SVN_URL }}/trunk/readme.txt" --username "${{ secrets.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive | grep "^Stable tag:" | sed 's/^Stable tag: *//')
 
           if [ -z "$CURRENT_STABLE" ]; then
             echo "::error::Could not find stable tag line in trunk's readme.txt"
@@ -207,7 +207,7 @@ jobs:
           TARGET_VERSION: ${{ needs.validate-release.outputs.version }}
         run: |
           echo "🔄 Checking out SVN trunk..."
-          svn checkout "${{ vars.WPORG_SVN_URL }}/trunk" ./svn-trunk --depth files --username "${{ vars.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive
+          svn checkout "${{ vars.WPORG_SVN_URL }}/trunk" ./svn-trunk --depth files --username "${{ secrets.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive
           cd ./svn-trunk
 
           README_PATH="./readme.txt"
@@ -226,7 +226,7 @@ jobs:
             exit 1
           else
             echo "📤 Changes detected. Committing changes to SVN..."
-            svn commit -m "Setting stable tag to $TARGET_VERSION" --username "${{ vars.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive
+            svn commit -m "Setting stable tag to $TARGET_VERSION" --username "${{ secrets.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive
             echo "✅ Successfully committed stable tag update to $TARGET_VERSION"
 
             # Write success to summary.

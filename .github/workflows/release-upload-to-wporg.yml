@@ -16,7 +16,7 @@ permissions: {}
 
 env:
   SVN_URL: ${{ vars.WPORG_SVN_URL }}
-  SVN_USERNAME: ${{ vars.WPORG_SVN_USERNAME }}
+  SVN_USERNAME: ${{ secrets.wporg_svn_username }}
   SVN_PASSWORD: ${{ secrets.wporg_svn_password }}
 
 concurrency:
