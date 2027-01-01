@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Read prices, stock and other numbers written with non-Latin digits instead of clearing them in the product CSV import and price fields.

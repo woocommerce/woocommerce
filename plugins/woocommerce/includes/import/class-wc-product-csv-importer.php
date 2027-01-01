@@ -12,6 +12,7 @@ use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
 use Automattic\WooCommerce\Internal\ProductCustoms\CustomsDataValidator;
+use Automattic\WooCommerce\Internal\Utilities\DigitConverter;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -758,7 +759,7 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 		// Remove the ' prepended to fields that start with - if needed.
 		$value = $this->unescape_data( $value );
 
-		return wc_stock_amount( $value );
+		return wc_stock_amount( $this->normalize_number( (string) $value ) );
 	}
 
 	/**
@@ -1152,7 +1153,19 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 		// Remove the ' prepended to fields that start with - if needed.
 		$value = $this->unescape_data( $value );
 
-		return intval( $value );
+		return intval( $this->normalize_number( (string) $value ) );
+	}
+
+	/**
+	 * Convert digits and Arabic separators in a number, so that PHP can read it.
+	 *
+	 * @param string $value Field value.
+	 *
+	 * @return string
+	 */
+	private function normalize_number( string $value ): string {
+		// Arabic decimal (U+066B) and thousands (U+066C) separators.
+		return str_replace( array( "\u{066B}", "\u{066C}" ), array( '.', '' ), DigitConverter::to_ascii( $value ) );
 	}
 
 	/**

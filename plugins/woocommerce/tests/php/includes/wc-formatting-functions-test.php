@@ -400,4 +400,26 @@ class WC_Formatting_Functions_Test extends \WC_Unit_Test_Case {
 		$this->assertSame( '', $formatted );
 		$this->assertSame( array(), $deprecations );
 	}
+
+	/**
+	 * @testdox wc_format_decimal() reads non-Latin digits and the Arabic separators.
+	 * @testWith [".", "٣٠٠", "300"]
+	 *           [".", "१२.५", "12.5"]
+	 *           [".", "１２５", "125"]
+	 *           [".", "-۱۵", "-15"]
+	 *           [".", "12٫5", "12.5"]
+	 *           [".", "١٬٢٥٠٫٧٥", "1250.75"]
+	 *           [",", "12٫5", "12.5"]
+	 *           [",", "۱۲,۵", "12.5"]
+	 *           [".", "€12.50", "12.50"]
+	 *
+	 * @param string $separator The store's decimal separator.
+	 * @param string $number    Number to format.
+	 * @param string $expected  Expected number.
+	 */
+	public function test_wc_format_decimal_reads_non_latin_digits( string $separator, string $number, string $expected ): void {
+		add_filter( 'wc_get_price_decimal_separator', fn() => $separator );
+
+		$this->assertSame( $expected, wc_format_decimal( $number ) );
+	}
 }

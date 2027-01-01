@@ -3645,4 +3645,52 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 		$this->assertSame( 'Path C:\\temp\\nliteral', $post->post_content, 'The description should keep its backslash and the literal \\n text.' );
 		$this->assertSame( "Line one\nLine two", $post->post_excerpt, 'An escaped newline should become a line break.' );
 	}
+
+	/**
+	 * @testdox Updating a product reads prices, stock and limits written with non-Latin digits.
+	 * @testWith ["٢٠", "٣٠٠", "٢٥٠", "١٫٥", "٣"]
+	 *           ["۲۰", "۳۰۰", "۲۵۰", "۱.۵", "۳"]
+	 *           ["२०", "३००", "२५०", "१.५", "३"]
+	 *           ["２０", "３００", "２５０", "１.５", "３"]
+	 *           ["20", "300", "250", "1٫5", "3"]
+	 *
+	 * @param string $stock  Stock in the file.
+	 * @param string $price  Regular price in the file.
+	 * @param string $sale   Sale price in the file.
+	 * @param string $weight Weight in the file.
+	 * @param string $limit  Download limit in the file.
+	 */
+	public function test_import_reads_non_latin_digits( string $stock, string $price, string $sale, string $weight, string $limit ): void {
+		$product = new WC_Product_Simple();
+		$product->set_sku( 'non-latin-digits' );
+		$product->set_regular_price( '250' );
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 12 );
+		$product->save();
+
+		$columns = array( 'sku', 'stock_quantity', 'regular_price', 'sale_price', 'weight', 'download_limit' );
+		$results = $this->import_csv_rows(
+			implode( ',', $columns ) . "\nnon-latin-digits,{$stock},{$price},{$sale},{$weight},{$limit}\n",
+			array_combine( $columns, $columns )
+		);
+
+		$product = wc_get_product( $product->get_id() );
+		$this->assertCount( 1, $results['updated'] );
+		$this->assertSame( 20, (int) $product->get_stock_quantity() );
+		$this->assertSame( 'instock', $product->get_stock_status() );
+		$this->assertSame( '300', $product->get_regular_price() );
+		$this->assertSame( '250', $product->get_sale_price() );
+		$this->assertSame( '1.5', $product->get_weight() );
+		$this->assertSame( 3, $product->get_download_limit() );
+	}
+
+	/**
+	 * @testdox Should read the Arabic thousands separator in a stock quantity.
+	 */
+	public function test_parse_stock_quantity_field_reads_arabic_thousands_separator(): void {
+		$importer = new WC_Product_CSV_Importer( __DIR__ . '/sample.csv' );
+
+		$this->assertSame( 1250, (int) $importer->parse_stock_quantity_field( '١٬٢٥٠' ) );
+		$this->assertSame( '', $importer->parse_stock_quantity_field( '' ) );
+	}
 }

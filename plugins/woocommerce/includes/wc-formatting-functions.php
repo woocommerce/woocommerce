@@ -11,6 +11,7 @@
 use Automattic\WooCommerce\Enums\WeightUnit;
 use Automattic\WooCommerce\Internal\Settings\OptionSanitizer;
 use Automattic\WooCommerce\Internal\Utilities\ActionSchedulerUtil;
+use Automattic\WooCommerce\Internal\Utilities\DigitConverter;
 use Automattic\WooCommerce\Utilities\I18nUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 
@@ -300,6 +301,11 @@ function wc_format_decimal( $number, $dp = false, $trim_zeros = false ) {
 
 	// Remove locale from string.
 	if ( ! is_float( $number ) ) {
+		if ( is_string( $number ) ) {
+			// "\u{066B}" is the Arabic decimal separator.
+			$number = str_replace( "\u{066B}", '.', DigitConverter::to_ascii( $number ) );
+		}
+
 		$number = str_replace( $decimals, '.', $number );
 
 		// Convert multiple dots to just one.
