@@ -25,6 +25,7 @@ concurrency:
   group: release-wporg-svn
 
 env:
+  WPORG_SVN_URL: 'https://plugins.svn.wordpress.org/woocommerce'
   ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: 'true'
 
 jobs:
@@ -37,14 +38,18 @@ jobs:
       target-branches: ${{ steps.get-branches.outputs.branches }}
     steps:
       - name: Check confirmation
+        env:
+          VERSION_INPUT: ${{ github.event.inputs.version }}
+          CONFIRM_UPDATE: ${{ github.event.inputs.confirm-update }}
+          ALLOW_REVERT: ${{ github.event.inputs.allow-revert }}
         run: |
           # Log inputs to console.
-          echo "Updating stable tag: version=${{ github.event.inputs.version }}, confirm-update=${{ github.event.inputs.confirm-update }}, allow-revert=${{ github.event.inputs.allow-revert }}"
+          echo "Updating stable tag: version=$VERSION_INPUT, confirm-update=$CONFIRM_UPDATE, allow-revert=$ALLOW_REVERT"
 
           # Write summary header.
-          echo "🏷️ Updating stable tag to \`${{ github.event.inputs.version }}\`." >> $GITHUB_STEP_SUMMARY
+          echo "🏷️ Updating stable tag to \`$VERSION_INPUT\`." >> $GITHUB_STEP_SUMMARY
 
-          if [ "${{ github.event.inputs.confirm-update }}" != "true" ]; then
+          if [ "$CONFIRM_UPDATE" != "true" ]; then
             echo "::error::You must check the confirmation checkbox to proceed with the stable tag update."
             exit 1
           fi
@@ -52,9 +57,11 @@ jobs:
       - name: Validate release version
         id: extract-version
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          VERSION_INPUT: ${{ github.event.inputs.version }}
         with:
           script: |
-            const versionInput = '${{ github.event.inputs.version }}';
+            const versionInput = process.env.VERSION_INPUT;
 
             // Match X.Y.Z format
             const versionMatch = versionInput.match(/^(\d+)\.(\d+)\.(\d+)$/);
@@ -141,9 +148,11 @@ jobs:
       - name: Verify SVN tag exists
         env:
           TARGET_VERSION: ${{ steps.extract-version.outputs.version }}
+          WPORG_SVN_USERNAME: ${{ secrets.WPORG_SVN_USERNAME }}
+          WPORG_SVN_PASSWORD: ${{ secrets.WPORG_SVN_PASSWORD }}
         run: |
           echo "🔄 Checking if SVN tag $TARGET_VERSION exists..."
-          if svn list "${{ vars.WPORG_SVN_URL }}/tags/$TARGET_VERSION" --username "${{ secrets.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive > /dev/null 2>&1; then
+          if svn list "$WPORG_SVN_URL/tags/$TARGET_VERSION" --username "$WPORG_SVN_USERNAME" --password "$WPORG_SVN_PASSWORD" --non-interactive > /dev/null 2>&1; then
             echo "✅ SVN tag '$TARGET_VERSION' exists"
           else
             echo "::error::SVN tag '$TARGET_VERSION' does not exist in the SVN repository"
@@ -154,9 +163,11 @@ jobs:
         id: current-stable
         env:
           TARGET_VERSION: ${{ steps.extract-version.outputs.version }}
+          WPORG_SVN_USERNAME: ${{ secrets.WPORG_SVN_USERNAME }}
+          WPORG_SVN_PASSWORD: ${{ secrets.WPORG_SVN_PASSWORD }}
         run: |
           echo "🔄 Checking current stable tag in trunk's readme.txt..."
-          CURRENT_STABLE=$(svn cat "${{ vars.WPORG_SVN_URL }}/trunk/readme.txt" --username "${{ secrets.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive | grep "^Stable tag:" | sed 's/^Stable tag: *//')
+          CURRENT_STABLE=$(svn cat "$WPORG_SVN_URL/trunk/readme.txt" --username "$WPORG_SVN_USERNAME" --password "$WPORG_SVN_PASSWORD" --non-interactive | grep "^Stable tag:" | sed 's/^Stable tag: *//')
 
           if [ -z "$CURRENT_STABLE" ]; then
             echo "::error::Could not find stable tag line in trunk's readme.txt"
@@ -204,9 +215,11 @@ jobs:
       - name: Update SVN stable tag
         env:
           TARGET_VERSION: ${{ needs.validate-release.outputs.version }}
+          WPORG_SVN_USERNAME: ${{ secrets.WPORG_SVN_USERNAME }}
+          WPORG_SVN_PASSWORD: ${{ secrets.WPORG_SVN_PASSWORD }}
         run: |
           echo "🔄 Checking out SVN trunk..."
-          svn checkout "${{ vars.WPORG_SVN_URL }}/trunk" ./svn-trunk --depth files --username "${{ secrets.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive
+          svn checkout "$WPORG_SVN_URL/trunk" ./svn-trunk --depth files --username "$WPORG_SVN_USERNAME" --password "$WPORG_SVN_PASSWORD" --non-interactive
           cd ./svn-trunk
 
           README_PATH="./readme.txt"
@@ -225,7 +238,7 @@ jobs:
             exit 1
           else
             echo "📤 Changes detected. Committing changes to SVN..."
-            svn commit -m "Setting stable tag to $TARGET_VERSION" --username "${{ secrets.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive
+            svn commit -m "Setting stable tag to $TARGET_VERSION" --username "$WPORG_SVN_USERNAME" --password "$WPORG_SVN_PASSWORD" --non-interactive
             echo "✅ Successfully committed stable tag update to $TARGET_VERSION"
 
             # Write success to summary.
