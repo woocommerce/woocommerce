@@ -264,7 +264,7 @@ class ProductGalleryUtils {
 			);
 		}
 
-		$full_src = wp_get_attachment_image_src( $image_id, $size );
+		$full_src = ProductMediaGallery::get_gallery_image_source( $image_id, $size );
 		$srcset   = wp_get_attachment_image_srcset( $image_id, $size );
 		$sizes    = wp_get_attachment_image_sizes( $image_id, $size );
 		$alt      = get_post_meta( $image_id, '_wp_attachment_image_alt', true );

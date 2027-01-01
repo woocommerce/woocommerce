@@ -417,4 +417,38 @@ class ProductGallery extends \WP_UnitTestCase {
 
 		$this->assertEmpty( $markup );
 	}
+
+
+	/**
+	 * Size-specific image providers render in the actual gallery block.
+	 */
+	public function test_product_gallery_render_with_size_specific_image(): void {
+		$data     = $this->create_product_with_gallery( 1 );
+		$image_id = $data['gallery_image_ids'][0];
+		delete_post_meta( $image_id, '_wp_attached_file' );
+
+		$image_url      = 'https://example.com/gallery-single.jpg';
+		$image_downsize = static function ( $downsize, $attachment_id, $size ) use ( $image_id, $image_url ) {
+			return $image_id === $attachment_id && 'woocommerce_single' === $size ? array( $image_url, 100, 100, false ) : $downsize;
+		};
+		add_filter( 'image_downsize', $image_downsize, 10, 3 );
+
+		try {
+			$markup    = $this->render_product_gallery( $data['product']->get_id(), '{"fullScreenOnClick":true}' );
+			$processor = new \WP_HTML_Tag_Processor( $markup );
+			$matches   = 0;
+
+			while ( $processor->next_tag( array( 'tag_name' => 'img' ) ) ) {
+				if ( $image_url === $processor->get_attribute( 'src' ) ) {
+					++$matches;
+				}
+			}
+
+			// Main image, thumbnail and the fullscreen dialog all render the provided source.
+			$this->assertSame( 3, $matches );
+		} finally {
+			remove_filter( 'image_downsize', $image_downsize, 10 );
+			$this->cleanup_product_data( $data );
+		}
+	}
 }

@@ -671,4 +671,55 @@ class ProductGalleryUtilsTest extends \WP_UnitTestCase {
 			wp_delete_attachment( $image_id, true );
 		}
 	}
+
+
+	/**
+	 * Size-specific providers must keep gallery IDs and sources consistent.
+	 */
+	public function test_get_product_gallery_media_data_preserves_size_specific_image(): void {
+		$product  = \WC_Helper_Product::create_simple_product();
+		$image_id = wp_insert_attachment(
+			array(
+				'post_title'     => 'Size-specific Gallery Image',
+				'post_mime_type' => 'image/jpeg',
+				'guid'           => 'https://example.com/size-specific.jpg',
+			)
+		);
+		$image_url      = 'https://example.com/gallery-single.jpg';
+		$thumbnail_url  = 'https://example.com/gallery-thumbnail.jpg';
+		$available_size = 'woocommerce_single';
+		$image_downsize = static function ( $downsize, $attachment_id, $size ) use ( $image_id, $image_url, $thumbnail_url, &$available_size ) {
+			if ( $image_id !== $attachment_id || $available_size !== $size ) {
+				return $downsize;
+			}
+
+			return array( 'woocommerce_single' === $size ? $image_url : $thumbnail_url, 100, 100, false );
+		};
+
+		add_filter( 'image_downsize', $image_downsize, 10, 3 );
+
+		try {
+			$product->set_gallery_image_ids( array( $image_id ) );
+			$product->save();
+
+			$this->assertFalse( wp_attachment_is_image( $image_id ) );
+			$this->assertFalse( wp_get_attachment_image_src( $image_id, 'full' ) );
+
+			foreach ( array( 'woocommerce_single' => $image_url, 'woocommerce_thumbnail' => $thumbnail_url ) as $available_size => $expected_url ) {
+				$this->assertSame( array( (string) $image_id ), ProductGalleryUtils::get_product_gallery_image_ids( $product ) );
+				$this->assertSame( array( $image_id ), ProductGalleryUtils::get_media_ids( ProductGalleryUtils::get_all_media_items( $product ) ) );
+				$this->assertSame( 1, ProductGalleryUtils::get_product_gallery_media_count( $product ) );
+
+				foreach ( array( 'woocommerce_single', 'woocommerce_thumbnail', 'full' ) as $size ) {
+					$media_data = ProductGalleryUtils::get_product_gallery_media_data( $product, $size );
+					$this->assertSame( array( $image_id ), array_column( $media_data, 'id' ) );
+					$this->assertSame( $expected_url, $media_data[0]['src'] );
+				}
+			}
+		} finally {
+			remove_filter( 'image_downsize', $image_downsize, 10 );
+			$product->delete( true );
+			wp_delete_attachment( $image_id, true );
+		}
+	}
 }

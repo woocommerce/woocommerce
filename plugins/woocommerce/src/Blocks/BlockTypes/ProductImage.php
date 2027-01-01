@@ -2,6 +2,7 @@
 namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
 use Automattic\WooCommerce\Blocks\Utils\ProductGalleryUtils;
+use Automattic\WooCommerce\Internal\ProductGallery\ProductMediaGallery;
 
 /**
  * ProductImage class.
@@ -222,6 +223,11 @@ class ProductImage extends AbstractBlock {
 			$gallery_image_ids          = ProductGalleryUtils::get_all_image_ids( $product );
 			$available_image_ids        = array_merge( [ $featured_image_id ], $gallery_image_ids );
 			$provided_image_id_is_valid = in_array( $image_id, $available_image_ids, true );
+		}
+
+		// A gallery image provider may supply an image at a different size only.
+		if ( $provided_image_id_is_valid && ! wp_attachment_is_image( $image_id ) ) {
+			ProductMediaGallery::get_gallery_image_source( $image_id, $image_size, $image_size );
 		}
 
 		$target_image_id = $provided_image_id_is_valid ? $image_id : $featured_image_id;
