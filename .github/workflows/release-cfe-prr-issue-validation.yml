@@ -170,7 +170,7 @@ jobs:
         id: notify
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.CODE_FREEZE_BOT_TOKEN }}
-          slack-channel: ${{ secrets.WOO_RELEASE_SLACK_CHANNEL }}
+          slack-channel: ${{ vars.WOO_RELEASE_SLACK_CHANNEL }}
           slack-text: ${{ steps.verify-pr.outputs.SLACK_MESSAGE || steps.extract-release.outputs.SLACK_MESSAGE }}
           slack-optional-unfurl_links: false
           slack-optional-unfurl_media: false
@@ -244,7 +244,7 @@ jobs:
         id: notify
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.CODE_FREEZE_BOT_TOKEN }}
-          slack-channel: ${{ secrets.WOO_RELEASE_SLACK_CHANNEL }}
+          slack-channel: ${{ vars.WOO_RELEASE_SLACK_CHANNEL }}
           slack-text: ${{ steps.set-message.outputs.SLACK_MESSAGE }}
           slack-optional-unfurl_links: false
           slack-optional-unfurl_media: false
@@ -331,7 +331,7 @@ jobs:
         id: notify
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.CODE_FREEZE_BOT_TOKEN }}
-          slack-channel: ${{ secrets.WOO_RELEASE_SLACK_NOTIFICATION_CHANNEL }}
+          slack-channel: ${{ vars.WOO_RELEASE_SLACK_NOTIFICATION_CHANNEL }}
           slack-text: ${{ steps.set-message.outputs.SLACK_MESSAGE }}
           slack-optional-unfurl_links: false
           slack-optional-unfurl_media: false
@@ -370,7 +370,7 @@ jobs:
         id: notify
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.CODE_FREEZE_BOT_TOKEN }}
-          slack-channel: ${{ secrets.WOO_RELEASE_SLACK_NOTIFICATION_CHANNEL }}
+          slack-channel: ${{ vars.WOO_RELEASE_SLACK_NOTIFICATION_CHANNEL }}
           slack-text: ${{ steps.set-message.outputs.SLACK_MESSAGE }}
           slack-optional-unfurl_links: false
           slack-optional-unfurl_media: false
