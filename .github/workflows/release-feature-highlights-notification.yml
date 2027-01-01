@@ -32,7 +32,7 @@ jobs:
               const aWeekFromNow = new Date();
               aWeekFromNow.setDate((new Date()).getDate() + 7);
 
-              const events = await ical.async.fromURL('https://calendar.google.com/calendar/ical/${{ secrets.RELEASE_CALENDAR_ID }}/public/basic.ics');
+              const events = await ical.async.fromURL('https://calendar.google.com/calendar/ical/${{ vars.RELEASE_CALENDAR_ID }}/public/basic.ics');
 
               const dayEvents = Object.values(events)
                 .filter(event => event.type === 'VEVENT')
@@ -78,7 +78,7 @@ jobs:
         uses: archive/github-actions-slack@a62d71a4ea93e68cbdc37581166b0298bea512e9 # v 2.10.0
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.CODE_FREEZE_BOT_TOKEN }}
-          slack-channel: ${{ secrets.WOO_RELEASE_SLACK_CHANNEL }}
+          slack-channel: ${{ vars.WOO_RELEASE_SLACK_CHANNEL }}
           slack-optional-unfurl_links: false
           slack-text: |
             :megaphone1: Hey teams!
