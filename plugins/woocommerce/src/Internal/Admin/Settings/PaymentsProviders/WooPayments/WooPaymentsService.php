@@ -1432,6 +1432,16 @@ class WooPaymentsService {
 
 		$source = $this->validate_onboarding_source( $source );
 
+		$params = array(
+			'self_assessment' => $self_assessment,
+			'capabilities'    => $selected_payment_methods,
+		);
+		// Without a mode, WooPayments follows the store's current one, which can be left over from testing.
+		// A connected sandbox account goes through this same step to finish its test verification, so leave that one alone.
+		if ( ! $this->has_account() || $this->has_live_account() ) {
+			$params['mode'] = 'live';
+		}
+
 		// Lock the onboarding to prevent concurrent actions.
 		$this->set_onboarding_lock();
 
@@ -1441,10 +1451,7 @@ class WooPaymentsService {
 				Utils::class,
 				'rest_endpoint_post_request',
 				'/wc/v3/payments/onboarding/kyc/session',
-				array(
-					'self_assessment' => $self_assessment,
-					'capabilities'    => $selected_payment_methods,
-				)
+				$params
 			);
 		} catch ( Exception $e ) {
 			// Catch any exceptions to allow for proper error handling and onboarding unlock.
@@ -1782,6 +1789,7 @@ class WooPaymentsService {
 				$response = array(
 					'success' => true,
 				);
+				$this->set_live_onboarding_mode();
 			}
 		} catch ( Exception $e ) {
 			// Catch any exceptions to allow for proper error handling and onboarding unlock.
@@ -1796,11 +1804,6 @@ class WooPaymentsService {
 
 		// Clean up any NOX-specific onboarding data, regardless of the API response.
 		$this->proxy->call_function( 'delete_option', self::NOX_PROFILE_OPTION_KEY );
-
-		// Make sure the onboarding mode is reset.
-		if ( class_exists( 'WC_Payments_Onboarding_Service' ) && defined( 'WC_Payments_Onboarding_Service::TEST_MODE_OPTION' ) ) {
-			$this->proxy->call_function( 'update_option', Constants::get_constant( 'WC_Payments_Onboarding_Service::TEST_MODE_OPTION' ), 'no' );
-		}
 
 		if ( is_wp_error( $response ) ) {
 			throw new ApiException(
@@ -1827,6 +1830,20 @@ class WooPaymentsService {
 		);
 
 		return $response;
+	}
+
+	/**
+	 * Make WooPayments onboard in live mode next.
+	 *
+	 * Only call this when there is no account to delete. WooPayments resets this setting itself when it deletes one,
+	 * and loses track of an account that is not in the current mode.
+	 *
+	 * @return void
+	 */
+	private function set_live_onboarding_mode(): void {
+		if ( Constants::is_defined( 'WC_Payments_Onboarding_Service::TEST_MODE_OPTION' ) ) {
+			$this->proxy->call_function( 'update_option', Constants::get_constant( 'WC_Payments_Onboarding_Service::TEST_MODE_OPTION' ), 'no' );
+		}
 	}
 
 	/**
@@ -1886,6 +1903,8 @@ class WooPaymentsService {
 			} elseif ( $had_sandbox_account ) {
 				// Prepare the WooPayments API onboarding reset call for Phase 2, after the lock is released.
 				$endpoint = '/wc/v3/payments/onboarding/reset';
+			} else {
+				$this->set_live_onboarding_mode();
 			}
 		} catch ( Exception $e ) {
 			// Convert the exception to a WP_Error; the onboarding lock is released in the finally below.
@@ -1915,11 +1934,6 @@ class WooPaymentsService {
 				// Convert the exception to a WP_Error so the failure is surfaced to the caller.
 				$response = $this->get_onboarding_client_api_exception_error( $e, $exception_error_message );
 			}
-		}
-
-		// Make sure the onboarding mode is reset.
-		if ( class_exists( 'WC_Payments_Onboarding_Service' ) && defined( 'WC_Payments_Onboarding_Service::TEST_MODE_OPTION' ) ) {
-			$this->proxy->call_function( 'update_option', Constants::get_constant( 'WC_Payments_Onboarding_Service::TEST_MODE_OPTION' ), 'no' );
 		}
 
 		// Track the failure to disable the test account.

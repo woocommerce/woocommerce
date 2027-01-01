@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Start live business verification for WooPayments even if the store was left in test mode by a failed setup.
