@@ -15,11 +15,6 @@ test.describe( 'Marketing page', () => {
 	test( 'Marketing Overview page has relevant content', async ( {
 		page,
 	} ) => {
-		// See if this is a WPCOM site.
-		const is_wpcom_site =
-			process.env.IS_WPCOM &&
-			process.env.IS_WPCOM.toLowerCase() === 'true';
-
 		// Go to the Marketing page.
 		await page.goto( 'wp-admin/admin.php?page=wc-admin&path=%2Fmarketing' );
 
@@ -33,32 +28,30 @@ test.describe( 'Marketing page', () => {
 			page.getByText( 'Channels', { exact: true } )
 		).toBeVisible();
 
-		// Check the 'Discover more marketing tools' and 'Learn about marketing a store' cards only on non-WPCOM sites.
-		if ( ! is_wpcom_site ) {
-			await expect(
-				page.getByText( 'Discover more marketing tools' )
-			).toBeVisible();
-			await expect(
-				page.getByRole( 'tab', { name: 'Email' } )
-			).toBeVisible();
-			await expect(
-				page.getByRole( 'tab', { name: 'Automations' } )
-			).toBeVisible();
-			await expect(
-				page.getByRole( 'tab', { name: 'Conversion' } )
-			).toBeVisible();
-			await expect(
-				page.getByRole( 'tab', { name: 'CRM', exact: true } )
-			).toBeVisible();
-			await expect(
-				page.getByText( 'Learn about marketing a store' )
-			).toBeVisible();
-		}
+		// 'Discover more marketing tools' and 'Learn about marketing a store' cards
+		await expect(
+			page.getByText( 'Discover more marketing tools' )
+		).toBeVisible();
+		await expect(
+			page.getByRole( 'tab', { name: 'Email' } )
+		).toBeVisible();
+		await expect(
+			page.getByRole( 'tab', { name: 'Automations' } )
+		).toBeVisible();
+		await expect(
+			page.getByRole( 'tab', { name: 'Conversion' } )
+		).toBeVisible();
+		await expect(
+			page.getByRole( 'tab', { name: 'CRM', exact: true } )
+		).toBeVisible();
+		await expect(
+			page.getByText( 'Learn about marketing a store' )
+		).toBeVisible();
 	} );
 
 	test(
 		'Dismissed introduction stays hidden after reload',
-		{ tag: [ tags.SKIP_ON_PRESSABLE, tags.NOT_E2E, tags.NON_CRITICAL ] },
+		{ tag: [ tags.NOT_E2E, tags.NON_CRITICAL ] },
 		async ( { page } ) => {
 			// Auto-dismiss the introduction the first time it appears. The
 			// banner is rendered by React after navigation and may already be

@@ -26,7 +26,7 @@ import { ADMIN_STATE_PATH } from '../../playwright.config';
 test.describe(
 	'WooCommerce.com Settings screen',
 	{
-		tag: [ tags.SERVICES, tags.SKIP_ON_WPCOM ],
+		tag: [ tags.SERVICES ],
 	},
 	() => {
 		test.use( { storageState: ADMIN_STATE_PATH } );
