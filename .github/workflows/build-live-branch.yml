@@ -17,7 +17,6 @@ on:
             - '!**/tests/**'
             - '!**/*.md'
             - '!.husky/**'
-            - '!.cursor/**'
             - '!.github/**'
             - '.github/workflows/build-live-branch.yml'
 
