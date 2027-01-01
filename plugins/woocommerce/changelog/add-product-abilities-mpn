@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Product abilities can set, clear and return the manufacturer part number (MPN) of products and variations.

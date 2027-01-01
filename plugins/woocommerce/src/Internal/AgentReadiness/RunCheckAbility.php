@@ -143,6 +143,7 @@ class RunCheckAbility implements AbilityDefinition {
 				),
 				'report_generated_at' => array(
 					'type'        => 'string',
+					'format'      => 'date-time',
 					'description' => __( 'Whole store: when the report agents can read now was made; it changes when the queued check finishes. Left out before the first check.', 'woocommerce' ),
 				),
 				'product'             => array(

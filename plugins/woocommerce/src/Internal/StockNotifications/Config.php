@@ -146,10 +146,12 @@ class Config {
 	/**
 	 * Check if double opt-in is required.
 	 *
+	 * On when never saved, so a store that turns the feature on later starts with verified sign-ups.
+	 *
 	 * @return bool
 	 */
 	public static function requires_double_opt_in(): bool {
-		return 'yes' === get_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'no' );
+		return 'yes' === get_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'yes' );
 	}
 
 	/**

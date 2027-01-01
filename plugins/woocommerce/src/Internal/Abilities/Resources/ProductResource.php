@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Resources;
 
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
 use Automattic\WooCommerce\Enums\ProductType;
 
 defined( 'ABSPATH' ) || exit;
@@ -23,10 +24,10 @@ final class ProductResource extends WCDataResource {
 	/**
 	 * Slug of the resource.
 	 *
-	 * @return string
+	 * @return ExtensibleAbilitiesResource::*
 	 */
 	protected static function get_name(): string {
-		return 'product';
+		return ExtensibleAbilitiesResource::PRODUCT;
 	}
 
 	/**

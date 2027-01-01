@@ -31,14 +31,10 @@
 		"access": "public"
 	},
 	"devDependencies": {
-		"@babel/core": "catalog:tooling",
 		"@woocommerce/eslint-config": "workspace:*",
 		"eslint": "catalog:tooling",
-		"jest": "catalog:tooling",
-		"ts-jest": "catalog:tooling",
 		"typescript": "catalog:tooling",
-		"webpack": "catalog:tooling",
-		"webpack-cli": "catalog:tooling"
+		"webpack": "catalog:tooling"
 	},
 	"scripts": {
 		"changelog": "XDEBUG_MODE=off composer install --quiet && composer exec -- changelogger",
@@ -47,11 +43,6 @@
 		"lint:fix": "pnpm --if-present '/^lint:fix:lang:.*$/'",
 		"lint:fix:lang:js": "eslint src --fix",
 		"lint:lang:js": "eslint --output-file eslint_report.json --format json src"
-	},
-	"lint-staged": {
-		"*.(t|j)s?(x)": [
-			"eslint --fix"
-		]
 	},
 	"config": {
 		"ci": {

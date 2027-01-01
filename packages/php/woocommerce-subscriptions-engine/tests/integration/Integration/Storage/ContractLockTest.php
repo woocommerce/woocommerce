@@ -135,7 +135,7 @@ class ContractLockTest extends EngineIntegrationTestCase {
 
 		$contract = $this->sut->find( $id );
 		$this->assertInstanceOf( Contract::class, $contract );
-		$contract->set_status( ContractStatus::ON_HOLD );
+		$contract->set_status( ContractStatus::SUSPENDED );
 
 		try {
 			$this->sut->update_fields( $contract, array( 'status' ), $old );
@@ -183,7 +183,7 @@ class ContractLockTest extends EngineIntegrationTestCase {
 				'engine_due_dispatch',
 				array(
 					'next_payment_gmt' => '2026-06-20 00:00:00',
-					'status'           => ContractStatus::ON_HOLD,
+					'status'           => ContractStatus::SUSPENDED,
 				)
 			)
 		);
@@ -495,7 +495,7 @@ class ContractLockTest extends EngineIntegrationTestCase {
 			$this->age_lock_trust( $lock );
 			$contract = $this->sut->find( $id );
 			$this->assertInstanceOf( Contract::class, $contract );
-			$contract->set_status( ContractStatus::ON_HOLD );
+			$contract->set_status( ContractStatus::SUSPENDED );
 			$this->assertTrue( $this->sut->update_fields( $contract, array( 'status' ), $lock ) );
 			$this->assertIsInt( $this->sut->add_meta( $id, self::OWNER, 'note', 'x', false, $lock ) );
 			$lock->release();
@@ -541,7 +541,7 @@ class ContractLockTest extends EngineIntegrationTestCase {
 				$id,
 				array(
 					'extension_slug' => self::OWNER,
-					'status'         => ContractStatus::ON_HOLD,
+					'status'         => ContractStatus::SUSPENDED,
 				)
 			);
 			$this->fail( 'Expected the refused write to throw.' );

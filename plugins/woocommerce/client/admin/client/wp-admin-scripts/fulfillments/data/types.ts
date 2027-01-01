@@ -122,6 +122,7 @@ export interface LineItem {
 	price: number;
 	image: Image;
 	parent_name: null;
+	meta_data?: OrderMetaDatum[];
 }
 
 export interface Image {

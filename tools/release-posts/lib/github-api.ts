@@ -2,7 +2,6 @@
  * External dependencies
  */
 import { Octokit } from '@octokit/rest';
-import shuffle from 'lodash.shuffle';
 import { getEnvVar } from '@woocommerce/monorepo-utils/src/core/environment';
 
 export type ContributorData = {
@@ -26,6 +25,15 @@ const filterUniqBy = ( arr: Record< string, unknown >[], key: string ) => {
 	} );
 };
 
+const shuffle = < T >( items: T[] ): T[] => {
+	const result = [ ...items ];
+	for ( let i = result.length - 1; i > 0; i-- ) {
+		const j = Math.floor( Math.random() * ( i + 1 ) );
+		[ result[ i ], result[ j ] ] = [ result[ j ], result[ i ] ];
+	}
+	return result;
+};
+
 const PAGE_SIZE = 100;
 
 export const getContributorData = async (
@@ -41,7 +49,7 @@ export const getContributorData = async (
 			!! commit.author &&
 			!! commit.author.login &&
 			! commit.author.login.includes( 'bot' ) &&
-			'invalid-email-address' !== commit.author.login
+			commit.author.login !== 'invalid-email-address'
 		);
 	};
 	const octokit = new Octokit( {

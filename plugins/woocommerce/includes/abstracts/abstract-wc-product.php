@@ -1362,7 +1362,7 @@ class WC_Product extends WC_Abstract_Legacy_Product {
 	public function set_attributes( $raw_attributes ) {
 		$attributes = array_fill_keys( array_keys( $this->get_attributes( 'edit' ) ), null );
 		foreach ( $raw_attributes as $attribute ) {
-			if ( is_a( $attribute, 'WC_Product_Attribute' ) ) {
+			if ( $attribute instanceof WC_Product_Attribute ) {
 				$attributes[ sanitize_title( $attribute->get_name() ) ] = $attribute;
 			}
 		}

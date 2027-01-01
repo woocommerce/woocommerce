@@ -12,12 +12,15 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates
- * @version 11.4.0
+ * @version 11.4.2
  */
 
 defined( 'ABSPATH' ) || exit;
 
 $totals = $order->get_order_item_totals(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+// wp_kses_post() strips the <bdi> tag that wc_price() uses to keep prices readable in RTL languages.
+$allowed_total_html = array_merge( wp_kses_allowed_html( 'post' ), array( 'bdi' => array() ) );
 ?>
 <form id="order_review" method="post">
 
@@ -59,8 +62,8 @@ $totals = $order->get_order_item_totals(); // phpcs:ignore WordPress.WP.GlobalVa
 			<?php if ( $totals ) : ?>
 				<?php foreach ( $totals as $total ) : ?>
 					<tr>
-						<th scope="row" colspan="2"><?php echo $total['label']; ?></th><?php // @codingStandardsIgnoreLine ?>
-						<td class="product-total"><?php echo $total['value']; ?></td><?php // @codingStandardsIgnoreLine ?>
+						<th scope="row" colspan="2"><?php echo esc_html( $total['label'] ); ?></th>
+						<td class="product-total"><?php echo wp_kses( $total['value'], $allowed_total_html ); ?></td>
 					</tr>
 				<?php endforeach; ?>
 			<?php endif; ?>

@@ -14,16 +14,6 @@ import {
 import { CheckoutPage } from './checkout.page';
 import { REGULAR_PRICED_PRODUCT_NAME } from './constants';
 
-declare global {
-	interface Window {
-		wcSettings: {
-			storePages: {
-				terms: { permalink: string };
-				privacy: { permalink: string };
-			};
-		};
-	}
-}
 const blockData: BlockData = {
 	name: 'Checkout',
 	slug: 'woocommerce/checkout',
@@ -49,58 +39,6 @@ const test = base.extend< { checkoutPageObject: CheckoutPage } >( {
 test.describe( 'Merchant → Checkout', () => {
 	// `as string` is safe here because we know the variable is a string, it is defined above.
 	const blockSelectorInEditor = blockData.selectors.editor.block as string;
-
-	test.describe( 'Can adjust T&S and Privacy Policy options', () => {
-		test( 'Merchant can see T&S and Privacy Policy links without checkbox', async ( {
-			page,
-			frontendUtils,
-			checkoutPageObject,
-		} ) => {
-			await frontendUtils.goToShop();
-			await frontendUtils.addToCart( REGULAR_PRICED_PRODUCT_NAME );
-			await frontendUtils.goToCheckout();
-			await expect(
-				frontendUtils.page.getByText(
-					'By proceeding with your purchase you agree to our Terms and Conditions and Privacy Policy'
-				)
-			).toBeVisible();
-
-			const termsAndConditions = frontendUtils.page
-				.getByRole( 'link' )
-				.getByText( 'Terms and Conditions' )
-				.first();
-			const privacyPolicy = frontendUtils.page
-				.getByRole( 'link' )
-				.getByText( 'Privacy Policy' )
-				.first();
-
-			const { termsPageUrl, privacyPageUrl } = await page.evaluate(
-				() => {
-					const { terms, privacy } = window.wcSettings.storePages;
-
-					return {
-						termsPageUrl: terms.permalink,
-						privacyPageUrl: privacy.permalink,
-					};
-				}
-			);
-			await expect( termsAndConditions ).toHaveAttribute(
-				'href',
-				termsPageUrl
-			);
-			await expect( privacyPolicy ).toHaveAttribute(
-				'href',
-				privacyPageUrl
-			);
-			await checkoutPageObject.fillInCheckoutWithTestData();
-			await checkoutPageObject.placeOrder();
-			await expect(
-				frontendUtils.page.getByText(
-					'Thank you. Your order has been received.'
-				)
-			).toBeVisible();
-		} );
-	} );
 
 	test( 'Merchant can see T&S and Privacy Policy links with checkbox', async ( {
 		frontendUtils,

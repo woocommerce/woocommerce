@@ -56,3 +56,10 @@ the changes in `lib/packages/Detection/MobileDetect.php` must be reverted after 
 at the end of the build when run inside a git working tree. If you rebuild outside of git
 (e.g. from a tarball), restore the patched file manually:
 `git restore ./plugins/woocommerce/lib/packages/Detection/MobileDetect.php` from the root of the repository.
+
+## A note about the PSR container interfaces
+
+WooCommerce does not use the interfaces in `lib/packages/Psr/Container`. They stay, marked as `@deprecated`, because an
+extension that implements one would cause a fatal error if they were removed without notice.
+
+The `@deprecated` tags are manual changes. `bin/build-lib.sh` restores them in the same way as the MobileDetect changes.

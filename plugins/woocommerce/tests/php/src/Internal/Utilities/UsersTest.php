@@ -6,6 +6,8 @@ use ActionScheduler_Logger;
 use ActionScheduler_Store;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use WC_Helper_Customer;
+use WC_Helper_Order;
+use WC_Privacy_Erasers;
 use WC_Install;
 use WC_Unit_Test_Case;
 
@@ -156,5 +158,145 @@ class UsersTest extends WC_Unit_Test_Case {
 		restore_current_blog();
 
 		return $blog_id;
+	}
+
+	/**
+	 * @testdox A matching billing email should stand in for verification on an ordinary guest order.
+	 */
+	public function test_matching_email_skips_verification_for_a_guest_order(): void {
+		wp_set_current_user( 0 );
+
+		$order = $this->create_aged_guest_order();
+
+		$this->assertFalse(
+			Users::should_user_verify_order_email( $order->get_id(), $order->get_billing_email() ),
+			'The billing email of an ordinary guest order stands in for verification'
+		);
+	}
+
+	/**
+	 * @testdox The placeholder billing email of an anonymized order should not stand in for verification.
+	 */
+	public function test_placeholder_email_does_not_skip_verification(): void {
+		wp_set_current_user( 0 );
+
+		$order = $this->create_aged_guest_order();
+		WC_Privacy_Erasers::remove_order_personal_data( $order );
+
+		$order = wc_get_order( $order->get_id() );
+
+		$this->assertTrue(
+			Users::should_user_verify_order_email( $order->get_id(), $order->get_billing_email() ),
+			'The placeholder billing email does not stand in for verification'
+		);
+	}
+
+	/**
+	 * @testdox The grace period should not open an anonymized order.
+	 */
+	public function test_grace_period_does_not_open_an_anonymized_order(): void {
+		wp_set_current_user( 0 );
+
+		$fresh_order = WC_Helper_Order::create_order( 0 );
+
+		$this->assertFalse(
+			Users::should_user_verify_order_email( $fresh_order->get_id() ),
+			'A freshly placed guest order is readable within the grace period'
+		);
+
+		$anonymized_order = WC_Helper_Order::create_order( 0 );
+		WC_Privacy_Erasers::remove_order_personal_data( $anonymized_order );
+
+		$this->assertTrue(
+			Users::should_user_verify_order_email( $anonymized_order->get_id() ),
+			'An anonymized order is not readable within the grace period'
+		);
+	}
+
+	/**
+	 * @testdox A payment verification remembered for a guest order should not survive its anonymization.
+	 */
+	public function test_remembered_payment_verification_does_not_survive_anonymization(): void {
+		wp_set_current_user( 0 );
+
+		if ( is_null( wc()->session ) ) {
+			wc()->initialize_session();
+		}
+
+		$order = $this->create_aged_guest_order();
+
+		// Verifying the billing email on the payment page is remembered for later requests.
+		$this->assertFalse(
+			Users::should_user_verify_order_email( $order->get_id(), $order->get_billing_email(), 'order-pay' ),
+			'A matching billing email verifies the shopper on the payment page'
+		);
+		$this->assertFalse(
+			Users::should_user_verify_order_email( $order->get_id(), null, 'order-pay' ),
+			'The remembered verification stands in for the email on a later request'
+		);
+
+		WC_Privacy_Erasers::remove_order_personal_data( $order );
+
+		$order = wc_get_order( $order->get_id() );
+
+		$this->assertTrue(
+			Users::should_user_verify_order_email( $order->get_id(), null, 'order-pay' ),
+			'The remembered verification no longer stands in once the order has been anonymized'
+		);
+		$this->assertTrue(
+			Users::should_user_verify_order_email( $order->get_id(), $order->get_billing_email(), 'order-pay' ),
+			'The placeholder billing email cannot restore the verification'
+		);
+	}
+
+	/**
+	 * @testdox An anonymized order that never had a billing email should still require verification.
+	 */
+	public function test_anonymized_order_without_a_billing_email_requires_verification(): void {
+		wp_set_current_user( 0 );
+
+		// Orders created by hand, or through a checkout with the field removed, can have no billing
+		// email. The eraser leaves empty values alone but still flags the order as anonymized.
+		$order = $this->create_aged_guest_order();
+		$order->set_billing_email( '' );
+		$order->save();
+
+		WC_Privacy_Erasers::remove_order_personal_data( $order );
+
+		$order = wc_get_order( $order->get_id() );
+
+		$this->assertSame( '', $order->get_billing_email(), 'The order still has no billing email' );
+		$this->assertTrue(
+			Users::should_user_verify_order_email( $order->get_id() ),
+			'An anonymized order with no billing email is not readable without verification'
+		);
+	}
+
+	/**
+	 * @testdox A shop manager should still be able to view an anonymized order.
+	 */
+	public function test_shop_manager_can_view_an_anonymized_order(): void {
+		$order = $this->create_aged_guest_order();
+		WC_Privacy_Erasers::remove_order_personal_data( $order );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'shop_manager' ) ) );
+
+		$this->assertFalse(
+			Users::should_user_verify_order_email( $order->get_id() ),
+			'A shop manager reads an anonymized order through their own capabilities'
+		);
+	}
+
+	/**
+	 * Create a guest order placed long enough ago that the verification grace period has passed.
+	 *
+	 * @return \WC_Order
+	 */
+	private function create_aged_guest_order(): \WC_Order {
+		$order = WC_Helper_Order::create_order( 0 );
+		$order->set_date_created( time() - DAY_IN_SECONDS );
+		$order->save();
+
+		return $order;
 	}
 }

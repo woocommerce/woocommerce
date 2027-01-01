@@ -107,12 +107,14 @@ const AttributeFilter = ( props: AttributeFilterProps ) => {
 		AttributeOption[]
 	>( [] );
 
-	// Set selected attribute from filter value (in query string).
+	// Set selected attribute from filter value (in query string). Only an ID or custom attribute slug,
+	// using the characters the attributes REST route accepts, may become part of the path.
 	useEffect( () => {
 		if (
 			! selectedAttribute.length &&
 			Array.isArray( value ) &&
-			value[ 0 ]
+			value[ 0 ] &&
+			/^[A-Za-z0-9_-]+$/.test( String( value[ 0 ] ) )
 		) {
 			void apiFetch< AttributeResponse >( {
 				path: `/wc-analytics/products/attributes/${ value[ 0 ] }`,

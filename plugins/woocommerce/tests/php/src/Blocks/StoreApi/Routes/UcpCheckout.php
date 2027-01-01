@@ -894,6 +894,32 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox A paid checkout keeps the variant id naming the value chosen for an "Any" variation, whatever happens to the variation afterwards.
+	 */
+	public function test_completed_checkout_keeps_the_variant_id_of_an_any_variation(): void {
+		$children   = \WC_Helper_Product::create_variation_product()->get_children();
+		$variant_id = end( $children ) . ':pa_number=1';
+		$created    = $this->create_ready_checkout(
+			array(
+				'item'     => array( 'id' => $variant_id ),
+				'quantity' => 1,
+			)
+		);
+		$path       = '/checkout-sessions/' . $created['id'];
+		$this->request( 'POST', $path . '/complete' );
+
+		wc_get_order( (int) WC()->session->get( 'store_api_draft_order' ) )->payment_complete();
+
+		// The variation stops leaving its number as "Any".
+		$variation = wc_get_product( end( $children ) );
+		$variation->set_attributes( array_merge( $variation->get_attributes(), array( 'pa_number' => '0' ) ) );
+		$variation->save();
+		$this->simulate_new_request( $created['id'] );
+
+		$this->assertSame( $variant_id, $this->request( 'GET', $path )->get_data()['line_items'][0]['item']['id'] );
+	}
+
+	/**
 	 * @testdox A checkout paid once stays completed when its order is later refunded or cancelled, so it cannot be completed again.
 	 * @testWith ["processing", "cancelled"]
 	 *           ["on-hold", "refunded"]
@@ -1423,6 +1449,44 @@ class UcpCheckout extends ControllerTestCase {
 		$this->assertSame( 'incomplete', $completed['status'] );
 		$this->assertArrayNotHasKey( 'continue_url', $completed );
 		$this->assertEmpty( WC()->session->get( 'store_api_draft_order' ) );
+	}
+
+	/**
+	 * @testdox A line on backorder carries a warning only when its product notifies customers, and never blocks the checkout.
+	 *
+	 * @testWith ["notify", ["$.line_items[1]"]]
+	 *           ["yes", []]
+	 *
+	 * @param string   $backorders Backorders setting of the product.
+	 * @param string[] $expected Paths of the expected warnings.
+	 */
+	public function test_backorder_warning_follows_the_product_setting( string $backorders, array $expected ): void {
+		$product = \WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'manage_stock'   => true,
+				'stock_quantity' => 1,
+				'backorders'     => $backorders,
+			)
+		);
+		$created = $this->create_ready_checkout();
+
+		$data = $this->request(
+			'PUT',
+			'/checkout-sessions/' . $created['id'],
+			array(
+				'line_items' => array(
+					$this->line_item( 0, 1 ),
+					array(
+						'item'     => array( 'id' => (string) $product->get_id() ),
+						'quantity' => 2,
+					),
+				),
+			)
+		)->get_data();
+
+		$this->assertSame( 'ready_for_complete', $data['status'] );
+		$this->assertSame( $expected, array_column( wp_list_filter( $data['messages'] ?? array(), array( 'code' => 'delayed_fulfillment' ) ), 'path' ) );
 	}
 
 	/**

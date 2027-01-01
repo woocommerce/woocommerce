@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Features;
 
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Internal\Admin\EmailPreview\EmailPreview;
 use WC_Tracks;
 use WC_Site_Tracking;
@@ -174,6 +174,14 @@ class FeaturesController {
 	 *     callback function, as long as that function returns the specified type.
 	 *
 	 *     @type string  $default_plugin_compatibility The default plugin compatibility for the feature: either 'compatible' or 'incompatible'. Required.
+	 *     @type array   $abilities                    Opt-in for changes by AI agents, not as a callback. By default an agent can only
+	 *                                                 read the feature. Set 'write' to true only when turning the feature on and off
+	 *                                                 changes no stored data, doesn't affect checkout, opens no public endpoint and
+	 *                                                 sends nothing to customers or third parties. If records are lost while the
+	 *                                                 feature is off, say which in 'lost_while_off'. A feature that agents are meant
+	 *                                                 to switch for the merchant, such as 'ucp', is the exception to that rule.
+	 *     @type bool    $compatibility_only           Set to true, not as a callback, if the feature only collects the compatibility
+	 *                                                 of plugins, so it has no state that can be turned on or off. Defaults to false.
 	 *     @type array[] $additional_settings          An array of definitions for additional settings controls related to
 	 *                                                 the feature that will display on the Features screen. See the Settings API
 	 *                                                 for the schema of these props.
@@ -338,6 +346,7 @@ class FeaturesController {
 				'description'                  => __( 'Optimize for faster checkout', 'woocommerce' ),
 				'is_experimental'              => false,
 				'disable_ui'                   => true,
+				'compatibility_only'           => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 			),
 			'rate_limit_checkout'                  => array(
@@ -375,6 +384,10 @@ class FeaturesController {
 				'skip_compatibility_checks'    => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 				'is_experimental'              => false,
+				'abilities'                    => array(
+					'write'          => true,
+					'lost_while_off' => __( 'Orders placed and customers registered while this is off never get a source.', 'woocommerce' ),
+				),
 			),
 			'site_visibility_badge'                => array(
 				'name'                         => __( 'Site visibility badge', 'woocommerce' ),
@@ -511,6 +524,7 @@ class FeaturesController {
 				'skip_compatibility_checks'    => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 				'is_experimental'              => false,
+				'abilities'                    => array( 'write' => true ),
 			),
 			'block_email_editor'                   => array(
 				'name'                         => __( 'Block Email Editor (alpha)', 'woocommerce' ),
@@ -577,7 +591,21 @@ class FeaturesController {
 					'woocommerce'
 				),
 				'enabled_by_default'           => false,
-				// Hidden: the flag is set by the integration that drives UCP, not by merchants.
+				// Hidden from the Features screen: the AI shopping switch and woocommerce/feature-update set the flag.
+				'disable_ui'                   => true,
+				'is_experimental'              => true,
+				'skip_compatibility_checks'    => true,
+				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
+				'abilities'                    => array( 'write' => true ),
+			),
+			'ucp_multi_version'                    => array(
+				'name'                         => __( 'Universal Commerce Protocol: multiple versions', 'woocommerce' ),
+				'description'                  => __(
+					'Serve UCP versions newer than 2026-04-08 to the agents that ask for them.',
+					'woocommerce'
+				),
+				'enabled_by_default'           => false,
+				// Hidden and temporary: removed once the newer versions are served by default.
 				'disable_ui'                   => true,
 				'is_experimental'              => true,
 				'skip_compatibility_checks'    => true,
@@ -644,15 +672,16 @@ class FeaturesController {
 				'disable_ui'                   => false,
 			),
 			StockNotifications::FEATURE_NAME       => array(
-				'name'                         => __( 'Back in Stock Notifications', 'woocommerce' ),
+				'name'                         => __( 'Back in stock notifications', 'woocommerce' ),
 				'description'                  => __(
 					'Allow customers to sign up to receive an email when an out-of-stock product is back in stock.',
 					'woocommerce'
 				),
 				'option_key'                   => StockNotifications::ENABLE_OPTION_NAME,
 				'enabled_by_default'           => false,
-				'is_experimental'              => true,
-				'disable_ui'                   => false,
+				'is_experimental'              => false,
+				// Toggled from Settings > Products > Inventory instead.
+				'disable_ui'                   => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 			),
 			BlockEditorUnifiedAssets::FEATURE_NAME => array(
@@ -664,7 +693,7 @@ class FeaturesController {
 				'is_experimental'              => true,
 				'disable_ui'                   => false,
 			),
-			ExtensibleAbilities::FEATURE_ID        => array(
+			ExtensibleAbilitiesRuntime::FEATURE_ID => array(
 				'name'                         => __( 'Extensible abilities', 'woocommerce' ),
 				'description'                  => __( 'Let extensions add their fields to the output of WooCommerce abilities.', 'woocommerce' ),
 				'is_experimental'              => true,
@@ -1247,7 +1276,7 @@ class FeaturesController {
 	 */
 	public function process_updated_option( string $option, $old_value, $value ) {
 		$matches                   = array();
-		$is_default_key            = preg_match( '/^woocommerce_feature_([a-zA-Z0-9_]+)_enabled$/', $option, $matches );
+		$is_default_key            = preg_match( '/^woocommerce_feature_([a-zA-Z0-9_-]+)_enabled$/', $option, $matches );
 		$features_with_custom_keys = array_filter(
 			$this->get_feature_definitions(),
 			function ( $feature ) {
@@ -1264,11 +1293,10 @@ class FeaturesController {
 			return;
 		}
 
-		$feature_id = '';
-		if ( $is_default_key ) {
-			$feature_id = $matches[1];
-		} elseif ( in_array( $option, $custom_keys, true ) ) {
-			$feature_id = array_search( $option, $custom_keys, true );
+		// A custom key can look like the default key of another ID, so check the custom keys first.
+		$feature_id = array_search( $option, $custom_keys, true );
+		if ( false === $feature_id ) {
+			$feature_id = $matches[1] ?? '';
 		}
 
 		if ( ! $feature_id ) {

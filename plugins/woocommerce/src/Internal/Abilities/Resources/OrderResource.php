@@ -7,6 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Resources;
 
+use Automattic\WooCommerce\Enums\ExtensibleAbilitiesResource;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -21,10 +23,10 @@ final class OrderResource extends WCDataResource {
 	/**
 	 * Slug of the resource.
 	 *
-	 * @return string
+	 * @return ExtensibleAbilitiesResource::*
 	 */
 	protected static function get_name(): string {
-		return 'order';
+		return ExtensibleAbilitiesResource::ORDER;
 	}
 
 	/**

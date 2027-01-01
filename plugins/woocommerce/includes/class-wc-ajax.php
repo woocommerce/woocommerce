@@ -737,11 +737,16 @@ class WC_AJAX {
 			$status = sanitize_text_field( wp_unslash( $_GET['status'] ) );
 			$order  = wc_get_order( absint( wp_unslash( $_GET['order_id'] ) ) );
 
-			if ( wc_is_order_status( 'wc-' . $status ) && $order ) {
+			if ( wc_is_order_status( 'wc-' . $status ) && $order instanceof WC_Order ) {
 				// Initialize payment gateways in case order has hooked status transition actions.
 				WC()->payment_gateways();
 
 				$order->update_status( $status, '', true );
+				/**
+				 * This action is documented in includes/class-wc-order.php.
+				 *
+				 * @since 3.0.0
+				 */
 				do_action( 'woocommerce_order_edit_status', $order->get_id(), $status );
 			}
 		}
@@ -901,7 +906,6 @@ class WC_AJAX {
 			$variation_ids = array_map( 'absint', (array) wp_unslash( $_POST['variation_ids'] ) );
 
 			if ( ! self::can_edit_variations( $variation_ids ) ) {
-				// @phpstan-ignore argument.type (WordPress accepts integer -1 for AJAX responses, as used by other WooCommerce handlers.)
 				wp_die( -1 );
 			}
 
@@ -3170,11 +3174,18 @@ class WC_AJAX {
 			$permissions = ( in_array( wp_unslash( $_POST['permissions'] ), array( 'read', 'write', 'read_write' ), true ) ) ? sanitize_text_field( wp_unslash( $_POST['permissions'] ) ) : 'read';
 			$user_id     = absint( $_POST['user'] );
 
-			// Check if current user can edit other users.
-			if ( $user_id && ! current_user_can( 'edit_user', $user_id ) ) {
-				if ( get_current_user_id() !== $user_id ) {
-					throw new Exception( __( 'You do not have permission to assign API Keys to the selected user.', 'woocommerce' ) );
-				}
+			$existing_user_id = 0 < $key_id ? (int) $wpdb->get_var( $wpdb->prepare( "SELECT user_id FROM {$wpdb->prefix}woocommerce_api_keys WHERE key_id = %d", $key_id ) ) : 0;
+
+			$user_exists   = $user_id && ( $user_id === $existing_user_id || get_userdata( $user_id ) );
+			$can_edit_user = current_user_can( 'edit_user', $user_id ) || get_current_user_id() === $user_id;
+
+			// A key authenticates as its user, so the target must exist and be one the current user can manage.
+			if ( ! $user_exists || ! $can_edit_user ) {
+				throw new Exception( __( 'You do not have permission to manage API keys for the selected user.', 'woocommerce' ) );
+			}
+
+			if ( 0 < $key_id && $user_id !== $existing_user_id && ! current_user_can( 'edit_user', $existing_user_id ) && get_current_user_id() !== $existing_user_id ) {
+				throw new Exception( __( 'You do not have permission to edit this API Key.', 'woocommerce' ) );
 			}
 
 			if ( 0 < $key_id ) {
@@ -3311,13 +3322,11 @@ class WC_AJAX {
 
 		$product_id = absint( wp_unslash( $_POST['product_id'] ) );
 		if ( ! current_user_can( 'edit_product', $product_id ) ) {
-			// @phpstan-ignore argument.type (WordPress accepts integer -1 for AJAX responses, as used by other WooCommerce handlers.)
 			wp_die( -1 );
 		}
 
 		$variation_ids = isset( $_POST['variable_post_id'] ) ? array_map( 'absint', (array) wp_unslash( $_POST['variable_post_id'] ) ) : array();
 		if ( ! self::can_edit_variations( $variation_ids, $product_id ) ) {
-			// @phpstan-ignore argument.type (WordPress accepts integer -1 for AJAX responses, as used by other WooCommerce handlers.)
 			wp_die( -1 );
 		}
 
@@ -3819,6 +3828,9 @@ class WC_AJAX {
 			} else {
 				$field_value += $value * "{$operator}1";
 			}
+
+			// Prices cannot be negative.
+			$field_value = max( 0, $field_value );
 
 			$variation->{"set_$field"}( $field_value );
 			$variation->save();

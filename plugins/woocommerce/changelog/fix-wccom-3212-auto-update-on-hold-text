@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Say that an automatic update is on hold when a WooCommerce.com extension needs a newer WordPress or WooCommerce.

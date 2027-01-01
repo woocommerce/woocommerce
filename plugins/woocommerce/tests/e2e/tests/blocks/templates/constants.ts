@@ -15,7 +15,7 @@ import type {
 import { SIMPLE_VIRTUAL_PRODUCT_NAME } from '../checkout/constants';
 import { CheckoutPage } from '../checkout/checkout.page';
 
-type TemplateCustomizationTest = {
+export type TemplateCustomizationTest = {
 	visitPage: ( props: {
 		admin: Admin;
 		editor: Editor;
@@ -32,6 +32,8 @@ type TemplateCustomizationTest = {
 	};
 	canBeOverriddenByThemes: boolean;
 	isTaxonomyTemplate?: boolean;
+	// The modify and revert test runs in `blocks-parallel`.
+	modifyRunsInParallel?: boolean;
 };
 
 export const CUSTOMIZABLE_WC_TEMPLATES: TemplateCustomizationTest[] = [
@@ -50,6 +52,7 @@ export const CUSTOMIZABLE_WC_TEMPLATES: TemplateCustomizationTest[] = [
 		templatePath: 'product-search-results',
 		templateType: 'wp_template',
 		canBeOverriddenByThemes: true,
+		modifyRunsInParallel: true,
 	},
 	{
 		visitPage: async ( { page } ) => await page.goto( '/color/blue' ),
@@ -61,6 +64,7 @@ export const CUSTOMIZABLE_WC_TEMPLATES: TemplateCustomizationTest[] = [
 			templatePath: 'archive-product',
 		},
 		canBeOverriddenByThemes: true,
+		modifyRunsInParallel: true,
 	},
 	{
 		visitPage: async ( { page } ) =>
@@ -74,6 +78,7 @@ export const CUSTOMIZABLE_WC_TEMPLATES: TemplateCustomizationTest[] = [
 		},
 		canBeOverriddenByThemes: true,
 		isTaxonomyTemplate: true,
+		modifyRunsInParallel: true,
 	},
 	{
 		visitPage: async ( { page } ) =>
@@ -87,6 +92,7 @@ export const CUSTOMIZABLE_WC_TEMPLATES: TemplateCustomizationTest[] = [
 		},
 		canBeOverriddenByThemes: true,
 		isTaxonomyTemplate: true,
+		modifyRunsInParallel: true,
 	},
 	{
 		visitPage: async ( { page } ) => await page.goto( '/product/hoodie' ),
@@ -131,6 +137,7 @@ export const CUSTOMIZABLE_WC_TEMPLATES: TemplateCustomizationTest[] = [
 		templatePath: 'external-product-add-to-cart-with-options',
 		templateType: 'wp_template_part',
 		canBeOverriddenByThemes: true,
+		modifyRunsInParallel: true,
 	},
 	{
 		visitPage: async ( { frontendUtils } ) =>

@@ -7,8 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ShippingZoneAbilityTrait;
 
 defined( 'ABSPATH' ) || exit;
@@ -49,6 +49,7 @@ class ShippingZonesQuery extends AbstractDomainAbility implements AbilityDefinit
 					'include' => array(
 						'type'        => 'array',
 						'description' => __( 'Return only these zone IDs.', 'woocommerce' ),
+						'minItems'    => 1,
 						'items'       => array(
 							'type'    => 'integer',
 							'minimum' => 0,
@@ -64,6 +65,10 @@ class ShippingZonesQuery extends AbstractDomainAbility implements AbilityDefinit
 					'zones' => array(
 						'type'  => 'array',
 						'items' => self::get_zone_output_schema(),
+					),
+					'total' => array(
+						'type'        => 'integer',
+						'description' => __( 'Number of matching shipping zones.', 'woocommerce' ),
 					),
 				),
 				'additionalProperties' => false,
@@ -109,7 +114,7 @@ class ShippingZonesQuery extends AbstractDomainAbility implements AbilityDefinit
 
 		$zones   = array_values( $zones );
 		$methods = array_map( static fn( \WC_Shipping_Zone $zone ): array => array_values( $zone->get_shipping_methods() ), $zones );
-		ExtensibleAbilities::prime( 'shipping_method', array_merge( array(), ...$methods ) );
+		ExtensibleAbilitiesRuntime::prime( 'shipping_method', array_merge( array(), ...$methods ) );
 
 		$formatted = array();
 		foreach ( $zones as $index => $zone ) {
@@ -120,7 +125,10 @@ class ShippingZonesQuery extends AbstractDomainAbility implements AbilityDefinit
 			$formatted[] = $data;
 		}
 
-		return array( 'zones' => $formatted );
+		return array(
+			'zones' => $formatted,
+			'total' => count( $formatted ),
+		);
 	}
 
 	/**

@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductTermAbilityTrait;
 use Automattic\WooCommerce\Internal\AssignDefaultCategory;
@@ -56,7 +56,7 @@ class ProductTermDelete extends ActionableAbility {
 	public static function get_registration_args(): array {
 		return array(
 			'label'               => __( 'Delete product term', 'woocommerce' ),
-			'description'         => __( 'Permanently delete a product category, tag, brand or global attribute term. Products left without a category get the default one. Returns the deleted term; product-term-create can add it back, but not its product assignments.', 'woocommerce' ),
+			'description'         => __( 'Permanently delete a term of a product taxonomy, such as a category, tag, brand, shipping class or global attribute term. Products left without a category get the default one. Returns the deleted term; product-term-create can add it back, but not its product assignments.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => self::build_input_schema(),
 			'output_schema'       => self::get_entity_output_schema( 'term', self::get_written_term_output_schema() ),
@@ -116,14 +116,14 @@ class ProductTermDelete extends ActionableAbility {
 		$this->deleting = array();
 		$this->deleted  = array();
 		$taxonomy       = $input['taxonomy'];
-		if ( ! self::is_writable_product_taxonomy( $taxonomy ) ) {
-			return self::get_unknown_taxonomy_error( $taxonomy );
+		if ( ! self::is_available_product_taxonomy( $taxonomy ) ) {
+			return self::get_unavailable_taxonomy_error( $taxonomy );
 		}
 
 		$term = get_term( $input['id'], $taxonomy );
 		if ( ! $term instanceof \WP_Term ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_term_not_found',
+				'woocommerce_product_term_not_found',
 				/* translators: 1: term ID, 2: taxonomy name. */
 				sprintf( __( 'There is no term %1$d in "%2$s".', 'woocommerce' ), $input['id'], $taxonomy ),
 				array( 'status' => 404 )
@@ -144,7 +144,7 @@ class ProductTermDelete extends ActionableAbility {
 
 		if ( 'product_cat' === $subject->taxonomy && absint( get_option( 'default_product_cat', 0 ) ) === $subject->term_id ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_term_default_category',
+				'woocommerce_product_term_default_category',
 				__( 'The default product category cannot be deleted.', 'woocommerce' ),
 				array( 'status' => 409 )
 			);
@@ -171,7 +171,7 @@ class ProductTermDelete extends ActionableAbility {
 		$result = wp_delete_term( $subject->term_id, $subject->taxonomy );
 		if ( true !== $result || term_exists( $subject->term_id, $subject->taxonomy ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_product_term_delete_failed',
+				'woocommerce_product_term_delete_failed',
 				is_wp_error( $result ) ? $result->get_error_message() : __( 'The term could not be deleted.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);
@@ -222,7 +222,7 @@ class ProductTermDelete extends ActionableAbility {
 		return array(
 			'type'                 => 'object',
 			'properties'           => array(
-				'taxonomy' => self::get_taxonomy_input_schema( __( 'Product taxonomy of the term: product_cat, product_tag, product_brand, or the slug of a global attribute.', 'woocommerce' ) ),
+				'taxonomy' => self::get_taxonomy_input_schema(),
 				'id'       => array(
 					'type'    => 'integer',
 					'minimum' => 1,
