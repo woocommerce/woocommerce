@@ -536,6 +536,30 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Saving a product does not rewrite a lookup table row whose empty stock status matches the _stock_status meta.
+	 */
+	public function test_save_keeps_matching_empty_lookup_stock_status(): void {
+		global $wpdb;
+
+		$product_id = WC_Helper_Product::create_simple_product()->get_id();
+		update_post_meta( $product_id, '_stock_status', '' );
+		$wpdb->update( $wpdb->wc_product_meta_lookup, array( 'stock_status' => '' ), array( 'product_id' => $product_id ) );
+
+		$lookup_writes = 0;
+		$count_writes  = function ( $query ) use ( &$lookup_writes, $wpdb ) {
+			if ( 0 === stripos( $query, 'REPLACE INTO' ) && false !== strpos( $query, $wpdb->wc_product_meta_lookup ) ) {
+				++$lookup_writes;
+			}
+			return $query;
+		};
+		add_filter( 'query', $count_writes );
+		wc_get_product( $product_id )->save();
+		remove_filter( 'query', $count_writes );
+
+		$this->assertSame( 0, $lookup_writes, 'A row that matches the meta should not be written again.' );
+	}
+
+	/**
 	 * Test that only one product is created with a unique SKU
 	 * during concurrent requests and when request is initiated via REST API.
 	 *
