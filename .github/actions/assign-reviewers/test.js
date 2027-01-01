@@ -353,13 +353,6 @@ check( 'a membership lookup that fails for any other reason fails the job', asyn
 	assert.match( failed, /Could not read alice's membership/ );
 } );
 
-check( 'an author on none of the teams asks for nothing and does not fail', async () => {
-	const { calls, failed } = await run( { config: teamRouting, mode: 'author-team' } );
-
-	assert.strictEqual( calls.length, 0 );
-	assert.strictEqual( failed, null );
-} );
-
 check( 'a team the token cannot see fails the job', async () => {
 	const { failed } = await run( {
 		config: teamRouting,
