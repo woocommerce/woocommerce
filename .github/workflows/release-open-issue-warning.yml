@@ -93,6 +93,8 @@ jobs:
       - name: Get and process open milestones
         id: process-milestones
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          RELEASE_EVENT_TITLE: ${{ needs.check-upcoming-release-events.outputs.release-event-title }}
         with:
           script: |
             /**
@@ -143,7 +145,7 @@ jobs:
 
             const releaseEventFound = '${{ needs.check-upcoming-release-events.outputs.release-event-found }}' === 'true';
             const upcomingMilestone = '${{ needs.check-upcoming-release-events.outputs.milestone }}';
-            const releaseEventTitle = '${{ needs.check-upcoming-release-events.outputs.release-event-title }}';
+            const releaseEventTitle = process.env.RELEASE_EVENT_TITLE;
             const releaseEventDate  = '${{ needs.check-upcoming-release-events.outputs.release-event-date }}';
 
             /**
