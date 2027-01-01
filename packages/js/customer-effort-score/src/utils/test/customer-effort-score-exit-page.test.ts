@@ -401,11 +401,11 @@ describe( 'customerEffortScoreExitPageListener', () => {
 
 		window.localStorage.setItem(
 			'customer-effort-score-exit-page',
-			JSON.stringify( [ 'other_tab' ] )
+			JSON.stringify( [ 'settings_change' ] )
 		);
 		window.dispatchEvent( persistedShow );
 		expect(
 			window.localStorage.getItem( 'customer-effort-score-exit-page' )
-		).toEqual( JSON.stringify( [ 'other_tab' ] ) );
+		).toEqual( JSON.stringify( [ 'settings_change' ] ) );
 	} );
 } );
