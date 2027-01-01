@@ -30,8 +30,6 @@ on:
     secrets:
       LINEAR_OAUTH_TOKEN:
         required: true
-      LINEAR_TEAM_ID:
-        required: true
 
 permissions:
   contents: read
@@ -127,7 +125,7 @@ jobs:
 
             const existingIssues = await linearClient.issues( {
               filter: {
-                team: { id: { eq: '${{ secrets.LINEAR_TEAM_ID }}' } },
+                team: { id: { eq: '${{ vars.LINEAR_TEAM_ID }}' } },
                 title: { eq: specificTitle }
               }
             } );
@@ -199,7 +197,7 @@ jobs:
             const parentIssues = await linearClient.issues( {
               includeArchived: true,
               filter: {
-                team: { id: { eq: '${{ secrets.LINEAR_TEAM_ID }}' } },
+                team: { id: { eq: '${{ vars.LINEAR_TEAM_ID }}' } },
                 title: { eq: parentTitle }
               }
             } );
@@ -294,7 +292,7 @@ jobs:
 
             try {
               const result = await linearClient.createIssue( {
-                teamId: '${{ secrets.LINEAR_TEAM_ID }}',
+                teamId: '${{ vars.LINEAR_TEAM_ID }}',
                 title: processedTitle,
                 description: processedBody,
                 priority: 2,
