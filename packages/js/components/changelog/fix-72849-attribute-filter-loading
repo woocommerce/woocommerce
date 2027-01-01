@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Allow recovery from unavailable product attributes in saved Analytics filters instead of leaving the row loading.
