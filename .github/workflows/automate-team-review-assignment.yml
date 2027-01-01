@@ -3,17 +3,12 @@ name: Add community label, Assign reviewers
 on:
     pull_request_target:
         types: [opened, ready_for_review]
-    issues:
-        types: [opened]
 
 concurrency:
-    group: automate-team-review-assignment-${{ github.event_name }}-${{ github.event.action }}-${{ github.event.pull_request.number || github.event.issue.number }}
+    group: automate-team-review-assignment-${{ github.event_name }}-${{ github.event.action }}-${{ github.event.pull_request.number }}
     cancel-in-progress: true
 
-permissions:
-    contents: read
-    pull-requests: write
-    issues: write
+permissions: {}
 
 jobs:
     add-community-label:
@@ -21,13 +16,15 @@ jobs:
         if: ${{ github.event.action == 'opened' }}
         runs-on: ubuntu-latest
         timeout-minutes: 5
+        permissions:
+            pull-requests: write
         steps:
             - name: Check if community contribution
               id: check
               uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
               with:
                   script: |
-                      const username = context.payload.pull_request?.user.login ?? context.payload.issue.user.login;
+                      const username = context.payload.pull_request.user.login;
                       const { data: { permission } } = await github.rest.repos.getCollaboratorPermissionLevel( {
                           owner: context.repo.owner,
                           repo: context.repo.repo,
@@ -49,9 +46,11 @@ jobs:
 
     assign-reviewers:
       name: Assign reviewers
-      if: ${{ github.event.pull_request && ( github.event.action == 'opened' || github.event.action == 'ready_for_review' ) }}
       runs-on: ubuntu-latest
       timeout-minutes: 5
+      # Team lookups and review requests use REVIEW_ASSIGNMENT_TOKEN instead.
+      permissions:
+          contents: read
       steps:
         - name: Check if community contribution
           id: check
@@ -81,7 +80,7 @@ jobs:
           with:
               mode: changed-files
               config: .github/project-community-pr-assigner.json
-              github-token: ${{ secrets.PR_ASSIGN_TOKEN }}
+              github-token: ${{ secrets.REVIEW_ASSIGNMENT_TOKEN }}
 
         - name: Assign reviewers for a teams PR
           if: ${{ steps.check.outputs.contributor == 'no' && github.event.pull_request.draft == false && ! contains( github.event.pull_request.labels.*.name, 'Release' ) && ( github.event.pull_request.base.ref == 'trunk' || startsWith( github.event.pull_request.base.ref, 'release/' ) ) }}
@@ -90,13 +89,16 @@ jobs:
           with:
               mode: author-team
               config: .github/automate-team-review-assignment-config.json
-              github-token: ${{ secrets.PR_ASSIGN_TOKEN }}
+              github-token: ${{ secrets.REVIEW_ASSIGNMENT_TOKEN }}
 
     add-ai-review-section:
       name: Add the AI review section to the PR comment
-      if: ${{ github.event.pull_request && github.event.action == 'opened' }}
+      if: ${{ github.event.action == 'opened' }}
       runs-on: ubuntu-latest
       timeout-minutes: 5
+      permissions:
+          contents: read
+          pull-requests: write
       # Every writer of the PR comment shares this group. The default queue
       # would cancel a waiting writer once a third arrives, dropping its section.
       concurrency:

@@ -172,7 +172,7 @@ check( 'UCP and Abilities files route to big-ocean, the rest of the Store API to
 
 /* Requesting the reviews. */
 
-const run = async ( { config, mode = 'changed-files', changed = [], requestReviewers, membership = {} } ) => {
+const run = async ( { config, mode = 'changed-files', changed = [], requestReviewers, membership = {}, hiddenTeams = [] } ) => {
 	const calls = [], warnings = [];
 	let failed = null;
 
@@ -203,6 +203,11 @@ const run = async ( { config, mode = 'changed-files', changed = [], requestRevie
 					}
 
 					return { data: { state } };
+				},
+				getByName: async ( { team_slug: team } ) => {
+					if ( hiddenTeams.includes( team ) ) {
+						reject( 404, 'Not Found' );
+					}
 				},
 			},
 		},
@@ -346,6 +351,17 @@ check( 'a membership lookup that fails for any other reason fails the job', asyn
 
 	assert.strictEqual( calls.length, 0 );
 	assert.match( failed, /Could not read alice's membership/ );
+} );
+
+check( 'a team the token cannot see fails the job', async () => {
+	const { failed } = await run( {
+		config: teamRouting,
+		mode: 'author-team',
+		membership: { rubik: 'active' },
+		hiddenTeams: [ 'ballade' ],
+	} );
+
+	assert.match( failed, /Could not read the team ballade/ );
 } );
 
 check( 'a config that is not an object map is refused', async () => {
