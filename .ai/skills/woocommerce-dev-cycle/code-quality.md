@@ -4,6 +4,7 @@
 
 - [Overview](#overview)
 - [PHP Linting](#php-linting)
+- [PHP Static Analysis (PHPStan)](#php-static-analysis-phpstan)
 - [JavaScript Linting](#javascript-linting)
 - [Markdown Linting](#markdown-linting)
 - [Dependency Changes](#dependency-changes)
@@ -65,6 +66,22 @@ vendor/bin/phpcbf path/to/file.php
 # Show all violations (including warnings)
 vendor/bin/phpcs -s path/to/file.php
 ```
+
+## PHP Static Analysis (PHPStan)
+
+Run PHPStan on each modified PHP file, from the `plugins/woocommerce` directory:
+
+```bash
+composer exec -- phpstan analyse path/to/modified/File.php --memory-limit=2G
+```
+
+- Analyse only the files you changed. `pnpm phpstan` analyses the whole plugin and is slow.
+- Existing errors are suppressed by `phpstan-baseline.neon`, so a reported error is almost always introduced by your change.
+- **Never add entries to `phpstan-baseline.neon`.** Fix the code instead. If your change resolves a baselined error, remove that entry.
+- A common error on new methods is `missingType.return`. Add a return type (for example `: void`) or an `@return` tag.
+- For PHPStan-specific PHPDoc annotations and false positives, see `woocommerce-backend-dev/type-annotations.md`.
+
+In a new checkout or worktree, run `pnpm install` first. Its `postinstall` step runs `composer install`, which creates `vendor/` and installs `packages/action-scheduler`. The error `Path .../packages/action-scheduler does not exist` means that step has not run. Do not symlink `vendor/` from another checkout instead.
 
 ## JavaScript Linting
 
@@ -236,6 +253,7 @@ Before committing your changes:
 
 - [ ] `git add` any new files, then run `pnpm --filter=@woocommerce/plugin-woocommerce lint:changes:branch` (PHP and JS; this is what CI's Lint job runs, and it skips untracked files). For a PR that does not target trunk, fetch its base branch and append it, for example `origin/release/X.Y`
 - [ ] Run `pnpm --filter=@woocommerce/plugin-woocommerce lint:php:fix` if PHP issues are found; there is no branch fixer for JS, so fix JS issues by hand
+- [ ] Run PHPStan on each modified PHP file
 - [ ] If you changed a dependency, check the `pnpm-lock.yaml` diff against the merge base holds only the entries your change needs, or the PR description says why you committed pnpm's lockfile as written (see [Dependency Changes](#dependency-changes))
 - [ ] If you changed a dependency or `pnpm-lock.yaml`, run `pnpm exec syncpack lint` from the repository root; CI's "Validate dependencies version" job runs it
 - [ ] Run `pnpm --filter=@woocommerce/block-library lint:js-fix` if you modified blocks JS/TS files
