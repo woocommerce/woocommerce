@@ -114,6 +114,7 @@ export const INNER_BLOCKS_TEMPLATE: InnerBlockTemplate[] = [
 								top: '0',
 							},
 						},
+						typography: { textAlign: 'center' },
 					},
 					isLink: true,
 					__woocommerceNamespace: PRODUCT_TITLE_VARIATION_NAME,

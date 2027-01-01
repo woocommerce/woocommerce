@@ -47,7 +47,10 @@ const heading: InnerBlockTemplate = [
 		textAlign: 'center',
 		level: 2,
 		content: __( 'Top rated products', 'woocommerce' ),
-		style: { spacing: { margin: { bottom: '1rem' } } },
+		style: {
+			spacing: { margin: { bottom: '1rem' } },
+			typography: { textAlign: 'center' },
+		},
 	},
 ];
 

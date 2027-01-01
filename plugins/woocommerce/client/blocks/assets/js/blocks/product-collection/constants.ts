@@ -163,6 +163,7 @@ export const INNER_BLOCKS_PRODUCT_TEMPLATE: InnerBlockTemplate = [
 					},
 					typography: {
 						lineHeight: '1.4',
+						textAlign: 'center',
 					},
 				},
 				isLink: true,

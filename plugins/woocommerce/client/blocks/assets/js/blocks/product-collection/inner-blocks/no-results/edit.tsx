@@ -21,6 +21,7 @@ const TEMPLATE: Template[] = [
 				'core/paragraph',
 				{
 					textAlign: 'center',
+					style: { typography: { textAlign: 'center' } },
 					fontSize: 'medium',
 					content: `<strong>${ __(
 						'No results found',

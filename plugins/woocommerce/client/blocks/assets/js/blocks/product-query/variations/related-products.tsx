@@ -86,6 +86,7 @@ export const INNER_BLOCKS_TEMPLATE: InnerBlockTemplate[] = [
 					textAlign: 'center',
 					level: 3,
 					fontSize: 'medium',
+					style: { typography: { textAlign: 'center' } },
 					isLink: true,
 					__woocommerceNamespace: PRODUCT_TITLE_VARIATION_NAME,
 				},
