@@ -1069,11 +1069,12 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 	private function lookup_stock_status_is_stale( int $product_id ): bool {
 		global $wpdb;
 
-		$lookup_stock_status = $wpdb->get_var(
+		// get_row() rather than get_var(): get_var() returns null for an empty string, which would look like a missing row.
+		$lookup_row = $wpdb->get_row(
 			$wpdb->prepare( "SELECT stock_status FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $product_id )
 		);
 
-		return get_post_meta( $product_id, '_stock_status', true ) !== $lookup_stock_status;
+		return null === $lookup_row || get_post_meta( $product_id, '_stock_status', true ) !== (string) $lookup_row->stock_status;
 	}
 
 	/**
