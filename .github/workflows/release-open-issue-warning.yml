@@ -28,9 +28,16 @@ jobs:
       - name: Check for release events
         id: check-upcoming-release-build
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          RELEASE_CALENDAR_ID: ${{ vars.RELEASE_CALENDAR_ID }}
         with:
           script: |
             const ical = require('node-ical');
+            const calendarId = process.env.RELEASE_CALENDAR_ID;
+            if ( ! /^a8c\.com_[a-z0-9]+@group\.calendar\.google\.com$/.test( calendarId ) ) {
+              core.setFailed( 'RELEASE_CALENDAR_ID is not a valid release calendar ID.' );
+              return;
+            }
 
             const now = new Date();
             const eventWindowInMs = 3 * 24 * 60 * 60 * 1000;  // 72 h window
@@ -38,7 +45,7 @@ jobs:
             const pattern = /^WooCommerce \d+\.\d+\s+(?!Feature Freeze).*$/i;
 
             try {
-              const events = await ical.async.fromURL('https://calendar.google.com/calendar/ical/${{ vars.RELEASE_CALENDAR_ID }}/public/basic.ics');
+              const events = await ical.async.fromURL(`https://calendar.google.com/calendar/ical/${ calendarId }/public/basic.ics`);
 
               const upcomingReleaseEvents = Object.values(events)
                 .filter(e => {
