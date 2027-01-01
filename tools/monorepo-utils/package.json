@@ -35,7 +35,6 @@
 		"cli-table": "^0.3.11",
 		"commander": "catalog:tooling",
 		"figlet": "^1.7.0",
-		"glob": "^10.3.10",
 		"graphql": "^16.8.1",
 		"luxon": "^3.4.4",
 		"minimatch": "^9.0.3",
