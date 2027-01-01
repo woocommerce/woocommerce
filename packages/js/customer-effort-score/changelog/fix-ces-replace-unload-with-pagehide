@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Replace the deprecated `unload` listener with `pagehide` and `pageshow` so exit-page tracking does not block bfcache.

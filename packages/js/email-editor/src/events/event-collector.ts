@@ -24,12 +24,4 @@ const initEventCollector = () => {
 	dispatcher.addEventListener( EMAIL_STRING, eventListenerHandler );
 };
 
-window.addEventListener( 'unload', function () {
-	if ( ! isEventTrackingEnabled() ) {
-		return;
-	}
-
-	dispatcher.removeEventListener( EMAIL_STRING, eventListenerHandler );
-} );
-
 export { initEventCollector };
