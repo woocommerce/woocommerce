@@ -43,7 +43,7 @@ jobs:
               let targetDate = new Date( today );
               targetDate.setDate( today.getDate() + ( 8 * 7 ) ); // 8 weeks = 56 days.
 
-              const events = await ical.async.fromURL( `https://calendar.google.com/calendar/ical/${{ secrets.RELEASE_CALENDAR_ID }}/public/basic.ics` );
+              const events = await ical.async.fromURL( `https://calendar.google.com/calendar/ical/${{ vars.RELEASE_CALENDAR_ID }}/public/basic.ics` );
               const codeFreezeEvents = Object.values( events )
                 .filter( ( event ) => event.type === 'VEVENT' )
                 .filter( ( event ) => {
@@ -100,7 +100,7 @@ jobs:
             };
 
             const events = await ical.async.fromURL(
-              `https://calendar.google.com/calendar/ical/${{ secrets.RELEASE_CALENDAR_ID }}/public/basic.ics`
+              `https://calendar.google.com/calendar/ical/${{ vars.RELEASE_CALENDAR_ID }}/public/basic.ics`
             );
 
             const calendarEvents = Object.values( events )
@@ -209,7 +209,7 @@ jobs:
               core.setOutput( 'post', responseBody.data.post.view_url );
             }
         env:
-          ENVIRONMENT: ${{ secrets.ENVIRONMENT }}
+          ENVIRONMENT: ${{ vars.ENVIRONMENT }}
           WPCOM_WEBHOOK_SECRET: ${{ secrets.WPCOM_WEBHOOK_SECRET }}
           WPCOM_RELEASE_WEBHOOK_URL: ${{ secrets.WPCOM_RELEASE_WEBHOOK_URL }}
 
@@ -224,7 +224,7 @@ jobs:
         uses: archive/github-actions-slack@a62d71a4ea93e68cbdc37581166b0298bea512e9 # v2.10.0
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.CODE_FREEZE_BOT_TOKEN }}
-          slack-channel: ${{ secrets.WOO_RELEASE_SLACK_CHANNEL }}
+          slack-channel: ${{ vars.WOO_RELEASE_SLACK_CHANNEL }}
           slack-optional-unfurl_links: false
           slack-text: |
             :woo: *The WooCommerce ${{ needs.check-upcoming-release-events.outputs.version }} release is coming up!* :woo:
@@ -271,7 +271,7 @@ jobs:
 
             const issues = await linearClient.issues( {
               filter: {
-                team: { id: { eq: '${{ secrets.LINEAR_TEAM_ID }}' } },
+                team: { id: { eq: '${{ vars.LINEAR_TEAM_ID }}' } },
                 title: { eq: expectedTitle }
               }
             } );
@@ -306,7 +306,7 @@ jobs:
 
             const states = await linearClient.workflowStates( {
               filter: {
-                team: { id: { eq: '${{ secrets.LINEAR_TEAM_ID }}' } },
+                team: { id: { eq: '${{ vars.LINEAR_TEAM_ID }}' } },
                 name: { eq: 'In Progress' }
               }
             } );
@@ -368,7 +368,7 @@ jobs:
               const issues = await linearClient.issues( {
                 includeArchived: true,
                 filter: {
-                  team: { id: { eq: '${{ secrets.LINEAR_TEAM_ID }}' } },
+                  team: { id: { eq: '${{ vars.LINEAR_TEAM_ID }}' } },
                   title: { eq: previousTitle }
                 }
               } );
@@ -470,7 +470,7 @@ jobs:
 
             try {
               const parentResult = await linearClient.createIssue( {
-                teamId: '${{ secrets.LINEAR_TEAM_ID }}',
+                teamId: '${{ vars.LINEAR_TEAM_ID }}',
                 title: title,
                 description: body,
                 priority: 2,
@@ -516,7 +516,6 @@ jobs:
       skip-branch-validation: true
     secrets:
       LINEAR_OAUTH_TOKEN: ${{ secrets.LINEAR_OAUTH_TOKEN }}
-      LINEAR_TEAM_ID: ${{ secrets.LINEAR_TEAM_ID }}
 
   notify-on-failure:
     name: Notify on failure
@@ -529,7 +528,7 @@ jobs:
         uses: archive/github-actions-slack@a62d71a4ea93e68cbdc37581166b0298bea512e9 # v2.10.0
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.CODE_FREEZE_BOT_TOKEN }}
-          slack-channel: ${{ secrets.WOO_RELEASE_SLACK_CHANNEL }}
+          slack-channel: ${{ vars.WOO_RELEASE_SLACK_CHANNEL }}
           slack-optional-unfurl_links: false
           slack-text: |
             :x: Some steps in the Release Assignment workflow failed. Please check the logs for details and re-run if needed.

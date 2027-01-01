@@ -42,6 +42,6 @@ jobs:
               if: ${{ failure() }}
               env:
                   SLACK_TOKEN: ${{ secrets.E2E_SLACK_TOKEN }}
-                  DEFAULT_CHECKS_CHANNEL: ${{ secrets.TEST_REPORTS_SLACK_CHANNEL }}
-                  DAILY_CHECKS_CHANNEL: ${{ secrets.DAILY_CHECKS_CHANNEL }}
+                  DEFAULT_CHECKS_CHANNEL: ${{ vars.TEST_REPORTS_SLACK_CHANNEL }}
+                  DAILY_CHECKS_CHANNEL: ${{ vars.DAILY_CHECKS_CHANNEL }}
               run: pnpm utils slack-test-report -c failure -r "nightly-checks Storybook build and deploy" --config ".github/workflows/slack-report-config.json"
