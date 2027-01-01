@@ -874,17 +874,13 @@ class FilterData {
 		$results                                       = implode( ',', array_column( $results, 'ID' ) );
 		self::$request_product_ids_cache[ $cache_key ] = $results;
 		$max_entries                                   = $this->get_max_cache_entries();
-		$count_key                                     = $cache_prefix . 'product_ids_entry_count';
+		$count_key                                     = '';
 		$window_expires_key                            = $cache_prefix . 'product_ids_entry_count_expires';
 		$entry_ttl                                     = DAY_IN_SECONDS;
 		$expires_at                                    = 0;
 		$reserved                                      = false;
 
 		if ( $max_entries > 0 ) {
-			if ( (int) wp_cache_get( $count_key ) >= $max_entries ) {
-				return $results;
-			}
-
 			$now        = $this->get_current_time();
 			$expires_at = $now + DAY_IN_SECONDS;
 			if ( wp_cache_add( $window_expires_key, $expires_at, '', DAY_IN_SECONDS ) ) {
@@ -898,6 +894,12 @@ class FilterData {
 				}
 
 				$entry_ttl = min( DAY_IN_SECONDS, $entry_ttl );
+			}
+
+			// A delayed rollback must never release a slot in the next window.
+			$count_key = $cache_prefix . 'product_ids_entry_count_' . $expires_at;
+			if ( (int) wp_cache_get( $count_key ) >= $max_entries ) {
+				return $results;
 			}
 
 			wp_cache_add( $count_key, 0, '', $entry_ttl );
@@ -918,7 +920,6 @@ class FilterData {
 		if ( $reserved ) {
 			$remaining_ttl = $expires_at - $this->get_current_time();
 			if ( $remaining_ttl <= 0 ) {
-				wp_cache_decr( $count_key );
 				return $results;
 			}
 

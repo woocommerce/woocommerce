@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Automattic\WooCommerce\Tests\Internal\ProductFilters;
 
 use Automattic\WooCommerce\Internal\ProductFilters\CacheController;
-use Automattic\WooCommerce\Internal\ProductFilters\FilterDataProvider;
+use Automattic\WooCommerce\Internal\ProductFilters\FilterData;
 use Automattic\WooCommerce\Internal\ProductFilters\QueryClauses;
 
 /**
@@ -27,13 +27,41 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 	private $sut;
 
 	/**
+	 * Fixed start time for cache window assertions.
+	 *
+	 * @var int
+	 */
+	private $clock = 1000;
+
+	/**
 	 * Runs before each test.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 
-		$container = wc_get_container();
-		$this->sut = $container->get( FilterDataProvider::class )->with( $container->get( QueryClauses::class ) );
+		$container        = wc_get_container();
+		$this->sut        = new class(
+			$container->get( QueryClauses::class ),
+			$container->get( \Automattic\WooCommerce\Internal\ProductFilters\TaxonomyHierarchyData::class ),
+			$container->get( \Automattic\WooCommerce\Internal\ProductFilters\Params::class )
+		) extends FilterData {
+			/**
+			 * Controlled timestamp shared with the cache spy.
+			 *
+			 * @var int
+			 */
+			public $clock;
+
+			/**
+			 * Return the controlled timestamp.
+			 *
+			 * @return int
+			 */
+			protected function get_current_time(): int {
+				return $this->clock;
+			}
+		};
+		$this->sut->clock = &$this->clock;
 	}
 
 	/**
@@ -187,11 +215,11 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 		};
 
 		$cache_prefix   = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
-		$count_key      = $cache_prefix . 'product_ids_entry_count';
+		$count_key      = $cache_prefix . 'product_ids_entry_count_' . ( $this->clock + DAY_IN_SECONDS );
 		$previous_cache = $GLOBALS['wp_object_cache'];
 		$recorded       = array();
 
-		$GLOBALS['wp_object_cache'] = $this->create_cache_spy(
+		$this->install_cache_spy(
 			$previous_cache,
 			$recorded,
 			array(
@@ -238,7 +266,7 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 			$this->assertSame( 1, (int) wp_cache_get( $count_key ) );
 			$this->assertSame( array( $vars_1_key ), $recorded['published_keys'] );
 		} finally {
-			$GLOBALS['wp_object_cache'] = $previous_cache;
+			$this->set_object_cache( $previous_cache );
 			remove_filter( 'posts_pre_query', $counter );
 			remove_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
 			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
@@ -280,7 +308,7 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 				) )->query_vars
 			);
 
-			$count_key = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP ) . 'product_ids_entry_count';
+			$count_key = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP ) . 'product_ids_entry_count_' . ( $this->clock + DAY_IN_SECONDS );
 
 			$this->sut->get_filtered_price( $vars_1 );
 			$this->sut->get_filtered_price( $vars_2 );
@@ -329,7 +357,7 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 
 			wc_get_container()->get( CacheController::class )->invalidate_filter_data_cache();
 
-			$new_count_key = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP ) . 'product_ids_entry_count';
+			$new_count_key = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP ) . 'product_ids_entry_count_' . ( $this->clock + DAY_IN_SECONDS );
 			$this->assertFalse( wp_cache_get( $new_count_key ) );
 
 			$this->sut->get_filtered_price( $vars_2 );
@@ -341,20 +369,29 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 	}
 
 	/**
-	 * Creates a temporary wp_object_cache spy for verifying TTLs and failure handling.
+	 * Swap the cache used by the WordPress cache functions for the duration of a test.
+	 *
+	 * @param object $cache Cache spy or original cache.
+	 */
+	private function set_object_cache( $cache ): void {
+		$GLOBALS['wp_object_cache'] = $cache; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- The cache API reads this global directly. Each test restores it in finally.
+	}
+
+	/**
+	 * Installs a temporary wp_object_cache spy for verifying TTLs and failure handling.
 	 *
 	 * @param object $inner    Underlying object cache instance.
 	 * @param array  $recorded Output bag populated with `expirations` and `published_keys`.
 	 * @param array  $options  Optional flags: `prefix`, `count_key`, `fail_incr`, `fail_entry_set`.
-	 * @return object
+	 * @return void
 	 */
-	private function create_cache_spy( $inner, array &$recorded, array $options = array() ) {
+	private function install_cache_spy( $inner, array &$recorded, array $options = array() ): void {
 		$recorded = array(
 			'expirations'    => array(),
 			'published_keys' => array(),
 		);
 
-		return new class( $inner, $recorded, $options ) {
+		$spy = new class( $inner, $recorded, $options ) {
 			/**
 			 * Underlying object cache instance.
 			 *
@@ -501,6 +538,7 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 				return $this->inner->$name( ...$args );
 			}
 		};
+		$this->set_object_cache( $spy );
 	}
 
 	/**
@@ -510,12 +548,12 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 		\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
 
 		$cache_prefix       = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
-		$count_key          = $cache_prefix . 'product_ids_entry_count';
+		$count_key          = $cache_prefix . 'product_ids_entry_count_' . ( $this->clock + DAY_IN_SECONDS );
 		$window_expires_key = $cache_prefix . 'product_ids_entry_count_expires';
 		$previous_cache     = $GLOBALS['wp_object_cache'];
 		$recorded           = array();
 
-		$GLOBALS['wp_object_cache'] = $this->create_cache_spy( $previous_cache, $recorded );
+		$this->install_cache_spy( $previous_cache, $recorded );
 
 		try {
 			$vars = array_filter(
@@ -547,7 +585,7 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 				$this->assertSame( DAY_IN_SECONDS, $expirations[ $key ] );
 			}
 		} finally {
-			$GLOBALS['wp_object_cache'] = $previous_cache;
+			$this->set_object_cache( $previous_cache );
 			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
 		}
 	}
@@ -558,17 +596,17 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 	public function test_product_ids_cache_entry_ttl_matches_remaining_counter_window(): void {
 		\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
 
+		$remaining_ttl      = 12 * HOUR_IN_SECONDS;
 		$cache_prefix       = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
-		$count_key          = $cache_prefix . 'product_ids_entry_count';
+		$count_key          = $cache_prefix . 'product_ids_entry_count_' . ( $this->clock + $remaining_ttl );
 		$window_expires_key = $cache_prefix . 'product_ids_entry_count_expires';
 		$previous_cache     = $GLOBALS['wp_object_cache'];
 		$recorded           = array();
 
-		$remaining_ttl = 12 * HOUR_IN_SECONDS;
-		wp_cache_set( $window_expires_key, time() + $remaining_ttl, '', $remaining_ttl );
+		wp_cache_set( $window_expires_key, $this->clock + $remaining_ttl, '', $remaining_ttl );
 		wp_cache_set( $count_key, 1, '', $remaining_ttl );
 
-		$GLOBALS['wp_object_cache'] = $this->create_cache_spy(
+		$this->install_cache_spy(
 			$previous_cache,
 			$recorded,
 			array(
@@ -595,7 +633,7 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 				$this->assertLessThanOrEqual( $remaining_ttl, $recorded['expirations'][ $key ] );
 			}
 		} finally {
-			$GLOBALS['wp_object_cache'] = $previous_cache;
+			$this->set_object_cache( $previous_cache );
 			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
 		}
 	}
@@ -608,7 +646,7 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 
 		global $wpdb;
 		$cache_prefix        = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
-		$count_key           = $cache_prefix . 'product_ids_entry_count';
+		$count_key           = $cache_prefix . 'product_ids_entry_count_' . ( $this->clock + DAY_IN_SECONDS );
 		$previous_cache      = $GLOBALS['wp_object_cache'];
 		$previous_suppressed = $wpdb->suppress_errors( true );
 		$recorded            = array();
@@ -616,7 +654,7 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 			return 'SELECT nonexistent_column FROM wc_nonexistent_product_ids_table';
 		};
 
-		$GLOBALS['wp_object_cache'] = $this->create_cache_spy(
+		$this->install_cache_spy(
 			$previous_cache,
 			$recorded,
 			array(
@@ -647,7 +685,7 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 		} finally {
 			remove_filter( 'posts_request', $fail_query );
 			$wpdb->suppress_errors( $previous_suppressed );
-			$GLOBALS['wp_object_cache'] = $previous_cache;
+			$this->set_object_cache( $previous_cache );
 			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
 		}
 	}
@@ -659,56 +697,22 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 		\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
 
 		$cache_prefix   = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
-		$count_key      = $cache_prefix . 'product_ids_entry_count';
+		$count_key      = $cache_prefix . 'product_ids_entry_count_' . ( $this->clock + DAY_IN_SECONDS );
 		$previous_cache = $GLOBALS['wp_object_cache'];
 		$recorded       = array();
-		$clock          = 1000;
-		$container      = wc_get_container();
 
-		$sut = new class(
-			$container->get( QueryClauses::class ),
-			$container->get( \Automattic\WooCommerce\Internal\ProductFilters\TaxonomyHierarchyData::class ),
-			$container->get( \Automattic\WooCommerce\Internal\ProductFilters\Params::class ),
-			$clock
-		) extends \Automattic\WooCommerce\Internal\ProductFilters\FilterData {
-			/**
-			 * Controlled Unix timestamp reference.
-			 *
-			 * @var int
-			 */
-			private $clock;
-
-			/**
-			 * Constructor.
-			 *
-			 * @param \Automattic\WooCommerce\Internal\ProductFilters\Interfaces\QueryClausesGenerator $query_clauses Query clauses.
-			 * @param \Automattic\WooCommerce\Internal\ProductFilters\TaxonomyHierarchyData            $taxonomy_hierarchy_data Hierarchy data.
-			 * @param \Automattic\WooCommerce\Internal\ProductFilters\Params                           $params Filter params.
-			 * @param int                                                                              $clock Timestamp reference.
-			 */
-			public function __construct( $query_clauses, $taxonomy_hierarchy_data, $params, int &$clock ) {
-				parent::__construct( $query_clauses, $taxonomy_hierarchy_data, $params );
-				$this->clock = &$clock;
-			}
-
-			/**
-			 * Returns the controlled timestamp.
-			 *
-			 * @return int
-			 */
-			protected function get_current_time(): int {
-				return $this->clock;
-			}
-		};
-
-		$GLOBALS['wp_object_cache'] = $this->create_cache_spy(
+		$this->install_cache_spy(
 			$previous_cache,
 			$recorded,
 			array(
 				'prefix'    => $cache_prefix,
 				'count_key' => $count_key,
-				'on_incr'   => static function () use ( &$clock ) {
-					$clock += DAY_IN_SECONDS + 1;
+				'on_incr'   => function () use ( $cache_prefix, $count_key, $previous_cache ) {
+					$this->clock += DAY_IN_SECONDS + 1;
+					$expires_at   = $this->clock + DAY_IN_SECONDS;
+					$previous_cache->delete( $count_key );
+					$previous_cache->set( $cache_prefix . 'product_ids_entry_count_expires', $expires_at );
+					$previous_cache->set( $cache_prefix . 'product_ids_entry_count_' . $expires_at, 1 );
 				},
 			)
 		);
@@ -723,11 +727,12 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 				) )->query_vars
 			);
 
-			$sut->get_filtered_price( $vars );
+			$this->sut->get_filtered_price( $vars );
 			$this->assertEmpty( $recorded['published_keys'] );
-			$this->assertSame( 0, (int) wp_cache_get( $count_key ) );
+			$replacement_key = $cache_prefix . 'product_ids_entry_count_' . ( $this->clock + DAY_IN_SECONDS );
+			$this->assertSame( 1, wp_cache_get( $replacement_key ) );
 		} finally {
-			$GLOBALS['wp_object_cache'] = $previous_cache;
+			$this->set_object_cache( $previous_cache );
 			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
 		}
 	}
@@ -744,11 +749,11 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 		add_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
 
 		$cache_prefix   = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
-		$count_key      = $cache_prefix . 'product_ids_entry_count';
+		$count_key      = $cache_prefix . 'product_ids_entry_count_' . ( $this->clock + DAY_IN_SECONDS );
 		$previous_cache = $GLOBALS['wp_object_cache'];
 		$recorded       = array();
 
-		$GLOBALS['wp_object_cache'] = $this->create_cache_spy(
+		$this->install_cache_spy(
 			$previous_cache,
 			$recorded,
 			array(
@@ -771,7 +776,7 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 			$this->sut->get_filtered_price( $vars );
 			$this->assertEmpty( $recorded['published_keys'] );
 		} finally {
-			$GLOBALS['wp_object_cache'] = $previous_cache;
+			$this->set_object_cache( $previous_cache );
 			remove_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
 			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
 		}
@@ -789,11 +794,11 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 		add_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
 
 		$cache_prefix   = \WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
-		$count_key      = $cache_prefix . 'product_ids_entry_count';
+		$count_key      = $cache_prefix . 'product_ids_entry_count_' . ( $this->clock + DAY_IN_SECONDS );
 		$previous_cache = $GLOBALS['wp_object_cache'];
 		$recorded       = array();
 
-		$GLOBALS['wp_object_cache'] = $this->create_cache_spy(
+		$this->install_cache_spy(
 			$previous_cache,
 			$recorded,
 			array(
@@ -816,7 +821,7 @@ class FilterDataCacheCapTest extends AbstractProductFiltersTest {
 			$this->sut->get_filtered_price( $vars );
 			$this->assertSame( 0, (int) wp_cache_get( $count_key ) );
 		} finally {
-			$GLOBALS['wp_object_cache'] = $previous_cache;
+			$this->set_object_cache( $previous_cache );
 			remove_filter( 'woocommerce_product_filter_cache_max_entries', $cap );
 			\WC_Cache_Helper::invalidate_cache_group( CacheController::CACHE_GROUP );
 		}
