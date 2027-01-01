@@ -1,5 +1,6 @@
 # This shared workflow is used to cherry-pick PRs into another branch and generate a new PR.
 # Once the PR is created it will
+# - Copy the milestone of the original PR, when cherry-picking to trunk.
 # - Assign the PR to the merger and original author of the PR.
 
 name: Shared Cherry Pick
@@ -428,6 +429,24 @@ jobs:
               core.setOutput('original_author', originalPr.user?.login || '');
               core.setOutput('original_merger', originalPr.merged_by?.login || '');
               core.info(`Created PR #${newPr.number}: ${newPr.html_url}`);
+
+              // The milestone makes cherry-pick-milestoned-prs.yml pick the fix into the next release branch.
+              // PRs against release branches get theirs from auto-milestone-release-prs.yml.
+              if (targetBranch === 'trunk' && originalPr.milestone) {
+                try {
+                  await github.rest.issues.update({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    issue_number: newPr.number,
+                    milestone: originalPr.milestone.number
+                  });
+                  core.info(`Added milestone '${originalPr.milestone.title}' to PR #${newPr.number}`);
+                } catch (error) {
+                  core.setFailed(`Created PR #${newPr.number}, but couldn't add milestone '${originalPr.milestone.title}'. Add it by hand. ${error.message}`);
+                }
+              } else if (targetBranch === 'trunk') {
+                core.warning(`PR #${prNumber} has no milestone, so PR #${newPr.number} won't be picked into the next release branch until you add one.`);
+              }
 
               // Request reviewers separately so an outside collaborator doesn't fail PR creation.
               for (const reviewer of [context.actor, originalPr.user?.login].filter(Boolean)) {

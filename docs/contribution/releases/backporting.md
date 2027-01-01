@@ -20,7 +20,7 @@ When a release branch is created, it is copied from `trunk` at the time of featu
 
 ### What "frozen release" means
 
-A frozen release branch is the most recent `release/x.y` cut from `trunk` for the next upcoming version. While the previous release is still in maintenance, this branch is the one feature work has already moved on to. The `cherry pick to frozen release` label forward-ports a fix from the current maintenance branch to this branch so the same fix also ships in the next major version. Frozen releases only accept critical bug fixes, the same bar as any other release branch.
+A frozen release branch is the most recent `release/x.y` cut from `trunk` for the next upcoming version. While the previous release is still in maintenance, this branch is the one feature work has already moved on to. A fix for the current maintenance branch also needs to reach this branch so that it ships in the next version. The automation handles this when the fix merges to `trunk` with the maintenance release's milestone. Frozen releases only accept critical bug fixes, the same bar as any other release branch.
 
 ## Qualifying Changes for Cherry-picking
 
@@ -50,10 +50,10 @@ For urgent fixes near release deadlines, reach out to the release lead in the `#
 **When to use:** The fix doesn't apply cleanly to `trunk`, or the branches have diverged enough that landing on `release/x.y` first is simpler.
 
 1. **Target the release branch** (e.g. `release/9.8`) as the base branch.
-2. **Apply labels** for any branches that need the forward-port:
-    - `cherry pick to trunk` to forward-port to `trunk`.
-    - `cherry pick to frozen release` to forward-port to the next frozen release branch (see [frozen release definition above](#what-frozen-release-means)).
-3. **Include a changelog entry** and set the milestone to the release series (`X.Y.0`).
-4. **Get the PR reviewed and merged** into the release branch.
-5. The cherry-pick automation opens follow-up PRs against `trunk` and/or the frozen branch based on which labels are present.
-6. **The author** reviews and merges the follow-up PRs promptly. They share the same milestone as the original fix and must land before the release is published.
+2. **Include a changelog entry** and set the milestone to the release series (`X.Y.0`).
+3. **Get the PR reviewed and merged** into the release branch.
+4. **Cherry-pick it to `trunk`.** Whoever merged the PR runs the [Shared Cherry Pick workflow](https://github.com/woocommerce/woocommerce/actions/workflows/shared-cherry-pick.yml) with the PR number and `trunk` as the target branch. This needs write access to the repository. The workflow opens a PR against `trunk` with the same milestone. If no PR appears, check the workflow run for the reason.
+5. **The author** reviews and merges the `trunk` PR promptly, keeping its milestone. If there is a [frozen release branch](#what-frozen-release-means), the automation then opens a PR against it.
+6. **The author** reviews and merges the frozen release PR, if there is one. All of these PRs must land before the release is published.
+
+If the fix isn't needed on `trunk` but is needed on the frozen release branch, run the workflow with that branch as the target instead. Then change the new PR's milestone to the original PR's milestone, so the release checks for that version include it.
