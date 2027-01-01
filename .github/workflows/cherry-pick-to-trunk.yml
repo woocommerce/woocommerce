@@ -73,10 +73,10 @@ jobs:
         with:
           script: |
             // Check if 'cherry pick to frozen release' label exists
-            const pr = await github.rest.issues.get({
+            const pr = await github.rest.pulls.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: parseInt(process.env.PR_NUMBER)
+              pull_number: parseInt(process.env.PR_NUMBER)
             });
 
             const hasFrozenLabel = pr.data.labels.some(
