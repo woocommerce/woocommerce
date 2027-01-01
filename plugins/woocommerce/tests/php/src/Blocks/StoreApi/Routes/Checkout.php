@@ -4779,6 +4779,32 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox Checkout places an unpaid non-zero order that was moved on-hold without marking it paid.
+	 */
+	public function test_checkout_places_on_hold_order_unpaid(): void {
+		$order_id = 0;
+		add_action(
+			'woocommerce_store_api_checkout_order_processed',
+			function ( \WC_Order $order ) use ( &$order_id ) {
+				$order->set_status( OrderStatus::ON_HOLD );
+				$order->save();
+				$order_id = $order->get_id();
+			}
+		);
+
+		$response = rest_get_server()->dispatch( $this->build_valid_post_request() );
+
+		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+		$this->assertSame( 'success', $response->get_data()['payment_result']['payment_status'] );
+		$this->assertGreaterThan( 0, $order_id, 'Checkout should have created an order.' );
+
+		$order = wc_get_order( $order_id );
+		$this->assertSame( OrderStatus::ON_HOLD, $order->get_status(), 'The order should stay on-hold.' );
+		$this->assertFalse( $order->is_paid(), 'The order should not be marked paid.' );
+		$this->assertNull( $order->get_date_paid(), 'The order should not have a paid date.' );
+	}
+
+	/**
 	 * @testdox Checkout allows extensions to waive payment for a pending non-zero order.
 	 */
 	public function test_checkout_allows_waived_payment_for_pending_non_zero_order(): void {
@@ -4792,6 +4818,72 @@ class Checkout extends \WP_Test_REST_TestCase {
 		$order = wc_get_order( $response->get_data()['order_id'] );
 		$this->assertTrue( $order->is_paid(), 'The intentionally payment-free order should be completed.' );
 		$this->assertNotNull( $order->get_date_paid(), 'The intentionally payment-free order should have a paid date.' );
+	}
+
+	/**
+	 * @testdox Pay for Order leaves an order alone while checkout holds its lock in another request.
+	 */
+	public function test_checkout_order_refuses_order_locked_by_another_request(): void {
+		global $wpdb;
+
+		$order    = \WC_Helper_Order::create_order( 0 );
+		$order_id = $order->get_id();
+
+		// Simulate another request replacing this request's lock so acquisition fails without polling for ten seconds.
+		$order_locks_property = new \ReflectionProperty( OrderController::class, 'order_locks' );
+		$order_locks_property->setAccessible( true );
+		$original_order_locks     = $order_locks_property->getValue();
+		$order_locks              = $original_order_locks;
+		$order_locks[ $order_id ] = number_format( microtime( true ) + 60, 6, '.', '' );
+
+		try {
+			$order_locks_property->setValue( null, $order_locks );
+
+			$inserted = $wpdb->insert(
+				$wpdb->options,
+				array(
+					'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order_id,
+					'option_value' => number_format( microtime( true ) + 120, 6, '.', '' ),
+					'autoload'     => 'no',
+				),
+				array( '%s', '%s', '%s' )
+			);
+			$this->assertSame( 1, $inserted, 'The competing request lock should be inserted.' );
+
+			$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout/' . $order_id );
+			$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+			$request->set_query_params(
+				array(
+					'key'           => $order->get_order_key(),
+					'billing_email' => $order->get_billing_email(),
+				)
+			);
+			$billing_address = array(
+				'first_name' => 'Test',
+				'last_name'  => 'User',
+				'address_1'  => '123 Test St',
+				'city'       => 'WooCity',
+				'state'      => 'NY',
+				'postcode'   => '12345',
+				'country'    => 'US',
+				'email'      => $order->get_billing_email(),
+			);
+			$request->set_body_params(
+				array(
+					'billing_address'  => $billing_address,
+					'shipping_address' => array_diff_key( $billing_address, array( 'email' => true ) ),
+					'payment_method'   => WC_Gateway_BACS::ID,
+				)
+			);
+
+			$response = rest_get_server()->dispatch( $request );
+		} finally {
+			$order_locks_property->setValue( null, $original_order_locks );
+		}
+
+		$this->assertSame( 409, $response->get_status(), print_r( $response->get_data(), true ) );
+		$this->assertSame( 'woocommerce_rest_checkout_order_locked', $response->get_data()['code'] );
+		$this->assertSame( OrderStatus::PENDING, wc_get_order( $order->get_id() )->get_status(), 'The order status should not change.' );
 	}
 
 	/**

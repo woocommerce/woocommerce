@@ -207,4 +207,27 @@ class WC_Admin_Duplicate_Product_Test extends WC_Unit_Test_Case {
 		$this->assertNull( $child->get_customs_description( 'edit' ), 'Duplication should not persist an inherited description.' );
 		$this->assertSame( '010203', $child->get_customs_commodity_code(), 'The duplicated variation should inherit from its duplicated parent.' );
 	}
+
+	/**
+	 * @testdox Should clear the MPN on the duplicated product and its variations while keeping it on the originals.
+	 */
+	public function test_duplicate_clears_mpn_on_product_and_variations(): void {
+		$product = new WC_Product_Variable();
+		$product->set_mpn( 'PARENT-MPN' );
+		$product->save();
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $product->get_id() );
+		$variation->set_mpn( 'VARIATION-MPN' );
+		$variation->save();
+		$product = new WC_Product_Variable( $product->get_id() );
+
+		$duplicate = ( new WC_Admin_Duplicate_Product() )->product_duplicate( $product );
+		$child_ids = $duplicate->get_children();
+		$this->assertCount( 1, $child_ids, 'Duplicating a variable product should also copy its variation.' );
+
+		$this->assertSame( '', wc_get_product( $duplicate->get_id() )->get_mpn( 'edit' ), 'The duplicated product should not keep the MPN.' );
+		$this->assertSame( '', wc_get_product( $child_ids[0] )->get_mpn( 'edit' ), 'The duplicated variation should not keep the MPN.' );
+		$this->assertSame( 'PARENT-MPN', wc_get_product( $product->get_id() )->get_mpn( 'edit' ), 'The original product should keep its MPN.' );
+		$this->assertSame( 'VARIATION-MPN', wc_get_product( $variation->get_id() )->get_mpn( 'edit' ), 'The original variation should keep its MPN.' );
+	}
 }

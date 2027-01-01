@@ -595,7 +595,12 @@ class WC_Checkout {
 			do_action( 'woocommerce_checkout_create_order', $order, $data );
 
 			// Save the order.
-			$order_id       = $order->save();
+			$order_id = $order->save();
+
+			if ( null !== $order->get_last_save_error() ) {
+				throw new Exception( esc_html__( 'Your order could not be saved. Please try again.', 'woocommerce' ) );
+			}
+
 			$is_order_saved = true;
 
 			// This acquires the lock for a new order, or confirms ownership of a resumed order.
@@ -1655,12 +1660,18 @@ class WC_Checkout {
 			throw new Exception( esc_html__( 'Unable to process this order. Please try again.', 'woocommerce' ) );
 		}
 
-		// A cancelled order can reach this path after a stale cache read; never revive it without payment.
-		if ( 0 < $order->get_total() && ! $order->is_paid() && $order->has_status( OrderStatus::CANCELLED ) ) {
+		// Another request, an extension, or a stale cache read can move the order on before this runs. Never mark it paid without payment.
+		$is_unpaid = 0 < $order->get_total() && ! $order->is_paid();
+
+		if ( $is_unpaid && $order->has_status( OrderStatus::CANCELLED ) ) {
 			throw new Exception( esc_html__( 'This order cannot be completed without payment. Please try again.', 'woocommerce' ) );
 		}
 
-		$order->payment_complete();
+		// An unpaid on-hold order is placed as it is, the same as an offline gateway would leave it.
+		if ( ! ( $is_unpaid && $order->has_status( OrderStatus::ON_HOLD ) ) ) {
+			$order->payment_complete();
+		}
+
 		wc_empty_cart();
 
 		wc_log_order_step(

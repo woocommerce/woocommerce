@@ -452,6 +452,39 @@ class OrderWithdrawalTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should not match an order whose personal data has been removed.
+	 */
+	public function test_process_current_request_does_not_match_an_anonymized_order(): void {
+		$order = $this->create_order_for_form_data();
+		\WC_Privacy_Erasers::remove_order_personal_data( $order );
+
+		$order   = wc_get_order( $order->get_id() );
+		$capture = $this->capture_wp_mail();
+
+		try {
+			$this->prepare_post_request(
+				OrderWithdrawalFormProcessor::ACTION_CONFIRM,
+				array(
+					OrderWithdrawalFormProcessor::FIELD_ORDER_NUMBER => (string) $order->get_id(),
+					OrderWithdrawalFormProcessor::FIELD_FIRST_NAME => $order->get_billing_first_name(),
+					OrderWithdrawalFormProcessor::FIELD_LAST_NAME => $order->get_billing_last_name(),
+					OrderWithdrawalFormProcessor::FIELD_EMAIL => $order->get_billing_email(),
+					OrderWithdrawalFormProcessor::FIELD_EMAIL_CONFIRMATION => $order->get_billing_email(),
+				)
+			);
+
+			$this->sut->process_current_request();
+
+			$this->assertFalse(
+				$this->order_has_note_containing( $order, 'Order withdrawal requested' ),
+				'The placeholder billing email of an anonymized order should not match it.'
+			);
+		} finally {
+			$capture['remove']();
+		}
+	}
+
+	/**
 	 * @testdox Should add a merchant inbox notification with a view order action when a confirmed submission matches an order.
 	 */
 	public function test_process_current_request_adds_inbox_note_with_order_action_for_exact_order_match(): void {
@@ -707,12 +740,62 @@ class OrderWithdrawalTest extends WC_Unit_Test_Case {
 			$controller->register_feature_hooks();
 
 			$this->assertNotFalse( has_filter( 'woocommerce_prepare_email_for_preview', array( $email_preview, 'prepare_email_for_preview' ) ), 'The controller should initialize email previews when the feature is enabled.' );
+			$this->assertSame( 1, has_action( 'parse_request', array( $controller, 'handle_parse_request' ) ), 'Endpoint validation should run after WC_Query maps endpoint vars.' );
 			$this->assertFalse( has_action( 'update_option_woocommerce_coming_soon', array( $notification, 'maybe_add_note_when_store_goes_live' ) ), 'The feature highlight notification should not listen for coming-soon changes when the feature is enabled.' );
 			$this->assertFalse( has_action( 'wc_admin_daily', array( $notification, 'possibly_add_note' ) ), 'The feature highlight notification should not run daily when the feature is enabled.' );
 		} finally {
 			remove_action( FeaturesController::FEATURE_ENABLED_CHANGED_ACTION, array( $controller, 'maybe_flush_rewrite_rules' ), 10 );
 			remove_action( FeaturesController::FEATURE_ENABLED_CHANGED_ACTION, array( $notification, 'possibly_add_enabled_note' ), 10 );
 		}
+	}
+
+	/**
+	 * @testdox Should leave REST routes untouched while rejecting invalid front-end withdrawal requests.
+	 * @dataProvider provide_parse_request_routes
+	 *
+	 * @param string|null $rest_route REST route query variable, if present.
+	 */
+	public function test_controller_parse_request_excludes_rest_routes( ?string $rest_route ): void {
+		$controller     = new OrderWithdrawalController();
+		$wp             = new \WP();
+		$wp->query_vars = array( OrderWithdrawalEndpoint::ENDPOINT_KEY => '123' );
+		if ( null !== $rest_route ) {
+			$wp->query_vars['rest_route'] = $rest_route;
+		}
+
+		$original_query = WC()->query;
+		$query          = $this->createMock( \WC_Query::class );
+		$query->method( 'get_query_vars' )->willReturn( array( OrderWithdrawalEndpoint::ENDPOINT_KEY => OrderWithdrawalEndpoint::ENDPOINT_SLUG ) );
+		WC()->query = $query;
+
+		try {
+			$controller->handle_parse_request( $wp );
+
+			if ( ! empty( $rest_route ) ) {
+				$this->assertArrayNotHasKey( 'error', $wp->query_vars, 'REST requests should not be converted into front-end 404s.' );
+				$this->assertSame( $rest_route, $wp->query_vars['rest_route'], 'The REST route should remain available for dispatch.' );
+				$this->assertSame( '123', $wp->query_vars[ OrderWithdrawalEndpoint::ENDPOINT_KEY ], 'REST request parameters should remain unchanged.' );
+			} else {
+				$this->assertSame( '404', $wp->query_vars['error'] ?? null, 'Invalid front-end withdrawal requests should still be rejected.' );
+			}
+		} finally {
+			WC()->query = $original_query;
+			remove_filter( 'do_redirect_guess_404_permalink', '__return_false' );
+		}
+	}
+
+	/**
+	 * REST and front-end routes for endpoint validation.
+	 *
+	 * @return array<string,array{0:string|null}>
+	 */
+	public function provide_parse_request_routes(): array {
+		return array(
+			'REST index'        => array( '/' ),
+			'REST endpoint'     => array( '/wc/store/v1/products' ),
+			'front-end request' => array( null ),
+			'empty REST route'  => array( '' ),
+		);
 	}
 
 	/**
@@ -741,6 +824,7 @@ class OrderWithdrawalTest extends WC_Unit_Test_Case {
 
 		$this->assertFalse( has_filter( 'woocommerce_get_query_vars', array( $controller, 'add_query_var' ) ), 'The endpoint query var should not be registered while the feature is disabled.' );
 		$this->assertFalse( has_filter( 'woocommerce_endpoint_order-withdrawal_title', array( $controller, 'get_endpoint_title' ) ), 'The endpoint title should not be registered while the feature is disabled.' );
+		$this->assertFalse( has_action( 'parse_request', array( $controller, 'handle_parse_request' ) ), 'The endpoint validator should not be registered while the feature is disabled.' );
 		$this->assertFalse( has_filter( 'woocommerce_settings_pages', array( $controller, 'add_endpoint_setting' ) ), 'The endpoint setting should not be registered while the feature is disabled.' );
 		$this->assertFalse( has_action( 'woocommerce_account_order-withdrawal_endpoint', array( $controller, 'render_view' ) ), 'The endpoint renderer should not be registered while the feature is disabled.' );
 		$this->assertNotFalse( has_action( 'woocommerce_before_delete_order', array( $this->sut, 'delete_order_withdrawal_inbox_note_for_order' ) ), 'HPOS order cleanup should stay registered while the feature is disabled.' );

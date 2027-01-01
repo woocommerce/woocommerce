@@ -6,7 +6,7 @@ import apiFetch from '@wordpress/api-fetch';
 /**
  * Internal dependencies
  */
-import { getCustomerLabels } from '../index';
+import { getCustomerLabels, getVariationLabels } from '../index';
 
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
@@ -51,4 +51,40 @@ describe( 'getCustomerLabels', () => {
 		await expect( getCustomerLabels( '' ) ).resolves.toEqual( [] );
 		expect( apiFetch ).not.toHaveBeenCalled();
 	} );
+} );
+
+describe( 'getVariationLabels', () => {
+	beforeEach( () => {
+		apiFetch.mockReset();
+		apiFetch.mockResolvedValue( [] );
+	} );
+
+	it( "requests a single product's variations", async () => {
+		await getVariationLabels( '11', { products: '42' } );
+
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/wc-analytics/products/42/variations?include=11&per_page=1',
+		} );
+	} );
+
+	it.each( [
+		[ 'a path traversal', '10/../../../wp/v2/settings' ],
+		[ 'a method override', '10?_method=POST&title=x' ],
+		[ 'a list of IDs', '1,2' ],
+		[ 'a trailing newline', '42\n' ],
+		[ 'a fullwidth digit', '\uFF14\uFF12' ],
+		[ 'an array of IDs', [ '1', '2' ] ],
+		[ 'a non-numeric string', 'abc' ],
+		[ 'an empty string', '' ],
+		[ 'no value', undefined ],
+	] )(
+		'requests all variations when products is %s',
+		async ( _, products ) => {
+			await getVariationLabels( '11', { products } );
+
+			expect( apiFetch ).toHaveBeenCalledWith( {
+				path: '/wc-analytics/variations?include=11&per_page=1',
+			} );
+		}
+	);
 } );

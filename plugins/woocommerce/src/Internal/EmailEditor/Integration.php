@@ -242,7 +242,7 @@ class Integration {
 		$post_types[] = array(
 			'name' => self::EMAIL_POST_TYPE,
 			'args' => array(
-				'labels'          => array(
+				'labels'                => array(
 					'name'          => __( 'Emails', 'woocommerce' ),
 					'singular_name' => __( 'Email', 'woocommerce' ),
 					'add_new_item'  => __( 'Add Email', 'woocommerce' ),
@@ -251,8 +251,8 @@ class Integration {
 					'view_item'     => __( 'View Email', 'woocommerce' ),
 					'search_items'  => __( 'Search Emails', 'woocommerce' ),
 				),
-				'rewrite'         => array( 'slug' => self::EMAIL_POST_TYPE ),
-				'supports'        => array(
+				'rewrite'               => array( 'slug' => self::EMAIL_POST_TYPE ),
+				'supports'              => array(
 					'title',
 					'editor' => array(
 						'default-mode' => 'template-locked',
@@ -260,8 +260,8 @@ class Integration {
 					'excerpt',
 					'custom-fields',
 				),
-				'capability_type' => self::EMAIL_POST_TYPE,
-				'capabilities'    => array(
+				'capability_type'       => self::EMAIL_POST_TYPE,
+				'capabilities'          => array(
 					'edit_post'          => 'manage_woocommerce',
 					'read_post'          => 'manage_woocommerce',
 					'delete_post'        => 'manage_woocommerce',
@@ -272,7 +272,10 @@ class Integration {
 					'read_private_posts' => 'manage_woocommerce',
 					'create_posts'       => 'manage_woocommerce',
 				),
-				'map_meta_cap'    => false,
+				'map_meta_cap'          => false,
+				'rest_controller_class' => EmailPostsRestController::class,
+				// Front-end URLs are only needed by the editor's "Preview in new tab".
+				'publicly_queryable'    => current_user_can( 'manage_woocommerce' ),
 			),
 		);
 		return $post_types;

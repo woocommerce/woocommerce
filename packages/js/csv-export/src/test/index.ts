@@ -44,6 +44,39 @@ describe( 'generateCSVDataFromTable', () => {
 				expected: `"'=1"",=HYPERLINK(""http://example.com""),"""`,
 			},
 
+			// A formula after a semicolon or a line break starts a cell in a spreadsheet that splits on semicolons.
+			{ input: 'a;=label', expected: "a;'=label" },
+			{ input: 'a;+1;b;-1;c;@d', expected: `a;'+1;b;'-1;c;'@d` },
+			{ input: 'a; =label', expected: `"a;' =label"` },
+			{
+				input: 'a; " =label"',
+				expected: `"a;' "" =label"""`,
+			},
+			{
+				input: 'Gift set; -limited edition',
+				expected: `"Gift set;' -limited edition"`,
+			},
+			{ input: 'Sale &gt;=50%', expected: `"Sale &gt;'=50%"` },
+			{ input: 'a;\t=1+1', expected: `"a;'\t=1+1"` },
+			{ input: 'a;"=1+1"', expected: `"a;'""=1+1"""` },
+			{ input: 'a;"""=1+1', expected: `"a;'""""""=1+1"` },
+			{ input: 'a;\r=1+1', expected: `"a;'\r'=1+1"` },
+			{ input: 'a\n=1+1', expected: `"a\n'=1+1"` },
+			{ input: 'a\r\n=1+1', expected: `"a\r\n'=1+1"` },
+			{ input: 'a\r\r\rb', expected: `"a\r'\r'\rb"` },
+			{ input: '=1;=2', expected: `"'=1;'=2"` },
+			// Preserve ordinary text and closing quotes after a separator.
+			{
+				input: 'a; "limited edition"',
+				expected: '"a; ""limited edition"""',
+			},
+			{
+				input: '{"note":"see below;"}',
+				expected: '"{""note"":""see below;""}"',
+			},
+			{ input: 'a;b=c', expected: 'a;b=c' },
+			{ input: 'line one\nline two', expected: `"line one\nline two"` },
+
 			// The values below should not be escaped since they are pure numeric values.
 			{ input: 12, expected: '12' },
 			{ input: 12.34, expected: '12.34' },

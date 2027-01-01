@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Improve how the variations search and attribute filter build REST API requests.

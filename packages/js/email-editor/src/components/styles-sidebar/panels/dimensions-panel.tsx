@@ -2,7 +2,7 @@
  * External dependencies
  */
 import { __ } from '@wordpress/i18n';
-import { isEqual } from 'lodash';
+import fastDeepEqual from 'fast-deep-equal/es6';
 import {
 	// We can remove the ts-expect-error comments once the types are available.
 	// @ts-expect-error TS7016: Could not find a declaration file for module '@wordpress/block-editor'.
@@ -42,7 +42,7 @@ export function DimensionsPanel() {
 			<ToolsPanelItem
 				isShownByDefault
 				hasValue={ () =>
-					! isEqual(
+					! fastDeepEqual(
 						styles.spacing.padding,
 						defaultStyles.spacing.padding
 					)

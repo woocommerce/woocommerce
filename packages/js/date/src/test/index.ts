@@ -51,6 +51,11 @@ declare global {
 			timeZone?: string;
 			admin?: {
 				timeZone?: string;
+				preloadSettings?: {
+					general?: {
+						woocommerce_default_country?: string;
+					};
+				};
 			};
 		};
 	}
@@ -1529,6 +1534,52 @@ describe( 'getShortDateFormat', () => {
 		expect( getShortDateFormat() ).toBe( expected );
 	} );
 
+	describe( 'with a store country', () => {
+		const originalWcSettings = window.wcSettings;
+
+		afterEach( () => {
+			window.wcSettings = originalWcSettings;
+		} );
+
+		it.each( [
+			// Untranslated.
+			[ 'PT', 'MM/DD/YYYY', 'YYYY-MM-DD' ],
+			[ 'CA:ON', 'MM/DD/YYYY', 'YYYY-MM-DD' ],
+			// Padding makes this the US format, so it's treated as untranslated.
+			[ 'GB', 'M/D/YYYY', 'YYYY-MM-DD' ],
+			// Translations that aren't usable Moment.js formats.
+			[ 'CZ', 'MM/DD/RRRR', 'YYYY-MM-DD' ],
+			[ 'FR', 'L', 'YYYY-MM-DD' ],
+			[ 'US', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'US:CA', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'US:CA', 'MM/DD/RRRR', 'MM/DD/YYYY' ],
+			// US territories are separate countries in WooCommerce.
+			[ 'AS', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'GU', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'MP', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'PR', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'UM', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ 'VI', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			[ '', 'MM/DD/YYYY', 'MM/DD/YYYY' ],
+			// Usable translations win whatever the store country is.
+			[ 'DE:DE-BE', 'DD.MM.YYYY', 'DD.MM.YYYY' ],
+			[ 'US:CA', 'DD/MM/YYYY', 'DD/MM/YYYY' ],
+		] )(
+			'for a store in "%s", returns %s as %s',
+			( country, translation, expected ) => {
+				window.wcSettings = {
+					admin: {
+						preloadSettings: {
+							general: { woocommerce_default_country: country },
+						},
+					},
+				};
+				translateShortDateFormat( translation );
+				expect( getShortDateFormat() ).toBe( expected );
+			}
+		);
+	} );
+
 	it( 'validates month names with the current locale', () => {
 		const originalLocale = moment.locale();
 		moment.defineLocale( 'xx-short-date', {
@@ -1620,6 +1671,47 @@ describe( 'getCurrentDates', () => {
 		expect( typeof currentDates.secondary.range ).toBe( 'string' );
 		expect( moment.isMoment( currentDates.secondary.after ) ).toBe( true );
 		expect( moment.isMoment( currentDates.secondary.before ) ).toBe( true );
+	} );
+
+	it( 'should apply a custom default date range saved in the settings', () => {
+		const { primary, secondary } = getCurrentDates(
+			{},
+			'period=custom&amp;compare=previous_year&amp;after=2024-03-01&amp;before=2024-03-31'
+		);
+
+		expect( primary.after.format( isoDateFormat ) ).toBe( '2024-03-01' );
+		expect( primary.before.format( isoDateFormat ) ).toBe( '2024-03-31' );
+		expect( secondary.after.format( isoDateFormat ) ).toBe( '2023-03-01' );
+		expect( secondary.before.format( isoDateFormat ) ).toBe( '2023-03-31' );
+	} );
+
+	it.each( [ 'extra=x&extra[a]=b', 'period[a]=b' ] )(
+		'should keep the saved date range when it also contains %s',
+		( extra ) => {
+			const savedRange = 'period=last_week&compare=previous_period';
+			const expected = getCurrentDates( {
+				period: 'last_week',
+				compare: 'previous_period',
+			} );
+
+			expect(
+				getCurrentDates( {}, `${ savedRange }&${ extra }` )
+			).toEqual( expected );
+		}
+	);
+
+	it( 'should use the last value when the saved date range repeats a parameter', () => {
+		const expected = getCurrentDates( {
+			period: 'last_week',
+			compare: 'previous_period',
+		} );
+
+		expect(
+			getCurrentDates(
+				{},
+				'period=today&compare=previous_period&period=last_week'
+			)
+		).toEqual( expected );
 	} );
 
 	it( 'should correctly apply default values', () => {
@@ -2220,7 +2312,7 @@ describe( 'getStoreTimeZoneMoment', () => {
 	it( 'should not rely on the clobberable window.moment.tz (regression for #64020)', () => {
 		// A third-party plugin can replace window.moment with a build that
 		// has no timezone data, removing the `.tz` method. Because the admin
-		// build externalises moment-timezone to window.moment, this used to
+		// build externalised moment-timezone to window.moment, this used to
 		// crash getStoreTimeZoneMoment with `TypeError: tz is not a function`.
 		// The offset is now resolved via the browser Intl API, so the
 		// missing `.tz` no longer matters.

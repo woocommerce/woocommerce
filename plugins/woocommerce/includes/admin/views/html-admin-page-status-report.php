@@ -324,6 +324,13 @@ if ( file_exists( $plugin_path ) ) {
 		</tr>
 	</thead>
 	<tbody>
+		<?php if ( ! empty( $environment['hosting_environment'] ) ) : ?>
+			<tr>
+				<td data-export-label="Hosting Environment"><?php esc_html_e( 'Hosting environment', 'woocommerce' ); ?>:</td>
+				<td class="help"><?php echo wc_help_tip( esc_html__( 'The hosting platform your site runs on.', 'woocommerce' ) ); ?></td>
+				<td><?php echo esc_html( $environment['hosting_environment'] ); ?></td>
+			</tr>
+		<?php endif; ?>
 		<tr>
 			<td data-export-label="Server Info"><?php esc_html_e( 'Server info', 'woocommerce' ); ?>:</td>
 			<td class="help"><?php echo wc_help_tip( esc_html__( 'Information about the web server that is currently hosting your site.', 'woocommerce' ) ); ?></td>

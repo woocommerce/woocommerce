@@ -3,14 +3,11 @@
  */
 import { CURRENT_USER_IS_ADMIN } from '@woocommerce/settings';
 import { Children, cloneElement } from '@wordpress/element';
-// It is very important to export this directly from the build module to avoid introducing side-effects
-// from importing the index of the @wordpress/components package.
-
 import {
 	createSlotFill as baseCreateSlotFill,
-	useSlot,
-	useSlotFills,
-} from 'wordpress-components-slotfill/build-module/slot-fill';
+	__experimentalUseSlot as useSlot,
+	__experimentalUseSlotFills as useSlotFills,
+} from 'wc-bundled-wordpress-components';
 
 /**
  * Internal dependencies
@@ -23,25 +20,10 @@ import BlockErrorBoundary from '../components/error-boundary';
  * @param {Array} fills The list of fills to check for a valid one in.
  * @return {boolean} True if this slot contains any valid fills.
  */
-export const hasValidFills = ( fills: [] ) =>
+export const hasValidFills = ( fills: ReturnType< typeof useSlotFills > ) =>
 	Array.isArray( fills ) && fills.filter( Boolean ).length > 0;
 
 export { useSlot, useSlotFills };
-
-type SlotFill = {
-	Fill: (
-		props: Partial< {
-			bubblesVirtually: boolean;
-			children: React.ReactNode;
-		} >
-	) => JSX.Element;
-	Slot: (
-		props: Partial< {
-			bubblesVirtually: boolean;
-			children: React.ReactNode;
-		} >
-	) => JSX.Element;
-};
 
 /**
  * Abstracts @wordpress/components createSlotFill, wraps Fill in an error boundary and passes down fillProps.
@@ -52,9 +34,7 @@ type SlotFill = {
  * @return {Object} Returns a newly wrapped Fill and Slot.
  */
 export const createSlotFill = ( slotName: string, onError = null ) => {
-	const { Fill: BaseFill, Slot: BaseSlot } = baseCreateSlotFill(
-		slotName
-	) as SlotFill;
+	const { Fill: BaseFill, Slot: BaseSlot } = baseCreateSlotFill( slotName );
 
 	/**
 	 * A Fill that will get rendered inside associate slot.

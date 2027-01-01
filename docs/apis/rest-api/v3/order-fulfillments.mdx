@@ -1161,7 +1161,7 @@ curl -X POST "https://example.com/wp-json/wc/v3/fulfillments/import/run" \
 	"processed": 2,
 	"total": 2,
 	"done": true,
-	"counts": { "created": 1, "updated": 0, "skipped": 0, "failed": 1, "notified": 0 },
+	"counts": { "created": 1, "updated": 0, "skipped": 0, "failed": 1, "notified": 0, "skipped_duplicate": 0, "skipped_existing": 0, "skipped_unchanged": 0 },
 	"rows": [
 		{
 			"row": 2,
@@ -1181,7 +1181,7 @@ curl -X POST "https://example.com/wp-json/wc/v3/fulfillments/import/run" \
 			"code": "order_not_found"
 		}
 	],
-	"summary": { "created": 1, "updated": 0, "skipped": 0, "failed": 1, "notified": 0, "rows": [] }
+	"summary": { "created": 1, "updated": 0, "skipped": 0, "failed": 1, "notified": 0, "skipped_duplicate": 0, "skipped_existing": 0, "skipped_unchanged": 0, "rows": [] }
 }
 ```
 
@@ -1205,11 +1205,11 @@ curl -X POST "https://example.com/wp-json/wc/v3/fulfillments/import/run" \
 | `processed` | integer | Data rows processed so far. Send it as the `offset` of the next request.                                                                                 |
 | `total`     | integer | Number of non-blank data rows in the file.                                                                                                               |
 | `done`      | boolean | Whether every data row the prepare call counted has been processed.                                                                                      |
-| `counts`    | object  | Results of all chunks so far: `created`, `updated`, `skipped`, `failed`, and `notified`, the rows whose customer notification action ran.                |
+| `counts`    | object  | Results of all chunks so far: `created`, `updated`, `skipped`, `failed`, and `notified`, the rows whose customer notification action ran. `skipped_duplicate`, `skipped_existing` and `skipped_unchanged` split the `skipped` rows by reason, so do not add them to `skipped`. |
 | `rows`      | array   | Result of each row in this chunk.                                                                                                                        |
 | `summary`   | object  | Present once `done` is `true`: the final counts and an empty `rows` list.                                                                                |
 
-Each entry of `rows` has `row` (the record number in the file, counting the header and blank lines), `order_number` (the cell from the file), `status` (`created`, `updated`, `skipped` or `failed`) and `message`. A failed row adds `code`. `order_id` and `order_edit_url` are set once the order is found, `fulfillment_id` when the row matched or saved a fulfillment, and `notified` on created and updated rows. `message` is plain text that can quote values from the file, so escape it before output.
+Each entry of `rows` has `row` (the record number in the file, counting the header and blank lines), `order_number` (the cell from the file), `status` (`created`, `updated`, `skipped` or `failed`) and `message`. A failed or skipped row adds `code`. The code of a skipped row is `duplicate_in_file`, `tracking_exists` or `unchanged`. `order_id` and `order_edit_url` are set once the order is found, `fulfillment_id` when the row matched or saved a fulfillment, and `notified` on created and updated rows. `message` is plain text that can quote values from the file, so escape it before output.
 
 #### Row failure codes
 

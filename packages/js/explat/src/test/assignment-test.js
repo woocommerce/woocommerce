@@ -179,6 +179,7 @@ describe( 'fetchExperimentAssignmentWithAuth', () => {
 			anonId: 'abc',
 		} );
 
+		// This covers the client request only: the route does not forward `test` to WordPress.com.
 		expect( fetchMock ).toHaveBeenCalledWith(
 			'/wc-admin/experiments/assignment?experiment_name=123&anon_id=abc&test=test&_locale=user',
 			{

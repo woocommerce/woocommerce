@@ -2,7 +2,7 @@
 	"name": "@woocommerce/plugin-woocommerce",
 	"private": true,
 	"title": "WooCommerce",
-	"version": "11.5.0",
+	"version": "11.6.0",
 	"homepage": "https://woocommerce.com/",
 	"repository": {
 		"type": "git",
@@ -73,7 +73,7 @@
 		"test:api:object-cache": "pnpm test:e2e:with-env default-object-cache --project=api --workers=1",
 		"test:api:tracking": "test \"$(pnpm --silent wp-env:e2e run cli wp option get woocommerce_allow_tracking)\" = \"yes\" && pnpm test:api",
 		"test:e2e:core-serial": "pnpm test:e2e:default --project=core-serial",
-		"test:e2e:core-parallel": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/e2e/utils/cli.test.mjs && pnpm test:e2e:default --project=core-parallel",
+		"test:e2e:core-parallel": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/e2e/utils/cli.test.mjs tests/e2e/utils/env-file.test.mjs && pnpm test:e2e:default --project=core-parallel",
 		"test:e2e:default": "pnpm test:e2e:install && pnpm test:e2e:with-env default",
 		"test:e2e:install": "pnpm playwright install chromium",
 		"test:e2e:blocks": "pnpm test:e2e:blocks:parallel && pnpm test:e2e:blocks:serial",
@@ -85,8 +85,6 @@
 		"test:e2e:email-update-propagation:pr": "pnpm test:e2e:default --project=core-parallel --grep @pr tests/email-editor/update-propagation",
 		"test:e2e:email-update-propagation:nightly": "pnpm test:e2e:default --project=core-parallel tests/email-editor/update-propagation",
 		"test:e2e:with-env": "pnpm test:e2e:install && bash ./tests/e2e/run-tests-with-env.sh",
-		"test:e2e:pressable": "pnpm test:e2e:with-env default-pressable",
-		"test:e2e:wpcom": "pnpm test:e2e:with-env default-wpcom",
 		"test:e2e:hpos-off": "pnpm test:e2e:with-env default-hpos-disabled --project=e2e-hpos-disabled",
 		"test:e2e:gb-stable": "pnpm test:e2e:with-env gutenberg-stable",
 		"test:e2e:gb-nightly": "pnpm test:e2e:with-env gutenberg-nightly",
@@ -124,15 +122,6 @@
 		"wp-env": "wp-env",
 		"wp-env:e2e": "wp-env --config .wp-env.e2e.json",
 		"wp-env:test": "wp-env --config \"${WC_TEST_ENV_CONFIG:-.wp-env.test.json}\""
-	},
-	"lint-staged": {
-		"*.php": [
-			"php -d display_errors=1 -l",
-			"composer run-script lint-staged"
-		],
-		"!(*min).js": [
-			"eslint --fix"
-		]
 	},
 	"config": {
 		"wp_org_slug": "woocommerce",
@@ -1511,36 +1500,6 @@
 					}
 				},
 				{
-					"name": "E2E tests: Pressable site",
-					"testType": "e2e",
-					"command": "test:e2e:pressable",
-					"shardingArguments": [],
-					"changes": [],
-					"events": [
-						"core-e2e-pressable"
-					],
-					"report": {
-						"resultsBlobName": "default-pressable-core-e2e-and-api",
-						"resultsPath": "tests/e2e/test-results",
-						"publish": true
-					}
-				},
-				{
-					"name": "E2E tests: WPCOM site",
-					"testType": "e2e",
-					"command": "test:e2e:with-env default-wpcom",
-					"shardingArguments": [],
-					"changes": [],
-					"events": [
-						"core-e2e-wpcom"
-					],
-					"report": {
-						"resultsBlobName": "default-wpcom-core-e2e-and-api",
-						"resultsPath": "tests/e2e/test-results",
-						"publish": true
-					}
-				},
-				{
 					"name": "E2E tests: PHP 8.3 - PayPal Standard",
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
@@ -1574,9 +1533,8 @@
 		}
 	},
 	"devDependencies": {
-		"@babel/cli": "catalog:tooling",
+		"@actions/expressions": "0.3.62",
 		"@babel/core": "catalog:tooling",
-		"@babel/preset-env": "catalog:tooling",
 		"@faker-js/faker": "^10.6.0",
 		"@playwright/test": "^1.63.0",
 		"@typescript-eslint/eslint-plugin": "^8.63.0",
@@ -1590,17 +1548,14 @@
 		"@wordpress/env": "catalog:tooling",
 		"axios": "catalog:tooling",
 		"config": "3.3.7",
-		"dotenv": "^10.0.0",
 		"eslint": "catalog:tooling",
 		"eslint-plugin-jest": "^29.15.4",
 		"eslint-plugin-playwright": "^2.10.5",
-		"fs-extra": "11.1.1",
-		"glob": "^10.3.10",
 		"globals": "^16.5.0",
 		"handlebars": "^4.7.9",
 		"jest": "catalog:tooling",
+		"js-yaml": "4.3.2",
 		"playwright-ctrf-json-reporter": "0.0.27",
-		"prettier": "catalog:tooling",
 		"rimraf": "catalog:tooling",
 		"typescript": "catalog:tooling",
 		"wp-textdomain": "1.0.1"

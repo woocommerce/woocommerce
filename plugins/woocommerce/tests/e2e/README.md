@@ -81,7 +81,7 @@ See the [PHP version guidelines](https://github.com/woocommerce/woocommerce/blob
 
 The policy lives in `config.ci.tests` in `plugins/woocommerce/package.json`, using each job's `events` and `testEnv.config.phpVersion`. PHP 7.4 and 8.5 have separate nightly entries and report names; the existing report names represent PHP 8.3. When updating the policy, keep the routine version aligned with store usage and update the latest nightly version as WooCommerce adopts a newer PHP release.
 
-Custom on-demand triggers run their selected jobs with the configured PHP version; `core-e2e-php-8.5` remains available for PHP 8.5. Tests against existing hosted sites also keep the host's PHP version. Local E2E environments continue to use `.wp-env.e2e.json`; set `WP_ENV_PHP_VERSION=8.3` when starting the environment to reproduce routine CI coverage.
+Custom on-demand triggers run their selected jobs with the configured PHP version; `core-e2e-php-8.5` remains available for PHP 8.5. Local E2E environments continue to use `.wp-env.e2e.json`; set `WP_ENV_PHP_VERSION=8.3` when starting the environment to reproduce routine CI coverage.
 
 For more information on how to configure the test environment for `wp-env`, please check out
 the official [documentation](https://github.com/WordPress/gutenberg/tree/trunk/packages/env).
@@ -108,10 +108,10 @@ CUSTOMER_PASSWORD='customer.password'
 > command: `pnpm playwright ...`
 
 There are some pre-defined environments set in the `tests/e2e/envs` path.
-Each folder represents an environment, and contains a setup script, a `playwright.config.js` file and optionally an
-encrypted `.env` file.
-Running the tests with one of these environments will first decrypt the `.env.enc` file if it exists, execute the setup 
-script and then run the tests using the configuration in the `playwright.config.js` file.
+Each folder represents an environment, and contains a setup script, a `playwright.config.ts` file and optionally a
+`.env` file.
+Running the tests with one of these environments will first copy its `.env` file to `tests/e2e/.env` if it exists, execute the setup 
+script and then run the tests using the configuration in the `playwright.config.ts` file.
 
 To run the tests using one of these environment, you can use the `test:e2e:with-env` script. Some examples:
 
@@ -120,21 +120,8 @@ To run the tests using one of these environment, you can use the `test:e2e:with-
 # which is set up to run a subset of relevant tests against a wp-env instance with the latest stable version of the Gutenberg plugin
 pnpm test:e2e:with-env gutenberg-stable
 
-# Runs the tests using the default-pressable environment, 
-# which is an external site configured to run the tests against a permanent environment. 
-# The envs/default-pressable/.env.enc file will be decrypted into .env and used to set the required environment variables
-pnpm test:e2e:with-env default-pressable
-
 # Runs all the tests with the default environment. `pnpm test:e2e` already does that, but only runs e2e, ignoring the API tests.
 pnpm test:e2e:with-env default 
-```
-
-To decrypt the .env file, the `E2E_ENV_KEY` environment variable must be set.
-If you're an a11n you can find the key in the Secret Store.
-Run with the `E2E_ENV_KEY` environment variable set:
-
-```bash
-E2E_ENV_KEY='your-key' pnpm test:e2e:with-env default-pressable
 ```
 
 ### Creating an alternate environment
@@ -152,9 +139,8 @@ If you need to create a new pre-defined environment, you can follow these steps:
 > [!NOTE]
 > If you previously created a custom environment with a `playwright.config.js` file, it will still work — the test runner falls back to `.js` when no `.ts` config is found. However, new environments should use `.ts`.
 
-- if you need to store an encrypted `.env` file, first create the `.env` file in the `tests/e2e` folder, then
-  run `E2E_ENV_KEY='your-key' ./tests/e2e/bin/dotenv.sh -e my-new-env`. This script command will encrypt the `.env`
-  file into `tests/e2e/envs/my-new-env/.env.enc`.
+- if the environment needs its own variables, such as the site URL and credentials, add them to a `.env` file in the new
+  folder. Git ignores `.env` files, so they stay on your machine.
 
 > [!TIP]
 > Creating an environment directory starting with `_local` will make it ignored by git, so you can store your local environment configurations without worrying about accidentally committing them.
@@ -187,11 +173,11 @@ The build fails before copying anything if a list has a blank, repeated or missi
 
 The `QIT test packages` workflow (`.github/workflows/qit-test-packages.yml`) builds both packages, checks their manifests with the QIT CLI's parser and zips them on every pull request that touches the files they are built from. In `woocommerce/woocommerce` it also publishes them: both zips under each label in turn, then `package:show` must return each zip's checksum, and the run stops at the first failure.
 
-- Each time the `Nightly builds` workflow succeeds, `trunk` publishes `nightly` from the commit that run built, which it records in its `nightly-commit-<attempt>` artifact. When it fails or doesn't run, `nightly` stays where it is.
+- Each time the `Nightly builds` workflow succeeds, `trunk` publishes `nightly` from the commit that run built, which it records in its `nightly-commit-<attempt>` artifact. When it fails or doesn't run, `nightly` stays where it is. A recorded commit that isn't in the history of `trunk`, or that GitHub can't compare to it, fails the run and isn't published.
 - A push to `release/x.y` publishes `x.y-rc-<7-character commit SHA>`, and `x.y` too until the line has its first final tag `x.y.0`: QIT resolves a beta or RC store to `x.y`, and falls back to `nightly` while no `x.y` exists. A push that is no longer the branch head when its publish starts skips its label.
 - Publishing a GitHub release for the tag `x.y.z` moves `x.y`, and `latest` too when x.y is the line of the stable version on WordPress.org. Beta and RC releases publish nothing themselves.
 
-A manual run on `trunk`, a release branch or a release tag publishes the same labels; on `trunk` it builds the commit `Nightly builds` recorded last. Publishes from release branches and tags wait for each other in one queue, and `nightly` publishes in another. The publish job works out the labels when it starts. A commit that is no longer the latest successful nightly's, a tag that is no longer the newest of its line, or a release branch commit that is no longer the branch head publishes nothing, so a re-run never moves a label back.
+A manual run on `trunk`, a release branch or a release tag publishes the same labels; on `trunk` it builds the commit `Nightly builds` recorded last. Publishes from release branches and tags wait for each other in one queue, and `nightly` publishes in another. The publish job works out the labels when it starts. A commit that is no longer the latest successful nightly's, a tag that is no longer the newest of its line, or a release branch commit that is no longer the branch head publishes nothing, so a re-run never moves a label back. On `trunk`, that check runs `ci/nightly-commit.sh` from the workflow's commit, so the build it checks can't change it.
 
 QIT runs a store on 11.5.2 against the `11.5` tests, so once the line has a final tag they follow its last release tag, not fixes still on the release branch. When a release of a new line is published before the stable tag moves to that line, `latest` stays on the previous line and the run says so. When `Release: Update stable tag` moves the stable tag to a new line whose release is already published, it starts a run from that line's newest release tag, which moves `latest`. A release published after the stable tag moves `latest` from its own run.
 
@@ -201,7 +187,7 @@ When a later run publishes `nightly` from `trunk`, it replies in the thread of e
 
 CI publishes nothing for a line below `VERSION_FLOOR` in `ci/labels.mjs`. Raise it when QIT stops running an older line from these packages.
 
-Run the packaging tests from `plugins/woocommerce`. The manifest tests need a checkout of [the QIT CLI](https://github.com/woocommerce/qit-cli) at the commit the workflow pins, with `composer install --no-dev` run in its `src/`. Without `QIT_CLI_SRC` they are skipped, or fail when `CI` is set.
+Run the packaging tests from `plugins/woocommerce`, after `pnpm install`. `ci/workflow.test.mjs` reads the workflow file, evaluates the condition that starts a build with GitHub's expression library, pins the checkouts of the publish job, and runs its check that a nightly, a release branch or a tag is still the newest. The manifest tests need a checkout of [the QIT CLI](https://github.com/woocommerce/qit-cli) at the commit the workflow pins, with `composer install --no-dev` run in its `src/`. Without `QIT_CLI_SRC` they are skipped, or fail when `CI` is set.
 
 ```bash
 QIT_CLI_SRC=/path/to/qit-cli/src node --test tests/e2e/envs/qit/ci/*.test.mjs

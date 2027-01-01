@@ -1940,6 +1940,28 @@ class WC_REST_Products_Controller_Tests extends WC_Unit_Test_Case {
 		$this->assertEquals( 'new-sku', $duplicated_product->get_sku() );
 		$this->assertEquals( 'test', $duplicated_product->get_meta( 'test', true ) );
 	}
+
+	/**
+	 * @testdox Should keep an MPN sent with the duplicate request on the copy while keeping the original's MPN.
+	 */
+	public function test_duplicate_product_keeps_mpn_from_request() {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_mpn( 'ORIGINAL-MPN' );
+		$product->save();
+		$product_id = $product->get_id();
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/products/' . $product_id . '/duplicate' );
+		$request->set_param( 'mpn', 'NEW-MPN' );
+		$response = $this->server->dispatch( $request );
+		$this->assertEquals( 200, $response->get_status(), 'The duplicate request should succeed.' );
+
+		$response_data = $response->get_data();
+		$this->assertArrayHasKey( 'id', $response_data, 'The response should include the duplicated product ID.' );
+
+		$this->assertSame( 'NEW-MPN', wc_get_product( $response_data['id'] )->get_mpn( 'edit' ), 'The duplicated product should keep the MPN sent with the request.' );
+		$this->assertSame( 'ORIGINAL-MPN', wc_get_product( $product_id )->get_mpn( 'edit' ), 'The original product should keep its MPN.' );
+	}
+
 	/**
 	 * Test the duplicate product endpoint with to update product's name and stock management.
 	 */
