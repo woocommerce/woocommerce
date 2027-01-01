@@ -703,9 +703,9 @@ jobs:
       - name: 'Send messages for failed jobs'
         env:
           SLACK_TOKEN: ${{ secrets.E2E_SLACK_TOKEN }}
-          DEFAULT_CHECKS_CHANNEL: ${{ secrets.TEST_REPORTS_SLACK_CHANNEL }}
-          RELEASE_CHECKS_CHANNEL: ${{ secrets.RELEASE_CHECKS_CHANNEL }}
-          DAILY_CHECKS_CHANNEL: ${{ secrets.DAILY_CHECKS_CHANNEL }}
+          DEFAULT_CHECKS_CHANNEL: ${{ vars.TEST_REPORTS_SLACK_CHANNEL }}
+          RELEASE_CHECKS_CHANNEL: ${{ vars.RELEASE_CHECKS_CHANNEL }}
+          DAILY_CHECKS_CHANNEL: ${{ vars.DAILY_CHECKS_CHANNEL }}
           HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
           INPUT_TRIGGER: ${{ inputs.trigger }}
         run: |

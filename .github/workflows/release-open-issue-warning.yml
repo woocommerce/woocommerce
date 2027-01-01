@@ -38,7 +38,7 @@ jobs:
             const pattern = /^WooCommerce \d+\.\d+\s+(?!Feature Freeze).*$/i;
 
             try {
-              const events = await ical.async.fromURL('https://calendar.google.com/calendar/ical/${{ secrets.RELEASE_CALENDAR_ID }}/public/basic.ics');
+              const events = await ical.async.fromURL('https://calendar.google.com/calendar/ical/${{ vars.RELEASE_CALENDAR_ID }}/public/basic.ics');
 
               const upcomingReleaseEvents = Object.values(events)
                 .filter(e => {
@@ -284,6 +284,6 @@ jobs:
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.CODE_FREEZE_BOT_TOKEN }}
           slack-optional-unfurl_links: false
-          slack-channel: ${{ secrets.WOO_RELEASE_SLACK_NOTIFICATION_CHANNEL }}
+          slack-channel: ${{ vars.WOO_RELEASE_SLACK_NOTIFICATION_CHANNEL }}
           slack-text: |
             ${{ env.SLACK_MESSAGE }}

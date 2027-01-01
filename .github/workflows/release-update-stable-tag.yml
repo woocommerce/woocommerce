@@ -144,7 +144,7 @@ jobs:
           TARGET_VERSION: ${{ steps.extract-version.outputs.version }}
         run: |
           echo "🔄 Checking if SVN tag $TARGET_VERSION exists..."
-          if svn list "${{ secrets.WPORG_SVN_URL }}/tags/$TARGET_VERSION" --username "${{ secrets.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive > /dev/null 2>&1; then
+          if svn list "${{ vars.WPORG_SVN_URL }}/tags/$TARGET_VERSION" --username "${{ secrets.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive > /dev/null 2>&1; then
             echo "✅ SVN tag '$TARGET_VERSION' exists"
           else
             echo "::error::SVN tag '$TARGET_VERSION' does not exist in the SVN repository"
@@ -157,7 +157,7 @@ jobs:
           TARGET_VERSION: ${{ steps.extract-version.outputs.version }}
         run: |
           echo "🔄 Checking current stable tag in trunk's readme.txt..."
-          CURRENT_STABLE=$(svn cat "${{ secrets.WPORG_SVN_URL }}/trunk/readme.txt" --username "${{ secrets.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive | grep "^Stable tag:" | sed 's/^Stable tag: *//')
+          CURRENT_STABLE=$(svn cat "${{ vars.WPORG_SVN_URL }}/trunk/readme.txt" --username "${{ secrets.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive | grep "^Stable tag:" | sed 's/^Stable tag: *//')
 
           if [ -z "$CURRENT_STABLE" ]; then
             echo "::error::Could not find stable tag line in trunk's readme.txt"
@@ -207,7 +207,7 @@ jobs:
           TARGET_VERSION: ${{ needs.validate-release.outputs.version }}
         run: |
           echo "🔄 Checking out SVN trunk..."
-          svn checkout "${{ secrets.WPORG_SVN_URL }}/trunk" ./svn-trunk --depth files --username "${{ secrets.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive
+          svn checkout "${{ vars.WPORG_SVN_URL }}/trunk" ./svn-trunk --depth files --username "${{ secrets.WPORG_SVN_USERNAME }}" --password "${{ secrets.WPORG_SVN_PASSWORD }}" --non-interactive
           cd ./svn-trunk
 
           README_PATH="./readme.txt"
@@ -427,7 +427,7 @@ jobs:
         timeout-minutes: 2
         env:
           SLACK_TOKEN: ${{ secrets.E2E_SLACK_TOKEN }}
-          SLACK_CHANNELS: ${{ secrets.QIT_SLACK_CHANNEL }}
+          SLACK_CHANNELS: ${{ vars.QIT_SLACK_CHANNEL }}
           MESSAGE: |
             :warning: *The stable tag moved to ${{ needs.validate-release.outputs.version }}, but QIT test packages did not start*, so QIT's `latest` may still be on the previous stable line.
             <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|Find the reason in the release run>. Once it is fixed, if `latest` is still behind, run `gh workflow run qit-test-packages.yml --repo ${{ github.repository }} --ref ${{ needs.start-qit-test-packages.outputs.newest-tag || '&lt;newest-tag&gt;' }}`, with the newest release tag of that version's line.
@@ -443,7 +443,7 @@ jobs:
         uses: archive/github-actions-slack@a62d71a4ea93e68cbdc37581166b0298bea512e9 # v 2.10.0
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.CODE_FREEZE_BOT_TOKEN }}
-          slack-channel: ${{ secrets.WOO_ANNOUNCEMENTS_SLACK_CHANNEL }}
+          slack-channel: ${{ vars.WOO_ANNOUNCEMENTS_SLACK_CHANNEL }}
           slack-optional-unfurl_links: false
           slack-text: |
             :woo-bounce: *<https://github.com/woocommerce/woocommerce/releases/tag/${{ github.event.inputs.version }}|WooCommerce ${{ github.event.inputs.version }}>* has been released! :rocket:
