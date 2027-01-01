@@ -119,13 +119,21 @@ const assignReviewers = async ( { github, context, core } ) => {
 			} catch ( error ) {
 				const message = `Could not read ${ author }'s membership of ${ team }: ${ error.message }`;
 
-				// 404 just means "not a member". Anything else means the lookup
-				// failed, so the routing below would quietly miss a team. Say so
-				// rather than assigning nobody on a green run.
-				if ( error.status === 404 ) {
-					core.info( message );
-				} else {
+				// Anything but a 404 means the lookup failed, so the routing below
+				// would quietly miss a team. Say so rather than assigning nobody on
+				// a green run.
+				if ( error.status !== 404 ) {
 					core.setFailed( message );
+
+					return false;
+				}
+
+				// A 404 means "not a member", or that the token cannot see the team.
+				try {
+					await github.rest.teams.getByName( { org: context.repo.owner, team_slug: team } );
+					core.info( message );
+				} catch ( teamError ) {
+					core.setFailed( `Could not read the team ${ team }: ${ teamError.message }` );
 				}
 
 				return false;
