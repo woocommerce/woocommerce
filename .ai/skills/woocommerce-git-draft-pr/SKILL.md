@@ -53,9 +53,9 @@ Extract issue/PR refs from commits and branch name:
 - **Changes proposed**: 2-3 sentences. Lead with WHY, then WHAT. No filler ("This PR addresses..."). Drop the `Closes # .` line if you don't have a GitHub issue ref. Drop the `Bug introduced in PR # .` line if not a bug fix or origin PR unknown.
 - **Milestone**: tick the auto-assign box only for plugin-affecting changes. The section itself stays — the template marks it do-not-remove.
 - **Changelog entry**:
-    - Plugin-affecting, no changelog files in the diff → tick `Automatically create` with Significance, Type, and a user-facing Message.
-    - Plugin-affecting with changelog files already in the diff → tick `does not require` with the Comment "Created manually."
-    - Not plugin-affecting → tick `does not require` with a Comment explaining why (e.g., "Internal tooling, not shipped to merchants").
+    - Plugin-affecting, no changelog files in the diff → stop and create them first with `pnpm --filter=<package> changelog add` (Significance, Type, and a user-facing Message), then commit and continue.
+    - Plugin-affecting with changelog files already in the diff → tick `does not require` and write "Created manually." after it.
+    - Not plugin-affecting → tick `does not require` and write why after it (e.g., "Internal tooling, not shipped to merchants").
 
 After filling, keep the template's HTML comments (`<!-- -->`) — they support PR automation and GitHub tests. Remove only unfilled placeholder lines that are actual visible placeholders (e.g., `Closes # .`, `Bug introduced in PR # .`).
 
