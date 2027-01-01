@@ -78,6 +78,6 @@ Output the PR URL. If UI changes need screenshots, remind the user.
 ## Constraints
 
 - No Co-Authored-By lines or self-attribution
-- Never commit code — pushing is fine
+- Never commit code — pushing is fine. The only exception is the changelog entry created in Step 3
 - Preserve the PR template section headings and HTML comments exactly; the Milestone section is required in every PR body, ticked or not — its `<!-- milestone-target-selection -->` markers drive PR automation
 - Changelog checkboxes must match CI automation format

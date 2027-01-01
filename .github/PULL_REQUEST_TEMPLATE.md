@@ -55,7 +55,7 @@ Using the [WooCommerce Testing Instructions Guide](https://developer.woocommerce
 
 ### Changelog entry
 
-<!-- Add an entry for each affected package with `pnpm --filter=<package> changelog add`, using the package name from the nearest `package.json`. -->
+<!-- Add an entry for each affected package with `pnpm --filter=<package> changelog add`, using the package name from the nearest `package.json` that has a `changelog` script. -->
 
 -   [ ] This Pull Request does not require a changelog entry.
 
