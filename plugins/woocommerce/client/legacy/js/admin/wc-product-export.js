@@ -16,6 +16,7 @@
 		// Events.
 		$form.on( 'submit', { productExportForm: this }, this.onSubmit );
 		$form.find( '.woocommerce-exporter-types' ).on( 'change', { productExportForm: this }, this.exportTypeFields );
+		$form.find( '.woocommerce-exporter-toggle-advanced-options' ).on( 'click', this.toggleAdvancedOptions );
 	};
 
 	/**
@@ -46,7 +47,8 @@
 			export_meta        = $( '#woocommerce-exporter-meta:checked' ).length ? 1: 0,
 			export_types       = $( '.woocommerce-exporter-types' ).val(),
 			export_category    = $( '.woocommerce-exporter-category' ).val(),
-			export_product_ids = $this.$form.find('input[name="product_ids"]').val() || '';
+			export_product_ids = $this.$form.find('input[name="product_ids"]').val() || '',
+			delimiter          = $( '#woocommerce-exporter-delimiter' ).val();
 
 		$.ajax( {
 			type: 'POST',
@@ -61,6 +63,7 @@
 				export_types       : export_types,
 				export_category    : export_category,
 				export_product_ids : export_product_ids,
+				delimiter          : delimiter,
 				filename           : filename,
 				security           : wc_product_export_params.export_nonce
 			},
@@ -101,6 +104,19 @@
 		} else {
 			exportCategory.closest( 'tr' ).show();
 		}
+	};
+
+	/**
+	 * Show or hide the advanced options.
+	 */
+	productExportForm.prototype.toggleAdvancedOptions = function() {
+		var $toggle    = $( this ),
+			isExpanded = 'true' === $toggle.attr( 'aria-expanded' );
+
+		$( '.woocommerce-exporter-advanced' ).toggleClass( 'hidden', isExpanded );
+		$toggle
+			.attr( 'aria-expanded', String( ! isExpanded ) )
+			.text( $toggle.data( isExpanded ? 'showtext' : 'hidetext' ) );
 	};
 
 	/**

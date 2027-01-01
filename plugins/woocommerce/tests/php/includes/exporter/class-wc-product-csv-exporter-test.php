@@ -562,4 +562,51 @@ class WC_Product_CSV_Exporter_Test extends \WC_Unit_Test_Case {
 		$this->assertSame( 'small', $row['attributes:value1'] );
 		$this->assertSame( array(), $deprecations );
 	}
+
+	/**
+	 * @testdox Setting a delimiter of $input writes the CSV with $expected.
+	 * @testWith [";", ";"]
+	 *           ["|", "|"]
+	 *           ["", ","]
+	 *           ["||", ","]
+	 *           ["\"", ","]
+	 *           ["€", ","]
+	 *           [["a"], ","]
+	 *
+	 * @param mixed  $input    Delimiter passed to the exporter.
+	 * @param string $expected Delimiter the exported header row should use.
+	 */
+	public function test_set_delimiter_is_used_in_the_exported_csv( $input, string $expected ): void {
+		$exporter = new WC_Product_CSV_Exporter();
+		$exporter->set_column_names(
+			array(
+				'id'  => 'ID',
+				'sku' => 'SKU',
+			)
+		);
+		$exporter->set_columns_to_export( array( 'id', 'sku' ) );
+		$exporter->set_delimiter( $input );
+
+		$export_column_headers = new ReflectionMethod( WC_Product_CSV_Exporter::class, 'export_column_headers' );
+		$export_column_headers->setAccessible( true );
+
+		$this->assertSame( "ID{$expected}SKU", trim( $export_column_headers->invoke( $exporter ) ) );
+	}
+
+	/**
+	 * @testdox The export delimiter filter still overrides the delimiter that was set.
+	 */
+	public function test_delimiter_filter_overrides_set_delimiter(): void {
+		add_filter(
+			'woocommerce_product_export_delimiter',
+			static function (): string {
+				return '|';
+			}
+		);
+
+		$exporter = new WC_Product_CSV_Exporter();
+		$exporter->set_delimiter( ';' );
+
+		$this->assertSame( '|', $exporter->get_delimiter() );
+	}
 }

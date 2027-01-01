@@ -181,6 +181,10 @@ class WC_Admin_Exporters {
 			}
 		}
 
+		if ( ! empty( $_POST['delimiter'] ) ) {
+			$exporter->set_delimiter( wp_unslash( $_POST['delimiter'] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- AJAX verifies nonce/capability; exporter setters sanitize values.
+		}
+
 		if ( ! empty( $_POST['filename'] ) ) {
 			$exporter->set_filename( wp_unslash( $_POST['filename'] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- AJAX verifies nonce/capability; exporter setters sanitize values.
 		}
