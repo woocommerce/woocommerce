@@ -84,7 +84,7 @@ class Options extends \WC_REST_Data_Controller {
 		$params = ( isset( $request['options'] ) && is_string( $request['options'] ) ) ? explode( ',', $request['options'] ) : array();
 
 		if ( ! $params ) {
-			return new \WP_Error( 'woocommerce_rest_cannot_view', __( 'You must supply an array of options.', 'woocommerce' ), 500 );
+			return new \WP_Error( 'woocommerce_rest_cannot_view', __( 'You must supply an array of options.', 'woocommerce' ), array( 'status' => 400 ) );
 		}
 
 		foreach ( $params as $option ) {
