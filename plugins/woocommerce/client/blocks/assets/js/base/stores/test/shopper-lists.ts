@@ -167,28 +167,33 @@ describe( 'woocommerce/shopper-lists store requests', () => {
 			window.localStorage.clear();
 		} );
 
-		it( 'retries with the nonce from a rejected response', async () => {
+		// Registers the real middleware on a fresh apiFetch, like the page does.
+		const useNonceMiddleware = ( storeApiNonce: string ) => {
 			Object.assign( window, {
-				wcBlocksMiddlewareConfig: { storeApiNonce: 'expired' },
+				wcBlocksMiddlewareConfig: { storeApiNonce },
 			} );
 			jest.isolateModules( () => {
 				const apiFetch = require( '@wordpress/api-fetch' ).default;
 				require( '../../../middleware/store-api-nonce' );
 				Object.assign( window, { wp: { apiFetch } } );
 			} );
+		};
+
+		// Newer than the time the middleware loaded.
+		const freshNonceHeaders = () => ( {
+			Nonce: 'fresh',
+			'Nonce-Timestamp': String( Math.floor( Date.now() / 1000 ) + 60 ),
+		} );
+
+		it( 'retries with the nonce from a rejected response', async () => {
+			useNonceMiddleware( 'expired' );
 			fetchMock
 				.mockResolvedValueOnce(
 					jsonResponse(
 						{ message: 'Nonce is invalid.' },
 						{
 							status: 403,
-							headers: {
-								Nonce: 'fresh',
-								// Newer than the time the middleware loaded.
-								'Nonce-Timestamp': String(
-									Math.floor( Date.now() / 1000 ) + 60
-								),
-							},
+							headers: freshNonceHeaders(),
 						}
 					)
 				)
@@ -208,6 +213,32 @@ describe( 'woocommerce/shopper-lists store requests', () => {
 				'fresh'
 			);
 			expect( mockState.lists.wishlist.items ).toHaveLength( 1 );
+		} );
+		it( 'drops the removed item when the nonce cannot be saved', async () => {
+			useNonceMiddleware( 'old' );
+			const setItem = jest
+				.spyOn( Storage.prototype, 'setItem' )
+				.mockImplementation( () => {
+					throw new Error( 'QuotaExceededError' );
+				} );
+			mockState.lists.wishlist = {
+				items: [ makeItem( 'abc' ) ],
+				isLoading: false,
+			};
+			fetchMock.mockResolvedValue(
+				new Response( null, {
+					status: 204,
+					headers: freshNonceHeaders(),
+				} )
+			);
+			const actions = loadStore();
+
+			await runAction( actions.removeItem( 'wishlist', 'abc' ) );
+
+			expect( setItem ).toHaveBeenCalled();
+			expect( actions.showNoticeError ).not.toHaveBeenCalled();
+			expect( mockState.lists.wishlist.items ).toEqual( [] );
+			setItem.mockRestore();
 		} );
 	} );
 

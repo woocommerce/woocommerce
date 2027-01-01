@@ -52,13 +52,17 @@ const updateNonce = ( nonce, timestamp ) => {
 	currentTimestamp = timestamp || Date.now() / 1000; // Convert ms to seconds to match php time()
 
 	// Update the persisted values.
-	window.localStorage.setItem(
-		'storeApiNonce',
-		JSON.stringify( {
-			nonce: currentNonce,
-			timestamp: currentTimestamp,
-		} )
-	);
+	try {
+		window.localStorage.setItem(
+			'storeApiNonce',
+			JSON.stringify( {
+				nonce: currentNonce,
+				timestamp: currentTimestamp,
+			} )
+		);
+	} catch {
+		// Storage can be full or blocked. The nonce above still works.
+	}
 };
 
 /**
