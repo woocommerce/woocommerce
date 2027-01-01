@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show a house number reminder and collapse optional German and Swiss regions in the Checkout block.

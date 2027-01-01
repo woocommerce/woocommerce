@@ -42,6 +42,7 @@ export interface AddressLineFieldsProps extends Omit<
 > {
 	// Overwriting the id for the fields.
 	formId: string;
+	houseNumberHint?: string;
 	// Address 1 fields and value.
 	address1: {
 		field: AddressForm[ 'address_1' ] & {

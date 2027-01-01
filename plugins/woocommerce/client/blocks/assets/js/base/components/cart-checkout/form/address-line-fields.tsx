@@ -1,6 +1,8 @@
 /**
  * External dependencies
  */
+import { useState } from '@wordpress/element';
+import { exitingProps, usePresence } from '@woocommerce/base-hooks';
 import { getSettingWithCoercion } from '@woocommerce/settings';
 import { ServerAddressAutocompleteProvider } from '@woocommerce/type-defs/address-autocomplete';
 import { ValidatedTextInput } from '@woocommerce/blocks-components';
@@ -15,6 +17,7 @@ import { AddressAutocomplete } from '../address-autocomplete/address-autocomplet
 
 const AddressLineFields = ( {
 	formId,
+	houseNumberHint,
 	address1,
 	address2,
 	addressType,
@@ -29,6 +32,18 @@ const AddressLineFields = ( {
 		address2.field,
 		formId,
 		addressType
+	);
+
+	const [ blurredAddress, setBlurredAddress ] = useState( '' );
+	const hintId = address1FieldProps.id + '-house-number-hint';
+	const hint = usePresence(
+		houseNumberHint &&
+			blurredAddress === address1.value &&
+			blurredAddress.trim() &&
+			! /\d/.test( blurredAddress )
+			? houseNumberHint
+			: null,
+		{ collapse: true }
 	);
 
 	const serverProviders = getSettingWithCoercion<
@@ -69,6 +84,27 @@ const AddressLineFields = ( {
 					{ ...( useAutocomplete ? { addressType } : {} ) }
 					className={ `wc-block-components-address-form__address_1` }
 					value={ address1.value }
+					onBlurCapture={ ( event ) =>
+						setBlurredAddress(
+							houseNumberHint ? event.currentTarget.value : ''
+						)
+					}
+					ariaDescribedBy={
+						hint.value && ! hint.isExiting ? hintId : ''
+					}
+					feedback={
+						hint.value ? (
+							<div
+								ref={ hint.ref }
+								className="wc-block-components-address-form__house-number-hint"
+								{ ...exitingProps( hint.isExiting ) }
+							>
+								<small id={ hintId } role="status">
+									{ hint.value }
+								</small>
+							</div>
+						) : null
+					}
 					onChange={ ( newValue: string ) =>
 						onChange( 'address_1', newValue )
 					}

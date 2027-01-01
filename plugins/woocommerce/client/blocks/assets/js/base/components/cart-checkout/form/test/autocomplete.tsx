@@ -72,6 +72,41 @@ const renderAddressLines = ( {
 		/>
 	);
 
+describe( 'House number reminder', () => {
+	it( 'suggests a house number on blur without invalidating the street and clears the hint after correction', () => {
+		const hint = 'Check that your address includes a house number.';
+		const fields = ( value: string, houseNumberHint = hint ) => (
+			<AddressLineFields
+				formId="test"
+				address1={ { ...address1Field( 'address-line1' ), value } }
+				address2={ address2Field }
+				addressType="shipping"
+				houseNumberHint={ houseNumberHint }
+				onChange={ jest.fn() }
+			/>
+		);
+		const { rerender } = renderInCheckoutProvider(
+			fields( 'Hauptstraße' )
+		);
+		const input = screen.getByLabelText( 'Address' );
+		expect( screen.queryByText( hint ) ).not.toBeInTheDocument();
+		fireEvent.blur( input );
+		expect( input ).toHaveAccessibleDescription( hint );
+		expect( input ).toBeValid();
+
+		rerender(
+			<CheckoutProvider>{ fields( 'Hauptstraße 12a' ) }</CheckoutProvider>
+		);
+		fireEvent.blur( input );
+		expect( screen.queryByText( hint ) ).not.toBeInTheDocument();
+		rerender(
+			<CheckoutProvider>{ fields( 'Main Street', '' ) }</CheckoutProvider>
+		);
+		fireEvent.blur( input );
+		expect( screen.queryByText( hint ) ).not.toBeInTheDocument();
+	} );
+} );
+
 describe( 'Checkout field autocomplete attribute', () => {
 	it( 'prefixes a billing address field with the billing section', () => {
 		renderAddressLines( { addressType: 'billing' } );

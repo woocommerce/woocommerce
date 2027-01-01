@@ -984,6 +984,24 @@ class WC_Countries_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Address locales suggest a house number and keep optional regions available where applicable.
+	 * @testWith ["DE", true]
+	 *           ["CH", true]
+	 *           ["AT", false]
+	 *
+	 * @param string $country Country code.
+	 * @param bool   $collapsed Whether the optional region can be expanded.
+	 */
+	public function test_house_number_hint_and_optional_region( string $country, bool $collapsed ): void {
+		$locale = ( new WC_Countries() )->get_country_locale()[ $country ];
+
+		$this->assertNotEmpty( $locale['address_1']['houseNumberHint'] );
+		$this->assertFalse( $locale['state']['required'] );
+		$this->assertSame( $collapsed, $locale['state']['collapsed'] ?? false );
+		$this->assertSame( ! $collapsed, $locale['state']['hidden'] ?? false );
+	}
+
+	/**
 	 * Benin has no postal codes: mail goes to a PO box ("BP") in a locality. Its 12 departments stay a required list.
 	 *
 	 * @testdox 'get_address_fields' hides the postcode for Benin and labels the state as a department, like Bolivia.
