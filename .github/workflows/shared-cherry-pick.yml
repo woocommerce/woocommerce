@@ -260,6 +260,8 @@ jobs:
 
           # Git asks gh for credentials, and gh reads them from the environment of each step.
           gh auth setup-git --hostname github.com --force
+          # Without this, git reads public repositories anonymously and only authenticates to push.
+          git config --global http.proactiveAuth basic
 
           # Check if branch already exists
           if git ls-remote --heads origin "$CHERRY_PICK_BRANCH" | grep -q "$CHERRY_PICK_BRANCH"; then
