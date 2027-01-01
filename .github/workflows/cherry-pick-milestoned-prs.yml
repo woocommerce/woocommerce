@@ -14,33 +14,28 @@ env:
   GIT_COMMITTER_EMAIL: 'woocommercebot@users.noreply.github.com'
   GIT_AUTHOR_NAME: 'woocommercebot'
   GIT_AUTHOR_EMAIL: 'woocommercebot@users.noreply.github.com'
+  PR_NUMBER: ${{ github.event.pull_request.number }}
+
+permissions: {}
 
 jobs:
   prepare:
     if: ${{ github.event.pull_request.merged == true && github.event.pull_request.milestone != null }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       milestoned_branch: ${{ steps.get-branches.outputs.milestoned_branch }}
       next_branch: ${{ steps.get-branches.outputs.next_branch }}
       pr_number: ${{ steps.set-vars.outputs.pr_number }}
-      milestone: ${{ steps.set-vars.outputs.milestone }}
       should_cherry_pick: ${{ steps.check-cherry-pick.outputs.should_cherry_pick }}
     steps:
-      - name: debug
-        env:
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
-        run: |
-          echo "Merged: ${{ github.event.pull_request.merged }}"
-          echo "Base Ref: $BASE_REF"
-          echo "Milestone: ${{ github.event.pull_request.milestone }}"
-
       # Set basic PR information
       - name: Set variables
         id: set-vars
         run: |
-          echo "pr_number=${{ github.event.pull_request.number }}" >> $GITHUB_OUTPUT
-          echo "milestone=${{ github.event.pull_request.milestone.title }}" >> $GITHUB_OUTPUT
+          echo "pr_number=$PR_NUMBER" >> $GITHUB_OUTPUT
 
       # Check if cherry-pick should proceed.
       # Behavior can be overridden using a hidden comment in HTML. By default, cherry-pick is disabled for PRs with the 'Release' label.
@@ -66,13 +61,15 @@ jobs:
               core.setOutput( 'source_branch', sourceMatch[1] );
             }
 
-            core.setOutput( 'should_cherry_pick', ${{ ! contains(github.event.pull_request.labels.*.name, 'Release') }} ? 'true' : 'false' );
+            const isRelease = context.payload.pull_request.labels.some( ( label ) => label.name === 'Release' );
+            core.setOutput( 'should_cherry_pick', isRelease ? 'false' : 'true' );
 
       # Extract base version from milestone (e.g., 9.9 from 9.9.0)
       - name: Extract version from milestone
         id: extract-version
+        env:
+          MILESTONE: ${{ github.event.pull_request.milestone.title }}
         run: |
-          MILESTONE="${{ github.event.pull_request.milestone.title }}"
           if [[ "$MILESTONE" =~ ^([0-9]+\.[0-9]+)\.[0-9]+$ ]]; then
             echo "base_version=${BASH_REMATCH[1]}" >> $GITHUB_OUTPUT
           else
@@ -133,21 +130,29 @@ jobs:
   cherry-pick-milestoned:
     needs: prepare
     if: needs.prepare.outputs.milestoned_branch != '' && needs.prepare.outputs.should_cherry_pick == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
     uses: ./.github/workflows/shared-cherry-pick.yml
     with:
       pr_number: ${{ needs.prepare.outputs.pr_number }}
       target_branch: ${{ needs.prepare.outputs.milestoned_branch }}
-    secrets: inherit
+    secrets:
+      WC_BOT_PR_CREATE_TOKEN: ${{ secrets.WC_BOT_PR_CREATE_TOKEN }}
 
   # Cherry-pick to next branch
   cherry-pick-next:
     needs: prepare
     if: needs.prepare.outputs.next_branch != '' && needs.prepare.outputs.should_cherry_pick == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
     uses: ./.github/workflows/shared-cherry-pick.yml
     with:
       pr_number: ${{ needs.prepare.outputs.pr_number }}
       target_branch: ${{ needs.prepare.outputs.next_branch }}
-    secrets: inherit
+    secrets:
+      WC_BOT_PR_CREATE_TOKEN: ${{ secrets.WC_BOT_PR_CREATE_TOKEN }}
 
   # Handle successful cherry-pick to milestoned branch
   handle-success-milestoned:
@@ -155,18 +160,23 @@ jobs:
     if: ${{ always() && needs.cherry-pick-milestoned.outputs.status == 'success' && needs.cherry-pick-milestoned.outputs.cherry_pick_pr_number }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      pull-requests: write
     steps:
       # Add original milestone to new PR
       - name: Add milestone
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          NEW_PR_NUMBER: ${{ needs.cherry-pick-milestoned.outputs.cherry_pick_pr_number }}
+          MILESTONE_NUMBER: ${{ github.event.pull_request.milestone.number }}
         with:
           github-token: ${{ secrets.WC_BOT_PR_CREATE_TOKEN || secrets.GITHUB_TOKEN }}
           script: |
             github.rest.issues.update({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: ${{ needs.cherry-pick-milestoned.outputs.cherry_pick_pr_number }},
-              milestone:  ${{ github.event.pull_request.milestone.number }}
+              issue_number: Number(process.env.NEW_PR_NUMBER),
+              milestone: Number(process.env.MILESTONE_NUMBER)
             })
 
       # Comment on original PR about cherry-pick success
@@ -176,7 +186,6 @@ jobs:
         env:
           TARGET_BRANCH: ${{ needs.prepare.outputs.milestoned_branch }}
           CHERRY_PICK_PR_NUMBER: ${{ needs.cherry-pick-milestoned.outputs.cherry_pick_pr_number }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           github-token: ${{ secrets.WC_BOT_PR_CREATE_TOKEN || secrets.GITHUB_TOKEN }}
           script: |
@@ -200,7 +209,7 @@ jobs:
             await github.rest.issues.createComment({
               owner,
               repo,
-              issue_number: parseInt('${{ needs.prepare.outputs.pr_number }}'),
+              issue_number: parseInt(process.env.PR_NUMBER),
               body
             });
 
@@ -212,34 +221,36 @@ jobs:
           CHERRY_PICK_PR_URL: https://github.com/${{ github.repository }}/pull/${{ needs.cherry-pick-milestoned.outputs.cherry_pick_pr_number }}
           SOURCE_PR_URL: ${{ github.event.pull_request.html_url }}
           SOURCE_PR_NUMBER: ${{ github.event.pull_request.number }}
-          SOURCE_PR_TITLE: ${{ github.event.pull_request.title }}
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.CODE_FREEZE_BOT_TOKEN }}
           slack-channel: ${{ vars.WOO_RELEASE_SLACK_NOTIFICATION_CHANNEL }}
           slack-optional-unfurl_links: false
           slack-text: |
-            :info: *Cherry pick <${{ env.CHERRY_PICK_PR_URL }}|created> (`trunk` → `${{ needs.prepare.outputs.milestoned_branch }}`)* Please ensure <${{ env.CHERRY_PICK_PR_URL }}|this cherry pick> is merged before releasing. Source PR: _<${{ env.SOURCE_PR_URL }}|#${{ env.SOURCE_PR_NUMBER }} - ${{ env.SOURCE_PR_TITLE }}>_.
+            :info: *Cherry pick <${{ env.CHERRY_PICK_PR_URL }}|created> (`trunk` → `${{ needs.prepare.outputs.milestoned_branch }}`)* Please ensure <${{ env.CHERRY_PICK_PR_URL }}|this cherry pick> is merged before releasing. Source PR: _<${{ env.SOURCE_PR_URL }}|#${{ env.SOURCE_PR_NUMBER }}>_.
 
   handle-skipped-milestoned:
     needs: [prepare, cherry-pick-milestoned]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      pull-requests: write
     if: ${{ always() && needs.cherry-pick-milestoned.outputs.status == 'skipped' }}
     steps:
       - name: Comment on original PR about skip
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           ERROR_MESSAGE: ${{ needs.cherry-pick-milestoned.outputs.error_message }}
+          TARGET_BRANCH: ${{ needs.prepare.outputs.milestoned_branch }}
         with:
           github-token: ${{ secrets.WC_BOT_PR_CREATE_TOKEN || secrets.GITHUB_TOKEN }}
           script: |
-            let body = '⚠️ **Cherry-pick to `${{ needs.prepare.outputs.milestoned_branch }}` was skipped.**\n\n' +
+            let body = '⚠️ **Cherry-pick to `' + process.env.TARGET_BRANCH + '` was skipped.**\n\n' +
               '**Reason:** ' + process.env.ERROR_MESSAGE + '\n\n';
 
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: parseInt('${{ needs.prepare.outputs.pr_number }}'),
+              issue_number: parseInt(process.env.PR_NUMBER),
               body
             });
 
@@ -249,18 +260,23 @@ jobs:
     if: ${{ always() && needs.cherry-pick-next.outputs.status == 'success' && needs.cherry-pick-next.outputs.cherry_pick_pr_number }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      pull-requests: write
     steps:
       # Add original milestone to new PR
       - name: Add milestone
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          NEW_PR_NUMBER: ${{ needs.cherry-pick-next.outputs.cherry_pick_pr_number }}
+          MILESTONE_NUMBER: ${{ github.event.pull_request.milestone.number }}
         with:
           github-token: ${{ secrets.WC_BOT_PR_CREATE_TOKEN || secrets.GITHUB_TOKEN }}
           script: |
             github.rest.issues.update({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: ${{ needs.cherry-pick-next.outputs.cherry_pick_pr_number }},
-              milestone: '${{ github.event.pull_request.milestone.number }}'
+              issue_number: Number(process.env.NEW_PR_NUMBER),
+              milestone: Number(process.env.MILESTONE_NUMBER)
             })
 
       # Comment on original PR about cherry-pick success
@@ -270,7 +286,6 @@ jobs:
         env:
           TARGET_BRANCH: ${{ needs.prepare.outputs.next_branch }}
           CHERRY_PICK_PR_NUMBER: ${{ needs.cherry-pick-next.outputs.cherry_pick_pr_number }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           github-token: ${{ secrets.WC_BOT_PR_CREATE_TOKEN || secrets.GITHUB_TOKEN }}
           script: |
@@ -294,7 +309,7 @@ jobs:
             await github.rest.issues.createComment({
               owner,
               repo,
-              issue_number: parseInt('${{ needs.prepare.outputs.pr_number }}'),
+              issue_number: parseInt(process.env.PR_NUMBER),
               body
             });
 
@@ -306,34 +321,36 @@ jobs:
           CHERRY_PICK_PR_URL: https://github.com/${{ github.repository }}/pull/${{ needs.cherry-pick-next.outputs.cherry_pick_pr_number }}
           SOURCE_PR_URL: ${{ github.event.pull_request.html_url }}
           SOURCE_PR_NUMBER: ${{ github.event.pull_request.number }}
-          SOURCE_PR_TITLE: ${{ github.event.pull_request.title }}
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.CODE_FREEZE_BOT_TOKEN }}
           slack-channel: ${{ vars.WOO_RELEASE_SLACK_NOTIFICATION_CHANNEL }}
           slack-optional-unfurl_links: false
           slack-text: |
-            :info: *Cherry pick <${{ env.CHERRY_PICK_PR_URL }}|created> (`trunk` → `${{ needs.prepare.outputs.next_branch }}`)* Please ensure <${{ env.CHERRY_PICK_PR_URL }}|this cherry pick> is merged before releasing. Source PR: _<${{ env.SOURCE_PR_URL }}|#${{ env.SOURCE_PR_NUMBER }} - ${{ env.SOURCE_PR_TITLE }}>_.
+            :info: *Cherry pick <${{ env.CHERRY_PICK_PR_URL }}|created> (`trunk` → `${{ needs.prepare.outputs.next_branch }}`)* Please ensure <${{ env.CHERRY_PICK_PR_URL }}|this cherry pick> is merged before releasing. Source PR: _<${{ env.SOURCE_PR_URL }}|#${{ env.SOURCE_PR_NUMBER }}>_.
 
   handle-skipped-next:
     needs: [prepare, cherry-pick-next]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      pull-requests: write
     if: ${{ always() && needs.cherry-pick-next.outputs.status == 'skipped' }}
     steps:
       - name: Comment on original PR about skip
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           ERROR_MESSAGE: ${{ needs.cherry-pick-next.outputs.error_message }}
+          TARGET_BRANCH: ${{ needs.prepare.outputs.next_branch }}
         with:
           github-token: ${{ secrets.WC_BOT_PR_CREATE_TOKEN || secrets.GITHUB_TOKEN }}
           script: |
-            let body = '⚠️ **Cherry-pick to `${{ needs.prepare.outputs.next_branch }}` was skipped.**\n\n' +
+            let body = '⚠️ **Cherry-pick to `' + process.env.TARGET_BRANCH + '` was skipped.**\n\n' +
               '**Reason:** ' + process.env.ERROR_MESSAGE + '\n\n';
 
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: parseInt('${{ needs.prepare.outputs.pr_number }}'),
+              issue_number: parseInt(process.env.PR_NUMBER),
               body
             });
 
@@ -342,11 +359,10 @@ jobs:
     needs: [prepare, cherry-pick-milestoned]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      pull-requests: write
     if: ${{ always() && needs.cherry-pick-milestoned.outputs.status == 'failed' }}
     steps:
-      - name: Handle failure for milestoned branch
-        run: echo "Processing failure for ${{ needs.prepare.outputs.milestoned_branch }}"
-
       # Label original PR with failure tag
       - name: Add "cherry pick failed" label
         if: always()
@@ -357,7 +373,7 @@ jobs:
             github.rest.issues.addLabels({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: parseInt('${{ needs.prepare.outputs.pr_number }}'),
+              issue_number: parseInt(process.env.PR_NUMBER),
               labels: ['cherry pick failed']
             })
 
@@ -375,7 +391,7 @@ jobs:
             const pr = (await github.rest.pulls.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              pull_number: parseInt('${{ needs.prepare.outputs.pr_number }}')
+              pull_number: parseInt(process.env.PR_NUMBER)
             })).data;
 
             const merger = pr.merged_by?.login ? `@${pr.merged_by.login}` : '';
@@ -394,7 +410,7 @@ jobs:
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: parseInt('${{ needs.prepare.outputs.pr_number }}'),
+              issue_number: parseInt(process.env.PR_NUMBER),
               body: body
             });
 
@@ -406,7 +422,6 @@ jobs:
           WORKFLOW_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SOURCE_PR_URL: ${{ github.event.pull_request.html_url }}
           SOURCE_PR_NUMBER: ${{ github.event.pull_request.number }}
-          SOURCE_PR_TITLE: ${{ github.event.pull_request.title }}
           TARGET_BRANCH: ${{ needs.prepare.outputs.milestoned_branch }}
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.CODE_FREEZE_BOT_TOKEN }}
@@ -415,19 +430,17 @@ jobs:
           slack-text: |
             :warning: *Cherry pick from `trunk` to `${{ env.TARGET_BRANCH }}` <${{ env.WORKFLOW_RUN_URL }}|failed>*
             Please resolve before releasing.
-            Source PR: _<${{ env.SOURCE_PR_URL }}|#${{ env.SOURCE_PR_NUMBER }} - ${{ env.SOURCE_PR_TITLE }}>_.
+            Source PR: _<${{ env.SOURCE_PR_URL }}|#${{ env.SOURCE_PR_NUMBER }}>_.
 
   # Handle failed cherry-pick to next branch
   handle-failures-next:
     needs: [prepare, cherry-pick-next]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      pull-requests: write
     if: ${{ always() && needs.cherry-pick-next.outputs.status == 'failed' }}
     steps:
-      - name: Handle failure for next branch
-        if: ${{ needs.cherry-pick-next.outputs.status == 'failed' }}
-        run: echo "Processing failure for ${{ needs.prepare.outputs.next_branch }}"
-
       # Label original PR with failure tag
       - name: Add "cherry pick failed" label
         if: always()
@@ -438,7 +451,7 @@ jobs:
             github.rest.issues.addLabels({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: parseInt('${{ needs.prepare.outputs.pr_number }}'),
+              issue_number: parseInt(process.env.PR_NUMBER),
               labels: ['cherry pick failed']
             })
 
@@ -456,7 +469,7 @@ jobs:
             const pr = (await github.rest.pulls.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              pull_number: parseInt('${{ needs.prepare.outputs.pr_number }}')
+              pull_number: parseInt(process.env.PR_NUMBER)
             })).data;
 
             const merger = pr.merged_by?.login ? `@${pr.merged_by.login}` : '';
@@ -475,7 +488,7 @@ jobs:
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: parseInt('${{ needs.prepare.outputs.pr_number }}'),
+              issue_number: parseInt(process.env.PR_NUMBER),
               body: body
             });
 
@@ -487,7 +500,6 @@ jobs:
           WORKFLOW_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SOURCE_PR_URL: ${{ github.event.pull_request.html_url }}
           SOURCE_PR_NUMBER: ${{ github.event.pull_request.number }}
-          SOURCE_PR_TITLE: ${{ github.event.pull_request.title }}
           TARGET_BRANCH: ${{ needs.prepare.outputs.next_branch }}
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.CODE_FREEZE_BOT_TOKEN }}
@@ -496,4 +508,4 @@ jobs:
           slack-text: |
             :warning: *Cherry pick from `trunk` to `${{ env.TARGET_BRANCH }}` <${{ env.WORKFLOW_RUN_URL }}|failed>*
             Please resolve before releasing.
-            Source PR: _<${{ env.SOURCE_PR_URL }}|#${{ env.SOURCE_PR_NUMBER }} - ${{ env.SOURCE_PR_TITLE }}>_.
+            Source PR: _<${{ env.SOURCE_PR_URL }}|#${{ env.SOURCE_PR_NUMBER }}>_.
