@@ -402,25 +402,6 @@ class WC_Formatting_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox wc_convert_digits_to_ascii() converts digits of other writing systems and leaves the rest unchanged.
-	 * @testWith ["1234.5", "1234.5"]
-	 *           ["٠١٢٣٤٥٦٧٨٩", "0123456789"]
-	 *           ["۰۱۲۳۴۵۶۷۸۹", "0123456789"]
-	 *           ["०१२३४५६७८९", "0123456789"]
-	 *           ["০১২৩৪৫৬৭৮৯", "0123456789"]
-	 *           ["๐๑๒๓๔๕๖๗๘๙", "0123456789"]
-	 *           ["０１２３４５６７８９", "0123456789"]
-	 *           ["€ ۱2३ ½ é", "€ 123 ½ é"]
-	 *           ["", ""]
-	 *
-	 * @param string $text     Text to convert.
-	 * @param string $expected Expected text.
-	 */
-	public function test_wc_convert_digits_to_ascii( string $text, string $expected ): void {
-		$this->assertSame( $expected, wc_convert_digits_to_ascii( $text ) );
-	}
-
-	/**
 	 * @testdox wc_format_decimal() reads non-Latin digits and the Arabic separators.
 	 * @testWith [".", "٣٠٠", "300"]
 	 *           [".", "१२.५", "12.5"]

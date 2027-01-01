@@ -11,6 +11,7 @@
 use Automattic\WooCommerce\Enums\WeightUnit;
 use Automattic\WooCommerce\Internal\Settings\OptionSanitizer;
 use Automattic\WooCommerce\Internal\Utilities\ActionSchedulerUtil;
+use Automattic\WooCommerce\Internal\Utilities\DigitConverter;
 use Automattic\WooCommerce\Utilities\I18nUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 
@@ -277,56 +278,6 @@ function wc_format_refund_total( $amount ) {
 }
 
 /**
- * Convert decimal digits from other writing systems to 0-9.
- *
- * Many keyboards type digits other than 0-9, for example Arabic, Persian, Hindi or full-width digits.
- * All other characters are left unchanged.
- *
- * @since 11.6.0
- * @param string $text Text that may contain digits.
- * @return string
- */
-function wc_convert_digits_to_ascii( string $text ): string {
-	static $digits = null;
-
-	// Digits are only converted when there is something other than ASCII, which is rarely the case.
-	if ( ! preg_match( '/[\x80-\xFF]/', $text ) ) {
-		return $text;
-	}
-
-	if ( null === $digits ) {
-		$digits  = array();
-		$scripts = array(
-			'٠١٢٣٤٥٦٧٨٩', // Arabic.
-			'۰۱۲۳۴۵۶۷۸۹', // Persian and Urdu.
-			'०१२३४५६७८९', // Devanagari (Hindi, Marathi, Nepali).
-			'০১২৩৪৫৬৭৮৯', // Bengali.
-			'੦੧੨੩੪੫੬੭੮੯', // Gurmukhi (Punjabi).
-			'૦૧૨૩૪૫૬૭૮૯', // Gujarati.
-			'୦୧୨୩୪୫୬୭୮୯', // Odia.
-			'௦௧௨௩௪௫௬௭௮௯', // Tamil.
-			'౦౧౨౩౪౫౬౭౮౯', // Telugu.
-			'೦೧೨೩೪೫೬೭೮೯', // Kannada.
-			'൦൧൨൩൪൫൬൭൮൯', // Malayalam.
-			'๐๑๒๓๔๕๖๗๘๙', // Thai.
-			'໐໑໒໓໔໕໖໗໘໙', // Lao.
-			'༠༡༢༣༤༥༦༧༨༩', // Tibetan.
-			'၀၁၂၃၄၅၆၇၈၉', // Burmese.
-			'០១២៣៤៥៦៧៨៩', // Khmer.
-			'０１２３４５６７８９', // Full-width (Japanese, Chinese, Korean).
-		);
-
-		foreach ( $scripts as $script ) {
-			foreach ( preg_split( '//u', $script, -1, PREG_SPLIT_NO_EMPTY ) as $value => $digit ) {
-				$digits[ $digit ] = (string) $value;
-			}
-		}
-	}
-
-	return strtr( $text, $digits );
-}
-
-/**
  * Format decimal numbers ready for DB storage.
  *
  * Sanitize, optionally remove decimals, and optionally round + trim off zeros.
@@ -352,7 +303,7 @@ function wc_format_decimal( $number, $dp = false, $trim_zeros = false ) {
 	if ( ! is_float( $number ) ) {
 		if ( is_string( $number ) ) {
 			// "\u{066B}" is the Arabic decimal separator.
-			$number = str_replace( "\u{066B}", '.', wc_convert_digits_to_ascii( $number ) );
+			$number = str_replace( "\u{066B}", '.', DigitConverter::to_ascii( $number ) );
 		}
 
 		$number = str_replace( $decimals, '.', $number );
