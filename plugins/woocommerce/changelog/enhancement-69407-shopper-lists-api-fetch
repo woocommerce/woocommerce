@@ -1,4 +1,3 @@
 Significance: patch
 Type: dev
-
-Send wishlist and saved-for-later requests through wp.apiFetch when it is loaded, so plugins can add request middleware.
+Comment: Run api-fetch middleware on experimental wishlist requests; no visible change for merchants.

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- jest.isolateModules needs require. */
 /**
  * Internal dependencies
  */
@@ -158,6 +159,55 @@ describe( 'woocommerce/shopper-lists store requests', () => {
 			expect(
 				mockState.lists.wishlist.items.map( ( i ) => i.key )
 			).toEqual( [ 'c' ] );
+		} );
+	} );
+
+	describe( 'with the wc-blocks nonce middleware', () => {
+		afterEach( () => {
+			window.localStorage.clear();
+		} );
+
+		it( 'retries with the nonce from a rejected response', async () => {
+			Object.assign( window, {
+				wcBlocksMiddlewareConfig: { storeApiNonce: 'expired' },
+			} );
+			jest.isolateModules( () => {
+				const apiFetch = require( '@wordpress/api-fetch' ).default;
+				require( '../../../middleware/store-api-nonce' );
+				Object.assign( window, { wp: { apiFetch } } );
+			} );
+			fetchMock
+				.mockResolvedValueOnce(
+					jsonResponse(
+						{ message: 'Nonce is invalid.' },
+						{
+							status: 403,
+							headers: {
+								Nonce: 'fresh',
+								// Newer than the time the middleware loaded.
+								'Nonce-Timestamp': String(
+									Math.floor( Date.now() / 1000 ) + 60
+								),
+							},
+						}
+					)
+				)
+				.mockResolvedValueOnce(
+					jsonResponse( makeItem( 'abc' ), { status: 201 } )
+				);
+			const actions = loadStore();
+
+			await runAction(
+				actions.addItem( 'wishlist', { product_id: 12 } )
+			);
+			await runAction(
+				actions.addItem( 'wishlist', { product_id: 12 } )
+			);
+
+			expect( fetchMock.mock.calls[ 1 ][ 1 ].headers.Nonce ).toBe(
+				'fresh'
+			);
+			expect( mockState.lists.wishlist.items ).toHaveLength( 1 );
 		} );
 	} );
 

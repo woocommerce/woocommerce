@@ -89,16 +89,20 @@ export type Store = {
 	};
 };
 
+type ApiFetch = {
+	(
+		options: RequestInit & {
+			path: string;
+			headers: Record< string, string >;
+			parse: false;
+		}
+	): Promise< Response >;
+	// Added by wc-blocks-middleware when it is on the page.
+	setNonce?: ( headers: Headers ) => void;
+};
+
 type WindowWithApiFetch = Window & {
-	wp?: {
-		apiFetch?: (
-			options: RequestInit & {
-				path: string;
-				headers: Record< string, string >;
-				parse: false;
-			}
-		) => Promise< Response >;
-	};
+	wp?: { apiFetch?: ApiFetch };
 };
 
 // Stores are locked to prevent 3PD usage until the API is stable.
@@ -129,9 +133,8 @@ const ensureListState = (
  * never cached.
  *
  * The starter nonce is seeded by PHP via `wp_interactivity_state` and
- * refreshed from the `Nonce` response header on every subsequent request,
- * so the server-side enforcement (landing in a follow-up PR) can be
- * flipped on without rewriting the client.
+ * refreshed from the `Nonce` response header on every subsequent request.
+ * The server rejects writes without a valid nonce.
  *
  * When `wp.apiFetch` is on the page the request goes through it, so plugins
  * can filter it with `wp.apiFetch.use()`. Script modules can't depend on the
@@ -184,6 +187,9 @@ async function restRequest< T >(
 	if ( nextNonce ) {
 		state.nonce = nextNonce;
 	}
+	// wc-blocks-middleware replaces our Nonce header on writes, so it needs
+	// the fresh one too.
+	apiFetch?.setNonce?.( response.headers );
 
 	if ( response.status === 204 ) {
 		return null;
