@@ -56,11 +56,9 @@ Using the [WooCommerce Testing Instructions Guide](https://developer.woocommerce
 ### Changelog entry
 
 <!-- You can optionally choose to enter a changelog entry by checking the box below and supplying data. -->
-<!-- It will trigger the 'Add changelog to PR' CI job to create and push the entry into the branch. -->
-
-<!-- Due to org permissions, the job might fail for PRs crated from a fork under GitHub organizations. Possible solutions: -->
-<!-- * Create entry manually with `pnpm --filter='@woocommerce/plugin-woocommerce' changelog add` and push it into the branch (replace `@woocommerce/plugin-woocommerce` with package name from nearest `package.json` file) -->
-<!-- * Create entry from supplied PR data and push it automatically `pnpm utils changefile pr-number-here -o github-org-name-here` -->
+<!-- For PRs targeting trunk, the "PR changelog entries" workflow adds missing entries to eligible branches in this repository. Edit existing entries directly. -->
+<!-- For forks, download and unzip the changelog artifact from the workflow run. Review the patch, run `git apply changelog.patch`, then commit and push. -->
+<!-- To add an entry manually, run `pnpm --filter='@woocommerce/plugin-woocommerce' changelog add` with the package name from the nearest package.json. -->
 
 -   [ ] Automatically create a changelog entry from the details below.
 

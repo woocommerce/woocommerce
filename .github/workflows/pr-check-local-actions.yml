@@ -9,6 +9,9 @@ on:
             - '.github/workflows/pr-check-local-actions.yml'
             - '.github/workflows/docs-needed-detection.yml'
             - '.github/workflows/scripts/ensure-docs-linear-issue*'
+            - '.github/PULL_REQUEST_TEMPLATE.md'
+            - '.github/workflows/pr-changelog.yml'
+            - '.github/workflows/scripts/pr-changelog*'
 
 permissions:
     contents: read
@@ -92,3 +95,27 @@ jobs:
 
             - name: 'Run documentation issue tests'
               run: node --test .github/workflows/scripts/ensure-docs-linear-issue.test.js
+
+    changelog:
+        name: 'Check PR changelog entries'
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        steps:
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+              with:
+                  persist-credentials: false
+                  sparse-checkout-cone-mode: false
+                  sparse-checkout: |
+                      /.nvmrc
+                      /.github/PULL_REQUEST_TEMPLATE.md
+                      /.github/workflows/scripts/pr-changelog*
+                      /packages/js/*/composer.json
+                      /packages/php/*/composer.json
+                      /plugins/*/composer.json
+                      /themes/*/composer.json
+                      /tools/theme-cli/composer.json
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version-file: '.nvmrc'
+                  package-manager-cache: false
+            - run: node --test .github/workflows/scripts/pr-changelog.test.js
