@@ -1045,6 +1045,10 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 		}
 		if ( array_intersect( $this->updated_props, $props_in_lookup_table ) ) {
 			$this->update_lookup_table( $product->get_id(), 'wc_product_meta_lookup' );
+		} elseif ( $this->lookup_stock_status_is_stale( $product->get_id() ) ) {
+			// The cached row can still match the computed one, which would make update_lookup_table() skip the write.
+			wp_cache_delete( 'lookup_table', 'object_' . $product->get_id() );
+			$this->update_lookup_table( $product->get_id(), 'wc_product_meta_lookup' );
 		}
 
 		// Trigger action so 3rd parties can deal with updated props.
@@ -1052,6 +1056,25 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 
 		// After handling, we can reset the props array.
 		$this->updated_props = array();
+	}
+
+	/**
+	 * Check whether the lookup table row is missing or has a different stock status than the `_stock_status` meta.
+	 *
+	 * This happens when `_stock_status` was written directly, for example by an import, so saving the product repairs it.
+	 *
+	 * @param int $product_id Product ID.
+	 * @return bool
+	 */
+	private function lookup_stock_status_is_stale( int $product_id ): bool {
+		global $wpdb;
+
+		// get_row() rather than get_var(): get_var() returns null for an empty string, which would look like a missing row.
+		$lookup_row = $wpdb->get_row(
+			$wpdb->prepare( "SELECT stock_status FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $product_id )
+		);
+
+		return null === $lookup_row || get_post_meta( $product_id, '_stock_status', true ) !== (string) $lookup_row->stock_status;
 	}
 
 	/**

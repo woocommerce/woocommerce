@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Saving a product now fixes its stock status in the Products stock filter when the two had drifted apart.
