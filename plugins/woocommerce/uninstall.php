@@ -271,3 +271,5 @@ if ( defined( 'WC_REMOVE_ALL_DATA' ) && true === WC_REMOVE_ALL_DATA ) {
 }
 
 unset( $wc_uninstalling_plugin );
+
+// Test.
