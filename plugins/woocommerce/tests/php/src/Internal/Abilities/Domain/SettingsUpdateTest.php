@@ -838,6 +838,22 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should turn the shipping tax split on and off and invalidate cached shipping rates.
+	 */
+	public function test_updates_shipping_tax_split(): void {
+		update_option( 'woocommerce_split_shipping_tax_by_item_value', 'no' );
+		set_transient( 'shipping-transient-version', 'stale' );
+		$this->sut->execute( $this->input( 'tax', array( 'woocommerce_split_shipping_tax_by_item_value' => true ) ) );
+
+		$this->assertSame( 'yes', get_option( 'woocommerce_split_shipping_tax_by_item_value' ) );
+		$this->assertNotSame( 'stale', \WC_Cache_Helper::get_transient_version( 'shipping' ) );
+
+		$this->sut->execute( $this->input( 'tax', array( 'woocommerce_split_shipping_tax_by_item_value' => false ) ) );
+
+		$this->assertSame( 'no', get_option( 'woocommerce_split_shipping_tax_by_item_value' ) );
+	}
+
+	/**
 	 * @testdox Should refuse a batch that names the same setting twice.
 	 */
 	public function test_refuses_duplicate_ids(): void {
