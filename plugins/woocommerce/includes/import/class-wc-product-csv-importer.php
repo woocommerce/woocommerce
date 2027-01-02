@@ -59,6 +59,13 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 	private $pending_relationships = array();
 
 	/**
+	 * The cell being parsed, as it is in the file and without the exporter's apostrophe.
+	 *
+	 * @var array{raw: string, unescaped: string}|null
+	 */
+	private $unescaped_cell = null;
+
+	/**
 	 * Tracks current row being parsed.
 	 *
 	 * @var integer
@@ -663,6 +670,11 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 			return array();
 		}
 
+		// Each reference is unescaped separately, so split the cell as it is in the file.
+		if ( $this->unescaped_cell && $value === $this->unescaped_cell['unescaped'] ) {
+			$value = $this->unescaped_cell['raw'];
+		}
+
 		return array_filter( array_map( array( $this, 'parse_relative_field' ), $this->explode_values( $value ) ) );
 	}
 
@@ -1149,8 +1161,8 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 			return $value;
 		}
 
-		// Remove the ' prepended to fields that start with - if needed.
-		$value = $this->unescape_data( $value );
+		// Remove the ' prepended to fields that start with - if needed. A number has no apostrophe of its own to keep.
+		$value = parent::unescape_data( $value );
 
 		return intval( $value );
 	}
@@ -1520,6 +1532,35 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 	}
 
 	/**
+	 * Unescape a cell before it is parsed, so that every formatting callback receives the original text.
+	 *
+	 * @param string $value Cell value from the file.
+	 * @return string
+	 */
+	private function unescape_cell( $value ) {
+		$this->unescaped_cell = null;
+		$unescaped            = $this->unescape_data( $value );
+		$this->unescaped_cell = array(
+			'raw'       => $value,
+			'unescaped' => $unescaped,
+		);
+
+		return $unescaped;
+	}
+
+	/**
+	 * Remove the exporter's apostrophe, unless it was already removed from the cell being parsed.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @param string $value A string that may or may not have been escaped with '.
+	 * @return string
+	 */
+	protected function unescape_data( $value ) {
+		return $this->unescaped_cell && $value === $this->unescaped_cell['unescaped'] ? $value : parent::unescape_data( $value );
+	}
+
+	/**
 	 * Map and format raw data to known fields.
 	 */
 	protected function set_parsed_data() {
@@ -1548,7 +1589,8 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 				}
 
 				$field = $mapped_keys[ $id ];
-				$value = self::convert_to_utf8( $value );
+				$value = $this->unescape_cell( self::convert_to_utf8( $value ) );
+
 				if ( ! $this->params['update_existing'] || ! isset( self::RELATIONSHIP_FIELDS[ $field ] ) ) {
 					$data[ $field ] = call_user_func( $parse_functions[ $id ], $value );
 					continue;
@@ -1568,6 +1610,8 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 					$relationships[ $field ] = $pending;
 				}
 			}
+
+			$this->unescaped_cell = null;
 
 			// Row filters can supply the dates, so defer clearing them. A parser that turns a blank cell into a date keeps it.
 			foreach ( $sale_columns as $key => $column ) {

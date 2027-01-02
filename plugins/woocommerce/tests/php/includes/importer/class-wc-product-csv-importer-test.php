@@ -23,6 +23,7 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 
 		$bootstrap = \WC_Unit_Tests_Bootstrap::instance();
 		require_once $bootstrap->plugin_dir . '/includes/import/class-wc-product-csv-importer.php';
+		require_once $bootstrap->plugin_dir . '/includes/export/class-wc-product-csv-exporter.php';
 		require_once $bootstrap->plugin_dir . '/includes/admin/importers/class-wc-product-csv-importer-controller.php';
 	}
 
@@ -2832,6 +2833,25 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Wrap every formatting callback in a closure, as an extension can.
+	 */
+	private function wrap_formatting_callbacks(): void {
+		add_filter(
+			'woocommerce_product_importer_formatting_callbacks',
+			function ( $callbacks ) {
+				return array_map(
+					function ( $callback ) {
+						return function ( $value ) use ( $callback ) {
+							return call_user_func( $callback, $value );
+						};
+					},
+					$callbacks
+				);
+			}
+		);
+	}
+
+	/**
 	 * @testdox Should update the product matched by SKU when a row's ID does not exist on the site and existing products are being updated.
 	 */
 	public function test_import_falls_back_to_sku_when_id_does_not_exist_40274(): void {
@@ -3229,6 +3249,124 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should import exported text unchanged, whether the exporter or the merchant added a leading apostrophe.
+	 * @testWith ["=Gift box"]
+	 *           ["+Gift box"]
+	 *           ["-20% Gift box"]
+	 *           ["@Gift box"]
+	 *           ["'Gift box"]
+	 *           ["'=Gift box"]
+	 *           ["''=Gift box"]
+	 *           ["=Gift box", true]
+	 *           ["'=Gift box", true]
+	 *           ["''=Gift box", true]
+	 *
+	 * @param string $text           Text to export and import.
+	 * @param bool   $wrap_callbacks Whether an extension wraps the formatting callbacks.
+	 */
+	public function test_import_restores_exported_text( string $text, bool $wrap_callbacks = false ): void {
+		if ( $wrap_callbacks ) {
+			$this->wrap_formatting_callbacks();
+		}
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$columns = array( 'name', 'short_description', 'description', 'button_text', 'sku', 'category_ids', 'tag_ids', 'brand_ids', 'shipping_class_id', 'attributes:name1', 'attributes:value1', 'meta:gift_note' );
+		$cell    = ( new WC_Product_CSV_Exporter() )->format_data( $text );
+		$csv     = 'type,' . implode( ',', $columns ) . "\nexternal," . implode( ',', array_fill( 0, count( $columns ), $cell ) ) . "\n";
+
+		$data = $this->import_csv_rows( $csv, array(), false );
+
+		$this->assertCount( 1, $data['imported'], 'The product should be imported.' );
+		$product    = wc_get_product( $data['imported'][0] );
+		$attribute  = current( $product->get_attributes( 'edit' ) );
+		$term_names = static function ( string $taxonomy ) use ( $product ): string {
+			return implode( ',', wp_get_object_terms( $product->get_id(), $taxonomy, array( 'fields' => 'names' ) ) );
+		};
+
+		$this->assertSame(
+			array_fill_keys( $columns, $text ),
+			array(
+				'name'              => $product->get_name( 'edit' ),
+				'short_description' => $product->get_short_description( 'edit' ),
+				'description'       => $product->get_description( 'edit' ),
+				'button_text'       => $product->get_button_text( 'edit' ),
+				'sku'               => $product->get_sku( 'edit' ),
+				'category_ids'      => $term_names( 'product_cat' ),
+				'tag_ids'           => $term_names( 'product_tag' ),
+				'brand_ids'         => $term_names( 'product_brand' ),
+				'shipping_class_id' => $term_names( 'product_shipping_class' ),
+				'attributes:name1'  => $attribute->get_name(),
+				'attributes:value1' => implode( ',', $attribute->get_options() ),
+				'meta:gift_note'    => $product->get_meta( 'gift_note' ),
+			),
+			'Every field should be unchanged.'
+		);
+	}
+
+	/**
+	 * @testdox Should remove the exporter's apostrophe from purchase notes and from text starting with whitespace.
+	 * @testWith ["=Thank you"]
+	 *           ["\tThank you"]
+	 *           ["\rThank you"]
+	 *
+	 * @param string $text Text to export and import.
+	 */
+	public function test_import_unescapes_purchase_note_and_description( string $text ): void {
+		$cell    = ( new WC_Product_CSV_Exporter() )->format_data( $text );
+		$data    = $this->import_csv_rows( "type,name,purchase_note,description\nsimple,Gift box,\"{$cell}\",\"{$cell}\"\n", array(), false );
+		$product = wc_get_product( $data['imported'][0] );
+
+		$this->assertSame( trim( $text ), trim( $product->get_purchase_note( 'edit' ) ), 'The purchase note should have no apostrophe.' );
+		$this->assertSame( trim( $text ), trim( $product->get_description( 'edit' ) ), 'The description should have no apostrophe.' );
+	}
+
+	/**
+	 * @testdox Should match exported products and their links by SKU when a SKU starts with an apostrophe.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $wrap_callbacks Whether an extension wraps the formatting callbacks.
+	 */
+	public function test_import_restores_exported_links_by_sku( bool $wrap_callbacks ): void {
+		if ( $wrap_callbacks ) {
+			$this->wrap_formatting_callbacks();
+		}
+
+		// The first and last SKUs swap places in the upsells, so both lists cover a different position.
+		$skus = array( "'=LINK-72790-A", '-LINK-72790-B', 'LINK-72790-C' );
+		$ids  = array();
+		foreach ( $skus as $sku ) {
+			$linked = WC_Helper_Product::create_simple_product();
+			$linked->set_sku( $sku );
+			$ids[] = $linked->save();
+		}
+		$group = new WC_Product_Grouped();
+		$group->set_sku( "'=LINK-72790-GROUP" );
+		$group->set_children( $ids );
+		$group->set_upsell_ids( array_reverse( $ids ) );
+		$group->save();
+
+		$exporter = new WC_Product_CSV_Exporter();
+		$exporter->set_product_ids_to_export( array( $group->get_id() ) );
+		$exporter->prepare_data_to_export();
+		$export_rows = new ReflectionMethod( $exporter, 'export_rows' );
+		$export_rows->setAccessible( true );
+		$csv = implode( ',', array_keys( $exporter->get_column_names() ) ) . "\n" . $export_rows->invoke( $exporter );
+
+		$group->set_children( array() );
+		$group->set_upsell_ids( array() );
+		$group->save();
+
+		// An ID from another site makes the row match by SKU.
+		$data    = $this->import_csv_rows( str_replace( "\n{$group->get_id()},", "\n999999,", $csv ), array() );
+		$updated = wc_get_product( $group->get_id() );
+
+		$this->assertSame( array( $group->get_id() ), $data['updated'], 'The row should match the product by SKU.' );
+		$this->assertSame( $ids, $updated->get_children( 'edit' ), 'Every grouped product should be linked again.' );
+		$this->assertSame( array_reverse( $ids ), $updated->get_upsell_ids( 'edit' ), 'Every upsell should be linked again.' );
+	}
+
+	/**
 	 * @testdox Should match by SKU a variation whose class reports an extension's variation subtype.
 	 */
 	public function test_import_sku_fallback_matches_extension_variation_subtypes_40274(): void {
@@ -3398,17 +3536,7 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 	 * @testdox Should let code outside the importer call the SKU formatting callback.
 	 */
 	public function test_import_sku_callback_is_callable_from_outside_the_importer_40274(): void {
-		$wrap_callbacks = function ( $callbacks ) {
-			return array_map(
-				function ( $callback ) {
-					return function ( $value ) use ( $callback ) {
-						return call_user_func( $callback, $value );
-					};
-				},
-				$callbacks
-			);
-		};
-		add_filter( 'woocommerce_product_importer_formatting_callbacks', $wrap_callbacks );
+		$this->wrap_formatting_callbacks();
 
 		$data = $this->import_csv_rows( "Type,SKU,Name\nsimple,'-IMPORT-40274-WRAPPED,Wrapped callbacks\n", null, false );
 
