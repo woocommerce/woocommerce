@@ -249,6 +249,36 @@ class WC_Product_CSV_Exporter_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The low stock amount is exported as saved, including zero, and is empty when unset or when stock management is disabled.
+	 * @testWith ["yes", 0, 0]
+	 *           ["yes", 3, 3]
+	 *           ["yes", "", ""]
+	 *           ["no", 3, ""]
+	 *
+	 * @param string     $manage_stock     Value of the store-wide stock management option.
+	 * @param int|string $low_stock_amount Low stock amount saved on the product.
+	 * @param int|string $expected         Expected value in the export.
+	 */
+	public function test_low_stock_amount_export( string $manage_stock, $low_stock_amount, $expected ): void {
+		$product = new WC_Product_Simple();
+		$product->set_manage_stock( true );
+		$product->set_low_stock_amount( $low_stock_amount );
+		$product->save();
+
+		// Saving a product that doesn't manage stock clears its threshold, so turn off the store-wide option instead.
+		update_option( 'woocommerce_manage_stock', $manage_stock );
+
+		$exporter = new WC_Product_CSV_Exporter();
+		$exporter->set_product_ids_to_export( array( $product->get_id() ) );
+		$exporter->set_columns_to_export( array( 'id', 'low_stock_amount' ) );
+		$exporter->prepare_data_to_export();
+		$data = $this->get_exported_data( $exporter );
+
+		$this->assertCount( 1, $data );
+		$this->assertSame( $expected, $data[0]['low_stock_amount'] );
+	}
+
+	/**
 	 * @testdox exporting variable products with a category filter should not auto-include variations.
 	 *
 	 * See: https://github.com/woocommerce/woocommerce/issues/53155

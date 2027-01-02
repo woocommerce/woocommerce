@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Export a product's low stock threshold of 0 to CSV instead of leaving the cell empty, so importing the file keeps it.
