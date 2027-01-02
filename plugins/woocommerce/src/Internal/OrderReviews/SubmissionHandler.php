@@ -215,7 +215,7 @@ class SubmissionHandler {
 	 *
 	 * @param WC_Order $order  Order being reviewed.
 	 * @param array    $rows_in Raw `$_POST['reviews']` value.
-	 * @return array<int, array{product_id:int, status:string, comment_id?:int, error?:string}>
+	 * @return array<int, array{product_id:int, status:string, comment_id?:int, error?:string, message?:string}>
 	 */
 	private function process_rows( WC_Order $order, array $rows_in ): array {
 		$results      = array();
@@ -332,6 +332,15 @@ class SubmissionHandler {
 			// existing comment id comes from the server-side lookup, not the
 			// client, so a tampered POST can't target someone else's review.
 			$existing = $decision['comment'] instanceof \WP_Comment ? $decision['comment'] : null;
+
+			// Stars-only reviews from before text was required can stay as they are.
+			$is_stars_only = $existing instanceof \WP_Comment && '' === trim( $existing->comment_content );
+			if ( '' === $text && ! $is_stars_only ) {
+				$result['error']       = 'text_required';
+				$result['message']     = __( 'Please write a review for this product.', 'woocommerce' );
+				$results[ $row_index ] = $result;
+				continue;
+			}
 
 			if ( $existing instanceof \WP_Comment ) {
 				// decide() only returns approved or held reviews, so a spam/trash row
