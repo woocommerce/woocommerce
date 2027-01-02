@@ -140,10 +140,12 @@ class DatabaseUtilTest extends \WC_Unit_Test_Case {
 	 * @testDox Test that sanitise_boolean_fts_search_term() works as expected.
 	 */
 	public function test_sanitise_boolean_fts_search_term(): void {
+		$sut = $this->get_sut_with_fts_settings( array() );
+
 		$terms_sanitized_mapping = array(
-			// Normal terms are suffixed with wildcard.
+			// Normal terms are suffixed with wildcard, and required when there are several.
 			'abc'             => 'abc*',
-			'abc def'         => 'abc* def*',
+			'abc def'         => '+abc* +def*',
 			// Terms containing operators are quoted.
 			'+abc -def'       => '"+abc -def"',
 			'++abc-def'       => '"++abc-def"',
@@ -151,13 +153,111 @@ class DatabaseUtilTest extends \WC_Unit_Test_Case {
 			'"abc" def'       => '"abc def"',
 			'abc*'            => '"abc*"',
 			// Some edge cases.
-			''                => '*',
+			''                => '',
+			'John '           => 'John*',
+			' abc def '       => '+abc* +def*',
 			'"'               => '""',
 		);
 
 		foreach ( $terms_sanitized_mapping as $term => $expected ) {
-			$this->assertEquals( $expected, $this->sut->sanitise_boolean_fts_search_term( $term ) );
+			$this->assertEquals( $expected, $sut->sanitise_boolean_fts_search_term( $term ) );
 		}
+	}
+
+	/**
+	 * @testdox sanitise_boolean_fts_search_term() leaves words that the full-text index skips optional.
+	 *
+	 * @testWith ["Ti Nguyen", {}, "Ti* +Nguyen*"]
+	 *           ["Hoodie with Logo", {}, "+Hoodie* with* +Logo*"]
+	 *           ["THE Theater", {}, "THE* +Theater*"]
+	 *           ["Wil Smith", {}, "Wil* +Smith*"]
+	 *           ["Él Øst ヤマダ 山田", {}, "Él* +Øst* +ヤマダ* 山田*"]
+	 *           ["WİLL Wíll Smith", {}, "WİLL* Wíll* +Smith*"]
+	 *           ["acme_corp London", {}, "acme_corp* +London*"]
+	 *           ["𠮷野家 Tokyo", {}, "𠮷野家* +Tokyo*"]
+	 *           ["HAUPTSTRAẞE Berlin", {}, "HAUPTSTRAẞE* +Berlin*"]
+	 *           ["aᲗb Smith", {}, "aᲗb* +Smith*"]
+	 *           ["Nguyễn Văn", {}, "+Nguyễn* +Văn*"]
+	 *           ["Ελένη Παππά", {}, "+Ελένη* +Παππά*"]
+	 *           ["Ann Smith", {"min_token_size": 4}, "Ann* +Smith*"]
+	 *           ["Ti Nguyen", {"min_token_size": 2}, "+Ti* +Nguyen*"]
+	 *           ["Nguyen Smith", {"max_token_size": 5}, "Nguyen* +Smith*"]
+	 *
+	 * @param string $term     Search term.
+	 * @param array  $settings Detected full-text settings that differ from the defaults.
+	 * @param string $expected Expected boolean search term.
+	 */
+	public function test_sanitise_boolean_fts_search_term_keeps_unindexed_words_optional( string $term, array $settings, string $expected ): void {
+		$this->assertSame( $expected, $this->get_sut_with_fts_settings( $settings )->sanitise_boolean_fts_search_term( $term ) );
+	}
+
+	/**
+	 * @testdox sanitise_boolean_fts_search_term() requires no word when the server may skip words the default rules can't predict.
+	 *
+	 * @testWith [{"enable_stopword": 0}]
+	 *           [{"server_stopword_table": "db/stopwords"}]
+	 *           [{"user_stopword_table": "db/stopwords"}]
+	 *           [{"innodb_tables": 1}]
+	 *           [null]
+	 *
+	 * @param array|null $settings Detected full-text settings that differ from the defaults, or null when detection fails.
+	 */
+	public function test_sanitise_boolean_fts_search_term_falls_back_to_optional_words( ?array $settings ): void {
+		$this->assertSame( 'John* Smith*', $this->get_sut_with_fts_settings( $settings )->sanitise_boolean_fts_search_term( 'John Smith' ) );
+	}
+
+	/**
+	 * @testdox sanitise_boolean_fts_search_term() detects the full-text settings once, and only for multi-word terms.
+	 */
+	public function test_sanitise_boolean_fts_search_term_detects_settings_once(): void {
+		$detections = 0;
+		add_filter(
+			'query',
+			static function ( $sql ) use ( &$detections ) {
+				$detections += false !== strpos( $sql, '@@innodb_ft_min_token_size' ) ? 1 : 0;
+				return $sql;
+			}
+		);
+		$sut = $this->get_sut_with_fts_settings( array() );
+
+		$this->assertSame( 'John*', $sut->sanitise_boolean_fts_search_term( 'John' ) );
+		$this->assertSame( 0, $detections, 'A single word should not need the full-text settings.' );
+
+		$this->assertSame( '+John* +Smith*', $sut->sanitise_boolean_fts_search_term( 'John Smith' ) );
+		$this->assertSame( '+Anna* +Smith*', $sut->sanitise_boolean_fts_search_term( 'Anna Smith' ) );
+		$this->assertSame( 1, $detections, 'The full-text settings should be detected once.' );
+	}
+
+	/**
+	 * Get a new DatabaseUtil that detects the given full-text settings instead of the server's.
+	 *
+	 * @param array|null $overrides Settings that differ from the InnoDB defaults, or null to make detection fail.
+	 * @return DatabaseUtil
+	 */
+	private function get_sut_with_fts_settings( ?array $overrides ): DatabaseUtil {
+		$settings = array_merge(
+			array(
+				'min_token_size'        => 3,
+				'max_token_size'        => 84,
+				'enable_stopword'       => 1,
+				'server_stopword_table' => null,
+				'user_stopword_table'   => null,
+				'innodb_tables'         => 2,
+			),
+			$overrides ?? array()
+		);
+		$columns  = array();
+		foreach ( $settings as $name => $value ) {
+			$columns[] = ( null === $value ? 'NULL' : "'" . esc_sql( (string) $value ) . "'" ) . " AS $name";
+		}
+		$replacement = null === $overrides ? 'SELECT @@innodb_ft_no_such_setting' : 'SELECT ' . implode( ', ', $columns );
+
+		add_filter(
+			'query',
+			static fn( $sql ) => false !== strpos( $sql, '@@innodb_ft_min_token_size' ) ? $replacement : $sql
+		);
+
+		return new DatabaseUtil();
 	}
 
 	/**
