@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Remove `!important` from the notice banner padding so themes can change it.
