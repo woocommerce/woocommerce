@@ -5,7 +5,7 @@ import { createSlotFill, Button, Notice } from '@wordpress/components';
 import { registerPlugin } from '@wordpress/plugins';
 import { lazy, Suspense, useEffect, useState } from '@wordpress/element';
 import { dispatch } from '@wordpress/data';
-import { __, isRTL } from '@wordpress/i18n';
+import { __ } from '@wordpress/i18n';
 import { getAdminLink } from '@woocommerce/settings';
 import { recordEvent } from '@woocommerce/tracks';
 
@@ -31,21 +31,17 @@ const ListViewLoadError: typeof ListViewComponent = () => (
 
 // The list view carries the DataViews runtime, so it loads as its own chunk.
 // Only this fill renders it, and only on the Emails tab with the block email
-// editor enabled. Its stylesheet is a separate chunk picked by text direction,
-// because the chunk runtime bypasses the RTL swap WordPress applies to
-// registered styles. Both are awaited, so the list never renders unstyled.
+// editor enabled. Its stylesheet is a separate chunk, and the build loads the
+// RTL version of it in right-to-left languages. Both are awaited, so the list
+// never renders unstyled.
 const ListView = lazy( () =>
 	Promise.all( [
 		import(
 			/* webpackChunkName: "settings-email-listing" */ './settings-email-listing-listview'
 		),
-		isRTL()
-			? import(
-					/* webpackChunkName: "settings-email-listing-styles-rtl" */ './settings-email-listing-rtl.scss'
-				)
-			: import(
-					/* webpackChunkName: "settings-email-listing-styles" */ './settings-email-listing.scss'
-				),
+		import(
+			/* webpackChunkName: "settings-email-listing-styles" */ './settings-email-listing.scss'
+		),
 	] )
 		.then( ( [ module ] ) => ( { default: module.ListView } ) )
 		.catch( ( error ) => {

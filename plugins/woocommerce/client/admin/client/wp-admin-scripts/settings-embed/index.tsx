@@ -6,7 +6,6 @@
  * External dependencies
  */
 import { createRoot, lazy, Suspense } from '@wordpress/element';
-import { isRTL } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
@@ -109,14 +108,9 @@ const AiShopping = lazy( () =>
 		import(
 			/* webpackChunkName: "ai-shopping" */ '~/sales-readiness/ai-shopping'
 		),
-		// Chunk stylesheets bypass the RTL swap WordPress applies to registered styles.
-		isRTL()
-			? import(
-					/* webpackChunkName: "ai-shopping-styles-rtl" */ '~/sales-readiness/ai-shopping-dataviews-rtl.scss'
-				)
-			: import(
-					/* webpackChunkName: "ai-shopping-styles" */ '~/sales-readiness/ai-shopping-dataviews.scss'
-				),
+		import(
+			/* webpackChunkName: "ai-shopping-styles" */ '~/sales-readiness/ai-shopping-dataviews.scss'
+		),
 	] ).then( ( [ module ] ) => module )
 );
 
