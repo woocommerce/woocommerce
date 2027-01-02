@@ -2,6 +2,7 @@
  * Internal dependencies
  */
 import type { HTMLElementEvent } from './utils';
+import type { Currency } from './currency';
 
 export interface RangeInputContext {
 	min: number;
@@ -11,6 +12,8 @@ export interface RangeInputContext {
 	step?: number;
 	storeNamespace: string;
 	isLoading?: boolean;
+	// Currency of the Store API response that gave min and max.
+	currency?: Currency;
 }
 
 export type RangeInputBlockContext = {
