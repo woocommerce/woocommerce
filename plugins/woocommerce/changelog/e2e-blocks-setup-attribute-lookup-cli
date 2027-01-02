@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Regenerate the attribute lookup table via WP-CLI in Blocks E2E setup; no production change.
+

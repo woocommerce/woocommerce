@@ -3,7 +3,7 @@
 /**
  * External dependencies
  */
-import { test as setup, chromium, request } from '@playwright/test';
+import { test as setup, request } from '@playwright/test';
 import { RequestUtils } from '@wordpress/e2e-test-utils-playwright';
 import {
 	adminFile,
@@ -22,45 +22,12 @@ import {
 import { customer, admin } from '../test-data/blocks/data/data';
 import { BASE_URL } from '../utils/blocks/constants';
 
+// Regenerate in the CLI process instead of through scheduled actions, which a
+// background queue runner can claim at the same time. Re-enable table usage,
+// since an install-time regeneration may have cleared that setting.
 const prepareAttributes = async () => {
-	const browser = await chromium.launch();
-	const context = await browser.newContext( {
-		baseURL: BASE_URL,
-		storageState: adminFile,
-	} );
-
-	const page = await context.newPage();
-
-	// Intercept the dialog event. This is needed because when the regenerate
-	// button is clicked, a dialog is shown.
-	page.on( 'dialog', ( dialog ) => {
-		void dialog.accept();
-	} );
-
-	await page.goto( '/wp-admin/admin.php?page=wc-status&tab=tools' );
-
-	// Attributes regeneration should be doable via a CLI command, e.g.:
-	// "wp wc tool run regenerate_product_attributes_lookup_table --user=1"
-	// It doesn't seem to be working correctly ATM so we need to do it via
-	// browser actions.
-	// See: https://github.com/woocommerce/woocommerce/issues/32831
-	await page
-		.getByRole( 'row', {
-			name: /Regenerate the product attributes lookup table/,
-		} )
-		.getByRole( 'button' )
-		.click();
-
-	await context.close();
-	await browser.close();
-
-	// Note that the two commands below are intentionally duplicated as we need
-	// to run the cron task twice as we need to process more than 1 batch of
-	// items.
-	const cronTask =
-		'action-scheduler run --hooks="woocommerce_run_product_attribute_lookup_regeneration_callback"';
-	await wpCLI( cronTask );
-	await wpCLI( cronTask );
+	await wpCLI( 'wc palt regenerate --force --from-scratch' );
+	await wpCLI( 'wc palt enable --force' );
 };
 
 setup( 'blocks setup', async () => {
