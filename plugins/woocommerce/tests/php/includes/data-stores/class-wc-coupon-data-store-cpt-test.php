@@ -71,6 +71,294 @@ class WC_Coupon_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should persist usage records on creation without changing the total usage count.
+	 */
+	public function test_set_used_by_before_creation(): void {
+		$sut = new WC_Coupon();
+		$sut->set_code( 'used-by-create' );
+		$sut->set_usage_count( 7 );
+		$sut->set_used_by( array( 45, 45, 50, 'Guest@Example.com' ) );
+		$sut->save();
+
+		$reloaded = new WC_Coupon( $sut->get_id() );
+		$expected = array( '45', '45', '50', 'guest@example.com' );
+		$this->assertSame( $expected, $reloaded->get_used_by(), 'Each use should have its own metadata row.' );
+		$this->assertSame( $expected, $sut->get_used_by(), 'The saved object should reflect the persisted records.' );
+		$this->assertSame( 7, $reloaded->get_usage_count(), 'Replacing records must not change the total count.' );
+		$this->assertSame( $expected, get_post_meta( $sut->get_id(), '_used_by', false ) );
+		$this->assertArrayNotHasKey( 'used_by', $sut->get_changes() );
+	}
+
+	/**
+	 * @testdox Should replace usage records with a shorter list or an empty list.
+	 */
+	public function test_set_used_by_replaces_existing_records(): void {
+		$sut = $this->create_settled_coupon();
+		$sut->increase_usage_count( 45 );
+		$sut->increase_usage_count( 45 );
+		$sut->increase_usage_count( 50 );
+		$this->capture_updated_props();
+
+		$sut->set_used_by( array( 45 ) );
+		$sut->save();
+
+		$this->assertSame( array( '45' ), $sut->get_used_by(), 'A shorter replacement must not retain old array elements.' );
+		$this->assertSame( array( '45' ), ( new WC_Coupon( $sut->get_id() ) )->get_used_by() );
+		$this->assertSame( array( array( 'used_by' ) ), $this->captured_payloads );
+
+		$sut->set_used_by( array() );
+		$sut->save();
+
+		$this->assertSame( array(), $sut->get_used_by(), 'An empty replacement should clear the in-memory records.' );
+		$this->assertSame( array(), ( new WC_Coupon( $sut->get_id() ) )->get_used_by() );
+		$this->assertSame( 3, ( new WC_Coupon( $sut->get_id() ) )->get_usage_count() );
+		$this->assertSame( array( array( 'used_by' ), array( 'used_by' ) ), $this->captured_payloads );
+	}
+
+	/**
+	 * @testdox Should reconcile duplicate usage counts without rewriting retained rows.
+	 */
+	public function test_set_used_by_reconciles_duplicate_records(): void {
+		$sut         = $this->create_settled_coupon();
+		$kept_ids    = array(
+			add_post_meta( $sut->get_id(), '_used_by', '45' ),
+			add_post_meta( $sut->get_id(), '_used_by', 'guest@example.com' ),
+		);
+		$removed_ids = array(
+			add_post_meta( $sut->get_id(), '_used_by', '45' ),
+			add_post_meta( $sut->get_id(), '_used_by', '50' ),
+		);
+		$this->capture_updated_props();
+
+		$sut->set_used_by( array( 45, 'Guest@Example.com', 'Guest@Example.com', 60 ) );
+		$sut->save();
+
+		$expected = array( '45', 'guest@example.com', 'guest@example.com', '60' );
+		$this->assertSame( $expected, $sut->get_used_by(), 'Only missing occurrences should be appended.' );
+		$this->assertSame( $expected, ( new WC_Coupon( $sut->get_id() ) )->get_used_by() );
+		foreach ( $kept_ids as $meta_id ) {
+			$this->assertNotFalse( get_metadata_by_mid( 'post', $meta_id ), 'Retained records should keep their metadata IDs.' );
+		}
+		foreach ( $removed_ids as $meta_id ) {
+			$this->assertFalse( get_metadata_by_mid( 'post', $meta_id ), 'Only surplus records should be removed.' );
+		}
+		$this->assertSame( array( array( 'used_by' ) ), $this->captured_payloads );
+	}
+
+	/**
+	 * @testdox Should continue replacement when another operation already removed a captured surplus row.
+	 */
+	public function test_set_used_by_tolerates_already_deleted_records(): void {
+		$sut         = $this->create_settled_coupon();
+		$retained_id = add_post_meta( $sut->get_id(), '_used_by', '45' );
+		$surplus_id  = add_post_meta( $sut->get_id(), '_used_by', '45' );
+		$removed_id  = add_post_meta( $sut->get_id(), '_used_by', '50' );
+		$removed     = false;
+		$hook        = function ( $meta_ids, $post_id, $meta_key ) use ( $sut, $surplus_id, $removed_id, &$removed ) {
+			if ( $removed || $post_id !== $sut->get_id() || '_used_by' !== $meta_key || ! in_array( $surplus_id, $meta_ids, true ) ) {
+				return;
+			}
+			$removed = true;
+			delete_metadata_by_mid( 'post', $removed_id );
+		};
+		add_action( 'delete_post_meta', $hook, 10, 3 );
+
+		try {
+			$sut->set_used_by( array( 45, 60, 60 ) );
+			$sut->save();
+		} finally {
+			remove_action( 'delete_post_meta', $hook, 10 );
+		}
+
+		$this->assertTrue( $removed, 'Another operation should remove a row from the captured snapshot.' );
+		$this->assertNotFalse( get_metadata_by_mid( 'post', $retained_id ), 'The retained usage should keep its metadata ID.' );
+		$this->assertFalse( get_metadata_by_mid( 'post', $surplus_id ), 'The other surplus occurrence should still be removed.' );
+		$this->assertFalse( get_metadata_by_mid( 'post', $removed_id ), 'The already removed row should remain absent.' );
+		$this->assertSame( array( '45', '60', '60' ), $sut->get_used_by(), 'Replacement should continue and preserve duplicate counts.' );
+		$this->assertSame( $sut->get_used_by(), ( new WC_Coupon( $sut->get_id() ) )->get_used_by() );
+	}
+
+	/**
+	 * @testdox Should report a deletion failure when the captured surplus row still exists.
+	 */
+	public function test_set_used_by_reports_failed_deletion(): void {
+		$sut     = $this->create_settled_coupon();
+		$meta_id = add_post_meta( $sut->get_id(), '_used_by', '45' );
+		$hook    = function ( $check, $candidate_id ) use ( $meta_id ) {
+			return (int) $candidate_id === $meta_id ? false : $check;
+		};
+		add_filter( 'delete_post_metadata_by_mid', $hook, 10, 2 );
+
+		try {
+			$sut->set_used_by( array( 60 ) );
+			$sut->save();
+			$this->fail( 'A failed deletion of an existing row should throw.' );
+		} catch ( WC_Data_Exception $exception ) {
+			$this->assertSame( 'coupon_usage_update_failed', $exception->getErrorCode() );
+		} finally {
+			remove_filter( 'delete_post_metadata_by_mid', $hook, 10 );
+		}
+
+		$this->assertNotFalse( get_metadata_by_mid( 'post', $meta_id ), 'The failed deletion should leave the original row intact.' );
+		$this->assertSame( array( '45' ), get_post_meta( $sut->get_id(), '_used_by', false ), 'Replacement should stop before adding new records.' );
+	}
+
+	/**
+	 * @testdox Should ignore reordered usage records when their duplicate counts are unchanged.
+	 */
+	public function test_set_used_by_reordered_records(): void {
+		$sut      = $this->create_settled_coupon();
+		$meta_ids = array(
+			add_post_meta( $sut->get_id(), '_used_by', '45' ),
+			add_post_meta( $sut->get_id(), '_used_by', '45' ),
+			add_post_meta( $sut->get_id(), '_used_by', '50' ),
+		);
+		$this->capture_updated_props();
+
+		$sut->set_used_by( array( 50, 45, 45 ) );
+		$sut->save();
+
+		$this->assertSame( array( array() ), $this->captured_payloads, 'Reordering alone should not report an update.' );
+		$this->assertSame( array( '45', '45', '50' ), $sut->get_used_by(), 'The object should reflect the retained row order.' );
+		foreach ( $meta_ids as $meta_id ) {
+			$this->assertNotFalse( get_metadata_by_mid( 'post', $meta_id ), 'Reordering should not replace any records.' );
+		}
+		$this->assertArrayNotHasKey( 'used_by', $sut->get_changes() );
+	}
+
+	/**
+	 * @testdox Should not rewrite usage records during an unrelated save from a stale object.
+	 */
+	public function test_unrelated_save_preserves_new_usages(): void {
+		$sut = $this->create_settled_coupon();
+		$this->assertSame( array(), $sut->get_used_by() );
+
+		$fresh = new WC_Coupon( $sut->get_id() );
+		$fresh->increase_usage_count( 45 );
+		$sut->set_amount( 10 );
+		$sut->save();
+
+		$reloaded = new WC_Coupon( $sut->get_id() );
+		$this->assertSame( array( '45' ), $reloaded->get_used_by(), 'An unrelated save must not replace newer usage history.' );
+		$this->assertSame( 1, $reloaded->get_usage_count() );
+	}
+
+	/**
+	 * @testdox Should preserve a usage added while explicitly replacing existing usage records.
+	 */
+	public function test_set_used_by_preserves_interleaved_checkout_usage(): void {
+		$sut = $this->create_settled_coupon();
+		$sut->increase_usage_count( 45 );
+		$sut->increase_usage_count( 50 );
+		$fresh = new WC_Coupon( $sut->get_id() );
+		$added = false;
+		$hook  = function ( $meta_ids, $post_id, $meta_key ) use ( $fresh, &$added ) {
+			if ( $added || $post_id !== $fresh->get_id() || '_used_by' !== $meta_key ) {
+				return;
+			}
+			$added = true;
+			$fresh->increase_usage_count( 60 );
+		};
+		add_action( 'delete_post_meta', $hook, 10, 3 );
+
+		try {
+			$sut->set_used_by( array() );
+			$sut->save();
+		} finally {
+			remove_action( 'delete_post_meta', $hook, 10 );
+		}
+
+		$this->assertTrue( $added, 'The test should interleave a checkout with the replacement.' );
+		$this->assertSame( array( '60' ), ( new WC_Coupon( $sut->get_id() ) )->get_used_by() );
+		$this->assertSame( array( '60' ), $sut->get_used_by(), 'The saved object should include the concurrent usage.' );
+		$this->assertSame( 3, ( new WC_Coupon( $sut->get_id() ) )->get_usage_count() );
+	}
+
+	/**
+	 * @testdox Should not leave persisted usage changes pending for a later save.
+	 * @dataProvider usage_count_operations
+	 *
+	 * @param string $operation Usage count operation.
+	 */
+	public function test_usage_count_operation_does_not_replay_records( string $operation ): void {
+		$sut = $this->create_settled_coupon();
+		$sut->increase_usage_count( 45 );
+		$sut->increase_usage_count( 45 );
+		$sut->set_amount( 10 );
+		$sut->{$operation}( 45 );
+
+		$this->assertArrayNotHasKey( 'used_by', $sut->get_changes(), 'Already persisted records should not remain dirty.' );
+		$this->assertArrayHasKey( 'amount', $sut->get_changes(), 'Refreshing records must not apply unrelated pending changes.' );
+
+		$fresh = new WC_Coupon( $sut->get_id() );
+		$fresh->increase_usage_count( 50 );
+		$expected = get_post_meta( $sut->get_id(), '_used_by', false );
+		$sut->set_amount( 10 );
+		$sut->save();
+
+		$this->assertSame( $expected, ( new WC_Coupon( $sut->get_id() ) )->get_used_by(), 'Saving must not replay an older usage snapshot.' );
+		$this->assertSame( $fresh->get_usage_count(), ( new WC_Coupon( $sut->get_id() ) )->get_usage_count() );
+	}
+
+	/**
+	 * @testdox Should not report unchanged usage records as updated.
+	 */
+	public function test_set_used_by_unchanged_records(): void {
+		$sut = $this->create_settled_coupon();
+		$sut->increase_usage_count( 45 );
+		$this->capture_updated_props();
+
+		$sut->set_used_by( array( 45 ) );
+		$sut->save();
+
+		$this->assertSame( array( array() ), $this->captured_payloads );
+		$this->assertSame( array( '45' ), ( new WC_Coupon( $sut->get_id() ) )->get_used_by() );
+		$this->assertArrayNotHasKey( 'used_by', $sut->get_changes() );
+	}
+
+	/**
+	 * Usage count operations.
+	 *
+	 * @return array
+	 */
+	public function usage_count_operations(): array {
+		return array(
+			'increase' => array( 'increase_usage_count' ),
+			'decrease' => array( 'decrease_usage_count' ),
+		);
+	}
+
+	/**
+	 * @testdox Should retain historical emails for remaining users and remove them when their last use is removed.
+	 */
+	public function test_set_used_by_updates_recorded_emails(): void {
+		$user_id = self::factory()->user->create( array( 'user_email' => 'historical@example.com' ) );
+		$sut     = $this->create_settled_coupon();
+		$sut->set_usage_limit_per_user( 3 );
+		$sut->save();
+		$sut->increase_usage_count( $user_id );
+		$sut->increase_usage_count( $user_id );
+		wp_update_user(
+			array(
+				'ID'         => $user_id,
+				'user_email' => 'current@example.com',
+			)
+		);
+
+		$sut->set_used_by( array( $user_id ) );
+		$sut->save();
+		$this->assertSame( array( $user_id . ':historical@example.com' ), $this->get_used_by_emails( $sut ) );
+
+		$sut->set_used_by( array() );
+		$sut->save();
+		$this->assertSame( array(), $this->get_used_by_emails( $sut ) );
+
+		$sut->set_used_by( array( $user_id ) );
+		$sut->save();
+		$this->assertSame( array( $user_id . ':current@example.com' ), $this->get_used_by_emails( $sut ) );
+	}
+
+	/**
 	 * @testdox Should not accumulate props across repeated saves of the same coupon object.
 	 */
 	public function test_updated_props_do_not_accumulate_across_saves(): void {

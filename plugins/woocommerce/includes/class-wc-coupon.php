@@ -846,12 +846,30 @@ class WC_Coupon extends WC_Legacy_Coupon {
 	/**
 	 * Set which users have used this coupon.
 	 *
+	 * Replaces the usage records on save without changing the total usage count.
+	 * Each entry represents one use, so duplicate user IDs or billing emails are allowed.
+	 *
 	 * @since 3.0.0
-	 * @param array $used_by List of user IDs.
+	 * @param array $used_by List of user IDs or billing email addresses.
 	 * @return void
 	 */
 	public function set_used_by( $used_by ) {
 		$this->set_prop( 'used_by', array_filter( $used_by ) );
+	}
+
+	/**
+	 * Refresh usage records that the data store has already persisted.
+	 *
+	 * @internal
+	 *
+	 * @return void
+	 *
+	 * @since 11.5.0
+	 */
+	public function read_used_by() {
+		$this->set_used_by( (array) get_post_meta( $this->get_id(), '_used_by', false ) );
+		$this->data['used_by'] = $this->get_used_by( 'edit' );
+		unset( $this->changes['used_by'] );
 	}
 
 	/**
