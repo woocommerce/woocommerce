@@ -14,9 +14,11 @@ class UcpProtocolVersionTest extends \WC_Unit_Test_Case {
 	 *
 	 * @testWith ["2026-04-08", "dev.ucp.shopping.cart",     "https://ucp.dev/2026-04-08/specification/cart"]
 	 *           ["2026-04-08", "dev.ucp.shopping.discount", "https://ucp.dev/2026-04-08/specification/discount"]
+	 *           ["2026-04-08", "dev.ucp.shopping.fulfillment", "https://ucp.dev/2026-04-08/specification/fulfillment"]
 	 *           ["2026-08-25", "dev.ucp.shopping.cart",     "https://ucp.dev/2026-08-25/specification/shopping/cart"]
 	 *           ["2026-08-25", "dev.ucp.shopping.checkout", "https://ucp.dev/2026-08-25/specification/shopping/checkout"]
 	 *           ["2026-08-25", "dev.ucp.shopping.discount", "https://ucp.dev/2026-08-25/specification/shopping/extensions/discount"]
+	 *           ["2026-08-25", "dev.ucp.shopping.fulfillment", "https://ucp.dev/2026-08-25/specification/shopping/extensions/fulfillment"]
 	 *
 	 * @param string $version    Version date.
 	 * @param string $capability Capability name.

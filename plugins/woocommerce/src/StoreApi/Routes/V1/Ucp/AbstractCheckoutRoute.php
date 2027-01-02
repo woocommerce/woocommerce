@@ -11,6 +11,7 @@ use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutMapper;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutSessionClaim;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\IdempotencyClaim;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
+use Automattic\WooCommerce\Utilities\ShippingUtil;
 
 /**
  * Shared behaviour of the UCP checkout routes.
@@ -26,6 +27,11 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 	 * @var string
 	 */
 	const SCHEMA_TYPE = 'ucp-checkout';
+
+	/**
+	 * Id given to a shipping address the request sends without one.
+	 */
+	private const DEFAULT_DESTINATION_ID = 'shipping_address';
 
 	/**
 	 * The capability this route answers for.
@@ -382,7 +388,7 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 	 * @param array<string, mixed> $state Checkout state.
 	 * @param int                  $http_status HTTP status.
 	 * @param array|null           $cart Store API cart response already built for this request, or null to build it.
-	 * @param array<string, mixed> $context Optional `messages` and `discount_codes`, as {@see CheckoutMapper::build_checkout()} takes them.
+	 * @param array<string, mixed> $context Optional response context, as {@see CheckoutMapper::build_checkout()} takes it.
 	 * @return \WP_REST_Response
 	 */
 	protected function checkout_response( string $checkout_id, array $state, int $http_status = 200, ?array $cart = null, array $context = array() ): \WP_REST_Response {
@@ -406,7 +412,7 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 		return new \WP_REST_Response(
 			array_merge(
 				array( 'ucp' => $this->ucp_metadata( 'success' ) ),
-				( new CheckoutMapper() )->build_checkout( $cart ?? $this->cart_item_response(), $checkout_id, $state, $context )
+				( new CheckoutMapper() )->build_checkout( $cart ?? $this->cart_item_response(), $checkout_id, $state, array_merge( $context, array( 'typed_destinations' => $this->version()->types_destinations() ) ) )
 			),
 			$http_status
 		);
@@ -486,31 +492,214 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 	}
 
 	/**
+	 * Read the request's `fulfillment`: the address to ship to, its id, and the option selected for each group.
+	 *
+	 * One shipping method with one destination is taken, as a WooCommerce cart ships to one address.
+	 *
+	 * @param \WP_REST_Request          $request Request object.
+	 * @param array<string, mixed>|null $state Checkout state, or null when the request creates the checkout.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return array{destination: array<string, string>|null, destination_id: string|null, options: array<int, array{0: string, 1: string}>}|\WP_REST_Response
+	 *         The address by WooCommerce field name, the id and the group and option id pairs, or an error response.
+	 */
+	protected function parse_fulfillment( \WP_REST_Request $request, ?array $state = null ) {
+		$parsed = array(
+			'destination'    => null,
+			'destination_id' => $this->pick_fields( Utils::json_param( $request, 'shipping_address' ), CheckoutMapper::POSTAL_FIELDS ) ? self::DEFAULT_DESTINATION_ID : ( $state['destination_id'] ?? null ),
+			'options'        => array(),
+		);
+
+		$fulfillment = wc_shipping_enabled() ? Utils::json_param( $request, 'fulfillment' ) : null;
+
+		if ( null === $fulfillment ) {
+			return $parsed;
+		}
+
+		$methods = is_array( $fulfillment ) ? ( $fulfillment['methods'] ?? array() ) : null;
+
+		if ( ! is_array( $methods ) || count( $methods ) > 1 ) {
+			return $this->ucp_error( 'VALIDATION_ERROR', __( 'fulfillment.methods must be an array of at most one method.', 'woocommerce' ), 'recoverable', 400, '$.fulfillment.methods' );
+		}
+
+		if ( empty( $methods ) ) {
+			return $parsed;
+		}
+
+		$path   = '$.fulfillment.methods[0]';
+		$method = $methods[0] ?? null;
+
+		if ( ! is_array( $method ) || 'shipping' !== ( $method['type'] ?? 'shipping' ) ) {
+			return $this->ucp_error( 'VALIDATION_ERROR', __( 'Only the shipping fulfillment method is supported.', 'woocommerce' ), 'recoverable', 400, $path . '.type' );
+		}
+
+		$destinations = $method['destinations'] ?? array();
+
+		if ( ! is_array( $destinations ) || count( $destinations ) > 1 || ( $destinations && ! is_array( $destinations[0] ?? null ) ) ) {
+			return $this->ucp_error( 'VALIDATION_ERROR', __( 'destinations must be an array of at most one address.', 'woocommerce' ), 'recoverable', 400, $path . '.destinations' );
+		}
+
+		$ids     = array(
+			'.destinations[0].id'      => $destinations[0]['id'] ?? null,
+			'.selected_destination_id' => $method['selected_destination_id'] ?? null,
+		);
+		$address = $this->pick_fields( $destinations[0] ?? null, CheckoutMapper::POSTAL_FIELDS );
+
+		foreach ( $ids as $field => $id ) {
+			if ( null !== $id && ( ! is_string( $id ) || '' === $id ) ) {
+				return $this->ucp_error( 'VALIDATION_ERROR', __( 'A destination id must be a non-empty string.', 'woocommerce' ), 'recoverable', 400, $path . $field );
+			}
+		}
+
+		if ( $address ) {
+			// A destination is a whole address, so nothing of the previous one may be left in it.
+			$parsed['destination']    = array_merge( array_fill_keys( array_diff( CheckoutMapper::POSTAL_FIELDS, array( 'country' ) ), '' ), $address );
+			$parsed['destination_id'] = $ids['.destinations[0].id'] ?? self::DEFAULT_DESTINATION_ID;
+		}
+
+		foreach ( $ids as $field => $id ) {
+			if ( null !== $id && $id !== $parsed['destination_id'] ) {
+				return $this->refuse_destination( $request, $state, $path . $field );
+			}
+		}
+
+		$groups = $method['groups'] ?? array();
+
+		foreach ( is_array( $groups ) ? $groups : array( $groups ) as $index => $group ) {
+			if ( ! is_array( $group ) || ! is_string( $group['id'] ?? null ) || ! is_string( $group['selected_option_id'] ?? '' ) ) {
+				return $this->ucp_error( 'VALIDATION_ERROR', __( 'Each fulfillment group requires an id, and its selected_option_id must be a string.', 'woocommerce' ), 'recoverable', 400, sprintf( '%s.groups[%d]', $path, (int) $index ) );
+			}
+
+			if ( isset( $group['selected_option_id'] ) ) {
+				$parsed['options'][ (int) $index ] = array( $group['id'], $group['selected_option_id'] );
+			}
+		}
+
+		return $parsed;
+	}
+
+	/**
+	 * Refuse a destination id the checkout does not know, returning the checkout unchanged when there is one.
+	 *
+	 * @param \WP_REST_Request          $request Request object.
+	 * @param array<string, mixed>|null $state Checkout state, or null when the request creates the checkout.
+	 * @param string                    $path JSONPath of the id.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return \WP_REST_Response
+	 */
+	private function refuse_destination( \WP_REST_Request $request, ?array $state, string $path ): \WP_REST_Response {
+		$message = __( 'This destination is not known. Send its address in destinations.', 'woocommerce' );
+
+		if ( null === $state ) {
+			return $this->ucp_error( 'not_found', $message, 'recoverable', 200, $path );
+		}
+
+		return $this->checkout_response(
+			$this->route_cart_id( $request ),
+			$state,
+			200,
+			null,
+			array(
+				'messages' => array(
+					array(
+						'type'         => 'error',
+						'code'         => 'not_found',
+						'content'      => $message,
+						'severity'     => 'recoverable',
+						'path'         => $path,
+						'content_type' => 'plain',
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Apply the request's discount codes, then its shipping options, which a coupon can add to.
+	 *
+	 * @param \WP_REST_Request        $request Request object.
+	 * @param array<int, string>|null $codes Codes from parse_discount_codes().
+	 * @param array<string, mixed>    $fulfillment Result of parse_fulfillment().
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return array<string, mixed> Context for the response, as {@see CheckoutMapper::build_checkout()} takes it.
+	 */
+	protected function apply_checkout_extensions( \WP_REST_Request $request, ?array $codes, array $fulfillment ): array {
+		$context  = $this->apply_discount_codes( $codes );
+		$messages = array_merge( $context['messages'] ?? array(), $this->select_fulfillment_options( $fulfillment['options'], $request ) );
+
+		return array_merge(
+			$context,
+			array(
+				'messages'           => $messages,
+				'buyer_fields'       => $this->buyer_fields_set( $request ),
+				'destination_fields' => array_keys( array_diff( $fulfillment['destination'] ?? array(), array( '' ) ) ),
+			)
+		);
+	}
+
+	/**
+	 * Select the shipping rates the request names, reporting one its package does not offer as a warning.
+	 *
+	 * @param array<int, array{0: string, 1: string}> $options Group and option id pairs from parse_fulfillment().
+	 * @param \WP_REST_Request                        $request Request object.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return array Messages for the response.
+	 */
+	private function select_fulfillment_options( array $options, \WP_REST_Request $request ): array {
+		if ( empty( $options ) ) {
+			return array();
+		}
+
+		$messages = array();
+
+		// Lists the current rates, which a selection is checked against and is dropped for when they change.
+		$this->cart_controller->calculate_totals();
+
+		foreach ( $options as $index => list( $group_id, $option_id ) ) {
+			if ( ! ShippingUtil::is_shipping_rate_listed( $group_id, $option_id ) ) {
+				$messages[] = array(
+					'type'         => 'warning',
+					'code'         => 'fulfillment_option_unavailable',
+					'content'      => __( 'This shipping option is not available, so it was not selected.', 'woocommerce' ),
+					'path'         => sprintf( '$.fulfillment.methods[0].groups[%d].selected_option_id', $index ),
+					'content_type' => 'plain',
+				);
+				continue;
+			}
+
+			$this->cart_controller->select_shipping_rate( $group_id, $option_id );
+
+			// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Store API hook, documented in Routes\V1\CartSelectShippingRate.
+			do_action( 'woocommerce_store_api_cart_select_shipping_rate', $group_id, $option_id, $request );
+		}
+
+		$this->cart_controller->calculate_totals();
+
+		return $messages;
+	}
+
+	/**
 	 * Apply the request's `buyer`, `billing_address` and `shipping_address` to the session customer.
 	 *
 	 * Only the fields sent are changed. Each address is sanitized and validated by the Store API
 	 * address schema, as `POST /cart/update-customer` does.
 	 *
-	 * @param \WP_REST_Request $request Request object.
+	 * @param \WP_REST_Request           $request Request object.
+	 * @param array<string, string>|null $destination Address from parse_fulfillment(), used instead of `shipping_address`.
 	 *
 	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 *
 	 * @return \WP_REST_Response|null An error response, or null when the customer was updated or left alone.
 	 */
-	protected function update_customer( \WP_REST_Request $request ): ?\WP_REST_Response {
-		$postal_fields = array(
-			'first_name'       => 'first_name',
-			'last_name'        => 'last_name',
-			'street_address'   => 'address_1',
-			'extended_address' => 'address_2',
-			'address_locality' => 'city',
-			'address_region'   => 'state',
-			'postal_code'      => 'postcode',
-			'address_country'  => 'country',
-			'phone_number'     => 'phone',
-		);
-
-		$billing_address = $this->pick_fields( Utils::json_param( $request, 'billing_address' ), $postal_fields );
+	protected function update_customer( \WP_REST_Request $request, ?array $destination = null ): ?\WP_REST_Response {
+		$billing_address = $this->pick_fields( Utils::json_param( $request, 'billing_address' ), CheckoutMapper::POSTAL_FIELDS );
 		$changes         = array(
 			'billing'  => array_merge(
 				$billing_address,
@@ -524,7 +713,7 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 					)
 				)
 			),
-			'shipping' => $this->pick_fields( Utils::json_param( $request, 'shipping_address' ), $postal_fields ),
+			'shipping' => $destination ?? $this->pick_fields( Utils::json_param( $request, 'shipping_address' ), CheckoutMapper::POSTAL_FIELDS ),
 		);
 
 		if ( empty( $changes['billing'] ) && empty( $changes['shipping'] ) ) {
@@ -553,7 +742,9 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 			if ( true !== $valid ) {
 				$message = is_wp_error( $valid ) ? implode( ' ', $valid->get_error_messages() ) : __( 'Invalid address.', 'woocommerce' );
 
-				return $this->ucp_error( 'VALIDATION_ERROR', $message, 'recoverable', 400, '$.' . $param );
+				$path = 'shipping' === $type && null !== $destination ? 'fulfillment.methods[0].destinations[0]' : $param;
+
+				return $this->ucp_error( 'VALIDATION_ERROR', $message, 'recoverable', 400, '$.' . $path );
 			}
 
 			foreach ( $address as $key => $value ) {

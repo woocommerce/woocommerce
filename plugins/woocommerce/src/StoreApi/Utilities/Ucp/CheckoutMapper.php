@@ -18,12 +18,27 @@ class CheckoutMapper {
 	const STATUS_CANCELED             = 'canceled';
 
 	/**
+	 * UCP postal address field name to WooCommerce address field name.
+	 */
+	const POSTAL_FIELDS = array(
+		'first_name'       => 'first_name',
+		'last_name'        => 'last_name',
+		'street_address'   => 'address_1',
+		'extended_address' => 'address_2',
+		'address_locality' => 'city',
+		'address_region'   => 'state',
+		'postal_code'      => 'postcode',
+		'address_country'  => 'country',
+		'phone_number'     => 'phone',
+	);
+
+	/**
 	 * Build the UCP checkout payload, without the `ucp` envelope.
 	 *
 	 * @param array                $cart Store API cart response, as nested arrays.
 	 * @param string               $checkout_id Checkout identifier.
-	 * @param array<string, mixed> $state Stored `status` and `continue_url`, the `order_id` of an order handed off for payment, and the `order` once paid.
-	 * @param array<string, mixed> $context Optional `messages` and `discount_codes`, as {@see CartMapper::build_cart()} takes them, and the `buyer_fields` to return.
+	 * @param array<string, mixed> $state Stored `status`, `continue_url` and `destination_id`, the `order_id` of an order handed off for payment, and the `order` once paid.
+	 * @param array<string, mixed> $context Optional `messages` and `discount_codes`, as {@see CartMapper::build_cart()} takes them, the `buyer_fields` and `destination_fields` to return, and whether a destination names its type, as `typed_destinations`.
 	 * @return array
 	 */
 	public function build_checkout( array $cart, string $checkout_id, array $state, array $context = array() ): array {
@@ -46,6 +61,10 @@ class CheckoutMapper {
 		$buyer = $this->buyer( (array) ( $cart['billing_address'] ?? array() ), (array) ( $context['buyer_fields'] ?? array() ) );
 		if ( ! empty( $buyer ) ) {
 			$payload['buyer'] = $buyer;
+		}
+
+		if ( ! $placed && ! empty( $cart['needs_shipping'] ) ) {
+			$payload['fulfillment'] = array( 'methods' => array( $this->shipping_method( $cart, $state['destination_id'] ?? null, (array) ( $context['destination_fields'] ?? array() ), ! empty( $context['typed_destinations'] ) ) ) );
 		}
 
 		if ( self::STATUS_REQUIRES_ESCALATION === $status && ! empty( $state['continue_url'] ) ) {
@@ -99,9 +118,9 @@ class CheckoutMapper {
 
 			if ( ! empty( $shipping_fields ) ) {
 				/* translators: %s: comma-separated list of address field labels. */
-				$missing['$.shipping_address'] = sprintf( __( 'The shipping address is missing: %s.', 'woocommerce' ), implode( ', ', $shipping_fields ) );
+				$missing['$.fulfillment.methods[0].destinations'] = sprintf( __( 'The shipping address is missing: %s.', 'woocommerce' ), implode( ', ', $shipping_fields ) );
 			} elseif ( ! $this->has_shipping_option( $cart ) ) {
-				$missing['$.shipping_address'] = __( 'No shipping option is available for this shipping address.', 'woocommerce' );
+				$missing['$.fulfillment.methods[0].destinations'] = __( 'No shipping option is available for this shipping address.', 'woocommerce' );
 			}
 		}
 
@@ -161,6 +180,87 @@ class CheckoutMapper {
 		}
 
 		return ! empty( $packages );
+	}
+
+	/**
+	 * Build the fulfillment extension's shipping method, with a group per shipping package and an option per rate.
+	 *
+	 * @param array       $cart Store API cart response.
+	 * @param string|null $destination_id Id of the address the checkout ships to, or null while it has none.
+	 * @param string[]    $fields WooCommerce names of the address fields the request set, the only ones returned, as for the buyer.
+	 * @param bool        $typed Whether the destination names its type.
+	 * @return array
+	 */
+	private function shipping_method( array $cart, ?string $destination_id, array $fields, bool $typed ): array {
+		// Taken from the cart rather than the rates, which are missing until an address allows calculating them.
+		$contents = array_values( array_column( WC()->cart->get_shipping_packages(), 'contents' ) );
+		$method   = array(
+			'id'            => 'shipping',
+			'type'          => 'shipping',
+			'line_item_ids' => array_values( array_unique( array_column( array_merge( ...$contents ), 'key' ) ) ),
+		);
+
+		if ( null !== $destination_id ) {
+			$destination = array( 'id' => $destination_id );
+
+			if ( $typed ) {
+				$destination['type'] = 'shipping_address';
+			}
+
+			foreach ( array_intersect( self::POSTAL_FIELDS, $fields ) as $name => $key ) {
+				$value = (string) ( $cart['shipping_address'][ $key ] ?? '' );
+				if ( '' !== $value ) {
+					$destination[ $name ] = $value;
+				}
+			}
+
+			$method['selected_destination_id'] = $destination_id;
+			$method['destinations']            = array( $destination );
+		}
+
+		$method['groups'] = array();
+
+		foreach ( (array) ( $cart['shipping_rates'] ?? array() ) as $package ) {
+			$group = array(
+				'id'                 => (string) $package['package_id'],
+				'line_item_ids'      => array_map( 'strval', array_column( $package['items'], 'key' ) ),
+				'selected_option_id' => null,
+				'options'            => array(),
+			);
+
+			foreach ( $package['shipping_rates'] as $rate ) {
+				$price = (int) $rate['price'];
+				$tax   = (int) $rate['taxes'];
+
+				$group['options'][] = array(
+					'id'     => (string) $rate['rate_id'],
+					// The Store API formats the name as HTML; agents get plain text.
+					'title'  => html_entity_decode( wp_strip_all_tags( $rate['name'] ), ENT_QUOTES, 'UTF-8' ),
+					'totals' => array(
+						array(
+							'type'   => 'fulfillment',
+							'amount' => $price,
+						),
+						array(
+							'type'   => 'tax',
+							'amount' => $tax,
+						),
+						array(
+							'type'   => 'total',
+							'amount' => $price + $tax,
+						),
+					),
+				);
+
+				if ( $rate['selected'] ) {
+					$group['selected_option_id'] = (string) $rate['rate_id'];
+				}
+			}
+
+			$method['groups'][] = $group;
+		}
+
+		return $method;
 	}
 
 	/**

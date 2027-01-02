@@ -52,6 +52,11 @@ class Utils {
 	const CAPABILITY_DISCOUNT = 'dev.ucp.shopping.discount';
 
 	/**
+	 * Extension of the checkout capability that ships to an address and takes a shipping option.
+	 */
+	const CAPABILITY_FULFILLMENT = 'dev.ucp.shopping.fulfillment';
+
+	/**
 	 * ISO 4217 minor unit of every currency in i18n/currencies.php, by code; a test checks none is missing.
 	 * Withdrawn codes keep their last minor unit, and codes ISO 4217 doesn't define are null.
 	 * These are not the num_decimals defaults in i18n/locale-info.php, which are per-country display

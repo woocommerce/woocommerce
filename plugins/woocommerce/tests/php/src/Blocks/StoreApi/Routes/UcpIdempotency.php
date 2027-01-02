@@ -139,7 +139,7 @@ class UcpIdempotency extends UcpCartTestCase {
 		$this->assertSame( array( 'dev.ucp.shopping.cart', 'dev.ucp.shopping.discount' ), array_keys( $response->get_data()['ucp']['capabilities'] ) );
 
 		$checkout = $this->request( 'POST', '/checkout-sessions', $this->cart_body( 0 ) );
-		$this->assertSame( array( 'dev.ucp.shopping.checkout', 'dev.ucp.shopping.discount' ), array_keys( $checkout->get_data()['ucp']['capabilities'] ), 'The refusal names the capability of the route it came from.' );
+		$this->assertSame( array( 'dev.ucp.shopping.checkout', 'dev.ucp.shopping.discount', 'dev.ucp.shopping.fulfillment' ), array_keys( $checkout->get_data()['ucp']['capabilities'] ), 'The refusal names the capability of the route it came from.' );
 	}
 
 	/**

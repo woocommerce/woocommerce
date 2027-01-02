@@ -139,6 +139,15 @@ final class Envelope {
 			);
 		}
 
+		if ( isset( $declarations[ Utils::CAPABILITY_CHECKOUT ] ) && wc_shipping_enabled() ) {
+			$declarations[ Utils::CAPABILITY_FULFILLMENT ] = array(
+				'version' => $version->id(),
+				'extends' => array( Utils::CAPABILITY_CHECKOUT ),
+				'spec'    => $version->spec_url( Utils::CAPABILITY_FULFILLMENT ),
+				'schema'  => $schemas . 'fulfillment.json',
+			);
+		}
+
 		return $declarations;
 	}
 }
