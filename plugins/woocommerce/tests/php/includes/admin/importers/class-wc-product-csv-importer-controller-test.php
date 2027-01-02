@@ -1251,4 +1251,117 @@ class WC_Product_CSV_Importer_Controller_Test extends WC_Unit_Test_Case {
 		$this->assertTrue( is_wp_error( $import_result ) );
 		$this->assertEquals( 'woocommerce_product_csv_importer_upload_invalid_file', $import_result->get_error_code() );
 	}
+
+	/**
+	 * @testdox A single ASCII character should import the file when used as the delimiter.
+	 * @testWith [","]
+	 *           [";"]
+	 *           ["|"]
+	 *           ["0"]
+	 *           [" "]
+	 *           ["<"]
+	 *           ["&"]
+	 *           ["\t"]
+	 *           ["\u0001"]
+	 *           ["\\"]
+	 *
+	 * @param string $delimiter Submitted delimiter.
+	 */
+	public function test_ajax_import_uses_submitted_delimiter( string $delimiter ): void {
+		$_POST['delimiter'] = wp_slash( $delimiter );
+
+		$response = $this->send_import_request( '0', "SKU{$delimiter}Name\ndelim-sku{$delimiter}Widget\n" );
+
+		$this->assertTrue( $response['success'], wp_json_encode( $response ) );
+		$this->assertSame( 1, $response['data']['imported'], 'The row should be split on the submitted delimiter.' );
+		$this->assertSame( 'Widget', wc_get_product( wc_get_product_id_by_sku( 'delim-sku' ) )->get_name() );
+	}
+
+	/**
+	 * Delimiters the importer does not accept.
+	 *
+	 * @return array
+	 */
+	public function data_provider_invalid_delimiters(): array {
+		return array(
+			'two characters'  => array( ';;' ),
+			'literal \t'      => array( '\t' ),
+			'double quote'    => array( '"' ),
+			'line break'      => array( "\n" ),
+			'carriage return' => array( "\r" ),
+			'null byte'       => array( "\0" ),
+			'high byte'       => array( "\x80" ),
+			'multibyte'       => array( 'é' ),
+			'array'           => array( array( ';' ) ),
+		);
+	}
+
+	/**
+	 * @testdox An unusable delimiter should stop the AJAX import with a message naming the problem.
+	 * @dataProvider data_provider_invalid_delimiters
+	 *
+	 * @param mixed $delimiter Submitted delimiter.
+	 */
+	public function test_ajax_import_rejects_invalid_delimiter( $delimiter ): void {
+		$_POST['delimiter'] = wp_slash( $delimiter );
+
+		$response = $this->send_import_request( '0' );
+
+		$this->assertFalse( $response['success'] );
+		$this->assertStringContainsString( 'CSV delimiter', $response['data']['message'] );
+
+		unset( $_POST['delimiter'] );
+		$this->assertTrue( $this->send_import_request( '0' )['success'], 'A rejected request should not hold the import lock.' );
+	}
+
+	/**
+	 * @testdox The upload step should report an unusable delimiter before handling the file.
+	 */
+	public function test_upload_form_handler_rejects_invalid_delimiter(): void {
+		$_REQUEST['_wpnonce']  = wp_create_nonce( 'woocommerce-csv-importer' );
+		$_REQUEST['delimiter'] = ';;';
+		$sut                   = new WC_Product_CSV_Importer_Controller();
+
+		$sut->upload_form_handler();
+
+		$errors = new ReflectionProperty( $sut, 'errors' );
+		$errors->setAccessible( true );
+		$this->assertStringContainsString( 'CSV delimiter', $errors->getValue( $sut )[0]['message'] );
+	}
+
+	/**
+	 * @testdox The mapping and import steps should report an unusable delimiter from the URL.
+	 * @testWith ["mapping_form"]
+	 *           ["import"]
+	 *
+	 * @param string $method Step view method.
+	 */
+	public function test_step_views_reject_invalid_delimiter( string $method ): void {
+		$_REQUEST['_wpnonce']  = wp_create_nonce( 'woocommerce-csv-importer' );
+		$_REQUEST['delimiter'] = ';;';
+		$file                  = $this->write_import_csv( self::MARKER_CSV );
+		$_REQUEST['file']      = $file;
+		$sut                   = new WC_Product_CSV_Importer_Controller();
+		$view                  = new ReflectionMethod( $sut, $method );
+		$view->setAccessible( true );
+
+		$this->expectExceptionMessage( 'CSV delimiter' );
+
+		try {
+			$view->invoke( $sut );
+		} finally {
+			wp_delete_file( $file );
+		}
+	}
+
+	/**
+	 * @testdox A "0" delimiter should be carried to the next step instead of becoming a comma.
+	 */
+	public function test_next_step_link_keeps_zero_delimiter(): void {
+		$_REQUEST['delimiter'] = '0';
+
+		$link = ( new WC_Product_CSV_Importer_Controller() )->get_next_step_link( 'upload' );
+
+		$this->assertStringContainsString( 'delimiter=0', $link );
+	}
 }

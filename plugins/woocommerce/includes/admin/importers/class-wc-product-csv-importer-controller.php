@@ -62,7 +62,7 @@ class WC_Product_CSV_Importer_Controller {
 	protected $errors = array();
 
 	/**
-	 * The current delimiter for the file being read.
+	 * The current delimiter for the file being read, or empty string when the submitted one is not accepted.
 	 *
 	 * @var string
 	 */
@@ -144,6 +144,37 @@ class WC_Product_CSV_Importer_Controller {
 	}
 
 	/**
+	 * Read a submitted CSV delimiter.
+	 *
+	 * The value is not passed through wc_clean(), which would empty a space or a tab and encode "<".
+	 *
+	 * @param mixed $delimiter Unslashed request value.
+	 * @return string The delimiter, a comma when none was submitted, or empty string when the value is not accepted.
+	 */
+	private static function parse_delimiter( $delimiter ): string {
+		if ( '' === $delimiter ) {
+			return ',';
+		}
+
+		// A double quote is the enclosure character, and line breaks and null bytes belong to the file structure.
+		$is_valid = is_string( $delimiter )
+			&& 1 === strlen( $delimiter )
+			&& ord( $delimiter ) < 128
+			&& false === strpos( "\"\r\n\0", $delimiter );
+
+		return $is_valid ? $delimiter : '';
+	}
+
+	/**
+	 * Get the error shown for a CSV delimiter that is not accepted.
+	 *
+	 * @return string
+	 */
+	private static function get_invalid_delimiter_message(): string {
+		return __( 'Invalid CSV delimiter. Enter a single character, such as a comma or semicolon. Double quotes, line breaks and non-ASCII characters are not supported.', 'woocommerce' );
+	}
+
+	/**
 	 * Get all the valid filetypes for a CSV file.
 	 *
 	 * @return array
@@ -191,7 +222,7 @@ class WC_Product_CSV_Importer_Controller {
 		$this->step               = isset( $_REQUEST['step'] ) ? sanitize_key( $_REQUEST['step'] ) : current( array_keys( $this->steps ) );
 		$this->file               = isset( $_REQUEST['file'] ) ? wc_clean( wp_unslash( $_REQUEST['file'] ) ) : '';
 		$this->update_existing    = isset( $_REQUEST['update_existing'] ) ? (bool) $_REQUEST['update_existing'] : false;
-		$this->delimiter          = ! empty( $_REQUEST['delimiter'] ) ? wc_clean( wp_unslash( $_REQUEST['delimiter'] ) ) : ',';
+		$this->delimiter          = self::parse_delimiter( wp_unslash( $_REQUEST['delimiter'] ?? '' ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated by parse_delimiter().
 		$this->map_preferences    = isset( $_REQUEST['map_preferences'] ) ? (bool) $_REQUEST['map_preferences'] : false;
 		$this->character_encoding = isset( $_REQUEST['character_encoding'] ) ? wc_clean( wp_unslash( $_REQUEST['character_encoding'] ) ) : 'UTF-8';
 		// phpcs:enable
@@ -419,6 +450,11 @@ class WC_Product_CSV_Importer_Controller {
 			$file = wc_clean( wp_unslash( $_POST['file'] ?? '' ) ); // PHPCS: input var ok.
 			self::validate_file_path( $file );
 
+			$delimiter = self::parse_delimiter( wp_unslash( $_POST['delimiter'] ?? '' ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated by parse_delimiter().
+			if ( '' === $delimiter ) {
+				throw new \Exception( esc_html( self::get_invalid_delimiter_message() ) );
+			}
+
 			$start_pos   = absint( $position );
 			$import_lock = 0 === $start_pos ? wc_get_container()->get( ProductImportLock::class ) : self::resume_import_lock();
 
@@ -446,7 +482,7 @@ class WC_Product_CSV_Importer_Controller {
 			$run_lock = $import_lock;
 
 			$params = array(
-				'delimiter'          => ! empty( $_POST['delimiter'] ) ? wc_clean( wp_unslash( $_POST['delimiter'] ) ) : ',', // PHPCS: input var ok.
+				'delimiter'          => $delimiter,
 				'start_pos'          => $start_pos,
 				'mapping'            => isset( $_POST['mapping'] ) ? (array) wc_clean( wp_unslash( $_POST['mapping'] ) ) : array(), // PHPCS: input var ok.
 				'update_existing'    => isset( $_POST['update_existing'] ) ? (bool) $_POST['update_existing'] : false, // PHPCS: input var ok.
@@ -550,6 +586,12 @@ class WC_Product_CSV_Importer_Controller {
 	public function upload_form_handler() {
 		check_admin_referer( 'woocommerce-csv-importer' );
 
+		// Checked before the upload, so a rejected request leaves no file behind.
+		if ( '' === $this->delimiter ) {
+			$this->add_error( self::get_invalid_delimiter_message() );
+			return;
+		}
+
 		$file = $this->handle_upload();
 
 		if ( is_wp_error( $file ) ) {
@@ -594,10 +636,16 @@ class WC_Product_CSV_Importer_Controller {
 
 	/**
 	 * Mapping step.
+	 *
+	 * @throws \Exception When the file or the delimiter is invalid.
 	 */
 	protected function mapping_form() {
 		check_admin_referer( 'woocommerce-csv-importer' );
 		self::validate_file_path( $this->file );
+
+		if ( '' === $this->delimiter ) {
+			throw new \Exception( esc_html( self::get_invalid_delimiter_message() ) );
+		}
 
 		$args = array(
 			'lines'              => 1,
@@ -631,12 +679,18 @@ class WC_Product_CSV_Importer_Controller {
 
 	/**
 	 * Import the file if it exists and is valid.
+	 *
+	 * @throws \Exception When the file or the delimiter is invalid.
 	 */
 	public function import() {
 		// Displaying this page triggers Ajax action to run the import with a valid nonce,
 		// therefore this page needs to be nonce protected as well.
 		check_admin_referer( 'woocommerce-csv-importer' );
 		self::validate_file_path( $this->file );
+
+		if ( '' === $this->delimiter ) {
+			throw new \Exception( esc_html( self::get_invalid_delimiter_message() ) );
+		}
 
 		if ( ! empty( $_POST['map_from'] ) && ! empty( $_POST['map_to'] ) ) {
 			$mapping_from = wc_clean( wp_unslash( $_POST['map_from'] ) );
