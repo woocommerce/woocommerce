@@ -264,7 +264,7 @@ class ProductGalleryUtils {
 			);
 		}
 
-		$full_src = wp_get_attachment_image_src( $image_id, $size );
+		$full_src = ProductMediaGallery::get_gallery_image_source( $image_id, $size );
 		$srcset   = wp_get_attachment_image_srcset( $image_id, $size );
 		$sizes    = wp_get_attachment_image_sizes( $image_id, $size );
 		$alt      = get_post_meta( $image_id, '_wp_attachment_image_alt', true );
@@ -566,8 +566,11 @@ class ProductGalleryUtils {
 			$product_image_ids = array_unique( array_merge( $product_image_ids, $product_gallery_image_ids ) );
 		}
 
-		// If the Product image is not set and there are no gallery images, we need to set it to a placeholder image.
-		if ( ! $featured_image_id && empty( $product_gallery_image_ids ) ) {
+		// Only include existing images, including when falling back to the legacy gallery.
+		$product_image_ids = array_filter( $product_image_ids, array( ProductMediaGallery::class, 'is_displayable_image_attachment' ) );
+
+		// If no valid product or gallery images remain, use a placeholder image.
+		if ( empty( $product_image_ids ) ) {
 			$product_image_ids[] = '0';
 		}
 

@@ -120,6 +120,26 @@ class ProductMediaGallery {
 
 		self::prime_attachment_caches( $media_items, true );
 
+		// Deleted image attachments can remain in the product's gallery image IDs.
+		$media_items = array_values(
+			array_filter(
+				$media_items,
+				static function ( $media_item ) {
+					return 'image' !== $media_item['media_type']
+						|| 0 === $media_item['id']
+						|| self::is_displayable_image_attachment( $media_item['id'] );
+				}
+			)
+		);
+
+		if ( empty( $media_items ) ) {
+			$media_items[] = array(
+				'media_type'  => 'image',
+				'source_type' => 'placeholder',
+				'id'          => 0,
+			);
+		}
+
 		return $media_items;
 	}
 
@@ -167,6 +187,58 @@ class ProductMediaGallery {
 		self::update_video_gallery_meta( $product, $video_gallery );
 
 		return $video_gallery;
+	}
+
+	/**
+	 * Check whether a gallery attachment can provide an image for display.
+	 *
+	 * @internal For exclusive usage of WooCommerce core, backwards compatibility not guaranteed.
+	 * @param int $attachment_id Attachment ID.
+	 * @return bool
+	 */
+	public static function is_displayable_image_attachment( int $attachment_id ): bool {
+		return wp_attachment_is_image( $attachment_id ) || (
+			'attachment' === get_post_type( $attachment_id ) &&
+			0 === strpos( (string) get_post_mime_type( $attachment_id ), 'image/' ) &&
+			(bool) self::get_gallery_image_source( $attachment_id, 'full' )
+		);
+	}
+
+	/**
+	 * Get an image source, falling back to other gallery sizes for image providers.
+	 *
+	 * @internal For exclusive usage of WooCommerce core, backwards compatibility not guaranteed.
+	 * @param int          $attachment_id Attachment ID.
+	 * @param string|int[] $size Requested image size.
+	 * @param string|int[] $resolved_size Optional resolved image size.
+	 * @return array|false Image source data or false when no source is available.
+	 */
+	public static function get_gallery_image_source( int $attachment_id, $size, &$resolved_size = null ) {
+		$source = wp_get_attachment_image_src( $attachment_id, $size );
+
+		if ( ! empty( $source[0] ) ) {
+			$resolved_size = $size;
+			return $source;
+		}
+
+		if ( 'attachment' !== get_post_type( $attachment_id ) || 0 !== strpos( (string) get_post_mime_type( $attachment_id ), 'image/' ) ) {
+			return false;
+		}
+
+		// Keep the same image IDs in the gallery, thumbnails, and full-screen dialog.
+		foreach ( array( 'full', 'woocommerce_single', 'woocommerce_thumbnail', 'large' ) as $fallback_size ) {
+			if ( $size === $fallback_size ) {
+				continue;
+			}
+
+			$source = wp_get_attachment_image_src( $attachment_id, $fallback_size );
+			if ( ! empty( $source[0] ) ) {
+				$resolved_size = $fallback_size;
+				return $source;
+			}
+		}
+
+		return false;
 	}
 
 	/**
