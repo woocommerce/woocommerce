@@ -3778,6 +3778,37 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox remove_order_item ignores an item that belongs to another order and leaves its product stock untouched.
+	 */
+	public function test_remove_order_item_ignores_item_from_another_order(): void {
+		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+
+		$this->_setRole( 'administrator' );
+
+		$product = \WC_Helper_Product::create_simple_product();
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 10 );
+		$product->save();
+
+		$other_order = \WC_Helper_Order::create_order( 1, $product, array( 'status' => OrderStatus::ON_HOLD ) );
+		$other_items = array_values( $other_order->get_items() );
+		$other_item  = $other_items[0];
+		wc_maybe_adjust_line_item_product_stock( $other_item );
+		$stock_before = wc_get_product( $product->get_id() )->get_stock_quantity();
+
+		$order = \WC_Helper_Order::create_order();
+
+		$_POST['order_id']       = $order->get_id();
+		$_POST['security']       = wp_create_nonce( 'order-item' );
+		$_POST['order_item_ids'] = array( $other_item->get_id() );
+
+		$this->do_ajax( 'woocommerce_remove_order_item' );
+
+		$this->assertInstanceOf( \WC_Order_Item_Product::class, \WC_Order_Factory::get_order_item( $other_item->get_id() ), 'The other order\'s item should not be deleted.' );
+		$this->assertEquals( $stock_before, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The other order\'s product should not be restocked.' );
+	}
+
+	/**
 	 * @testdox Percentage order fees added via AJAX are calculated on the order items excluding tax.
 	 *
 	 * @testWith ["25%", 25.0, 5.0, 150.0]

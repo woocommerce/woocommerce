@@ -1717,7 +1717,7 @@ class WC_AJAX {
 					$item_id = absint( $item_id );
 					$item    = $order->get_item( $item_id );
 
-					if ( ! $item ) {
+					if ( ! $item || $item->get_order_id() !== $order->get_id() ) {
 						continue;
 					}
 
