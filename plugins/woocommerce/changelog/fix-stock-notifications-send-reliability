@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop duplicate back in stock emails when a product restocks while its emails are still sending.

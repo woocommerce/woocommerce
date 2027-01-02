@@ -12,6 +12,7 @@ use Automattic\WooCommerce\Internal\StockNotifications\Notification;
 use Automattic\WooCommerce\Internal\StockNotifications\NotificationQuery;
 use Automattic\WooCommerce\Internal\StockNotifications\Emails\EmailManager;
 use Automattic\WooCommerce\Internal\StockNotifications\Utilities\EligibilityService;
+use Automattic\WooCommerce\Internal\Utilities\ActionSchedulerUtil;
 use WC_Product;
 use Exception;
 
@@ -65,10 +66,6 @@ class JobManager {
 
 		try {
 
-			if ( $this->queue->get_next( self::AS_JOB_SEND_STOCK_NOTIFICATIONS, $args, self::AS_JOB_GROUP ) ) {
-				return false;
-			}
-
 			/**
 			 * Filter: woocommerce_customer_stock_notifications_first_batch_delay
 			 *
@@ -82,11 +79,13 @@ class JobManager {
 			$delay = (int) apply_filters( 'woocommerce_customer_stock_notifications_first_batch_delay', MINUTE_IN_SECONDS, $product_id );
 			$delay = max( 0, $delay );
 
-			$action_id = $this->queue->schedule_single(
+			// Unique: skipped while a run for this product is queued or sending, so two runs for this product never send at once.
+			$action_id = ActionSchedulerUtil::schedule_single(
 				time() + $delay,
 				self::AS_JOB_SEND_STOCK_NOTIFICATIONS,
 				$args,
-				self::AS_JOB_GROUP
+				self::AS_JOB_GROUP,
+				true
 			);
 
 			if ( ! $action_id ) {
