@@ -207,7 +207,9 @@ class WC_Widget_Layered_Nav extends WC_Widget {
 	 * @return string
 	 */
 	protected function get_current_taxonomy() {
-		return is_tax() ? get_queried_object()->taxonomy : '';
+		$queried_object = get_queried_object();
+
+		return is_tax() && $queried_object instanceof WP_Term ? $queried_object->taxonomy : '';
 	}
 
 	/**
@@ -216,7 +218,7 @@ class WC_Widget_Layered_Nav extends WC_Widget {
 	 * @return int
 	 */
 	protected function get_current_term_id() {
-		return absint( is_tax() ? get_queried_object()->term_id : 0 );
+		return is_tax() ? absint( get_queried_object_id() ) : 0;
 	}
 
 	/**
@@ -225,7 +227,9 @@ class WC_Widget_Layered_Nav extends WC_Widget {
 	 * @return int
 	 */
 	protected function get_current_term_slug() {
-		return absint( is_tax() ? get_queried_object()->slug : 0 );
+		$queried_object = get_queried_object();
+
+		return absint( is_tax() && $queried_object instanceof WP_Term ? $queried_object->slug : 0 );
 	}
 
 	/**

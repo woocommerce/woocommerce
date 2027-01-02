@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix legacy filter widgets emitting a PHP warning when requesting nonexistent taxonomies

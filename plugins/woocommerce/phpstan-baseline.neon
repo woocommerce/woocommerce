@@ -32530,24 +32530,6 @@ parameters:
 			path: includes/widgets/class-wc-widget-brand-nav.php
 
 		-
-			message: '#^Cannot access property \$slug on WP_Post\|WP_Post_Type\|WP_Term\|WP_User\|null\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: includes/widgets/class-wc-widget-brand-nav.php
-
-		-
-			message: '#^Cannot access property \$taxonomy on WP_Post\|WP_Post_Type\|WP_Term\|WP_User\|null\.$#'
-			identifier: property.nonObject
-			count: 2
-			path: includes/widgets/class-wc-widget-brand-nav.php
-
-		-
-			message: '#^Cannot access property \$term_id on WP_Post\|WP_Post_Type\|WP_Term\|WP_User\|null\.$#'
-			identifier: property.nonObject
-			count: 2
-			path: includes/widgets/class-wc-widget-brand-nav.php
-
-		-
 			message: '#^Method WC_Widget_Brand_Nav\:\:filter_out_cats\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
@@ -32648,24 +32630,6 @@ parameters:
 			identifier: argument.type
 			count: 1
 			path: includes/widgets/class-wc-widget-layered-nav-filters.php
-
-		-
-			message: '#^Cannot access property \$slug on WP_Post\|WP_Post_Type\|WP_Term\|WP_User\|null\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: includes/widgets/class-wc-widget-layered-nav.php
-
-		-
-			message: '#^Cannot access property \$taxonomy on WP_Post\|WP_Post_Type\|WP_Term\|WP_User\|null\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: includes/widgets/class-wc-widget-layered-nav.php
-
-		-
-			message: '#^Cannot access property \$term_id on WP_Post\|WP_Post_Type\|WP_Term\|WP_User\|null\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: includes/widgets/class-wc-widget-layered-nav.php
 
 		-
 			message: '#^Method WC_Widget_Layered_Nav\:\:form\(\) should return string\|null but return statement is missing\.$#'

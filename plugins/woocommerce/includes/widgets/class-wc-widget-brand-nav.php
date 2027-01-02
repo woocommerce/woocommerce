@@ -53,7 +53,9 @@ class WC_Widget_Brand_Nav extends WC_Widget {
 	 * @return string
 	 */
 	protected function get_current_taxonomy() {
-		return is_tax() ? get_queried_object()->taxonomy : '';
+		$queried_object = get_queried_object();
+
+		return is_tax() && $queried_object instanceof WP_Term ? $queried_object->taxonomy : '';
 	}
 
 	/**
@@ -62,7 +64,7 @@ class WC_Widget_Brand_Nav extends WC_Widget {
 	 * @return int
 	 */
 	protected function get_current_term_id() {
-		return absint( is_tax() ? get_queried_object()->term_id : 0 );
+		return is_tax() ? absint( get_queried_object_id() ) : 0;
 	}
 
 	/**
@@ -71,7 +73,9 @@ class WC_Widget_Brand_Nav extends WC_Widget {
 	 * @return int
 	 */
 	protected function get_current_term_slug() {
-		return absint( is_tax() ? get_queried_object()->slug : 0 );
+		$queried_object = get_queried_object();
+
+		return absint( is_tax() && $queried_object instanceof WP_Term ? $queried_object->slug : 0 );
 	}
 
 	/**
@@ -102,8 +106,9 @@ class WC_Widget_Brand_Nav extends WC_Widget {
 
 		$_chosen_attributes = WC_Query::get_layered_nav_chosen_attributes();
 
-		$current_term = $attribute_array && is_tax( $attribute_array ) ? get_queried_object()->term_id : '';
-		$current_tax  = $attribute_array && is_tax( $attribute_array ) ? get_queried_object()->taxonomy : '';
+		$queried_object = get_queried_object();
+		$current_term   = $attribute_array && is_tax( $attribute_array ) && $queried_object instanceof WP_Term ? $queried_object->term_id : '';
+		$current_tax    = $attribute_array && is_tax( $attribute_array ) && $queried_object instanceof WP_Term ? $queried_object->taxonomy : '';
 
 		/**
 		 * Filter the widget's title.
