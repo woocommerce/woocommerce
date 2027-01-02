@@ -1079,6 +1079,26 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox A checkout completes, and completing it again keeps its order, when an extension loads the cart before each request.
+	 */
+	public function test_complete_survives_a_preloaded_cart(): void {
+		( new \WC_Shipping_Zone( 0 ) )->add_shipping_method( 'free_shipping' );
+		$path = '/checkout-sessions/' . $this->create_ready_checkout()['id'] . '/complete';
+
+		$this->simulate_new_request();
+		wc_load_cart();
+		WC()->cart->get_cart();
+		$first = $this->request( 'POST', $path )->get_data();
+		$this->assertSame( 'requires_escalation', $first['status'] ?? null, (string) wp_json_encode( $first ) );
+
+		$this->simulate_new_request();
+		wc_load_cart();
+		WC()->cart->get_cart();
+		$second = $this->request( 'POST', $path )->get_data();
+		$this->assertSame( $first['continue_url'], $second['continue_url'] );
+	}
+
+	/**
 	 * @testdox Complete hands a checkout with nothing to pay to the store with its cart, makes no order, and a later request reads the hand-off back.
 	 */
 	public function test_complete_hands_a_free_checkout_to_the_store(): void {
