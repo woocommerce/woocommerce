@@ -150,6 +150,9 @@ class FilterDataTest extends AbstractProductFiltersTest {
 		// A product priced at a range's end counts in both ranges.
 		$this->assertSame( array( 2, 3, 3 ), $this->sut->get_price_range_counts( $query_vars, $ranges ) );
 
+		// Ranges with the same price condition each keep their own count.
+		$this->assertSame( array( 2, 2 ), $this->sut->get_price_range_counts( $query_vars, array( $ranges[0], $ranges[0] ) ) );
+
 		// Other selected filters change the counts.
 		$query_vars['filter_stock_status'] = ProductStockStatus::IN_STOCK;
 		$this->assertSame( array( 1, 2, 3 ), $this->sut->get_price_range_counts( $query_vars, $ranges ) );

@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+
+Count the products in every Price filter range with one database query, so shop pages with price ranges load faster.
