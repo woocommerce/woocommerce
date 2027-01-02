@@ -17,6 +17,8 @@
 /lib/vendor/
 /tmp/
 /vendor/*/*/tests
+# Copies of the GPL. These packages are GPL-2.0-or-later, and the plugin ships them under the GPLv3 in license.txt.
+/vendor/automattic/jetpack-*/LICENSE.txt
 /packages/*/tests
 /packages/*/changelog
 /packages/*/node_modules
