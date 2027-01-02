@@ -13,6 +13,7 @@ use Automattic\WooCommerce\Internal\StockNotifications\Frontend\SignupService;
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
 use Automattic\WooCommerce\Internal\StockNotifications\Utilities\EligibilityService;
 use Automattic\WooCommerce\Internal\StockNotifications\Utilities\StockManagementHelper;
+use Automattic\WooCommerce\RestApi\UnitTests\LoggerSpyTrait;
 use Automattic\WooCommerce\Tests\Internal\StockNotifications\StockNotificationsFeatureTrait;
 use WC_Helper_Product;
 use WC_Product_Attribute;
@@ -25,6 +26,7 @@ use WC_Product_Variation;
 class SignupServiceTests extends \WC_Unit_Test_Case {
 
 	use StockNotificationsFeatureTrait;
+	use LoggerSpyTrait;
 
 	/**
 	 * The System Under Test.
@@ -102,6 +104,9 @@ class SignupServiceTests extends \WC_Unit_Test_Case {
 					}
 				)
 			);
+		$this->email_manager
+			->expects( $this->never() )
+			->method( 'send_verified_email' );
 
 		$this->sut->signup( $product->get_id(), 0, 'guest@example.com' );
 	}
@@ -119,6 +124,54 @@ class SignupServiceTests extends \WC_Unit_Test_Case {
 			->method( 'send_verify_email' );
 
 		$this->sut->signup( $product->get_id(), 0, 'guest@example.com' );
+	}
+
+	/**
+	 * @testdox Should send the confirmation email only for a new active sign-up, not when it is submitted again.
+	 */
+	public function test_confirmation_email_sent_once_when_double_opt_in_disabled() {
+		$this->disable_signup_rate_limiting();
+		update_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'no' );
+
+		$product = $this->create_out_of_stock_product();
+
+		$this->email_manager
+			->expects( $this->once() )
+			->method( 'send_verified_email' )
+			->with(
+				$this->callback(
+					static function ( $arg ) {
+						return $arg instanceof Notification
+							&& NotificationStatus::ACTIVE === $arg->get_status();
+					}
+				)
+			);
+
+		$this->sut->signup( $product->get_id(), 0, 'guest@example.com' );
+		$result = $this->sut->signup( $product->get_id(), 0, 'guest@example.com' );
+		$this->assertSame( SignupService::SIGNUP_ALREADY_JOINED, $result->get_code() );
+	}
+
+	/**
+	 * @testdox Should keep the sign-up and report success when the confirmation email fails to send.
+	 */
+	public function test_signup_succeeds_when_confirmation_email_throws(): void {
+		update_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'no' );
+
+		$product = $this->create_out_of_stock_product();
+
+		$this->email_manager
+			->expects( $this->once() )
+			->method( 'send_verified_email' )
+			->willThrowException( new \Exception( 'Mailer failed' ) );
+
+		$result = $this->sut->signup( $product->get_id(), 0, 'guest@example.com' );
+
+		$this->assertSame( SignupService::SIGNUP_SUCCESS, $result->get_code(), 'The signup should report success' );
+		$saved = new Notification( $result->get_notification()->get_id() );
+		$this->assertSame( NotificationStatus::ACTIVE, $saved->get_status(), 'The sign-up should be saved as active' );
+		$this->assertCount( 1, $this->get_logs_by_level( 'error' ), 'The send error should be logged once' );
+		$this->assertLogged( 'error', 'Mailer failed', array( 'source' => 'stock-notifications-signup-errors' ) );
 	}
 
 	/**
@@ -384,6 +437,11 @@ class SignupServiceTests extends \WC_Unit_Test_Case {
 		$notification->set_product_id( $product->get_id() );
 		$notification->set_user_email( 'guest@example.com' );
 		$notification->save();
+
+		// Once for the activated pending signup, once for the new signup on the other product.
+		$this->email_manager
+			->expects( $this->exactly( 2 ) )
+			->method( 'send_verified_email' );
 
 		$signup_fired_count = 0;
 		add_action(

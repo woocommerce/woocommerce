@@ -1,0 +1,4 @@
+Significance: patch
+Type: tweak
+
+Send the back in stock sign-up confirmation email when double opt-in is off.
