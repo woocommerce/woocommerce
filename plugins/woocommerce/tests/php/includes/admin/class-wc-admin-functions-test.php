@@ -23,6 +23,49 @@ class WC_Admin_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Saving localized prices preserves unpadded amounts and accepts edits beyond currency precision.
+	 */
+	public function test_save_order_items_preserves_unedited_prices(): void {
+		update_option( 'woocommerce_price_decimal_sep', ',' );
+		$order = wc_create_order();
+		$item  = new WC_Order_Item_Product();
+		$item->set_subtotal( '17.6' );
+		$item->set_total( '0' );
+		$item->set_taxes(
+			array(
+				'subtotal' => array( 1 => '3.7' ),
+				'total'    => array( 1 => '0' ),
+			)
+		);
+		$order->add_item( $item );
+		$order->save();
+		$id     = $item->get_id();
+		$posted = array(
+			'order_item_id'     => array( $id ),
+			'line_subtotal'     => array( $id => '17,60' ),
+			'line_total'        => array( $id => '0,00' ),
+			'line_subtotal_tax' => array( $id => array( 1 => '3,70' ) ),
+			'line_tax'          => array( $id => array( 1 => '0,00' ) ),
+		);
+
+		wc_save_order_items( $order->get_id(), $posted );
+
+		$saved = new WC_Order_Item_Product( $id );
+		$this->assertSame( '17.6', $saved->get_subtotal() );
+		$this->assertSame( '0', $saved->get_total() );
+		$this->assertSame( $item->get_taxes(), $saved->get_taxes() );
+
+		$posted['line_total'][ $id ]  = '12,3456';
+		$posted['line_tax'][ $id ][1] = '2,5';
+		wc_save_order_items( $order->get_id(), $posted );
+
+		$edited = new WC_Order_Item_Product( $id );
+		$this->assertSame( '12.3456', $edited->get_total() );
+		$this->assertSame( '2.5', $edited->get_taxes()['total'][1] );
+		$this->assertSame( '3.7', $edited->get_taxes()['subtotal'][1] );
+	}
+
+	/**
 	 * Test wc_get_current_admin_url() function.
 	 */
 	public function test_wc_get_current_admin_url() {

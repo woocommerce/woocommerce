@@ -584,6 +584,38 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Refunding only the paid item leaves an order with a decimal zero item partially refunded.
+	 */
+	public function test_partial_refund_with_decimal_zero_item(): void {
+		$order = wc_create_order( array( 'status' => OrderStatus::ON_HOLD ) );
+		$paid  = new WC_Order_Item_Product();
+		$paid->set_total( '10' );
+		$order->add_item( $paid );
+		$this->assertFalse( $order->has_free_item() );
+
+		$free = new WC_Order_Item_Product();
+		$free->set_total( '0.00' );
+		$order->add_item( $free );
+		$order->calculate_totals( false );
+
+		$refund = wc_create_refund(
+			array(
+				'order_id'   => $order->get_id(),
+				'amount'     => 10,
+				'line_items' => array(
+					$paid->get_id() => array(
+						'qty'          => 1,
+						'refund_total' => 10,
+					),
+				),
+			)
+		);
+
+		$this->assertNotWPError( $refund );
+		$this->assertSame( OrderStatus::ON_HOLD, wc_get_order( $order->get_id() )->get_status() );
+	}
+
+	/**
 	 * Test that creating a full refund with free items triggers fully refunded action.
 	 */
 	public function test_full_refund_with_free_items() {

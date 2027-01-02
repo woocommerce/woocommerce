@@ -481,6 +481,28 @@ jQuery( function ( $ ) {
 			}
 		},
 
+		// Keep currency padding after rounding, without removing extra precision.
+		format_price_for_editing: function( value ) {
+			return wc_meta_boxes_order_items.pad_price_for_editing(
+				accounting.formatNumber( value, woocommerce_admin_meta_boxes.rounding_precision, '' )
+			);
+		},
+
+		pad_price_for_editing: function( amount ) {
+			var parts = amount.split( '.' );
+			var fraction = parts[ 1 ] || '';
+			while ( fraction.endsWith( '0' ) ) {
+				fraction = fraction.slice( 0, -1 );
+			}
+
+			var integer = parts[ 0 ] === '-0' && ! fraction ? '0' : parts[ 0 ];
+			var decimals = woocommerce_admin_meta_boxes.currency_format_num_decimals;
+
+			fraction = fraction.padEnd( decimals, '0' );
+
+			return integer + ( fraction ? woocommerce_admin.mon_decimal_point + fraction : '' );
+		},
+
 		// When the qty is changed, increase or decrease costs
 		quantity_changed: function() {
 			var $row          = $( this ).closest( 'tr.item' );
@@ -492,16 +514,12 @@ jQuery( function ( $ ) {
 			// Totals
 			var unit_total = accounting.unformat( line_total.attr( 'data-total' ), woocommerce_admin.mon_decimal_point ) / o_qty;
 			line_total.val(
-				parseFloat( accounting.formatNumber( unit_total * qty, woocommerce_admin_meta_boxes.rounding_precision, '' ) )
-					.toString()
-					.replace( '.', woocommerce_admin.mon_decimal_point )
+				wc_meta_boxes_order_items.format_price_for_editing( unit_total * qty )
 			);
 
 			var unit_subtotal = accounting.unformat( line_subtotal.attr( 'data-subtotal' ), woocommerce_admin.mon_decimal_point ) / o_qty;
 			line_subtotal.val(
-				parseFloat( accounting.formatNumber( unit_subtotal * qty, woocommerce_admin_meta_boxes.rounding_precision, '' ) )
-					.toString()
-					.replace( '.', woocommerce_admin.mon_decimal_point )
+				wc_meta_boxes_order_items.format_price_for_editing( unit_subtotal * qty )
 			);
 
 			// Taxes
@@ -520,21 +538,13 @@ jQuery( function ( $ ) {
 
 				if ( 0 < unit_total_tax ) {
 					$line_total_tax.val(
-						parseFloat( accounting.formatNumber( unit_total_tax * qty, woocommerce_admin_meta_boxes.rounding_precision, '' ) )
-							.toString()
-							.replace( '.', woocommerce_admin.mon_decimal_point )
+						wc_meta_boxes_order_items.format_price_for_editing( unit_total_tax * qty )
 					);
 				}
 
 				if ( 0 < unit_subtotal_tax ) {
 					$line_subtotal_tax.val(
-						parseFloat( accounting.formatNumber(
-							unit_subtotal_tax * qty,
-							woocommerce_admin_meta_boxes.rounding_precision,
-							''
-						) )
-							.toString()
-							.replace( '.', woocommerce_admin.mon_decimal_point )
+						wc_meta_boxes_order_items.format_price_for_editing( unit_subtotal_tax * qty )
 					);
 				}
 			});
@@ -1262,7 +1272,7 @@ jQuery( function ( $ ) {
 					);
 				};
 				var set_amount        = function( $field, amount ) {
-					$field.val( amount.toString().replace( '.', woocommerce_admin.mon_decimal_point ) ).trigger( 'change' );
+					$field.val( wc_meta_boxes_order_items.pad_price_for_editing( amount ) ).trigger( 'change' );
 				};
 				var line_amount       = accounting.unformat( line_total.attr( 'data-total' ), woocommerce_admin.mon_decimal_point );
 				var line_taxes        = $refund_taxes.map( function() {
@@ -1274,9 +1284,10 @@ jQuery( function ( $ ) {
 				var refunded_qty  = parseFloat( $( this ).data( 'refunded_qty' ) ) || 0;
 				var includes_tax  = 'yes' === woocommerce_admin_meta_boxes.order_prices_include_tax;
 				var money_power   = Math.pow( 10, woocommerce_admin_meta_boxes.currency_format_num_decimals );
-				var tax_power     = 'yes' === woocommerce_admin_meta_boxes.round_at_subtotal ?
-					Math.pow( 10, woocommerce_admin_meta_boxes.rounding_precision ) :
-					money_power;
+				var tax_precision = 'yes' === woocommerce_admin_meta_boxes.round_at_subtotal ?
+					woocommerce_admin_meta_boxes.rounding_precision :
+					woocommerce_admin_meta_boxes.currency_format_num_decimals;
+				var tax_power     = Math.pow( 10, tax_precision );
 				// A line tax stored unrounded was charged rounded half down if that is the tax rounding mode (2).
 				var round_tax     = 2 === parseInt( woocommerce_admin_meta_boxes.tax_rounding_mode, 10 ) ?
 					function( value ) {
@@ -1323,7 +1334,7 @@ jQuery( function ( $ ) {
 					}
 
 					refund_tax += tax_share;
-					set_amount( $( this ), tax_share );
+					set_amount( $( this ), tax_share.toFixed( tax_precision ) );
 				});
 
 				var line_price = line_taxes.reduce( function( sum, tax ) {
@@ -1345,7 +1356,7 @@ jQuery( function ( $ ) {
 					refund_net = share( line_price, money_power, Math.round ) - refund_tax;
 				}
 
-				set_amount( refund_line_total, parseFloat( refund_net.toFixed( woocommerce_admin_meta_boxes.rounding_precision ) ) );
+				set_amount( refund_line_total, refund_net.toFixed( woocommerce_admin_meta_boxes.rounding_precision ) );
 
 				wc_meta_boxes_order_items.refunds.update_restock_checkbox();
 

@@ -335,6 +335,26 @@ function wc_save_order_items( $order_id, $items ) {
 	$qty_change_order_notes = array();
 	$order                  = wc_get_order( $order_id );
 
+	// Ignore padding added by the editor without rounding or stripping precision already in storage.
+	$restore_price = static function ( $posted, $stored ) {
+		if ( ! is_string( $posted ) || ! is_string( $stored ) || '' === $stored || strlen( $posted ) <= strlen( $stored ) ) {
+			return $posted;
+		}
+
+		$decimal = str_replace( wc_get_price_decimal_separator(), '.', $posted );
+		$prefix  = false === strpos( $stored, '.' ) ? $stored . '.' : $stored;
+		return str_pad( $prefix, strlen( $decimal ), '0' ) === $decimal ? $stored : $posted;
+	};
+
+	$restore_taxes = static function ( $posted, $stored ) use ( $restore_price ) {
+		if ( is_array( $posted ) ) {
+			foreach ( $posted as $rate_id => $tax ) {
+				$posted[ $rate_id ] = $restore_price( $tax, $stored[ $rate_id ] ?? null );
+			}
+		}
+		return $posted;
+	};
+
 	// Line items and fees.
 	if ( isset( $items['order_item_id'] ) ) {
 		$data_keys = array(
@@ -366,6 +386,16 @@ function wc_save_order_items( $order_id, $items ) {
 				}
 				$item->delete();
 				continue;
+			}
+
+			if ( $item instanceof WC_Order_Item_Product || $item instanceof WC_Order_Item_Fee ) {
+				$taxes                   = $item->get_taxes( 'edit' );
+				$item_data['line_total'] = $restore_price( $item_data['line_total'], $item->get_total( 'edit' ) );
+				$item_data['line_tax']   = $restore_taxes( $item_data['line_tax'], $taxes['total'] ?? array() );
+				if ( $item instanceof WC_Order_Item_Product ) {
+					$item_data['line_subtotal']     = $restore_price( $item_data['line_subtotal'], $item->get_subtotal( 'edit' ) );
+					$item_data['line_subtotal_tax'] = $restore_taxes( $item_data['line_subtotal_tax'], $taxes['subtotal'] ?? array() );
+				}
 			}
 
 			$item->set_props(
@@ -468,6 +498,11 @@ function wc_save_order_items( $order_id, $items ) {
 				if ( isset( $shipping_methods[ $item_data['shipping_method'] ] ) ) {
 					$item_data['shipping_method_title'] = $shipping_methods[ $item_data['shipping_method'] ]->get_method_title();
 				}
+			}
+
+			if ( $item instanceof WC_Order_Item_Shipping ) {
+				$item_data['shipping_cost']  = $restore_price( $item_data['shipping_cost'], $item->get_total( 'edit' ) );
+				$item_data['shipping_taxes'] = $restore_taxes( $item_data['shipping_taxes'], $item->get_taxes( 'edit' )['total'] ?? array() );
 			}
 
 			$item->set_props(

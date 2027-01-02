@@ -107,6 +107,28 @@ describe( 'Order refund amounts for a refund quantity', () => {
 		delete global.woocommerce_admin_meta_boxes;
 	} );
 
+	test.each( [ '.', ',' ] )(
+		'keeps currency decimals with %s as the separator',
+		( separator ) => {
+			global.woocommerce_admin.mon_decimal_point = separator;
+			try {
+				renderOrderItems( {
+					total: `35${ separator }2`,
+					tax: `7${ separator }4`,
+					qty: 2,
+				} );
+
+				expect( refund( 1 ) ).toEqual( {
+					total: `17${ separator }60`,
+					tax: `3${ separator }70`,
+					amount: `21${ separator }30`,
+				} );
+			} finally {
+				global.woocommerce_admin.mon_decimal_point = '.';
+			}
+		}
+	);
+
 	test( 'refunds one unit of a £2.00 item as £2.00', () => {
 		// Two at £2.00 with 20% VAT: £3.33 + £0.67.
 		renderOrderItems( { total: '3.33', tax: '0.67', qty: 2 } );
@@ -150,7 +172,7 @@ describe( 'Order refund amounts for a refund quantity', () => {
 
 		expect( refund( 1 ) ).toEqual( {
 			total: '2.01',
-			tax: '0',
+			tax: '0.00',
 			amount: '2.01',
 		} );
 	} );
@@ -237,8 +259,8 @@ describe( 'Order refund amounts for a refund quantity', () => {
 		} );
 
 		expect( refund( 0 ) ).toEqual( {
-			total: '0',
-			tax: '0',
+			total: '0.00',
+			tax: '0.00',
 			amount: '0.00',
 		} );
 	} );
@@ -255,8 +277,8 @@ describe( 'Order refund amounts for a refund quantity', () => {
 		} );
 
 		expect( refund( 1 ) ).toEqual( {
-			total: '2.5',
-			tax: '0',
+			total: '2.50',
+			tax: '0.00',
 			amount: '2.50',
 		} );
 	} );
@@ -295,7 +317,7 @@ describe( 'Order refund amounts for a refund quantity', () => {
 		renderOrderItems( { total: '6.70', tax: '1.005', qty: 1 } );
 
 		expect( refund( 1 ) ).toEqual( {
-			total: '6.7',
+			total: '6.70',
 			tax: '1.01',
 			amount: '7.71',
 		} );
