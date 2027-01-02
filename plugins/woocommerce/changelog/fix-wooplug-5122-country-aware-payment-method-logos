@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show only the WooPayments payment method logos available in the selected business location, with the local Afterpay branding.

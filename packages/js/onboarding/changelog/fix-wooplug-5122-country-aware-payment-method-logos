@@ -1,0 +1,4 @@
+Significance: major
+Type: update
+
+Show the WooPayments payment method logos available in the business country. `WooPaymentsMethodsLogos` and `WCPayBannerFooter` now take a `country` instead of `isWooPayEligible`, and `totalPaymentMethods` is removed.
