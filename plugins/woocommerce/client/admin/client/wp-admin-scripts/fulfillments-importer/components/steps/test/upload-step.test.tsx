@@ -60,11 +60,7 @@ function renderStep( state = createInitialState() ) {
 		dispatched.push( action )
 	);
 	const step = ( next: ImporterState ) => (
-		<UploadStep
-			state={ next }
-			dispatch={ dispatch }
-			onClose={ jest.fn() }
-		/>
+		<UploadStep state={ next } dispatch={ dispatch } />
 	);
 	const { rerender, unmount } = render( step( state ) );
 	return {

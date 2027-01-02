@@ -47,30 +47,44 @@ const COUNTERS = [
 	'notified',
 ] as const;
 
-const counter = ( dialog: Locator, name: ( typeof COUNTERS )[ number ] ) =>
-	dialog
+const counter = ( wizard: Locator, name: ( typeof COUNTERS )[ number ] ) =>
+	wizard
 		.locator( '.woocommerce-fulfillment-importer-counts dd' )
 		.nth( COUNTERS.indexOf( name ) );
 
+// The orders list links to the import screen, which is where the wizard lives.
+const openImporter = async ( page: Page ): Promise< Locator > => {
+	await page.goto( ORDERS_LIST_PATH );
+	await page
+		.getByRole( 'link', { name: 'Import fulfillments', exact: true } )
+		.click();
+
+	const wizard = page.locator( '.woocommerce-fulfillment-importer' );
+	await expect(
+		wizard.getByRole( 'heading', { name: 'Upload a CSV file' } )
+	).toBeVisible();
+	return wizard;
+};
+
 const uploadCsv = async (
 	page: Page,
-	dialog: Locator,
+	wizard: Locator,
 	fileName: string,
 	rows: string[]
 ) => {
 	const fileChooserPromise = page.waitForEvent( 'filechooser' );
-	await dialog.getByRole( 'button', { name: 'Choose CSV file' } ).click();
+	await wizard.getByRole( 'button', { name: 'Choose CSV file' } ).click();
 	const fileChooser = await fileChooserPromise;
 	await fileChooser.setFiles( {
 		name: fileName,
 		mimeType: 'text/csv',
 		buffer: Buffer.from( [ CSV_HEADER, ...rows ].join( '\n' ) ),
 	} );
-	await expect( dialog.getByText( `${ fileName } (` ) ).toBeVisible();
+	await expect( wizard.getByText( `${ fileName } (` ) ).toBeVisible();
 
-	await dialog.getByRole( 'button', { name: 'Continue' } ).click();
+	await wizard.getByRole( 'button', { name: 'Continue' } ).click();
 	await expect(
-		dialog.getByRole( 'heading', { name: 'Map your columns' } )
+		wizard.getByRole( 'heading', { name: 'Map your columns' } )
 	).toBeVisible();
 };
 
@@ -143,43 +157,27 @@ test.describe(
 		} ) => {
 			const ids = await createOrders( restApi, 2 );
 
-			await page.goto( ORDERS_LIST_PATH );
-			await page
-				.getByRole( 'button', {
-					name: 'Import fulfillments',
-					exact: true,
-				} )
-				.click();
-			const dialog = page.getByRole( 'dialog', {
-				name: 'Import fulfillments',
-			} );
+			const wizard = await openImporter( page );
 
-			await uploadCsv( page, dialog, 'fulfillments.csv', [
+			await uploadCsv( page, wizard, 'fulfillments.csv', [
 				`${ ids[ 0 ] },TRACK-1,UPS,`,
 				`${ ids[ 1 ] },TRACK-2,UPS,`,
 				'missing-order,TRACK-MISSING,UPS,',
 			] );
 			// The server parsed the uploaded file.
-			await expect( dialog.getByText( '3 rows found.' ) ).toBeVisible();
+			await expect( wizard.getByText( '3 rows found.' ) ).toBeVisible();
 
-			await dialog
+			await wizard
 				.getByRole( 'button', { name: 'Start import' } )
 				.click();
 
 			await expect(
-				dialog.getByRole( 'heading', {
+				wizard.getByRole( 'heading', {
 					name: 'Import finished with errors',
 				} )
 			).toBeVisible();
-			await expect( counter( dialog, 'created' ) ).toHaveText( '2' );
-			await expect( counter( dialog, 'failed' ) ).toHaveText( '1' );
-
-			// Closing after an import reloads the orders list.
-			const reload = page.waitForEvent( 'load' );
-			await dialog
-				.getByRole( 'button', { name: 'Close', exact: true } )
-				.click();
-			await reload;
+			await expect( counter( wizard, 'created' ) ).toHaveText( '2' );
+			await expect( counter( wizard, 'failed' ) ).toHaveText( '1' );
 
 			for ( const [ index, id ] of ids.entries() ) {
 				const fulfillments = await getFulfillments( restApi, id );
@@ -205,56 +203,47 @@ test.describe(
 						`${ id },TRACK-${ index + 1 },UPS,${ trackingUrl }`
 				);
 
-			await page.goto( ORDERS_LIST_PATH );
-			await page
-				.getByRole( 'button', {
-					name: 'Import fulfillments',
-					exact: true,
-				} )
-				.click();
-			const dialog = page.getByRole( 'dialog', {
-				name: 'Import fulfillments',
-			} );
+			const wizard = await openImporter( page );
 
 			await uploadCsv(
 				page,
-				dialog,
+				wizard,
 				'first.csv',
 				rows( 'https://example.com/track/first' )
 			);
-			await dialog
+			await wizard
 				.getByRole( 'button', { name: 'Start import' } )
 				.click();
 			await expect(
-				dialog.getByRole( 'heading', { name: 'Import complete' } )
+				wizard.getByRole( 'heading', { name: 'Import complete' } )
 			).toBeVisible();
-			await expect( counter( dialog, 'created' ) ).toHaveText( '2' );
+			await expect( counter( wizard, 'created' ) ).toHaveText( '2' );
 
-			await dialog
+			await wizard
 				.getByRole( 'button', { name: 'Import another file' } )
 				.click();
 			// The server updates matching fulfillments by default, so only an
 			// unticked box shows that the client sends the option.
-			const updateExisting = dialog.getByRole( 'checkbox', {
+			const updateExisting = wizard.getByRole( 'checkbox', {
 				name: 'Update existing fulfillments when the tracking number matches.',
 			} );
 			await updateExisting.uncheck();
 			await expect( updateExisting ).not.toBeChecked();
 			await uploadCsv(
 				page,
-				dialog,
+				wizard,
 				'second.csv',
 				rows( 'https://example.com/track/second' )
 			);
-			await dialog
+			await wizard
 				.getByRole( 'button', { name: 'Start import' } )
 				.click();
 			await expect(
-				dialog.getByRole( 'heading', { name: 'Import complete' } )
+				wizard.getByRole( 'heading', { name: 'Import complete' } )
 			).toBeVisible();
-			await expect( counter( dialog, 'skipped' ) ).toHaveText( '2' );
-			await expect( counter( dialog, 'updated' ) ).toHaveText( '0' );
-			await expect( counter( dialog, 'created' ) ).toHaveText( '0' );
+			await expect( counter( wizard, 'skipped' ) ).toHaveText( '2' );
+			await expect( counter( wizard, 'updated' ) ).toHaveText( '0' );
+			await expect( counter( wizard, 'created' ) ).toHaveText( '0' );
 
 			for ( const id of ids ) {
 				const fulfillments = await getFulfillments( restApi, id );

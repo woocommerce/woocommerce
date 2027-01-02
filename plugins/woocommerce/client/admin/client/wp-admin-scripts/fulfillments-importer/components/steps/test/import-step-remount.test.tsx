@@ -64,12 +64,7 @@ function Harness( {
 	const [ state, dispatch ] = useImporterState();
 	dispatchRef.current = dispatch;
 	return showStep && state.step === 'import' ? (
-		<ImportStep
-			key={ stepKey }
-			state={ state }
-			dispatch={ dispatch }
-			onClose={ jest.fn() }
-		/>
+		<ImportStep key={ stepKey } state={ state } dispatch={ dispatch } />
 	) : null;
 }
 

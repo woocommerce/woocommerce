@@ -39,11 +39,7 @@ function importState( overrides = {} ) {
 
 function renderStep( overrides = {}, dispatch = jest.fn() ) {
 	const utils = render(
-		<ImportStep
-			state={ importState( overrides ) }
-			dispatch={ dispatch }
-			onClose={ jest.fn() }
-		/>
+		<ImportStep state={ importState( overrides ) } dispatch={ dispatch } />
 	);
 	const hookArgs = mockedUseChunkedImport.mock.calls[
 		mockedUseChunkedImport.mock.calls.length - 1
@@ -74,7 +70,6 @@ describe( 'ImportStep', () => {
 			<ImportStep
 				state={ importState( { processed: 10 } ) }
 				dispatch={ jest.fn() }
-				onClose={ jest.fn() }
 			/>
 		);
 		expect( mockRun ).toHaveBeenCalledTimes( 1 );
@@ -181,7 +176,6 @@ describe( 'ImportStep', () => {
 			<ImportStep
 				state={ importState( { processed: 1200, total: 5000 } ) }
 				dispatch={ jest.fn() }
-				onClose={ jest.fn() }
 			/>
 		);
 		// Formatted the way the step formats them, so any default locale passes.

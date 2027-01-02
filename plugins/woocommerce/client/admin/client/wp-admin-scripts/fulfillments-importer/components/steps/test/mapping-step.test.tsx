@@ -33,13 +33,7 @@ describe( 'MappingStep', () => {
 			// 2 is intentionally unmapped; shipment_provider is required.
 		} );
 
-		render(
-			<MappingStep
-				state={ state }
-				dispatch={ jest.fn() }
-				onClose={ jest.fn() }
-			/>
-		);
+		render( <MappingStep state={ state } dispatch={ jest.fn() } /> );
 
 		expect( screen.getByText( 'Order ID' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'Tracking' ) ).toBeInTheDocument();
@@ -58,13 +52,7 @@ describe( 'MappingStep', () => {
 			2: 'shipment_provider',
 		} );
 
-		render(
-			<MappingStep
-				state={ state }
-				dispatch={ jest.fn() }
-				onClose={ jest.fn() }
-			/>
-		);
+		render( <MappingStep state={ state } dispatch={ jest.fn() } /> );
 
 		const startButton = screen.getByRole( 'button', {
 			name: /start import/i,
@@ -79,13 +67,7 @@ describe( 'MappingStep', () => {
 			2: 'shipment_provider',
 		} );
 
-		render(
-			<MappingStep
-				state={ state }
-				dispatch={ jest.fn() }
-				onClose={ jest.fn() }
-			/>
-		);
+		render( <MappingStep state={ state } dispatch={ jest.fn() } /> );
 
 		expect( screen.getByText( '6 rows found.' ) ).toBeInTheDocument();
 	} );
@@ -97,13 +79,7 @@ describe( 'MappingStep', () => {
 			2: 'shipment_provider',
 		} );
 
-		render(
-			<MappingStep
-				state={ state }
-				dispatch={ jest.fn() }
-				onClose={ jest.fn() }
-			/>
-		);
+		render( <MappingStep state={ state } dispatch={ jest.fn() } /> );
 
 		// The Notice also mirrors its text into an a11y-speak region, so
 		// match on all occurrences.
@@ -127,13 +103,7 @@ describe( 'MappingStep', () => {
 		);
 		state.sample = [ '12345', 'UPS', 'https://x.test', 'gggg' ];
 
-		render(
-			<MappingStep
-				state={ state }
-				dispatch={ jest.fn() }
-				onClose={ jest.fn() }
-			/>
-		);
+		render( <MappingStep state={ state } dispatch={ jest.fn() } /> );
 
 		const tags = document.querySelectorAll(
 			'.woocommerce-fulfillment-importer-mapping-table__required'
@@ -153,13 +123,7 @@ describe( 'MappingStep', () => {
 			// deliberately excluded so only column 2 is a candidate.
 		} );
 
-		render(
-			<MappingStep
-				state={ state }
-				dispatch={ jest.fn() }
-				onClose={ jest.fn() }
-			/>
-		);
+		render( <MappingStep state={ state } dispatch={ jest.fn() } /> );
 
 		const flagged = document.querySelectorAll( 'td.is-error' );
 		expect( flagged ).toHaveLength( 1 );
@@ -177,13 +141,7 @@ describe( 'MappingStep', () => {
 			2: 'shipment_provider',
 		} );
 
-		render(
-			<MappingStep
-				state={ state }
-				dispatch={ jest.fn() }
-				onClose={ jest.fn() }
-			/>
-		);
+		render( <MappingStep state={ state } dispatch={ jest.fn() } /> );
 
 		const select = screen.getByLabelText( 'Map column Tracking' );
 		expect( select ).toHaveAttribute( 'aria-invalid', 'true' );
@@ -206,13 +164,7 @@ describe( 'MappingStep', () => {
 		);
 		state.sample = [ '12345', 'TRK-1', 'UPS', 'hello' ];
 
-		render(
-			<MappingStep
-				state={ state }
-				dispatch={ jest.fn() }
-				onClose={ jest.fn() }
-			/>
-		);
+		render( <MappingStep state={ state } dispatch={ jest.fn() } /> );
 
 		expect( screen.getByLabelText( 'Map column Note' ) ).toHaveValue(
 			'skip'
@@ -227,13 +179,7 @@ describe( 'MappingStep', () => {
 			2: 'shipment_provider',
 		} );
 
-		render(
-			<MappingStep
-				state={ state }
-				dispatch={ jest.fn() }
-				onClose={ jest.fn() }
-			/>
-		);
+		render( <MappingStep state={ state } dispatch={ jest.fn() } /> );
 
 		expect( document.querySelectorAll( 'td.is-error' ) ).toHaveLength( 0 );
 	} );
@@ -252,7 +198,6 @@ describe( 'MappingStep', () => {
 				dispatch={ ( action: ImporterAction ) => {
 					dispatched.push( action );
 				} }
-				onClose={ jest.fn() }
 			/>
 		);
 
@@ -283,7 +228,6 @@ describe( 'MappingStep', () => {
 				dispatch={ ( action: ImporterAction ) => {
 					dispatched.push( action );
 				} }
-				onClose={ jest.fn() }
 			/>
 		);
 
@@ -306,7 +250,6 @@ describe( 'MappingStep', () => {
 				dispatch={ ( action: ImporterAction ) => {
 					dispatched.push( action );
 				} }
-				onClose={ jest.fn() }
 			/>
 		);
 
@@ -327,7 +270,6 @@ describe( 'MappingStep', () => {
 					2: 'items',
 				} ) }
 				dispatch={ jest.fn() }
-				onClose={ jest.fn() }
 			/>
 		);
 
@@ -342,13 +284,7 @@ describe( 'MappingStep', () => {
 		const state = buildStateWithHeaders( {} );
 		state.total = 1200;
 
-		render(
-			<MappingStep
-				state={ state }
-				dispatch={ jest.fn() }
-				onClose={ jest.fn() }
-			/>
-		);
+		render( <MappingStep state={ state } dispatch={ jest.fn() } /> );
 
 		expect( screen.getByText( '1,200 rows found.' ) ).toBeInTheDocument();
 	} );
@@ -360,13 +296,7 @@ describe( 'MappingStep', () => {
 			2: '',
 		} );
 
-		render(
-			<MappingStep
-				state={ state }
-				dispatch={ jest.fn() }
-				onClose={ jest.fn() }
-			/>
-		);
+		render( <MappingStep state={ state } dispatch={ jest.fn() } /> );
 
 		expect(
 			screen.getByText(
@@ -381,7 +311,6 @@ describe( 'MappingStep', () => {
 			<MappingStep
 				state={ buildStateWithHeaders( {} ) }
 				dispatch={ jest.fn() }
-				onClose={ jest.fn() }
 			/>
 		);
 
@@ -405,7 +334,6 @@ describe( 'MappingStep', () => {
 					2: 'shipment_provider',
 				} ) }
 				dispatch={ dispatch }
-				onClose={ jest.fn() }
 			/>
 		);
 

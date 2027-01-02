@@ -21,11 +21,7 @@ function failedRowsFilename( original: string | undefined ): string {
 	return `${ base }-failed-rows.csv`;
 }
 
-const SummaryStep: React.FC< StepComponentProps > = ( {
-	state,
-	dispatch,
-	onClose,
-} ) => {
+const SummaryStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 	const headingRef = useRef< HTMLHeadingElement >( null );
 
 	// The restage request in flight, if any. It is aborted when the step
@@ -168,9 +164,6 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 				>
 					{ __( 'Import another file', 'woocommerce' ) }
 				</Button>
-				<Button variant="primary" onClick={ onClose }>
-					{ __( 'Done', 'woocommerce' ) }
-				</Button>
 			</>
 		);
 	} else if ( imported > 0 ) {
@@ -198,9 +191,6 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 		// data, so going back to mapping is the most useful action.
 		footerButtons = (
 			<>
-				<Button variant="tertiary" onClick={ onClose }>
-					{ __( 'Done', 'woocommerce' ) }
-				</Button>
 				<Button
 					variant="secondary"
 					onClick={ onDownloadFailedRows }

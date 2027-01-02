@@ -92,18 +92,13 @@ function buildFailedState( overrides: Partial< ImporterState > = {} ) {
 	return Object.assign( state, overrides );
 }
 
-function renderStep(
-	state: ImporterState,
-	dispatched: ImporterAction[] = [],
-	onClose = jest.fn()
-) {
+function renderStep( state: ImporterState, dispatched: ImporterAction[] = [] ) {
 	const step = ( next: ImporterState ) => (
 		<SummaryStep
 			state={ next }
 			dispatch={ ( action: ImporterAction ) => {
 				dispatched.push( action );
 			} }
-			onClose={ onClose }
 		/>
 	);
 	const { rerender, unmount } = render( step( state ) );
@@ -264,8 +259,7 @@ describe( 'SummaryStep', () => {
 		};
 
 		const dispatched: ImporterAction[] = [];
-		const onClose = jest.fn();
-		renderStep( state, dispatched, onClose );
+		renderStep( state, dispatched );
 
 		expect( screen.getByText( 'SUMMARY_PANEL_STUB' ) ).toBeInTheDocument();
 
@@ -273,9 +267,6 @@ describe( 'SummaryStep', () => {
 			screen.getByRole( 'button', { name: /import another file/i } )
 		);
 		expect( dispatched ).toContainEqual( { type: 'RESET' } );
-
-		fireEvent.click( screen.getByRole( 'button', { name: /^done$/i } ) );
-		expect( onClose ).toHaveBeenCalled();
 	} );
 
 	it( 'offers "Download failed rows" as the main action when some rows failed', () => {
@@ -613,15 +604,6 @@ describe( 'SummaryStep', () => {
 		);
 
 		expect( dispatched ).toContainEqual( { type: 'RESET' } );
-	} );
-
-	it( 'closes from Done when nothing was imported', () => {
-		const onClose = jest.fn();
-		renderStep( buildFailedState(), [], onClose );
-
-		fireEvent.click( screen.getByRole( 'button', { name: /^done$/i } ) );
-
-		expect( onClose ).toHaveBeenCalled();
 	} );
 
 	it( 'dispatches ERROR when restaging fails', async () => {
