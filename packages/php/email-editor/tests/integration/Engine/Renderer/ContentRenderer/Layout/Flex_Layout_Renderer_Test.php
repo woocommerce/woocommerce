@@ -478,6 +478,81 @@ class Flex_Layout_Renderer_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test that the renderer uses the width buttons save in `style.dimensions.width`.
+	 *
+	 * The parent is 640px wide and the theme's gap is 16px.
+	 *
+	 * @dataProvider dimensions_width_provider
+	 * @param string[]           $widths Value of `style.dimensions.width` for each inner block.
+	 * @param array<string|null> $expected_widths Expected width of each cell, null for auto width.
+	 */
+	public function testItComputesWidthsFromDimensionsWidth( array $widths, array $expected_widths ): void {
+		$inner_blocks = array();
+		foreach ( $widths as $i => $width ) {
+			$inner_blocks[] = array(
+				'blockName' => 'dummy/block',
+				'innerHTML' => "Dummy $i",
+				'attrs'     => array( 'style' => array( 'dimensions' => array( 'width' => $width ) ) ),
+			);
+		}
+		$parsed_block = array(
+			'innerBlocks' => $inner_blocks,
+			'email_attrs' => array( 'width' => '640px' ),
+		);
+
+		$output     = $this->renderer->render_inner_blocks_in_layout( $parsed_block, $this->rendering_context );
+		$flex_items = $this->getFlexItemsFromOutput( $output );
+
+		foreach ( $expected_widths as $i => $expected_width ) {
+			if ( null === $expected_width ) {
+				$this->assertStringNotContainsString( 'width:', $flex_items[ $i ] );
+				continue;
+			}
+			$this->assertStringContainsString( "width:{$expected_width};", $flex_items[ $i ] );
+		}
+	}
+
+	/**
+	 * Data for testItComputesWidthsFromDimensionsWidth.
+	 *
+	 * @return array<string, array{0: string[], 1: array<string|null>}>
+	 */
+	public static function dimensions_width_provider(): array {
+		return array(
+			'presets leave room for the gap'     => array( array( 'var:preset|dimension|50', 'var:preset|dimension|25' ), array( '312px', '148px' ) ),
+			'percentages leave room for the gap' => array( array( '50%', '25%' ), array( '312px', '148px' ) ),
+			'pixels stay as set'                 => array( array( '120px', '200px' ), array( '120px', '200px' ) ),
+			'pixels wider than the row'          => array( array( '900px' ), array( '640px' ) ),
+			'other units get auto width'         => array( array( '10em', '50%' ), array( null, '312px' ) ),
+			'unknown preset gets auto width'     => array( array( 'var:preset|dimension|unknown' ), array( null ) ),
+		);
+	}
+
+	/**
+	 * Test that `style.dimensions.width` wins over the old `width` attribute.
+	 */
+	public function testItPrefersDimensionsWidthOverOldWidth(): void {
+		$parsed_block = array(
+			'innerBlocks' => array(
+				array(
+					'blockName' => 'dummy/block',
+					'innerHTML' => 'Dummy 1',
+					'attrs'     => array(
+						'width' => '25',
+						'style' => array( 'dimensions' => array( 'width' => '200px' ) ),
+					),
+				),
+			),
+			'email_attrs' => array( 'width' => '640px' ),
+		);
+
+		$output     = $this->renderer->render_inner_blocks_in_layout( $parsed_block, $this->rendering_context );
+		$flex_items = $this->getFlexItemsFromOutput( $output );
+
+		$this->assertStringContainsString( 'width:200px;', $flex_items[0] );
+	}
+
+	/**
 	 * Get the style attribute of each item in a wrapping layout output.
 	 *
 	 * @param string $output Output.

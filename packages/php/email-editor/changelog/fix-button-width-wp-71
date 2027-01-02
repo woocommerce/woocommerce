@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep the button width set in the email editor in sent emails on WordPress 7.1 and later, and offer the width presets.

@@ -285,6 +285,39 @@ class Button_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test that a button with a width fills the cell the Buttons layout gives it.
+	 *
+	 * @dataProvider width_provider
+	 * @param array  $width_attrs Width attributes of the button.
+	 * @param string $expected_width Expected width of the button's table.
+	 */
+	public function testItSetsTableWidthFromButtonWidth( array $width_attrs, string $expected_width ): void {
+		$parsed_button = $this->parsed_button;
+		unset( $parsed_button['attrs']['width'] );
+		$parsed_button['attrs'] = array_replace_recursive( $parsed_button['attrs'], $width_attrs );
+
+		$output = $this->button_renderer->render( $parsed_button['innerHTML'], $parsed_button, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $output );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'table' ) ) );
+		$this->assertStringContainsString( "width:{$expected_width};", (string) $html->get_attribute( 'style' ) );
+	}
+
+	/**
+	 * Data for testItSetsTableWidthFromButtonWidth.
+	 *
+	 * @return array<string, array{0: array, 1: string}>
+	 */
+	public static function width_provider(): array {
+		return array(
+			'no width'                   => array( array(), 'auto' ),
+			'old width attribute'        => array( array( 'width' => 50 ), '100%' ),
+			'preset in dimensions.width' => array( array( 'style' => array( 'dimensions' => array( 'width' => 'var:preset|dimension|50' ) ) ), '100%' ),
+			'pixels in dimensions.width' => array( array( 'style' => array( 'dimensions' => array( 'width' => '120px' ) ) ), '100%' ),
+		);
+	}
+
+	/**
 	 * Test it renders the background image on the button's table cell.
 	 */
 	public function testItRendersBackgroundImage(): void {

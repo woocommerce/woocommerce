@@ -8,6 +8,7 @@
 declare(strict_types = 1);
 namespace Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Layout;
 
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preset_Variable_Resolver;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Rendering_Context;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Styles_Helper;
 
@@ -33,7 +34,7 @@ class Flex_Layout_Renderer {
 		$styles    .= 'margin-top: ' . $margin_top . ';';
 		$styles    .= 'text-align: ' . $justify;
 
-		list( $inner_blocks, $should_wrap ) = $this->compute_widths_for_flex_layout( $parsed_block, $flex_gap_number );
+		list( $inner_blocks, $should_wrap ) = $this->compute_widths_for_flex_layout( $parsed_block, $flex_gap_number, $rendering_context );
 
 		if ( $should_wrap ) {
 			return $this->render_wrapping_layout( $inner_blocks, $styles, $justify, $flex_gap, $rendering_context );
@@ -145,12 +146,13 @@ class Flex_Layout_Renderer {
 	/**
 	 * Compute widths for blocks in flex layout and decide whether the row must wrap.
 	 *
-	 * @param array $parsed_block Parsed block.
-	 * @param float $flex_gap Flex gap.
+	 * @param array             $parsed_block Parsed block.
+	 * @param float             $flex_gap Flex gap.
+	 * @param Rendering_Context $rendering_context Rendering context.
 	 * @return array{0: array, 1: bool} The inner blocks (with computed widths) and whether the row
 	 *                                  should wrap instead of rendering as a single row.
 	 */
-	private function compute_widths_for_flex_layout( array $parsed_block, float $flex_gap ): array {
+	private function compute_widths_for_flex_layout( array $parsed_block, float $flex_gap, Rendering_Context $rendering_context ): array {
 		// When there is no parent width we can't compute widths so auto width will be used, and we
 		// can't tell whether the items overflow — fall back to the (non-wrapping) single row.
 		if ( ! isset( $parsed_block['email_attrs']['width'] ) ) {
@@ -161,10 +163,27 @@ class Flex_Layout_Renderer {
 		$parent_width     = Styles_Helper::parse_value( $parsed_block['email_attrs']['width'] );
 		$inner_blocks     = $parsed_block['innerBlocks'] ?? array();
 		$has_auto_width   = false;
+		$variables_map    = null;
 
 		foreach ( $inner_blocks as $key => $block ) {
-			$block_width_percent = ( $block['attrs']['width'] ?? 0 ) ? intval( $block['attrs']['width'] ) : 0;
-			$block_width         = floor( $parent_width * ( $block_width_percent / 100 ) );
+			$width = $this->get_width_setting( $block['attrs'] ?? array() );
+			if ( Preset_Variable_Resolver::is_preset_reference( $width ) ) {
+				$variables_map = $variables_map ?? Preset_Variable_Resolver::get_variables_map( $rendering_context->get_theme_json() );
+				$width         = Preset_Variable_Resolver::resolve( $width, $variables_map );
+			}
+
+			// Units other than % and px get auto width.
+			$block_width  = 0.0;
+			$layout_width = 0;
+			if ( '%' === substr( $width, -1 ) ) {
+				$block_width_percent = Styles_Helper::parse_value( $width );
+				$block_width         = floor( $parent_width * ( $block_width_percent / 100 ) );
+				$layout_width        = $this->get_width_without_gap( $block_width, $flex_gap, $block_width_percent );
+			} elseif ( 'px' === substr( $width, -2 ) ) {
+				// The editor leaves room for the gap only for percentages, not for lengths.
+				$block_width  = min( floor( Styles_Helper::parse_value( $width ) ), $parent_width );
+				$layout_width = intval( $block_width );
+			}
 			// If width is not set, we assume it's 25% of the parent width.
 			$total_used_width += $block_width ? $block_width : floor( $parent_width * ( 25 / 100 ) );
 
@@ -173,7 +192,7 @@ class Flex_Layout_Renderer {
 				$inner_blocks[ $key ]['email_attrs']['layout_width'] = null; // Will be rendered as auto.
 				continue;
 			}
-			$inner_blocks[ $key ]['email_attrs']['layout_width'] = $this->get_width_without_gap( $block_width, $flex_gap, $block_width_percent ) . 'px';
+			$inner_blocks[ $key ]['email_attrs']['layout_width'] = $layout_width . 'px';
 		}
 
 		$overflows = $blocks_count > 1 && $total_used_width > $parent_width;
@@ -200,6 +219,23 @@ class Flex_Layout_Renderer {
 			$inner_blocks[ $key ]['email_attrs']['layout_width'] = $block_width ? $this->get_width_without_gap( $block_proportional_width, $flex_gap, $block_proportional_percentage ) . 'px' : null;
 		}
 		return array( $inner_blocks, false );
+	}
+
+	/**
+	 * Get the width set on an inner block, such as "50%", "120px" or a preset like "var:preset|dimension|50".
+	 *
+	 * Buttons save the width in `style.dimensions.width` since WordPress 7.1. Older buttons save a number of percent in `width`.
+	 *
+	 * @param array $block_attrs Block attributes.
+	 * @return string The width, or an empty string when the block has none.
+	 */
+	private function get_width_setting( array $block_attrs ): string {
+		$width = $block_attrs['style']['dimensions']['width'] ?? null;
+		if ( is_string( $width ) && '' !== trim( $width ) ) {
+			return trim( $width );
+		}
+		$legacy_width = intval( $block_attrs['width'] ?? 0 );
+		return $legacy_width ? $legacy_width . '%' : '';
 	}
 
 	/**
