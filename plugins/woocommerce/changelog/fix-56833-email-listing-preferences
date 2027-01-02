@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep email notification list preferences and restore the current view when reloading the Emails settings page.

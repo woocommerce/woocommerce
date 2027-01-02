@@ -84,6 +84,7 @@
 		"@wordpress/keycodes": "catalog:wp-min",
 		"@wordpress/notices": "catalog:wp-min",
 		"@wordpress/plugins": "catalog:wp-min",
+		"@wordpress/preferences": "catalog:wp-min",
 		"@wordpress/primitives": "catalog:wp-min",
 		"@wordpress/theme": "catalog:wp-bundled",
 		"@wordpress/ui": "catalog:wp-bundled",
