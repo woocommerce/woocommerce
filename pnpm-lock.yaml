@@ -1715,46 +1715,6 @@ importers:
         specifier: catalog:tooling
         version: 5.7.3
 
-  packages/js/expression-evaluation:
-    dependencies:
-      '@wordpress/i18n':
-        specifier: catalog:wp-min
-        version: 6.6.1
-      peggy:
-        specifier: ^3.0.2
-        version: 3.0.2
-    devDependencies:
-      '@babel/core':
-        specifier: catalog:tooling
-        version: 7.29.7(supports-color@10.2.2)
-      '@types/jest':
-        specifier: catalog:types
-        version: 30.0.0
-      '@woocommerce/eslint-config':
-        specifier: workspace:*
-        version: link:../../../tools/eslint-config
-      '@woocommerce/internal-build':
-        specifier: workspace:*
-        version: link:../internal-build
-      '@woocommerce/internal-js-tests':
-        specifier: workspace:*
-        version: link:../internal-js-tests
-      eslint:
-        specifier: catalog:tooling
-        version: 10.7.0(jiti@2.6.1)(supports-color@10.2.2)
-      jest:
-        specifier: catalog:tooling
-        version: 30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3))
-      jest-environment-jsdom:
-        specifier: catalog:tooling
-        version: 30.5.2(supports-color@10.2.2)
-      ts-jest:
-        specifier: catalog:tooling
-        version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
-      typescript:
-        specifier: catalog:tooling
-        version: 5.7.3
-
   packages/js/extend-cart-checkout-block: {}
 
   packages/js/extension-tooling:
@@ -16095,11 +16055,6 @@ packages:
     resolution: {integrity: sha512-//nshmD55c46FuFw26xV/xFAaB5HF9Xdap7HJBBnrKdAd6/GxDBaNA1870O79+9ueg61cZLSVc+OaFlfmObYVQ==}
     engines: {node: '>= 14.16'}
 
-  peggy@3.0.2:
-    resolution: {integrity: sha512-n7chtCbEoGYRwZZ0i/O3t1cPr6o+d9Xx4Zwy2LYfzv0vjchMBU0tO+qYYyvZloBPcgRgzYvALzGWHe609JjEpg==}
-    engines: {node: '>=14'}
-    hasBin: true
-
   pend@1.2.0:
     resolution: {integrity: sha512-F3asv42UuXchdzt+xXqfW1OGlVBe+mxa2mqI0pg5yAHZPvFmY3Y6drSf/GQ1A86WgWEN9Kzh/WrgKa6iGcHXLg==}
 
@@ -17829,10 +17784,6 @@ packages:
   socks@2.8.7:
     resolution: {integrity: sha512-HLpt+uLy/pxB+bum/9DzAgiKS8CX1EvbWxI4zlmgGCExImLdiad2iCwXT5Z4c9c3Eq8rP2318mPW2c+QbtjK8A==}
     engines: {node: '>= 10.0.0', npm: '>= 3.0.0'}
-
-  source-map-generator@0.8.0:
-    resolution: {integrity: sha512-psgxdGMwl5MZM9S3FWee4EgsEaIjahYV5AzGnwUvPhWeITz/j6rKpysQHlQ4USdxvINlb8lKfWGIXwfkrgtqkA==}
-    engines: {node: '>= 10'}
 
   source-map-js@1.2.2:
     resolution: {integrity: sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==}
@@ -39207,11 +39158,6 @@ snapshots:
 
   pathval@2.0.1: {}
 
-  peggy@3.0.2:
-    dependencies:
-      commander: 10.0.1
-      source-map-generator: 0.8.0
-
   pend@1.2.0: {}
 
   performance-now@2.1.0: {}
@@ -41567,8 +41513,6 @@ snapshots:
     dependencies:
       ip-address: 10.7.5
       smart-buffer: 4.2.0
-
-  source-map-generator@0.8.0: {}
 
   source-map-js@1.2.2: {}
 
