@@ -1323,9 +1323,16 @@ class WooPaymentsRestControllerIntegrationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Test that the WPCOM connection authorize action reports a failed registration.
+	 * @testdox Reports why registering the store failed, in words the merchant can read.
+	 * @testWith ["siteurl_private_ip", "The site URL is a private IP address.", "The site URL is a private IP address."]
+	 *           ["jetpack_id", "Jetpack ID is empty. Do not publicly post this error message! {raw response}", "Failed to register the store with WordPress.com."]
+	 *           ["wpcom_5??", "500", "Failed to register the store with WordPress.com."]
+	 *
+	 * @param string $registration_error_code    The Jetpack registration error code.
+	 * @param string $registration_error_message The Jetpack registration error message.
+	 * @param string $expected_message           The message the merchant should get.
 	 */
-	public function test_handle_onboarding_wpcom_connection_authorize_registration_error() {
+	public function test_handle_onboarding_wpcom_connection_authorize_registration_error( string $registration_error_code, string $registration_error_message, string $expected_message ): void {
 		// Arrange.
 		$this->mock_wpcom_connection_manager
 			->expects( $this->atLeastOnce() )
@@ -1334,7 +1341,7 @@ class WooPaymentsRestControllerIntegrationTest extends WC_Unit_Test_Case {
 		$this->mock_wpcom_connection_manager
 			->expects( $this->once() )
 			->method( 'try_registration' )
-			->willReturn( new \WP_Error( 'siteurl_private_ip', 'The site URL is a private IP address.' ) );
+			->willReturn( new \WP_Error( $registration_error_code, $registration_error_message ) );
 
 		// Act.
 		$request = new WP_REST_Request( 'POST', self::ENDPOINT . '/onboarding/step/' . WooPaymentsService::ONBOARDING_STEP_WPCOM_CONNECTION . '/authorize' );
@@ -1343,7 +1350,7 @@ class WooPaymentsRestControllerIntegrationTest extends WC_Unit_Test_Case {
 
 		// Assert.
 		$this->assertSame( \WP_Http::INTERNAL_SERVER_ERROR, $response->get_status() );
-		$this->assertSame( 'The site URL is a private IP address.', $response->get_data()['message'] );
+		$this->assertSame( $expected_message, $response->get_data()['message'] );
 	}
 
 	/**

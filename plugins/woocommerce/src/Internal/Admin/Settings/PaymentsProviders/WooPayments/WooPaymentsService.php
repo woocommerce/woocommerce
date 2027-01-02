@@ -1721,9 +1721,15 @@ class WooPaymentsService {
 			$data                            = map_deep( (array) $result->get_error_data(), 'esc_html' );
 			$data['registration_error_code'] = (string) $result->get_error_code();
 
+			// The message of these errors is the raw WordPress.com response or its HTTP status, so don't show it.
+			$message = $result->get_error_message();
+			if ( 'jetpack_id' === $data['registration_error_code'] || is_numeric( $message ) ) {
+				$message = __( 'Failed to register the store with WordPress.com.', 'woocommerce' );
+			}
+
 			throw new ApiException(
 				'woocommerce_woopayments_onboarding_action_error',
-				esc_html( $result->get_error_message() ),
+				esc_html( $message ),
 				(int) WP_Http::INTERNAL_SERVER_ERROR,
 				$data // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Error details are escaped above; the registration code is a JSON lookup key.
 			);

@@ -86,6 +86,7 @@ describe( 'JetpackStep', () => {
 	it( 'decodes registration errors and lets the merchant retry', async () => {
 		mockApiFetch.mockRejectedValue( {
 			message: 'The site&#039;s URL can&#039;t be reached.',
+			data: { registration_error_code: 'site_inaccessible' },
 		} );
 		renderStep();
 		const connect = screen.getByRole( 'button', { name: 'Connect' } );
@@ -98,6 +99,7 @@ describe( 'JetpackStep', () => {
 			} )
 		).toBeInTheDocument();
 		expect( connect ).not.toBeDisabled();
+		expect( connect ).toHaveTextContent( 'Try again' );
 
 		fireEvent.click( connect );
 
@@ -110,6 +112,47 @@ describe( 'JetpackStep', () => {
 			data: { source: 'settings_payments' },
 		} );
 		await waitFor( () => expect( connect ).not.toBeDisabled() );
+	} );
+
+	it.each( [ 'siteurl_private_ip', 'home_private_ip' ] )(
+		'explains a %s error, removes Connect and keeps focus in the step',
+		async ( registrationErrorCode ) => {
+			mockApiFetch.mockRejectedValue( {
+				message: 'Your site host is on a private network.',
+				data: { registration_error_code: registrationErrorCode },
+			} );
+			renderStep();
+			const connect = screen.getByRole( 'button', { name: 'Connect' } );
+			connect.focus();
+
+			fireEvent.click( connect );
+
+			expect(
+				await screen.findByText(
+					/^Your store is on a private network, so WordPress.com can’t reach it/,
+					{ selector: 'p' }
+				)
+			).toBeInTheDocument();
+			expect( connect ).not.toBeInTheDocument();
+			expect(
+				screen.getByRole( 'heading', {
+					name: 'Connect to WordPress.com',
+				} )
+			).toHaveFocus();
+		}
+	);
+
+	it( 'asks to reload the page, without a Connect button, when there is no URL to connect with', () => {
+		renderStep( {} );
+
+		expect(
+			screen.getByText( /Please reload the page and try again/, {
+				selector: 'p',
+			} )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Connect' } )
+		).not.toBeInTheDocument();
 	} );
 
 	it( 'keeps Connect focused and announces progress while blocking repeated clicks', async () => {
