@@ -7,7 +7,7 @@ sidebar_position: 2
 # Point Releases
 
 :::important
-The formal Point Release Request (PRR) issue template ([`new-prr-template.yml`](https://github.com/woocommerce/woocommerce/blob/trunk/.github/ISSUE_TEMPLATE/new-prr-template.yml)) is no longer required for point release fixes; it is preserved only for reference. In practice, coordinating directly with the release lead is sufficient to get fixes included in a point release, and is the most important step. The rest of this document covers what types of fixes qualify for point releases and how to prepare them in the repository.
+To get a fix included in a point release, coordinate directly with the release lead. This is the most important step, and no formal request is needed. The rest of this document covers what types of fixes qualify for point releases and how to prepare them in the repository.
 :::
 
 Point releases are patch releases that address specific issues in an already-shipped WooCommerce version (for example `9.9.0 → 9.9.1`) without adding new functionality. They apply only to versions that are already in customer production environments.
@@ -60,7 +60,7 @@ The work is split between the **fix author** and the **release lead**. These tas
 Two paths are acceptable. The first is preferred when the fix applies cleanly to both branches.
 
 - **Preferred:** merge to `trunk` with the `X.Y.0` milestone set. The cherry-pick automation handles the rest. See the [Cherry-picking guide](/docs/contribution/releases/backporting) for the full flow, including your responsibility for reviewing and merging the auto-generated cherry-pick PR.
-- **Alternative:** PR directly against the `release/X.Y` branch when the fix doesn't apply cleanly to `trunk`. Use the [cherry-pick label flow](/docs/contribution/releases/backporting) to forward-port to `trunk` (and the next frozen release if applicable).
+- **Alternative:** PR directly against the `release/X.Y` branch when the fix doesn't apply cleanly to `trunk`. After it merges, [cherry-pick it to `trunk`](/docs/contribution/releases/backporting#alternative-workflow-release-branch-to-trunk), which also brings it to the next frozen release if there is one.
 
 Once the PR and any cherry-pick follow-ups have been reviewed, merged, and milestoned, the rest is on the release lead.
 

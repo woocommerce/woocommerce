@@ -86,6 +86,10 @@ plugins/woocommerce/
 
 - Prefer logical CSS properties that work well in LTR and RTL languages like `margin-inline-start`, or `inset-inline-end`, instead of physical properties like `margin-left` or `right`.
 
+**Regular expressions:**
+
+- Avoid regular expressions in PHP and JavaScript when a built-in string, array, or parsing function does the job. When one is necessary, comment what it matches, test its edge cases, and make sure untrusted input can't trigger catastrophic backtracking (ReDoS).
+
 ## Development Workflow
 
 1. Make code changes
