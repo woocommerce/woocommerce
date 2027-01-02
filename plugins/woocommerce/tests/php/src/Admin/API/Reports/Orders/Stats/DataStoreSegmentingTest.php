@@ -8,6 +8,7 @@ use Automattic\WooCommerce\Admin\API\Reports\TimeInterval;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use DateTime;
+use WC_Helper_Coupon;
 use WC_Helper_Customer;
 use WC_Helper_Order;
 use WC_Helper_Queue;
@@ -412,6 +413,83 @@ class DataStoreSegmentingTest extends OrdersStatsTestCase {
 		$this->assertEquals( 4, $segments[ $sold_product->get_id() ]['num_items_sold'] );
 		$this->assertEquals( 0, $segments[ $unsold_product->get_id() ]['orders_count'] );
 		$this->assertEquals( 0, $segments[ $unsold_product->get_id() ]['num_items_sold'] );
+	}
+
+	/**
+	 * @testdox Segmenting by coupon counts an order with two coupons once in each coupon's segment.
+	 */
+	public function test_segmenting_by_coupon_counts_an_order_once_per_coupon(): void {
+		WC_Helper_Reports::reset_stats_dbs();
+
+		$product = new WC_Product_Simple();
+		$product->set_name( 'Coupon Segment Product' );
+		$product->set_regular_price( 25 );
+		$product->save();
+
+		$coupon_a = WC_Helper_Coupon::create_coupon( 'segment-coupon-a' );
+		$coupon_a->set_amount( 5 );
+		$coupon_a->save();
+		$coupon_b = WC_Helper_Coupon::create_coupon( 'segment-coupon-b' );
+		$coupon_b->set_amount( 10 );
+		$coupon_b->save();
+
+		$order_time = time();
+		$orders     = array();
+		foreach ( array( array( $coupon_a ), array( $coupon_a, $coupon_b ), array() ) as $coupons ) {
+			$order = WC_Helper_Order::create_order( 1, $product );
+			$order->set_date_created( $order_time );
+			$order->set_date_paid( $order_time );
+			$order->set_status( OrderStatus::COMPLETED );
+			foreach ( $coupons as $coupon ) {
+				$order->apply_coupon( $coupon );
+			}
+			$order->save();
+			$orders[] = $order;
+		}
+		list( $one_coupon_order, $two_coupons_order ) = $orders;
+
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$offset_time = $one_coupon_order->get_date_created()->getOffsetTimestamp();
+		$data        = json_decode(
+			wp_json_encode(
+				( new OrdersStatsDataStore() )->get_data(
+					array(
+						'after'     => gmdate( 'Y-m-d H:00:00', $offset_time ),
+						'before'    => gmdate( 'Y-m-d H:59:59', $offset_time ),
+						'interval'  => 'hour',
+						'segmentby' => 'coupon',
+					)
+				)
+			),
+			true
+		);
+
+		$expected = array(
+			$coupon_a->get_id() => array(
+				'orders_count'  => 2,
+				'total_sales'   => (float) $one_coupon_order->get_total() + (float) $two_coupons_order->get_total(),
+				'coupons'       => 10,
+				'coupons_count' => 2,
+			),
+			$coupon_b->get_id() => array(
+				'orders_count'  => 1,
+				'total_sales'   => (float) $two_coupons_order->get_total(),
+				'coupons'       => 10,
+				'coupons_count' => 2,
+			),
+		);
+		$sections = array(
+			'totals'   => $data['totals']['segments'],
+			'interval' => $data['intervals'][0]['subtotals']['segments'],
+		);
+		foreach ( $sections as $section => $segments ) {
+			$actual = array();
+			foreach ( $segments as $segment ) {
+				$actual[ $segment['segment_id'] ] = array_intersect_key( $segment['subtotals'], $expected[ $coupon_a->get_id() ] );
+			}
+			$this->assertEquals( $expected, $actual, "Unexpected coupon segments in the {$section}" );
+		}
 	}
 
 	/**

@@ -411,9 +411,23 @@ class Segmenter extends ReportsSegmenter {
 
 			$segments = $this->get_product_related_segments( $type, $segmenting_selections, $segmenting_from, $segmenting_where, $segmenting_groupby, $segmenting_dimension_name, $table_name, $query_params, $unique_orders_table );
 		} elseif ( 'coupon' === $this->query_args['segmentby'] ) {
-			// As there can be 2 or more coupons applied per one order, coupon amount needs to be split.
+			// The coupons_count join repeats an order once per coupon it used, so the other figures
+			// read only the row where both joins name the segment's coupon: each order counts once.
+			$own_row               = static function ( $value ) {
+				return "CASE WHEN coupon_lookup_left_join.coupon_id = coupon_lookup.coupon_id THEN {$value} END";
+			};
 			$coupon_override       = array(
-				'coupons' => 'SUM(coupon_lookup.discount_amount) AS coupons',
+				'num_items_sold'      => 'SUM( ' . $own_row( "$table_name.num_items_sold" ) . ' ) AS num_items_sold',
+				'total_sales'         => 'SUM( ' . $own_row( "$table_name.total_sales" ) . ' ) AS total_sales',
+				// As there can be 2 or more coupons applied per one order, coupon amount needs to be split.
+				'coupons'             => 'SUM( ' . $own_row( 'coupon_lookup.discount_amount' ) . ' ) AS coupons',
+				'refunds'             => 'SUM( ' . $own_row( "CASE WHEN $table_name.parent_id != 0 THEN $table_name.total_sales END" ) . ' ) AS refunds',
+				'taxes'               => 'SUM( ' . $own_row( "$table_name.tax_total" ) . ' ) AS taxes',
+				'shipping'            => 'SUM( ' . $own_row( "$table_name.shipping_total" ) . ' ) AS shipping',
+				'net_revenue'         => 'SUM( ' . $own_row( "$table_name.net_total" ) . ' ) AS net_revenue',
+				'orders_count'        => "COUNT( DISTINCT $table_name.order_id ) AS orders_count",
+				'avg_items_per_order' => 'AVG( ' . $own_row( "$table_name.num_items_sold" ) . ' ) AS avg_items_per_order',
+				'avg_order_value'     => 'SUM( ' . $own_row( "$table_name.net_total" ) . " ) / COUNT( DISTINCT $table_name.order_id ) AS avg_order_value",
 			);
 			$coupon_level_columns  = $this->segment_selections_orders( $table_name, $coupon_override );
 			$segmenting_selections = $this->prepare_selections( $coupon_level_columns );
