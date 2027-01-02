@@ -5,6 +5,7 @@
  * @package  WooCommerce\Admin
  */
 
+use Automattic\WooCommerce\Internal\AgentReadiness\StoreConditions;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
@@ -200,6 +201,40 @@ class WC_Settings_Advanced extends WC_Settings_Page {
 							)
 						),
 					),
+					'desc_tip'  => true,
+					'autoload'  => false,
+				),
+
+				array(
+					'title'     => __( 'Shipping policy', 'woocommerce' ),
+					'desc'      => __( 'Select the page describing how and when your store delivers. WooCommerce shares it with AI assistants once it is published and AI shopping is turned on.', 'woocommerce' ),
+					'id'        => 'woocommerce_shipping_policy_page_id',
+					'abilities' => array(
+						'read'  => true,
+						'write' => true,
+					),
+					'default'   => '',
+					'class'     => 'wc-page-search',
+					'css'       => 'min-width:300px;',
+					'type'      => 'single_select_page_with_search',
+					'args'      => array( 'exclude' => StoreConditions::store_page_ids() ),
+					'desc_tip'  => true,
+					'autoload'  => false,
+				),
+
+				array(
+					'title'     => __( 'FAQ', 'woocommerce' ),
+					'desc'      => __( 'Select the page answering common questions about your store. WooCommerce shares it with AI assistants once it is published and AI shopping is turned on.', 'woocommerce' ),
+					'id'        => 'woocommerce_faq_page_id',
+					'abilities' => array(
+						'read'  => true,
+						'write' => true,
+					),
+					'default'   => '',
+					'class'     => 'wc-page-search',
+					'css'       => 'min-width:300px;',
+					'type'      => 'single_select_page_with_search',
+					'args'      => array( 'exclude' => StoreConditions::store_page_ids() ),
 					'desc_tip'  => true,
 					'autoload'  => false,
 				),

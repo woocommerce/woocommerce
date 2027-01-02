@@ -679,6 +679,8 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 	 *           ["woocommerce_refund_returns_page_id", "woocommerce_cart_page_id"]
 	 *           ["woocommerce_refund_returns_page_id", "woocommerce_checkout_page_id"]
 	 *           ["woocommerce_refund_returns_page_id", "woocommerce_myaccount_page_id"]
+	 *           ["woocommerce_shipping_policy_page_id", "woocommerce_cart_page_id"]
+	 *           ["woocommerce_faq_page_id", "woocommerce_checkout_page_id"]
 	 *           ["woocommerce_checkout_page_id", "woocommerce_refund_returns_page_id"]
 	 * @param string $requested Page setting the batch changes.
 	 * @param string $stored    Page setting that already uses the page.

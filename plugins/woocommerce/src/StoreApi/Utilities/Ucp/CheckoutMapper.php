@@ -6,7 +6,7 @@ namespace Automattic\WooCommerce\StoreApi\Utilities\Ucp;
 /**
  * Maps a Store API cart response and the checkout state kept beside it onto the UCP checkout shape.
  *
- * Line items, totals, expiry and cart messages come from {@see CartMapper}, so a checkout prices
+ * Line items, totals, links, expiry and cart messages come from {@see CartMapper}, so a checkout prices
  * exactly like the cart it was promoted from. A paid checkout is handed its order in that shape.
  */
 class CheckoutMapper {
@@ -41,7 +41,6 @@ class CheckoutMapper {
 		}
 
 		$payload['status'] = $status;
-		$payload['links']  = $this->policy_links();
 
 		$buyer = $this->buyer( (array) ( $cart['billing_address'] ?? array() ), (array) ( $context['buyer_fields'] ?? array() ) );
 		if ( ! empty( $buyer ) ) {
@@ -188,34 +187,5 @@ class CheckoutMapper {
 				return '' !== $value;
 			}
 		);
-	}
-
-	/**
-	 * Build the legal links the platform has to show the buyer, for the policy pages that are published.
-	 *
-	 * @return array
-	 */
-	private function policy_links(): array {
-		$pages = array(
-			'privacy_policy'   => array( (int) get_option( 'wp_page_for_privacy_policy' ), __( 'Privacy policy', 'woocommerce' ) ),
-			'terms_of_service' => array( wc_terms_and_conditions_page_id(), __( 'Terms and conditions', 'woocommerce' ) ),
-			'refund_policy'    => array( wc_get_page_id( 'refund_returns' ), __( 'Refund and returns policy', 'woocommerce' ) ),
-		);
-
-		$links = array();
-		foreach ( $pages as $type => list( $page_id, $title ) ) {
-			// Unlike wc_get_page_permalink(), never falls back to the home page or links a draft:
-			// WooCommerce creates the refund page as a draft.
-			$url = $page_id > 0 && 'publish' === get_post_status( $page_id ) ? get_permalink( $page_id ) : false;
-			if ( is_string( $url ) && '' !== $url ) {
-				$links[] = array(
-					'type'  => $type,
-					'url'   => $url,
-					'title' => $title,
-				);
-			}
-		}
-
-		return $links;
 	}
 }

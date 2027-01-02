@@ -29,6 +29,7 @@ class CartMapper {
 			'line_items'   => $this->line_items( (array) $cart['items'] ),
 			'totals'       => $this->totals( (array) $cart['totals'] ),
 			'continue_url' => $this->continue_url( $cart_id ),
+			'links'        => $this->policy_links(),
 		);
 
 		$discounts = $this->discounts( (array) ( $cart['coupons'] ?? array() ), $context['discount_codes'] ?? null );
@@ -294,5 +295,36 @@ class CartMapper {
 		$expiry = Utils::session_id_payload( $cart_id )['exp'];
 
 		return $expiry > 0 ? gmdate( 'c', $expiry ) : '';
+	}
+
+	/**
+	 * Build the links to the store's policy and FAQ pages, for the pages that are published.
+	 *
+	 * @return array
+	 */
+	private function policy_links(): array {
+		$pages = array(
+			'privacy_policy'   => array( (int) get_option( 'wp_page_for_privacy_policy' ), __( 'Privacy policy', 'woocommerce' ) ),
+			'terms_of_service' => array( wc_terms_and_conditions_page_id(), __( 'Terms and conditions', 'woocommerce' ) ),
+			'refund_policy'    => array( wc_get_page_id( 'refund_returns' ), __( 'Refund and returns policy', 'woocommerce' ) ),
+			'shipping_policy'  => array( wc_get_page_id( 'shipping_policy' ), __( 'Shipping policy', 'woocommerce' ) ),
+			'faq'              => array( wc_get_page_id( 'faq' ), __( 'FAQ', 'woocommerce' ) ),
+		);
+
+		$links = array();
+		foreach ( $pages as $type => list( $page_id, $title ) ) {
+			// Unlike wc_get_page_permalink(), never falls back to the home page or links a draft:
+			// WooCommerce creates the refund page as a draft.
+			$url = $page_id > 0 && 'publish' === get_post_status( $page_id ) ? get_permalink( $page_id ) : false;
+			if ( is_string( $url ) && '' !== $url ) {
+				$links[] = array(
+					'type'  => $type,
+					'url'   => $url,
+					'title' => $title,
+				);
+			}
+		}
+
+		return $links;
 	}
 }

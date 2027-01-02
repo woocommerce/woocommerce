@@ -242,6 +242,40 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox Carts and checkouts link the published shipping policy and FAQ pages, and leave out drafts.
+	 */
+	public function test_cart_and_checkout_link_published_shipping_and_faq_pages(): void {
+		$page     = array(
+			'post_type'   => 'page',
+			'post_status' => 'publish',
+		);
+		$shipping = self::factory()->post->create( $page );
+		$faq      = self::factory()->post->create( $page );
+		update_option( 'woocommerce_shipping_policy_page_id', $shipping );
+		update_option( 'woocommerce_faq_page_id', $faq );
+
+		foreach ( array( '/carts', '/checkout-sessions' ) as $path ) {
+			wp_publish_post( $faq );
+			$body  = array( 'line_items' => array( $this->line_item( 0, 1 ) ) );
+			$links = array_column( $this->request( 'POST', $path, $body )->get_data()['links'], 'url', 'type' );
+			$this->assertSame( get_permalink( $shipping ), $links['shipping_policy'] ?? null, $path );
+			$this->assertSame( get_permalink( $faq ), $links['faq'] ?? null, $path );
+
+			wp_update_post(
+				array(
+					'ID'          => $faq,
+					'post_status' => 'draft',
+				)
+			);
+			$this->simulate_new_request();
+			$links = array_column( $this->request( 'POST', $path, $body )->get_data()['links'], 'url', 'type' );
+			$this->assertArrayHasKey( 'shipping_policy', $links, $path );
+			$this->assertArrayNotHasKey( 'faq', $links, $path );
+			$this->simulate_new_request();
+		}
+	}
+
+	/**
 	 * @testdox A replayed create answers the same body, with payment_handlers still an empty object.
 	 */
 	public function test_replay_keeps_the_empty_payment_handlers_object(): void {
