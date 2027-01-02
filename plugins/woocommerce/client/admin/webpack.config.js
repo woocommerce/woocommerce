@@ -58,11 +58,13 @@ const wcAdminPackages = [
 	'number',
 	'data',
 	'tracks',
-	'onboarding',
 	'sanitize',
 	'remote-logging',
-	'email-editor',
 ];
+
+// Packages whose stylesheet is loaded from its own file. The scripts that use
+// them bundle their code, so they get no script of their own.
+const styleOnlyPackages = [ 'email-editor', 'onboarding' ];
 
 // Resolve each entry to the package's `wc-source` export as an absolute path.
 // Using the package name (`@woocommerce/<name>`) as the entry request would
@@ -110,6 +112,9 @@ const getEntryPoints = () => {
 		// chunk's export source. Stylesheet first so `src/index.ts`'s exports
 		// land on the `window.wc.<name>` global.
 		entryPoints[ name ] = style ? [ style, source ] : source;
+	} );
+	styleOnlyPackages.forEach( ( name ) => {
+		entryPoints[ name ] = resolvePackageStyleEntry( name );
 	} );
 	wpAdminScripts.forEach( ( name ) => {
 		entryPoints[ name ] = `${ WP_ADMIN_SCRIPTS_DIR }/${ name }`;
