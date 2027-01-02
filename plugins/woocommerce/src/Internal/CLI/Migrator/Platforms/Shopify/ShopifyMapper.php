@@ -34,7 +34,7 @@ class ShopifyMapper implements PlatformMapperInterface {
 	private const WEIGHT_UNIT_MAP = array(
 		'GRAMS'     => WeightUnit::GRAM,
 		'KILOGRAMS' => WeightUnit::KILOGRAM,
-		'POUNDS'    => 'lb',
+		'POUNDS'    => WeightUnit::POUND,
 		'OUNCES'    => WeightUnit::OUNCE,
 	);
 
@@ -48,25 +48,25 @@ class ShopifyMapper implements PlatformMapperInterface {
 		WeightUnit::KILOGRAM => array(
 			WeightUnit::KILOGRAM => 1,
 			WeightUnit::GRAM     => 1000,
-			'lb'                 => 2.20462,
+			WeightUnit::POUND    => 2.20462,
 			WeightUnit::OUNCE    => 35.274,
 		),
 		WeightUnit::GRAM     => array(
 			WeightUnit::KILOGRAM => 0.001,
 			WeightUnit::GRAM     => 1,
-			'lb'                 => 0.00220462,
+			WeightUnit::POUND    => 0.00220462,
 			WeightUnit::OUNCE    => 0.035274,
 		),
-		'lb'                 => array(
+		WeightUnit::POUND    => array(
 			WeightUnit::KILOGRAM => 0.453592,
 			WeightUnit::GRAM     => 453.592,
-			'lb'                 => 1,
+			WeightUnit::POUND    => 1,
 			WeightUnit::OUNCE    => 16,
 		),
 		WeightUnit::OUNCE    => array(
 			WeightUnit::KILOGRAM => 0.0283495,
 			WeightUnit::GRAM     => 28.3495,
-			'lb'                 => 0.0625,
+			WeightUnit::POUND    => 0.0625,
 			WeightUnit::OUNCE    => 1,
 		),
 	);
@@ -298,10 +298,6 @@ class ShopifyMapper implements PlatformMapperInterface {
 		}
 
 		$store_weight_unit = get_option( 'woocommerce_weight_unit' );
-
-		if ( WeightUnit::POUND === $store_weight_unit ) {
-			$store_weight_unit = 'lb';
-		}
 
 		if ( $shopify_unit_key === $store_weight_unit ) {
 			return (float) $weight;

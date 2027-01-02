@@ -224,6 +224,43 @@ class ShopifyMapperTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Test pound weights are converted correctly to and from the store unit.
+	 */
+	public function test_weight_conversion_with_pounds() {
+		$original_unit = get_option( 'woocommerce_weight_unit' );
+
+		$map_weight = function ( float $value, string $shopify_unit ) {
+			$product = $this->create_simple_shopify_product();
+			$product->variants->edges[0]->node->inventoryItem = (object) array(
+				'tracked'     => true,
+				'measurement' => (object) array(
+					'weight' => (object) array(
+						'value' => $value,
+						'unit'  => $shopify_unit,
+					),
+				),
+			);
+			return $this->mapper->map_product_data( $product )['weight'];
+		};
+
+		try {
+			// Pounds to a store using pounds: unchanged.
+			update_option( 'woocommerce_weight_unit', 'lbs' );
+			$this->assertEqualsWithDelta( 10.0, $map_weight( 10.0, 'POUNDS' ), 0.0001 );
+
+			// Pounds to kilograms.
+			update_option( 'woocommerce_weight_unit', 'kg' );
+			$this->assertEqualsWithDelta( 4.53592, $map_weight( 10.0, 'POUNDS' ), 0.0001 );
+
+			// Kilograms to a store using pounds.
+			update_option( 'woocommerce_weight_unit', 'lbs' );
+			$this->assertEqualsWithDelta( 22.0462, $map_weight( 10.0, 'KILOGRAMS' ), 0.0001 );
+		} finally {
+			update_option( 'woocommerce_weight_unit', $original_unit );
+		}
+	}
+
+	/**
 	 * Test variable product detection.
 	 */
 	public function test_variable_product_detection() {
