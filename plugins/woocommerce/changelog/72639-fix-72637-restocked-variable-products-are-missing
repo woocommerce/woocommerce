@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show restocked variable products in attribute filters right after a Quick Edit or API stock update, without re-saving them.
