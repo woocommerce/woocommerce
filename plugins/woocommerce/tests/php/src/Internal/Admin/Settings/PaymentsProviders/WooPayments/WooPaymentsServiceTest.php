@@ -13,6 +13,7 @@ use Automattic\WooCommerce\Internal\Admin\Settings\Utils;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\Testing\Tools\DependencyManagement\MockableLegacyProxy;
 use Automattic\WooCommerce\Tests\Internal\Admin\Settings\Mocks\FakePaymentGateway;
+use Automattic\WooCommerce\Tests\Internal\Admin\Settings\Mocks\FakeWooPaymentsOnboardingService;
 use PHPUnit\Framework\MockObject\MockObject;
 use WC_Unit_Test_Case;
 use WP_Error;
@@ -10125,6 +10126,7 @@ class WooPaymentsServiceTest extends WC_Unit_Test_Case {
 		$expected_payload  = array(
 			'self_assessment' => $self_assessment,
 			'capabilities'    => array(),
+			'mode'            => 'live',
 		);
 		$expected_response = array(
 			'clientSecret'   => 'secret',
@@ -10218,6 +10220,7 @@ class WooPaymentsServiceTest extends WC_Unit_Test_Case {
 		$expected_payload  = array(
 			'self_assessment' => $self_assessment,
 			'capabilities'    => array(),
+			'mode'            => 'live',
 		);
 		$expected_response = array(
 			'clientSecret'   => 'secret',
@@ -11063,6 +11066,103 @@ class WooPaymentsServiceTest extends WC_Unit_Test_Case {
 		self::assertCount( 0, $requests_made ); // No request should be made when there is no connected account.
 		self::assertEquals( 1, $onboarding_lock_cleared ); // The onboarding lock should be cleared.
 		self::assertEquals( 1, $deleted_profiles ); // The NOX profile option should be deleted.
+	}
+
+	/**
+	 * @testdox Should leave the WooPayments onboarding mode alone when the request fails.
+	 *
+	 * WooPayments looks for its account in that mode. With the wrong one it finds none, and trying again deletes nothing.
+	 *
+	 * @testWith ["disable_test_account"]
+	 *           ["reset_onboarding"]
+	 *
+	 * @param string $method The service method to call.
+	 */
+	public function test_failed_account_removal_keeps_the_woopayments_onboarding_mode( string $method ): void {
+		$this->mock_account_state( true );
+		$this->set_woopayments_test_onboarding_mode();
+		$this->mockable_proxy->register_static_mocks(
+			array(
+				Utils::class => array(
+					'rest_endpoint_post_request' => fn() => new WP_Error( 'bad_request', 'Failed to delete account.' ),
+				),
+			)
+		);
+
+		try {
+			$this->sut->$method( 'US' );
+			$this->fail( 'Expected ApiException not thrown.' );
+		} catch ( ApiException $e ) {
+			$this->assertSame( 'woocommerce_woopayments_onboarding_client_api_error', $e->getErrorCode() );
+		}
+
+		$this->assertSame( 'yes', get_option( 'wcpay_onboarding_test_mode' ) );
+	}
+
+	/**
+	 * @testdox Should set the WooPayments onboarding mode to live when there is no account to delete.
+	 *
+	 * WooPayments before 10.6.0 ignores the mode we request, and later versions warn that only test accounts can be created.
+	 *
+	 * @testWith ["disable_test_account"]
+	 *           ["reset_onboarding"]
+	 *
+	 * @param string $method The service method to call.
+	 */
+	public function test_onboarding_mode_is_live_after_a_reset_without_an_account( string $method ): void {
+		$this->mock_account_state( false );
+		$this->mock_working_wpcom_connection();
+		$this->set_woopayments_test_onboarding_mode();
+
+		$this->sut->$method( 'US' );
+
+		$this->assertSame( 'no', get_option( 'wcpay_onboarding_test_mode' ) );
+	}
+
+	/**
+	 * @testdox Should request a live session unless a sandbox account still has to finish its test verification.
+	 *
+	 * @testWith [false, "live"]
+	 *           [true, null]
+	 *
+	 * @param bool        $has_sandbox_account Whether a sandbox account is connected.
+	 * @param string|null $expected_mode       The requested mode, or null for none.
+	 */
+	public function test_get_onboarding_kyc_session_requests_live_mode_without_a_sandbox_account( bool $has_sandbox_account, ?string $expected_mode ): void {
+		$this->mock_working_wpcom_connection();
+		$this->mock_provider->method( 'is_account_connected' )->willReturn( $has_sandbox_account );
+		$this->mock_account_service->method( 'get_account_status_data' )->willReturn(
+			array(
+				'testDrive' => false,
+				'isLive'    => false,
+			)
+		);
+		$requested_params = array();
+		$this->mockable_proxy->register_static_mocks(
+			array(
+				Utils::class => array(
+					'rest_endpoint_post_request' => function ( string $endpoint, array $params ) use ( &$requested_params ) {
+						unset( $endpoint );
+						$requested_params = $params;
+						return array( 'clientSecret' => 'secret' );
+					},
+				),
+			)
+		);
+
+		$this->sut->get_onboarding_kyc_session( 'US' );
+
+		$this->assertSame( $expected_mode, $requested_params['mode'] ?? null );
+	}
+
+	/**
+	 * Make WooPayments onboard in test mode.
+	 */
+	private function set_woopayments_test_onboarding_mode(): void {
+		if ( ! class_exists( 'WC_Payments_Onboarding_Service', false ) ) {
+			class_alias( FakeWooPaymentsOnboardingService::class, 'WC_Payments_Onboarding_Service' );
+		}
+		update_option( 'wcpay_onboarding_test_mode', 'yes' );
 	}
 
 	/**
