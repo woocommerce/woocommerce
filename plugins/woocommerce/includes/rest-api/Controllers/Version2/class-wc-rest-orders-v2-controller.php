@@ -76,6 +76,29 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 	private $order_for_item = null;
 
 	/**
+	 * Whether set_item() defers saving existing items and applying their stock
+	 * adjustments until the request has been validated.
+	 *
+	 * Subclasses that validate the prepared order before saving it can set
+	 * this to true and call apply_deferred_stock_adjustments() once validation
+	 * has passed, so that a rejected request persists nothing. When false,
+	 * items are saved and stock is adjusted during preparation, as before.
+	 *
+	 * @var bool
+	 */
+	protected $defer_item_persistence = false;
+
+	/**
+	 * Stock adjustments deferred by set_item() while preparing an order, in
+	 * preparation order. Each entry holds the item, the quantity to adjust
+	 * against (null to use the item's prepared quantity), and whether the
+	 * "Adjusted stock" order note should be added when the adjustment runs.
+	 *
+	 * @var array<int, array{item: WC_Order_Item, quantity: int|null, note: bool}>
+	 */
+	protected $deferred_stock_adjustments = array();
+
+	/**
 	 * Register the routes for orders.
 	 */
 	public function register_routes() {
@@ -1245,7 +1268,7 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 		// If creating the order, add the item to it.
 		if ( 'create' === $action ) {
 			$order->add_item( $item );
-		} else {
+		} elseif ( ! $this->defer_item_persistence ) {
 			$item->save();
 		}
 
@@ -1254,9 +1277,99 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 			'line_items' === $item_type
 			&& in_array( $order->get_status(), array( OrderStatus::PROCESSING, OrderStatus::COMPLETED, OrderStatus::ON_HOLD ), true )
 		) {
-			require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
-			$changed_stock = wc_maybe_adjust_line_item_product_stock( $item );
-			if ( $changed_stock && ! is_wp_error( $changed_stock ) ) {
+			if ( $this->defer_item_persistence ) {
+				$this->deferred_stock_adjustments[] = array(
+					'item'     => $item,
+					'quantity' => null,
+					'note'     => true,
+				);
+			} else {
+				require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+				$changed_stock = wc_maybe_adjust_line_item_product_stock( $item );
+				if ( $changed_stock && ! is_wp_error( $changed_stock ) ) {
+					$order->add_order_note(
+						sprintf(
+							// translators: %s item name.
+							__( 'Adjusted stock: %s', 'woocommerce' ),
+							sprintf(
+								'%1$s (%2$s&rarr;%3$s)',
+								$item->get_name(),
+								$changed_stock['from'],
+								$changed_stock['to']
+							)
+						),
+						false,
+						true
+					);
+				}
+			}
+		}
+	}
+
+	/**
+	 * Apply the stock adjustments deferred while preparing an order.
+	 *
+	 * Runs the same adjustments, in the same order, that set_item() and
+	 * remove_item() would otherwise have applied during preparation, including
+	 * the "Adjusted stock" order notes for quantity changes. Does nothing
+	 * unless a subclass deferred persistence for this request.
+	 *
+	 * @param WC_Order $order Order being saved.
+	 * @return void
+	 */
+	protected function apply_deferred_stock_adjustments( $order ) {
+		if ( empty( $this->deferred_stock_adjustments ) ) {
+			return;
+		}
+
+		$adjustments                      = $this->deferred_stock_adjustments;
+		$this->deferred_stock_adjustments = array();
+
+		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+
+		// Running _reduced_stock baselines for this drain, keyed by stored
+		// item ID. A later entry for the same stored item may hold a
+		// different instance of it (a removal loads a fresh instance) whose
+		// _reduced_stock still holds the snapshot taken during preparation;
+		// initialise it from the baseline the previous adjustment for that
+		// item left behind, so each entry diffs against the running
+		// baseline instead of adjusting the stock a second time. Unsaved
+		// items have no persistent identity, so they are keyed by object
+		// identity and are never merged with each other. Baselines are
+		// looked up with array_key_exists and stored raw: a recorded 0 or
+		// empty value is a real baseline, distinct from no baseline at all.
+		// Both maps are local to this call, so a nested request draining
+		// its own queue cannot see or disturb them.
+		$reduced_stock_baselines = array();
+		$object_baselines        = array();
+
+		foreach ( $adjustments as $adjustment ) {
+			$item    = $adjustment['item'];
+			$item_id = $item->get_id();
+
+			if ( $item_id > 0 ) {
+				if ( array_key_exists( $item_id, $reduced_stock_baselines ) ) {
+					$item->update_meta_data( '_reduced_stock', $reduced_stock_baselines[ $item_id ] );
+				}
+			} elseif ( array_key_exists( spl_object_id( $item ), $object_baselines ) ) {
+				$item->update_meta_data( '_reduced_stock', $object_baselines[ spl_object_id( $item ) ] );
+			}
+
+			$changed_stock = null === $adjustment['quantity']
+				? wc_maybe_adjust_line_item_product_stock( $item )
+				: wc_maybe_adjust_line_item_product_stock( $item, $adjustment['quantity'] );
+
+			// Record the value this adjustment left behind, whether or not
+			// it changed the stock itself, for later entries for this item.
+			$item_id = $item->get_id();
+
+			if ( $item_id > 0 ) {
+				$reduced_stock_baselines[ $item_id ] = $item->get_meta( '_reduced_stock', true );
+			} else {
+				$object_baselines[ spl_object_id( $item ) ] = $item->get_meta( '_reduced_stock', true );
+			}
+
+			if ( $adjustment['note'] && is_array( $changed_stock ) ) {
 				$order->add_order_note(
 					sprintf(
 						// translators: %s item name.
