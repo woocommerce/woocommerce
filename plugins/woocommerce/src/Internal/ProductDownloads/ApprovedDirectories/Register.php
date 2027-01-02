@@ -46,7 +46,7 @@ class Register {
 	final public function init() {
 		add_action(
 			'admin_init',
-			function () {
+			function (): void {
 				wc_get_container()->get( SyncUI::class )->init_hooks();
 				wc_get_container()->get( UI::class )->init_hooks();
 			}
@@ -54,7 +54,7 @@ class Register {
 
 		add_action(
 			'before_woocommerce_init',
-			function() {
+			function (): void {
 				wc_get_container()->get( Synchronize::class )->init_hooks();
 			}
 		);

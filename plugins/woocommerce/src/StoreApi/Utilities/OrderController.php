@@ -668,7 +668,7 @@ class OrderController {
 			try {
 				array_walk(
 					$validators,
-					function ( $validator, $index, $params ) {
+					function ( $validator, $index, $params ): void {
 						call_user_func_array( array( $this, $validator ), $params );
 					},
 					array( $coupon, $order )

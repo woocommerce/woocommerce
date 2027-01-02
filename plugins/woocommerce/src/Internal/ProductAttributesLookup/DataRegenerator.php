@@ -122,7 +122,7 @@ class DataRegenerator {
 	 *
 	 * @param bool $truncate_table True to truncate the lookup table too.
 	 */
-	private function delete_all_attributes_lookup_data( bool $truncate_table ) {
+	private function delete_all_attributes_lookup_data( bool $truncate_table ): void {
 		global $wpdb;
 
 		delete_option( 'woocommerce_attribute_lookup_enabled' );
@@ -214,7 +214,7 @@ class DataRegenerator {
 	/**
 	 * Enqueue one regeneration step in action scheduler.
 	 */
-	private function enqueue_regeneration_step_run() {
+	private function enqueue_regeneration_step_run(): void {
 		$queue = WC()->get_instance_of( \WC_Queue::class );
 		$queue->schedule_single(
 			WC()->call_function( 'time' ) + 1,
@@ -372,7 +372,7 @@ class DataRegenerator {
 	 *
 	 * @throws \Exception The regeneration is already in progress.
 	 */
-	private function initiate_regeneration_from_tools_page() {
+	private function initiate_regeneration_from_tools_page(): void {
 		//phpcs:disable WordPress.Security.NonceVerification.Recommended
 		if ( isset( $_REQUEST['regenerate_product_attribute_lookup_data_product_id'] ) ) {
 			$product_id = (int) $_REQUEST['regenerate_product_attribute_lookup_data_product_id'];
@@ -390,7 +390,7 @@ class DataRegenerator {
 	 * @param bool $enable True to enable, false to disable.
 	 * @throws \Exception A lookup table regeneration is currently in progress.
 	 */
-	private function enable_or_disable_lookup_table_usage( $enable ) {
+	private function enable_or_disable_lookup_table_usage( $enable ): void {
 		if ( $this->data_store->regeneration_is_in_progress() ) {
 			throw new \Exception( "Can't enable or disable the attributes lookup table usage while it's regenerating." );
 		}
@@ -500,7 +500,7 @@ class DataRegenerator {
 	 *
 	 * @throws \Exception Missing or invalid nonce received.
 	 */
-	private function verify_tool_execution_nonce() {
+	private function verify_tool_execution_nonce(): void {
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput
 		if ( ! isset( $_REQUEST['_wpnonce'] ) || wp_verify_nonce( $_REQUEST['_wpnonce'], 'debug_action' ) === false ) {
 			throw new \Exception( 'Invalid nonce' );

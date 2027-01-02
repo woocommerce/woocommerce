@@ -55,7 +55,7 @@ class PageController {
 	 *
 	 * @return void
 	 */
-	private function verify_edit_permission() {
+	private function verify_edit_permission(): void {
 		if ( 'edit_order' === $this->current_action && ( ! isset( $this->order ) || ! $this->order ) ) {
 			wp_die( esc_html__( 'You attempted to edit an order that does not exist. Perhaps it was deleted?', 'woocommerce' ) );
 		}
@@ -78,7 +78,7 @@ class PageController {
 	 *
 	 * @return void
 	 */
-	private function verify_create_permission() {
+	private function verify_create_permission(): void {
 		if ( ! current_user_can( get_post_type_object( $this->order_type )->cap->publish_posts ) && ! current_user_can( 'manage_woocommerce' ) ) {
 			wp_die( esc_html__( 'You don\'t have permission to create a new order.', 'woocommerce' ), 403 );
 		}
@@ -94,7 +94,7 @@ class PageController {
 	 *
 	 * @return void
 	 */
-	private function handle_edit_lock() {
+	private function handle_edit_lock(): void {
 		if ( ! $this->order ) {
 			return;
 		}
@@ -116,7 +116,7 @@ class PageController {
 
 		add_action(
 			'admin_footer',
-			function() use ( $edit_lock ) {
+			function () use ( $edit_lock ): void {
 				$edit_lock->render_dialog( $this->order );
 			}
 		);
@@ -217,7 +217,7 @@ class PageController {
 	 *
 	 * @return void
 	 */
-	private function set_order_type() {
+	private function set_order_type(): void {
 		global $plugin_page;
 
 		$this->order_type = str_replace( array( 'wc-orders--', 'wc-orders' ), '', $plugin_page );
@@ -275,7 +275,7 @@ class PageController {
 		// need an extra step to remove the menu entry for the menu post type.
 		add_action(
 			'admin_init',
-			function() use ( $order_types ) {
+			function () use ( $order_types ): void {
 				foreach ( $order_types as $order_type ) {
 					remove_submenu_page( 'woocommerce', 'edit.php?post_type=' . $order_type );
 				}

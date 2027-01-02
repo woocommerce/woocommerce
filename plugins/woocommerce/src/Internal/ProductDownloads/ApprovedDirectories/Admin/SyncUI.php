@@ -114,7 +114,7 @@ class SyncUI {
 	/**
 	 * Makes sure the user has appropriate permissions and that we have a valid nonce.
 	 */
-	private function security_check() {
+	private function security_check(): void {
 		if ( ! Users::is_site_administrator() ) {
 			wp_die( esc_html__( 'You do not have permission to modify the list of approved directories for product downloads.', 'woocommerce' ), 403 );
 		}

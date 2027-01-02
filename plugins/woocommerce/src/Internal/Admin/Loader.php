@@ -106,7 +106,7 @@ class Loader {
 	 *
 	 * @param array $section Section to create breadcrumb from.
 	 */
-	private static function output_heading( $section ) {
+	private static function output_heading( $section ): void {
 		echo esc_html( $section );
 	}
 

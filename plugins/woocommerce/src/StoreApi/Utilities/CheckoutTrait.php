@@ -114,7 +114,7 @@ trait CheckoutTrait {
 	 * @param \WP_REST_Request $request Request object.
 	 * @param PaymentResult    $payment_result Payment result object.
 	 */
-	private function process_without_payment( \WP_REST_Request $request, PaymentResult $payment_result ) {
+	private function process_without_payment( \WP_REST_Request $request, PaymentResult $payment_result ): void {
 		$order = $this->get_order_or_throw();
 
 		// Another request, an extension, or a stale cache read can move the order on before this runs. Never mark it paid without payment.
@@ -149,7 +149,7 @@ trait CheckoutTrait {
 	 * @param \WP_REST_Request $request Request object.
 	 * @param PaymentResult    $payment_result Payment result object.
 	 */
-	private function process_payment( \WP_REST_Request $request, PaymentResult $payment_result ) {
+	private function process_payment( \WP_REST_Request $request, PaymentResult $payment_result ): void {
 		$order = $this->get_order_or_throw();
 
 		$session = WC()->session;
@@ -403,13 +403,13 @@ trait CheckoutTrait {
 	 *
 	 * @param \WP_REST_Request $request Full details about the request.
 	 */
-	private function persist_additional_fields_for_order( \WP_REST_Request $request ) {
+	private function persist_additional_fields_for_order( \WP_REST_Request $request ): void {
 		// Local alias so the closure and downstream calls keep a non-null `WC_Order`.
 		$order = $this->get_order_or_throw();
 
 		$this->resolve_and_persist_additional_fields(
 			$request,
-			function ( string $key, $value ) use ( $order ) {
+			function ( string $key, $value ) use ( $order ): void {
 				$this->additional_fields_controller->persist_field_for_order( $key, $value, $order, 'other', false );
 			}
 		);
@@ -434,7 +434,7 @@ trait CheckoutTrait {
 
 		$this->resolve_and_persist_additional_fields(
 			$request,
-			function ( string $key, $value ) use ( $customer ) {
+			function ( string $key, $value ) use ( $customer ): void {
 				$this->additional_fields_controller->persist_field_for_customer( $key, $value, $customer, 'other' );
 			}
 		);

@@ -400,7 +400,7 @@ class Endpoint {
 		remove_action( 'transition_post_status', '_wp_auto_add_pages_to_menu', 10 );
 		add_action(
 			'transition_post_status',
-			static function () {
+			static function (): void {
 				add_action( 'transition_post_status', '_wp_auto_add_pages_to_menu', 10, 3 );
 			},
 			11

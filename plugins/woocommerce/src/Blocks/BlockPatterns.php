@@ -161,7 +161,7 @@ class BlockPatterns {
 	 *
 	 * @param array $patterns Block patterns data to set in cache.
 	 */
-	private function set_pattern_cache( array $patterns ) {
+	private function set_pattern_cache( array $patterns ): void {
 		$pattern_data = array(
 			'version'  => WOOCOMMERCE_VERSION,
 			'patterns' => $patterns,

@@ -2054,7 +2054,7 @@ class WooPaymentsService {
 	 * @return void
 	 * @throws ApiException If the extension is not active or onboarding is locked.
 	 */
-	private function check_if_onboarding_action_is_acceptable() {
+	private function check_if_onboarding_action_is_acceptable(): void {
 		// If the WooPayments plugin is not active, we can't do anything.
 		if ( ! $this->is_extension_active() ) {
 			throw new ApiException(

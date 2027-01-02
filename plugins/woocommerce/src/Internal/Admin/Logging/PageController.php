@@ -105,7 +105,7 @@ class PageController {
 		if ( ! $this->settings->logging_is_enabled() ) {
 			add_action(
 				'admin_notices',
-				function () {
+				function (): void {
 					?>
 					<div class="notice notice-warning">
 						<p>
@@ -659,7 +659,7 @@ class PageController {
 		if ( is_numeric( $deleted ) ) {
 			add_action(
 				'admin_notices',
-				function () use ( $deleted ) {
+				function () use ( $deleted ): void {
 					?>
 					<div class="notice notice-info is-dismissible">
 						<p>

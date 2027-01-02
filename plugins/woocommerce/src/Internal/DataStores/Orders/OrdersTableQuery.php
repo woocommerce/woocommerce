@@ -608,7 +608,7 @@ class OrdersTableQuery {
 
 		array_walk(
 			$query,
-			function ( &$sub_query ) {
+			function ( &$sub_query ): void {
 				$sub_query = $this->map_gmt_and_post_keys_to_hpos_keys( $sub_query );
 			}
 		);
@@ -646,7 +646,7 @@ class OrdersTableQuery {
 	 *
 	 * @return void
 	 */
-	private function process_date_query_columns() {
+	private function process_date_query_columns(): void {
 		global $wpdb;
 
 		$legacy_columns = array(
@@ -668,7 +668,7 @@ class OrdersTableQuery {
 
 		array_walk_recursive(
 			$this->args['date_query'],
-			function ( &$value, $key ) use ( $legacy_columns, $table_mapping, $wpdb ) {
+			function ( &$value, $key ) use ( $legacy_columns, $table_mapping, $wpdb ): void {
 				if ( 'column' !== $key ) {
 					return;
 				}
@@ -989,7 +989,7 @@ class OrdersTableQuery {
 	 * @param string $where Prepared WHERE clause.
 	 * @param string $groupby Prepared GROUP BY clause.
 	 */
-	private function build_count_query( $fields, $join, $where, $groupby ) {
+	private function build_count_query( $fields, $join, $where, $groupby ): void {
 		if ( ! isset( $this->sql ) || '' === $this->sql ) {
 			wc_doing_it_wrong( __FUNCTION__, 'Count query can only be build after main query is built.', '7.3.0' );
 		}
@@ -1082,7 +1082,7 @@ class OrdersTableQuery {
 	 * @return void
 	 * @throws \Exception When an error occurs, such as trying to re-use an alias with $alias_once = FALSE.
 	 */
-	private function join( string $table, string $alias = '', string $on = '', string $join_type = 'inner', bool $alias_once = false ) {
+	private function join( string $table, string $alias = '', string $on = '', string $join_type = 'inner', bool $alias_once = false ): void {
 		$alias     = empty( $alias ) ? $table : $alias;
 		$join_type = strtoupper( trim( $join_type ) );
 

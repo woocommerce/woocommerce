@@ -290,7 +290,7 @@ class ArchiveProductTemplatesCompatibility extends AbstractTemplateCompatibility
 	 *
 	 * @param array $block Parsed block data.
 	 */
-	private function inner_blocks_walker( &$block ) {
+	private function inner_blocks_walker( &$block ): void {
 		if (
 			$this->is_products_block_with_inherit_query( $block ) || $this->is_product_collection_block_with_inherit_query( $block )
 		) {
@@ -306,7 +306,7 @@ class ArchiveProductTemplatesCompatibility extends AbstractTemplateCompatibility
 	/**
 	 * Restore default hooks except the ones that are not supposed to be re-added.
 	 */
-	private function restore_default_hooks() {
+	private function restore_default_hooks(): void {
 		foreach ( $this->hook_data as $hook => $data ) {
 			if ( ! isset( $data['hooked'] ) ) {
 				continue;
@@ -413,7 +413,7 @@ class ArchiveProductTemplatesCompatibility extends AbstractTemplateCompatibility
 	 *
 	 * @param array $block Parsed block data.
 	 */
-	private function inject_attribute( &$block ) {
+	private function inject_attribute( &$block ): void {
 		$block['attrs']['isInherited'] = 1;
 
 		if ( ! empty( $block['innerBlocks'] ) ) {

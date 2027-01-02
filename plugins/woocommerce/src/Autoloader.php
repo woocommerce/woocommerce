@@ -184,7 +184,7 @@ class Autoloader {
 			return null;
 		}
 
-		$handler = static function ( string $class_name ) use ( $psr4_entries ) {
+		$handler = static function ( string $class_name ) use ( $psr4_entries ): void {
 			/*
 			 * Paths this handler has executed, so a repeated probe never re-runs a file:
 			 * - $loaded: includes that returned cleanly. Re-including one would redeclare its
@@ -401,7 +401,7 @@ class Autoloader {
 		}
 		add_action(
 			'admin_notices',
-			function () {
+			function (): void {
 				?>
 				<div class="notice notice-error">
 					<p>

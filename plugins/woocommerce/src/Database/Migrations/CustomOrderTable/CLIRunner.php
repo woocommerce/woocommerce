@@ -110,7 +110,7 @@ class CLIRunner {
 	/**
 	 * Free some in-memory usage.
 	 */
-	private function free_in_memory_usage() {
+	private function free_in_memory_usage(): void {
 		$GLOBALS['wpdb']->flush();
 		$GLOBALS['wpdb']->queries = array(); // Query log.
 
@@ -492,7 +492,7 @@ class CLIRunner {
 						} else {
 							array_walk(
 								$errors_in_remigrate_batch,
-								function ( &$errors_for_order ) {
+								function ( &$errors_for_order ): void {
 									$errors_for_order[] = array( 'remigrate_failed' => true );
 								}
 							);
@@ -1323,7 +1323,7 @@ ORDER BY $meta_table.order_id ASC, $meta_table.meta_key ASC;
 	 *
 	 * @param string $text Text to show.
 	 */
-	private function log( string $text ) {
+	private function log( string $text ): void {
 		WP_CLI::log( WP_CLI::colorize( $text ) );
 	}
 

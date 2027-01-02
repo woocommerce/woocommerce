@@ -440,7 +440,7 @@ class Payments {
 	 *
 	 * @return void
 	 */
-	private function record_event( string $name, array $properties = array() ) {
+	private function record_event( string $name, array $properties = array() ): void {
 		if ( ! function_exists( 'wc_admin_record_tracks_event' ) ) {
 			return;
 		}

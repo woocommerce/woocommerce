@@ -85,7 +85,7 @@ trait OrderAttributionMeta {
 	 *
 	 * @return void
 	 */
-	private function set_fields_and_prefix() {
+	private function set_fields_and_prefix(): void {
 		/**
 		 * Filter the fields to show in the source data metabox.
 		 *

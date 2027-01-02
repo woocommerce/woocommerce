@@ -29,7 +29,7 @@ class MatchImageBySKU {
 	/**
 	 * Initialize the hooks used by the class.
 	 */
-	private function init_hooks() {
+	private function init_hooks(): void {
 		add_filter( 'woocommerce_get_settings_products', array( $this, 'add_product_image_sku_setting' ), 110, 2 );
 	}
 

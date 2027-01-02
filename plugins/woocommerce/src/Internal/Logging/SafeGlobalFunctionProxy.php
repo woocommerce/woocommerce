@@ -24,7 +24,7 @@ class SafeGlobalFunctionProxy {
 	 * @return void
 	 * @throws \Exception If the function is missing and could not be loaded.
 	 */
-	private static function maybe_load_missing_function( $name ) {
+	private static function maybe_load_missing_function( $name ): void {
 		$function_map = array(
 			'wp_parse_url'            => ABSPATH . WPINC . '/http.php',
 			'home_url'                => ABSPATH . WPINC . '/link-template.php',
@@ -68,7 +68,7 @@ class SafeGlobalFunctionProxy {
 	public static function __callStatic( $name, $arguments ) {
 		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- Custom error handler is necessary to convert errors to exceptions
 		set_error_handler(
-			static function ( int $type, string $message, string $file, int $line ) {
+			static function ( int $type, string $message, string $file, int $line ): void {
 				if ( __FILE__ === $file ) {
 					// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- Used to adjust file and line number for accurate error reporting
 					$trace = debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS, 3 );

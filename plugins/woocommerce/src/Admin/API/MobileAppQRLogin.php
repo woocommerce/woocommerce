@@ -727,7 +727,7 @@ class MobileAppQRLogin extends \WC_REST_Data_Controller {
 	 * @param string $token_hash SHA-256 hash of the plaintext token.
 	 * @return void
 	 */
-	private function release_token_exchange_claim( $token_hash ) {
+	private function release_token_exchange_claim( $token_hash ): void {
 		delete_option( $this->get_token_claim_key( $token_hash ) );
 	}
 
@@ -759,7 +759,7 @@ class MobileAppQRLogin extends \WC_REST_Data_Controller {
 	 * @param string $token_hash SHA-256 hash of the plaintext token.
 	 * @return void
 	 */
-	private function release_token_scan_claim( $token_hash ) {
+	private function release_token_scan_claim( $token_hash ): void {
 		delete_option( self::SCAN_CLAIM_OPTION_PREFIX . $token_hash );
 	}
 
@@ -783,7 +783,7 @@ class MobileAppQRLogin extends \WC_REST_Data_Controller {
 	 * @param string $token_hash SHA-256 hash of the plaintext token.
 	 * @return void
 	 */
-	private function release_token_approval_claim( $token_hash ) {
+	private function release_token_approval_claim( $token_hash ): void {
 		delete_option( self::APPROVE_CLAIM_OPTION_PREFIX . $token_hash );
 	}
 
@@ -806,7 +806,7 @@ class MobileAppQRLogin extends \WC_REST_Data_Controller {
 	 * @param array<string, mixed> $token_data Token record.
 	 * @return void
 	 */
-	private function delete_session_mapping_for_record( array $token_data ) {
+	private function delete_session_mapping_for_record( array $token_data ): void {
 		if ( empty( $token_data['challenge']['session_id'] ) ) {
 			return;
 		}

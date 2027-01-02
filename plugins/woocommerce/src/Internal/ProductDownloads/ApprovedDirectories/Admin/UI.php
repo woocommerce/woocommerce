@@ -118,7 +118,7 @@ class UI {
 	/**
 	 * Process bulk and single-row actions.
 	 */
-	private function process_actions() {
+	private function process_actions(): void {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended
 		$ids = isset( $_REQUEST['url'] ) ? array_map( 'absint', (array) $_REQUEST['url'] ) : array();
 
@@ -161,7 +161,7 @@ class UI {
 	 * a problem for the default WP_List_Table pagination logic which expects the search value to live
 	 * as part of the URL query. This method is a simple shim to bridge the resulting gap.
 	 */
-	private function handle_search() {
+	private function handle_search(): void {
 		// phpcs:disable WordPress.Security.NonceVerification.Missing
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended
 
@@ -190,7 +190,7 @@ class UI {
 	 *
 	 * @param int $url_id The ID of the rule to be edited/created. Zero if we are creating a new entry.
 	 */
-	private function process_edits( int $url_id ) {
+	private function process_edits( int $url_id ): void {
 		// phpcs:disable WordPress.Security.NonceVerification.Missing
 		$url     = esc_url_raw( wp_unslash( $_POST['approved_directory_url'] ?? '' ) );
 		$enabled = (bool) sanitize_text_field( wp_unslash( $_POST['approved_directory_enabled'] ?? '' ) );
@@ -233,7 +233,7 @@ class UI {
 	 * @param int[]  $ids    The ID(s) to be updates.
 	 * @param string $action The action to be applied.
 	 */
-	private function process_bulk_actions( array $ids, string $action ) {
+	private function process_bulk_actions( array $ids, string $action ): void {
 		$deletes  = 0;
 		$enabled  = 0;
 		$disabled = 0;
@@ -273,7 +273,7 @@ class UI {
 	 *
 	 * @param string $action The action to be applied.
 	 */
-	private function process_all_actions( string $action ) {
+	private function process_all_actions( string $action ): void {
 		$register = wc_get_container()->get( Register::class );
 		$redirect = $this->table->get_base_url();
 
@@ -297,7 +297,7 @@ class UI {
 	 *
 	 * @param string $action Whether the feature should be turned on or off.
 	 */
-	private function process_on_off( string $action ) {
+	private function process_on_off( string $action ): void {
 		switch ( $action ) {
 				case 'turn-on':
 					$this->register->set_mode( Register::MODE_ENABLED );
@@ -312,7 +312,7 @@ class UI {
 	/**
 	 * Displays the screen title, etc.
 	 */
-	private function display_title() {
+	private function display_title(): void {
 		$turn_on_off = $this->register->get_mode() === Register::MODE_ENABLED
 			? '<a href="' . esc_url( $this->table->get_action_url( 'turn-off', 0 ) ) . '" class="page-title-action">' . esc_html_x( 'Stop Enforcing Rules', 'Approved product download directories', 'woocommerce' ) . '</a>'
 			: '<a href="' . esc_url( $this->table->get_action_url( 'turn-on', 0 ) ) . '" class="page-title-action">' . esc_html_x( 'Start Enforcing Rules', 'Approved product download directories', 'woocommerce' ) . '</a>';
@@ -331,7 +331,7 @@ class UI {
 	 *
 	 * @param int $url_id The ID of the rule to be edited (may be zero for new rules).
 	 */
-	private function edit_screen( int $url_id ) {
+	private function edit_screen( int $url_id ): void {
 		$this->security_check();
 		$existing = $this->register->get_by_id( $url_id );
 
@@ -386,7 +386,7 @@ class UI {
 	/**
 	 * Displays any admin notices that might be needed.
 	 */
-	private function admin_notices() {
+	private function admin_notices(): void {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended
 		$successfully_deleted  = isset( $_GET['deleted-ids'] ) ? (int) $_GET['deleted-ids'] : 0;
 		$successfully_enabled  = isset( $_GET['enabled-ids'] ) ? (int) $_GET['enabled-ids'] : 0;
@@ -454,7 +454,7 @@ class UI {
 	/**
 	 * Makes sure the user has appropriate permissions and that we have a valid nonce.
 	 */
-	private function security_check() {
+	private function security_check(): void {
 		if ( ! Users::is_site_administrator() || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_REQUEST['check'] ?? '' ) ), 'modify_approved_directories' ) ) {
 			wp_die( esc_html__( 'You do not have permission to modify the list of approved directories for product downloads.', 'woocommerce' ), 403 );
 		}
