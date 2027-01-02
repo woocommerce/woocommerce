@@ -155,8 +155,8 @@ class Scheduler {
 		}
 
 		// Don't queue an email whose link would land on the empty-state page:
-		// every product on the order has reviews disabled (per-product or
-		// site-wide via `woocommerce_enable_reviews`), or every reviewable
+		// no product on the order takes reviews (per-product or site-wide
+		// via `woocommerce_enable_reviews`), or every reviewable
 		// item already has a review tied to this order.
 		if ( ! ItemEligibility::has_actionable_items( $order ) ) {
 			$this->log_skip( $order_id, 'no reviewable items' );
