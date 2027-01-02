@@ -95,6 +95,7 @@ final class BlockTypesController {
 		add_action( 'wp_loaded', array( $this, 'register_block_patterns' ) );
 		add_filter( 'block_categories_all', array( $this, 'register_block_categories' ), 10, 2 );
 		add_filter( 'render_block', array( $this, 'add_data_attributes' ), self::DATA_ATTRIBUTES_PRIORITY, 2 );
+		add_action( 'wp_footer', array( $this, 'disable_cart_checkout_client_navigation' ), 1 );
 		add_action( 'woocommerce_login_form_end', array( $this, 'redirect_to_field' ) );
 		add_action( 'woocommerce_register_form_end', array( $this, 'redirect_to_field' ) );
 		add_filter( 'widget_types_to_hide_from_legacy_widget_block', array( $this, 'hide_legacy_widgets_with_block_equivalent' ) );
@@ -422,6 +423,23 @@ final class BlockTypesController {
 		}
 
 		return ! empty( $block_name ) && isset( $this->get_registered_blocks_with_woocommerce_parent()[ $block_name ] );
+	}
+
+	/**
+	 * Load cart and checkout pages, including order received, in full during full-page client-side
+	 * navigation. WooCommerce loads classic scripts on these pages, which the router can't run.
+	 * It only runs with the full-page router, so region-based navigation keeps working.
+	 */
+	public function disable_cart_checkout_client_navigation(): void {
+		// @phpstan-ignore method.notFound (WP_Script_Modules::get_queue() exists since WP 6.9; the stubs are older.)
+		$queue = wp_script_modules()->get_queue();
+		if ( ! in_array( '@wordpress/interactivity-router/full-page', $queue, true ) ) {
+			return;
+		}
+
+		if ( is_cart() || is_checkout() ) {
+			wp_interactivity_config( 'core/router', array( 'clientNavigationDisabled' => true ) );
+		}
 	}
 
 	/**

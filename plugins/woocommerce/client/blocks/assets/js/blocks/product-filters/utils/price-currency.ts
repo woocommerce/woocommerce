@@ -15,18 +15,21 @@ import {
 /**
  * Internal dependencies
  */
-const currencyConfig = getConfig( 'woocommerce' ).currency;
-
-const siteCurrency: Currency = {
-	...currencyConfig,
-	suffix: getCurrencySuffix(
-		currencyConfig.symbol,
-		currencyConfig.symbolPosition
-	),
-	prefix: getCurrencyPrefix(
-		currencyConfig.symbol,
-		currencyConfig.symbolPosition
-	),
+// Read config when it is used, not when this module loads. The router can load this module during a
+// client-side navigation before it has loaded the new page's config.
+const getSiteCurrency = (): Currency => {
+	const currencyConfig = getConfig( 'woocommerce' ).currency;
+	return {
+		...currencyConfig,
+		suffix: getCurrencySuffix(
+			currencyConfig.symbol,
+			currencyConfig.symbolPosition
+		),
+		prefix: getCurrencyPrefix(
+			currencyConfig.symbol,
+			currencyConfig.symbolPosition
+		),
+	};
 };
 
 /**
@@ -41,6 +44,7 @@ export const getCurrencyFromPriceResponse = (
 		| Record< string, never >
 		| CartShippingPackageShippingRate
 ): Currency => {
+	const siteCurrency = getSiteCurrency();
 	if ( ! currencyData?.currency_code ) {
 		return siteCurrency;
 	}
@@ -81,7 +85,7 @@ export const getCurrency = (
 	currencyData: Partial< Currency > = {}
 ): Currency => {
 	return {
-		...siteCurrency,
+		...getSiteCurrency(),
 		...currencyData,
 	};
 };
