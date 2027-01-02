@@ -6,7 +6,23 @@ import clsx from 'clsx';
 import metadata from './block.json';
 import { BlockAttributes } from './types';
 
-const { attributes: blockAttributes } = metadata;
+const { attributes: blockAttributes, supports } = metadata;
+const textAlignAttribute = { textAlign: { type: 'string', default: '' } };
+
+// The block's own `textAlign` set where the button sits in its box, which is now the layout's justification.
+const migrateTextAlign = ( { textAlign, ...attributes }: BlockAttributes ) => {
+	if ( ! textAlign ) {
+		return attributes;
+	}
+	return {
+		...attributes,
+		layout: {
+			type: 'flex',
+			orientation: 'vertical',
+			justifyContent: textAlign,
+		},
+	};
+};
 
 interface V1Attributes extends BlockAttributes {
 	isDescendentOfQueryLoop?: boolean;
@@ -41,9 +57,20 @@ const save = ( {
 	);
 };
 
+const v2 = {
+	attributes: { ...blockAttributes, ...textAlignAttribute },
+	// Without supports, the editor drops style attributes such as fontSize when it migrates the block.
+	supports,
+	save: () => null,
+	isEligible: ( { textAlign }: BlockAttributes ) => !! textAlign,
+	migrate: migrateTextAlign,
+	apiVersion: 3,
+};
+
 const v1 = {
 	attributes: {
 		...blockAttributes,
+		...textAlignAttribute,
 		isDescendentOfQueryLoop: { type: 'boolean', default: false },
 		isDescendentOfSingleProductBlock: {
 			type: 'boolean',
@@ -51,9 +78,10 @@ const v1 = {
 		},
 	},
 	save,
+	migrate: migrateTextAlign,
 	apiVersion: 3,
 };
 
-const deprecated = [ v1 ];
+const deprecated = [ v2, v1 ];
 
 export default deprecated;

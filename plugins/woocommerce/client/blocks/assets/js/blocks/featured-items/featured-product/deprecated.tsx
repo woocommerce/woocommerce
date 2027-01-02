@@ -54,8 +54,10 @@ const v1 = {
 								bottom: V1_PADDING_BOTTOM,
 							},
 						},
+						typography: {
+							textAlign: 'center',
+						},
 					},
-					textAlign: 'center',
 				} )
 			);
 		}

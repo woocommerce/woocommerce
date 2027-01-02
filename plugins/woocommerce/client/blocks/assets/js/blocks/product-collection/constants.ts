@@ -172,14 +172,19 @@ export const INNER_BLOCKS_PRODUCT_TEMPLATE: InnerBlockTemplate = [
 		[
 			'woocommerce/product-price',
 			{
-				textAlign: 'center',
 				fontSize: 'small',
+				style: { typography: { textAlign: 'center' } },
 			},
 		],
 		[
 			'woocommerce/product-button',
 			{
-				textAlign: 'center',
+				// Set even though it's the default, since emails read only saved settings.
+				layout: {
+					type: 'flex',
+					orientation: 'vertical',
+					justifyContent: 'center',
+				},
 				fontSize: 'small',
 			},
 		],

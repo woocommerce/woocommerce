@@ -94,9 +94,9 @@ export const INNER_BLOCKS_TEMPLATE: InnerBlockTemplate[] = [
 			[
 				'woocommerce/product-price',
 				{
-					textAlign: 'center',
 					fontSize: 'small',
 					style: {
+						typography: { textAlign: 'center' },
 						spacing: {
 							margin: { bottom: '1rem' },
 						},
@@ -107,7 +107,6 @@ export const INNER_BLOCKS_TEMPLATE: InnerBlockTemplate[] = [
 			[
 				'woocommerce/product-button',
 				{
-					textAlign: 'center',
 					fontSize: 'small',
 					style: {
 						spacing: {

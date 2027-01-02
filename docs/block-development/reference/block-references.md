@@ -1105,8 +1105,7 @@ Display the average rating of a product
 - **Name:** woocommerce/product-average-rating
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/single-product
-- **Supports:** color (background, gradients, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight)
-- **Attributes:** textAlign
+- **Supports:** color (background, gradients, text), interactivity (clientNavigation), spacing (margin, padding), typography (fontSize, lineHeight, textAlign)
 
 ## Add to Cart Button - woocommerce/product-button
 
@@ -1115,8 +1114,8 @@ Display a call to action button which either adds the product to the cart, or li
 - **Name:** woocommerce/product-button
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/all-products, woocommerce/single-product, core/post-template, woocommerce/product-template
-- **Supports:** align (full, wide), color (background, gradients, text, ~~link~~), email, interactivity, shadow (), spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
-- **Attributes:** productId, textAlign, width
+- **Supports:** align (full, wide), color (background, gradients, text, ~~link~~), email, interactivity, layout (default, ~~allowInheriting~~, ~~allowOrientation~~, ~~allowSizingOnChildren~~, ~~allowSwitching~~, ~~allowVerticalAlignment~~), shadow (), spacing (margin, padding), typography (fontSize, lineHeight, textAlign), ~~html~~
+- **Attributes:** productId, width
 
 ## Product Image - woocommerce/product-image
 
@@ -1135,8 +1134,8 @@ Display the price of a product.
 - **Name:** woocommerce/product-price
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/all-products, woocommerce/featured-product, woocommerce/single-product, woocommerce/product-template, core/post-template
-- **Supports:** color (background, text, ~~link~~), email, interactivity, spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
-- **Attributes:** productId, textAlign
+- **Supports:** color (background, text, ~~link~~), email, interactivity, spacing (margin, padding), typography (fontSize, lineHeight, textAlign), ~~html~~
+- **Attributes:** productId
 
 ## Product Image Gallery - woocommerce/product-image-gallery
 

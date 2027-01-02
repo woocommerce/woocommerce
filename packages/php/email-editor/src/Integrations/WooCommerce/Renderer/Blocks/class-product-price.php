@@ -227,7 +227,8 @@ class Product_Price extends Abstract_Product_Block_Renderer {
 	 * @return string
 	 */
 	private function apply_email_wrapper( string $price_html, array $parsed_block, Rendering_Context $rendering_context ): string {
-		$align = $rendering_context->resolve_text_align( $parsed_block['attrs']['textAlign'] ?? null );
+		// Blocks saved before Product Price used core's text align keep their own textAlign attribute.
+		$align = $rendering_context->resolve_text_align( $parsed_block['attrs']['style']['typography']['textAlign'] ?? $parsed_block['attrs']['textAlign'] ?? null );
 
 		$wrapper_styles = array(
 			'border-collapse' => 'collapse',

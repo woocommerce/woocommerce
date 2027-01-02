@@ -50,6 +50,7 @@ class ProductAverageRating extends AbstractBlock {
 		}
 
 		$classes = 'wc-block-components-product-average-rating-counter';
+		// Content saved before the block used core's text align still has its own attribute until it's edited.
 		if ( ! empty( $attributes['textAlign'] ) ) {
 			$classes .= ' has-text-align-' . $attributes['textAlign'];
 		}

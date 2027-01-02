@@ -90,8 +90,10 @@ export const FEATURED_PRODUCT_DEFAULT_TEMPLATE = (
 						bottom: '16px',
 					},
 				},
+				typography: {
+					textAlign: 'center',
+				},
 			},
-			textAlign: 'center',
 		},
 	],
 	[

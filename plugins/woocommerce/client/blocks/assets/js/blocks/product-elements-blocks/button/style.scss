@@ -3,7 +3,6 @@
 	display: flex;
 	justify-content: center;
 	flex-direction: column;
-	align-items: center;
 	gap: $gap-small;
 
 	// Style: Fill & Outline
@@ -78,6 +77,21 @@
 		align-items: flex-end;
 	}
 
+	// Core's layout styles place the button. These zero specificity rules cover pages without them, such as
+	// All Products or themes that turn layout styles off, as core does for its Buttons block.
+	@at-root :where(#{&}) {
+		align-items: center;
+	}
+	@at-root :where(#{&}.is-content-justification-left) {
+		align-items: flex-start;
+	}
+	@at-root :where(#{&}.is-content-justification-right) {
+		align-items: flex-end;
+	}
+	@at-root :where(#{&}.is-content-justification-stretch) {
+		align-items: stretch;
+	}
+
 	// Zero specificity, so a border set in Global Styles still applies.
 	@at-root :where(#{&} .wc-block-components-product-button__button) {
 		border-style: none;
@@ -91,6 +105,22 @@
 		overflow: hidden;
 		align-items: center;
 		line-height: inherit;
+
+		// Left and right stay physical in RTL, as core's text align does. The RTL build flips plain
+		// left and right values but leaves custom properties alone.
+		&.has-text-align-left {
+			--wc-product-button-text-align: left;
+		}
+
+		&.has-text-align-right {
+			--wc-product-button-text-align: right;
+		}
+
+		&.has-text-align-left,
+		&.has-text-align-right {
+			justify-content: var(--wc-product-button-text-align);
+			text-align: var(--wc-product-button-text-align);
+		}
 
 		span {
 			&.wc-block-slide-out {

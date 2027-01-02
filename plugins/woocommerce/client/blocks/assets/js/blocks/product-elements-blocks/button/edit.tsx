@@ -3,12 +3,7 @@
  */
 import clsx from 'clsx';
 import { __ } from '@wordpress/i18n';
-import {
-	AlignmentToolbar,
-	BlockControls,
-	useBlockProps,
-	InspectorControls,
-} from '@wordpress/block-editor';
+import { useBlockProps, InspectorControls } from '@wordpress/block-editor';
 import type { BlockEditProps } from '@wordpress/blocks';
 import { ProductQueryContext as Context } from '@woocommerce/blocks/product-query/types';
 import { useProduct } from '@woocommerce/entities';
@@ -84,22 +79,17 @@ const Edit = ( {
 	attributes,
 	setAttributes,
 	context,
+	__unstableLayoutClassNames: layoutClassNames,
 }: BlockEditProps< BlockAttributes > & {
 	context?: Context | undefined;
+	// eslint-disable-next-line @typescript-eslint/naming-convention
+	__unstableLayoutClassNames?: string;
 } ): JSX.Element => {
 	const blockProps = useBlockProps();
 	const { product } = useProduct( context?.postId );
 	const { width } = attributes;
 	return (
 		<>
-			<BlockControls>
-				<AlignmentToolbar
-					value={ attributes.textAlign }
-					onChange={ ( newAlign ) => {
-						setAttributes( { textAlign: newAlign || '' } );
-					} }
-				/>
-			</BlockControls>
 			<InspectorControls>
 				<WidthPanel
 					selectedWidth={ width }
@@ -116,10 +106,15 @@ const Edit = ( {
 						} }
 						isAdmin={ true }
 						blockClientId={ blockProps?.id }
-						className={ clsx( attributes.className, {
-							[ `has-custom-width wp-block-button__width-${ width }` ]:
-								width,
-						} ) }
+						// Core puts layout classes on the inner blocks wrapper. Button has none, so they go on the button's box.
+						className={ clsx(
+							attributes.className,
+							layoutClassNames,
+							{
+								[ `has-custom-width wp-block-button__width-${ width }` ]:
+									width,
+							}
+						) }
 					/>
 				</Disabled>
 			</div>
