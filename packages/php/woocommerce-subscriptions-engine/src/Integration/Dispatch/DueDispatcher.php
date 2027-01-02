@@ -103,7 +103,7 @@ final class DueDispatcher {
 	 * A positive check is cached in an autoloaded option and re-verified once per re-check
 	 * window, so most requests skip the Action Scheduler store query. Runs on `wp_loaded`,
 	 * once consumers have registered, and again when a due handler registers after that
-	 * ({@see ConsumerRegistry::register()}). Without Action Scheduler (for
+	 * ({@see \Automattic\WooCommerce\SubscriptionsEngine\Api\Consumers::register()}). Without Action Scheduler (for
 	 * example from a deactivation hook while WooCommerce is inactive) it does nothing.
 	 */
 	public static function ensure_scheduled(): void {
@@ -160,8 +160,9 @@ final class DueDispatcher {
 	/**
 	 * Notify the owners of up to `$limit` due contracts. Each is locked on the due moment the
 	 * scan read (a lost lock is skipped), read, and passed to its handler with `due_at` and the
-	 * `lock`, released when the handler returns. A throwing handler keeps its lock until expiry;
-	 * failures are logged per contract and never stall the batch.
+	 * `lock`, released when the handler returns (a no-op when the handler released it itself).
+	 * A throwing handler keeps its lock until expiry; failures are logged per contract and never
+	 * stall the batch.
 	 *
 	 * @param DateTimeImmutable|null $now   The scan moment; defaults to now (UTC).
 	 * @param int                    $limit Maximum due contracts this tick; non-positive is a no-op.
