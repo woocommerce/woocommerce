@@ -177,6 +177,24 @@ class LaunchYourStore {
 	}
 
 	/**
+	 * Build base query arguments for WooPayments test orders.
+	 *
+	 * @param array $args Additional query arguments to merge.
+	 * @return array
+	 */
+	private function get_woopay_test_orders_query_args( array $args = array() ): array {
+		return array_merge(
+			array(
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- WooPayments marks test orders with order meta.
+				'meta_key'   => '_wcpay_mode',
+				// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- WooPayments marks test orders with order meta.
+				'meta_value' => 'test',
+			),
+			$args
+		);
+	}
+
+	/**
 	 * Count the test orders created during Woo Payments test mode.
 	 *
 	 * @return \WP_REST_Response
@@ -186,17 +204,27 @@ class LaunchYourStore {
 			return new \WP_REST_Response( array( 'count' => $count ) );
 		};
 
+		// A paginated query counts every matching order in the database; fetching ids
+		// without pagination caps the count at the query limit (posts_per_page by default).
 		$orders = wc_get_orders(
-			array(
-				// phpcs:ignore
-				'meta_key'   => '_wcpay_mode',
-				// phpcs:ignore
-				'meta_value' => 'test',
-				'return'     => 'ids',
+			$this->get_woopay_test_orders_query_args(
+				array(
+					'return'   => 'ids',
+					'limit'    => 1,
+					'orderby'  => 'none',
+					'paginate' => true,
+				)
 			)
 		);
 
-		return $return( count( $orders ) );
+		$count = 0;
+		if ( is_object( $orders ) && isset( $orders->total ) ) {
+			$count = (int) $orders->total;
+		} elseif ( is_array( $orders ) ) {
+			$count = count( $orders );
+		}
+
+		return $return( $count );
 	}
 
 	/**
@@ -209,18 +237,46 @@ class LaunchYourStore {
 			return new \WP_REST_Response( null, $status );
 		};
 
-		$orders = wc_get_orders(
+		$batch_size   = 100;
+		$query_args   = $this->get_woopay_test_orders_query_args(
 			array(
-				// phpcs:ignore
-				'meta_key'   => '_wcpay_mode',
-				// phpcs:ignore
-				'meta_value' => 'test',
+				'limit'   => $batch_size,
+				'orderby' => 'ID',
+				'order'   => 'ASC',
 			)
 		);
+		$previous_ids = array();
 
-		foreach ( $orders as $order ) {
-			$order->delete();
-		}
+		// Trash in batches so a large store never loads every test order at once.
+		// Trashed orders drop out of the default statuses, so refetching the first
+		// page walks the whole set without a growing exclusion list.
+		do {
+			$orders = wc_get_orders( $query_args );
+			if ( ! is_array( $orders ) || empty( $orders ) ) {
+				break;
+			}
+
+			$order_ids = array();
+			foreach ( $orders as $order ) {
+				if ( $order instanceof \WC_Abstract_Order ) {
+					$order_ids[] = $order->get_id();
+				}
+			}
+
+			if ( empty( $order_ids ) || $order_ids === $previous_ids ) {
+				break;
+			}
+
+			$previous_ids = $order_ids;
+			$fetched      = count( $orders );
+			$deleted      = 0;
+
+			foreach ( $orders as $order ) {
+				if ( $order instanceof \WC_Abstract_Order && $order->delete() ) {
+					++$deleted;
+				}
+			}
+		} while ( $fetched === $batch_size && $deleted > 0 );
 
 		return $return();
 	}
