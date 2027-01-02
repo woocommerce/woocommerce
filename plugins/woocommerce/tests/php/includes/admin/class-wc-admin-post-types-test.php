@@ -335,6 +335,46 @@ class WC_Admin_Post_Types_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Quick Edit and Bulk Edit save the selected shipping class when its slug contains encoded characters.
+	 *
+	 * @testWith ["quick", "速達"]
+	 *           ["bulk", "速達"]
+	 *           ["quick", "air速達"]
+	 *           ["bulk", "air速達"]
+	 * @param string $mode Edit mode.
+	 * @param string $name Shipping class name.
+	 */
+	public function test_edit_saves_encoded_shipping_class( string $mode, string $name ): void {
+		// Stripping the encoded characters from air速達 would select this other class.
+		$this->factory->term->create(
+			array(
+				'taxonomy' => 'product_shipping_class',
+				'name'     => 'air',
+			)
+		);
+		$selected = $this->factory->term->create_and_get(
+			array(
+				'taxonomy' => 'product_shipping_class',
+				'name'     => $name,
+			)
+		);
+		$product  = WC_Helper_Product::create_simple_product();
+		$request  = array( '_shipping_class' => $selected->slug );
+
+		if ( 'quick' === $mode ) {
+			$this->quick_edit( $product, $request );
+		} else {
+			$this->bulk_edit( array( $product ), $request );
+		}
+
+		$this->assertSame(
+			array( $selected->term_id ),
+			wp_get_object_terms( $product->get_id(), 'product_shipping_class', array( 'fields' => 'ids' ) ),
+			'The product should have the exact shipping class selected in the editor.'
+		);
+	}
+
+	/**
 	 * @testdox Bulk Edit updates categories and brands, preserving mixed and omitted terms.
 	 *
 	 * @testWith ["product_cat", "category_ids"]

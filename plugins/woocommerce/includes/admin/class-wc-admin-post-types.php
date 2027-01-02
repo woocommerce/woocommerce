@@ -430,12 +430,11 @@ class WC_Admin_Post_Types {
 			}
 		}
 
-		if ( ! empty( $request_data['_shipping_class'] ) ) {
+		if ( ! empty( $request_data['_shipping_class'] ) && is_string( $request_data['_shipping_class'] ) ) {
 			if ( '_no_shipping_class' === $request_data['_shipping_class'] ) {
 				$product->set_shipping_class_id( 0 );
 			} else {
-				// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-				$shipping_class_id = $data_store->get_shipping_class_id_by_slug( wc_clean( $request_data['_shipping_class'] ) );
+				$shipping_class_id = $data_store->get_shipping_class_id_by_slug( sanitize_title( wp_unslash( $request_data['_shipping_class'] ) ) );
 				$product->set_shipping_class_id( $shipping_class_id );
 			}
 		}
@@ -587,11 +586,11 @@ class WC_Admin_Post_Types {
 			$product->set_tax_class( $tax_class );
 		}
 
-		if ( ! empty( $request_data['_shipping_class'] ) ) {
+		if ( ! empty( $request_data['_shipping_class'] ) && is_string( $request_data['_shipping_class'] ) ) {
 			if ( '_no_shipping_class' === $request_data['_shipping_class'] ) {
 				$product->set_shipping_class_id( 0 );
 			} else {
-				$shipping_class_id = $data_store->get_shipping_class_id_by_slug( wc_clean( $request_data['_shipping_class'] ) );
+				$shipping_class_id = $data_store->get_shipping_class_id_by_slug( sanitize_title( wp_unslash( $request_data['_shipping_class'] ) ) );
 				$product->set_shipping_class_id( $shipping_class_id );
 			}
 		}
