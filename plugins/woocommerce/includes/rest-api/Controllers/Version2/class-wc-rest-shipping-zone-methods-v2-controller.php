@@ -304,8 +304,9 @@ class WC_REST_Shipping_Zone_Methods_V2_Controller extends WC_REST_Shipping_Zones
 			$errors_found      = false;
 			foreach ( $method->get_instance_form_fields() as $key => $field ) {
 				if ( isset( $request['settings'][ $key ] ) ) {
-					if ( is_callable( array( $this, 'validate_setting_' . $field['type'] . '_field' ) ) ) {
-						$value = $this->{'validate_setting_' . $field['type'] . '_field'}( $request['settings'][ $key ], $field );
+					$type = $method->get_field_type( $field );
+					if ( is_callable( array( $this, 'validate_setting_' . $type . '_field' ) ) ) {
+						$value = $this->{'validate_setting_' . $type . '_field'}( $request['settings'][ $key ], $field );
 					} else {
 						$value = $this->validate_setting_text_field( $request['settings'][ $key ], $field );
 					}
@@ -388,10 +389,11 @@ class WC_REST_Shipping_Zone_Methods_V2_Controller extends WC_REST_Shipping_Zones
 		foreach ( $item->get_instance_form_fields() as $id => $field ) {
 			$data = array(
 				'id'          => $id,
-				'label'       => $field['title'],
+				'label'       => $field['title'] ?? '',
 				'description' => empty( $field['description'] ) ? '' : $field['description'],
-				'type'        => $field['type'],
-				'value'       => $item->instance_settings[ $id ],
+				'type'        => $item->get_field_type( $field ),
+				// A setting added after the instance was saved has no stored value yet, so the method uses its default.
+				'value'       => isset( $item->instance_settings[ $id ] ) ? $item->instance_settings[ $id ] : $item->get_field_default( $field ),
 				'default'     => empty( $field['default'] ) ? '' : $field['default'],
 				'tip'         => empty( $field['description'] ) ? '' : $field['description'],
 				'placeholder' => empty( $field['placeholder'] ) ? '' : $field['placeholder'],
