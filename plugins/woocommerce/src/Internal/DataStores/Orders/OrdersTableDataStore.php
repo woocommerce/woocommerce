@@ -28,6 +28,7 @@ defined( 'ABSPATH' ) || exit;
  */
 class OrdersTableDataStore extends \Abstract_WC_Order_Data_Store_CPT implements \WC_Object_Data_Store_Interface, \WC_Order_Data_Store_Interface {
 
+	use CacheVersionTrait;
 	use CogsAwareTrait;
 
 	/**
@@ -649,13 +650,20 @@ class OrdersTableDataStore extends \Abstract_WC_Order_Data_Store_CPT implements 
 		$cache_group   = $this->get_cache_group();
 		$return_values = array();
 
+		/*
+		 * Change the cache version before deleting the entries. A read that selected the old rows
+		 * before this write and stores them after this delete sees the new version and removes its
+		 * entry again (see set_order_data_in_cache()).
+		 */
+		$this->bump_cache_versions( $order_ids );
+
 		foreach ( $order_ids as $order_id ) {
 			$return_values[ $order_id ] = $cache_engine->delete_cached_object( $order_id, $cache_group );
 		}
 
 		if ( is_callable( array( $this->data_store_meta, 'clear_cached_data' ) ) ) {
-			$successfully_deleted_cache_order_ids = array_keys( array_filter( $return_values ) );
-			$cache_deletion_results               = $this->data_store_meta->clear_cached_data( $successfully_deleted_cache_order_ids );
+			// Clear the meta data of every order, also when its order data was not in the cache.
+			$cache_deletion_results = $this->data_store_meta->clear_cached_data( $order_ids );
 			foreach ( $cache_deletion_results as $order_id => $meta_cache_was_deleted ) {
 				$return_values[ $order_id ] = $return_values[ $order_id ] && $meta_cache_was_deleted;
 			}
@@ -2057,10 +2065,12 @@ WHERE
 		}
 
 		if ( count( $ids ) > 0 ) {
-			$db_order_data = $this->get_order_data_for_ids_from_db( $ids );
-			$order_data    = $db_order_data + $order_data;
+			// Read the cache versions before the query, so a write that lands during the read is detected.
+			$cache_versions = $using_datastore_cache ? $this->get_cache_versions( $ids ) : array();
+			$db_order_data  = $this->get_order_data_for_ids_from_db( $ids );
+			$order_data     = $db_order_data + $order_data;
 			if ( count( $db_order_data ) > 0 && $using_datastore_cache ) {
-				$this->set_order_data_in_cache( $db_order_data );
+				$this->set_order_data_in_cache( $db_order_data, $cache_versions );
 			}
 		}
 
@@ -2213,13 +2223,22 @@ WHERE
 	/**
 	 * Store the raw data for a set of orders in cache.
 	 *
-	 * @param \stdClass[][] $order_data An array of raw order records to set in cache keyed by the order IDs.
+	 * When the cache versions read before the database query are passed, entries whose version
+	 * changed in the meantime are removed again after being stored: the order was written while it
+	 * was being read, so the data that was just cached may already be outdated.
+	 *
+	 * @param \stdClass[][] $order_data     An array of raw order records to set in cache keyed by the order IDs.
+	 * @param array         $cache_versions Cache versions read before the database query, keyed by the order IDs.
 	 *
 	 * @return void
 	 */
-	private function set_order_data_in_cache( array $order_data ) {
+	private function set_order_data_in_cache( array $order_data, array $cache_versions = array() ) {
 		$cache_engine = wc_get_container()->get( WPCacheEngine::class );
 		$cache_engine->cache_objects( $order_data, 0, $this->get_cache_group() );
+
+		if ( ! empty( $cache_versions ) ) {
+			$this->remove_entries_with_changed_versions( array_keys( $order_data ), $cache_versions );
+		}
 	}
 
 	/**
