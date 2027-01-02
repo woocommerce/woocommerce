@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show a debugging notice when an extension declares compatibility with a feature that doesn't exist.
