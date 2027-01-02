@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop saving additional checkout fields to the order when a conditional rule hides them.
