@@ -19,6 +19,8 @@ use Automattic\WooCommerce\Gateways\PayPal\Helper as PayPalHelper;
 use Automattic\WooCommerce\Gateways\PayPal\Request as PayPalRequest;
 use Automattic\WooCommerce\Gateways\PayPal\Constants as PayPalConstants;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 
 if ( ! class_exists( 'WC_Gateway_Paypal' ) ) {
 	require_once WC_ABSPATH . 'includes/gateways/paypal/class-wc-gateway-paypal.php';
@@ -131,6 +133,21 @@ class WC_REST_Paypal_Standard_Controller extends WC_REST_Controller {
 			WC_Gateway_Paypal::log( 'Unable to determine WooCommerce order from PayPal custom ID: ' . $custom_id );
 			$response = $this->get_update_shipping_error_response();
 			return new WP_REST_Response( $response, 422 );
+		}
+
+		$order_id = $order->get_id();
+		if ( ! OrderController::lock_order( $order_id ) ) {
+			WC_Gateway_Paypal::log( 'Another request is using the order, cannot update shipping. Order ID: ' . $order_id );
+			return new WP_REST_Response( $this->get_update_shipping_error_response(), 422 );
+		}
+
+		// The order was read before it was locked, so another request may have changed it since.
+		WC_Data_Store::load( 'order' )->clean_object_cache( $order );
+		wc_get_container()->get( OrdersTableDataStore::class )->clear_cached_data( array( $order_id ) );
+		$order = wc_get_order( $order_id );
+		if ( ! $order instanceof WC_Order ) {
+			WC_Gateway_Paypal::log( 'Order no longer exists, cannot update shipping. Order ID: ' . $order_id );
+			return new WP_REST_Response( $this->get_update_shipping_error_response(), 422 );
 		}
 
 		// Compare PayPal order IDs.

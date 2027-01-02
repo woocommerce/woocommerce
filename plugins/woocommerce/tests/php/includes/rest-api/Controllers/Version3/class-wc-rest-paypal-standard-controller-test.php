@@ -1,8 +1,10 @@
 <?php
 declare( strict_types = 1 );
 
+use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Gateways\PayPal\Constants as PayPalConstants;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 
 /**
  * Tests for the POST /wc/v3/paypal-standard/update-shipping endpoint
@@ -101,12 +103,21 @@ class WC_REST_Paypal_Standard_Controller_Test extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * Restore the customer and session replaced by the endpoint.
+	 * Restore the session replaced by the endpoint and release the order locks, which are otherwise held until shutdown.
 	 */
 	public function tearDown(): void {
-		WC()->session = $this->previous_session;
+		try {
+			WC()->session = $this->previous_session;
 
-		parent::tearDown();
+			$unlock_orders = new ReflectionProperty( OrderController::class, 'unlock_orders_on_shutdown' );
+			$unlock_orders->setAccessible( true );
+			$callback = $unlock_orders->getValue();
+			if ( $callback ) {
+				$callback();
+			}
+		} finally {
+			parent::tearDown();
+		}
 	}
 
 	/**
@@ -460,6 +471,165 @@ class WC_REST_Paypal_Standard_Controller_Test extends WC_REST_Unit_Test_Case {
 		$this->assertSame( 0.0, (float) $updated_order->get_shipping_total() );
 		$this->assertSame( 105.0, (float) $updated_order->get_total() );
 		$this->assertSame( '105.00', $data['purchase_units'][0]['amount']['value'] );
+	}
+
+	/**
+	 * @testdox Should hold the order lock while it replaces the shipping line.
+	 */
+	public function test_holds_order_lock_while_replacing_shipping_line(): void {
+		global $wpdb;
+
+		$lock_value = null;
+		add_action(
+			'woocommerce_checkout_create_order_shipping_item',
+			function () use ( &$lock_value, $wpdb ) {
+				$lock_value = $wpdb->get_var(
+					$wpdb->prepare(
+						"SELECT option_value FROM {$wpdb->options} WHERE option_name = %s",
+						OrderController::ORDER_LOCK_OPTION_PREFIX . $this->order->get_id()
+					)
+				);
+			}
+		);
+
+		$response = $this->dispatch_update_shipping( $this->get_us_address(), array( 'id' => $this->us_express_rate_id ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertGreaterThan( microtime( true ), (float) $lock_value, 'Another request should not be able to lock the order' );
+	}
+
+	/**
+	 * @testdox Should keep the shipping method another request saved while this one waited for the order.
+	 * @testWith ["yes"]
+	 *           ["no"]
+	 *
+	 * @param string $datastore_caching Whether the order data caching feature is enabled.
+	 */
+	public function test_keeps_shipping_method_saved_while_waiting_for_order( string $datastore_caching ): void {
+		global $wpdb;
+
+		update_option( 'woocommerce_hpos_datastore_caching_enabled', $datastore_caching );
+		$shipping_item_id    = current( wc_get_order( $this->order->get_id() )->get_items( 'shipping' ) )->get_id();
+		$express_instance_id = explode( ':', $this->us_express_rate_id )[1];
+
+		$this->hold_order_lock_until_next_attempt(
+			static function () use ( $wpdb, $shipping_item_id, $express_instance_id ) {
+				// Written straight to the database, as from another process, so this process keeps its cached items.
+				$wpdb->update(
+					"{$wpdb->prefix}woocommerce_order_itemmeta",
+					array( 'meta_value' => $express_instance_id ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+					array(
+						'order_item_id' => $shipping_item_id,
+						'meta_key'      => 'instance_id', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+					)
+				);
+			}
+		);
+
+		$response = $this->dispatch_update_shipping( $this->get_us_address(), null );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( $this->us_express_rate_id ), $this->get_stored_shipping_rate_ids(), 'The order should have exactly one shipping line, with the saved method' );
+	}
+
+	/**
+	 * @testdox Should decline the callback when the order is paid while the request waits for it.
+	 * @testWith ["yes"]
+	 *           ["no"]
+	 *
+	 * @param string $datastore_caching Whether the order data caching feature is enabled.
+	 */
+	public function test_declines_callback_when_order_is_paid_while_waiting( string $datastore_caching ): void {
+		global $wpdb;
+
+		update_option( 'woocommerce_hpos_datastore_caching_enabled', $datastore_caching );
+		$order_id = $this->order->get_id();
+		wc_get_order( $order_id );
+
+		$this->hold_order_lock_until_next_attempt(
+			static function () use ( $wpdb, $order_id ) {
+				// Written straight to the database, as from another process, so this process keeps its cached order.
+				$wpdb->update( "{$wpdb->prefix}wc_orders", array( 'status' => OrderInternalStatus::PROCESSING ), array( 'id' => $order_id ) );
+				$wpdb->update( $wpdb->posts, array( 'post_status' => OrderInternalStatus::PROCESSING ), array( 'ID' => $order_id ) );
+			}
+		);
+
+		$response = $this->dispatch_update_shipping( $this->get_us_address(), array( 'id' => $this->us_express_rate_id ) );
+
+		$this->assertSame( 422, $response->get_status() );
+		$this->assertSame( array( $this->us_standard_rate_id ), $this->get_stored_shipping_rate_ids(), 'A paid order should keep its shipping line' );
+	}
+
+	/**
+	 * @testdox Should decline the callback and leave the order unchanged when the order cannot be locked.
+	 */
+	public function test_declines_callback_when_order_cannot_be_locked(): void {
+		global $wpdb;
+
+		// Another request taking over this request's lock makes the next attempt fail at once, without the usual wait.
+		$this->assertTrue( OrderController::lock_order( $this->order->get_id(), 0 ) );
+		$wpdb->delete( $wpdb->options, array( 'option_name' => OrderController::ORDER_LOCK_OPTION_PREFIX . $this->order->get_id() ) );
+		$this->insert_order_lock();
+
+		$response = $this->dispatch_update_shipping( $this->get_canada_address(), null );
+
+		$this->assertSame( 422, $response->get_status() );
+		$this->assertSame( 'US', wc_get_order( $this->order->get_id() )->get_shipping_country() );
+		$this->assertSame( array( $this->us_standard_rate_id ), $this->get_stored_shipping_rate_ids() );
+	}
+
+	/**
+	 * Lock the test order as another request would.
+	 */
+	private function insert_order_lock(): void {
+		global $wpdb;
+
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $this->order->get_id(),
+				'option_value' => number_format( microtime( true ) + MINUTE_IN_SECONDS, 6, '.', '' ),
+				'autoload'     => 'no',
+			)
+		);
+	}
+
+	/**
+	 * Lock the test order as another request would, and release it when this request tries to lock it a second time.
+	 *
+	 * @param callable $before_release Makes the changes of the other request.
+	 */
+	private function hold_order_lock_until_next_attempt( callable $before_release ): void {
+		global $wpdb;
+
+		$this->insert_order_lock();
+
+		$lock_name = OrderController::ORDER_LOCK_OPTION_PREFIX . $this->order->get_id();
+		$attempts  = 0;
+		add_filter(
+			'query',
+			static function ( $query ) use ( &$attempts, $before_release, $lock_name, $wpdb ) {
+				if ( 0 === strpos( $query, 'INSERT INTO' ) && false !== strpos( $query, $lock_name ) ) {
+					++$attempts;
+					if ( 2 === $attempts ) {
+						$before_release();
+						$wpdb->delete( $wpdb->options, array( 'option_name' => $lock_name ) );
+					}
+				}
+				return $query;
+			}
+		);
+	}
+
+	/**
+	 * Read the rate ids of the test order's shipping lines, without any cached items.
+	 *
+	 * @return string[]
+	 */
+	private function get_stored_shipping_rate_ids(): array {
+		wp_cache_flush();
+
+		return array_values( array_map( array( $this, 'get_rate_id' ), wc_get_order( $this->order->get_id() )->get_items( 'shipping' ) ) );
 	}
 
 	/**

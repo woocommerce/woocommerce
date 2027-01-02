@@ -15,6 +15,7 @@ It is currently used by:
 - [Store API checkout](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/src/StoreApi/Routes/V1/Checkout.php), before reading or changing an existing draft order and again before placement.
 - [Classic checkout](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/includes/class-wc-checkout.php), when resuming an existing order, after saving a new order, and immediately before payment or completion without payment.
 - [Store API cart item removal](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/src/StoreApi/Routes/V1/CartRemoveItem.php), as a non-blocking guard before releasing stock held by a draft order.
+- [PayPal Standard shipping callback](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/includes/rest-api/Controllers/Version3/class-wc-rest-paypal-standard-controller.php), before replacing the shipping line and totals of the order.
 
 This lock is separate from:
 
