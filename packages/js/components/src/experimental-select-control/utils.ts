@@ -37,7 +37,7 @@ export const defaultGetFilteredItems = < ItemType >(
 		/[.*+?^${}()|[\]\\]/g,
 		'\\$&'
 	);
-	const re = new RegExp( escapedInputValue, 'gi' );
+	const re = new RegExp( escapedInputValue, 'i' );
 
 	return allItems.filter( ( item ) => {
 		return (

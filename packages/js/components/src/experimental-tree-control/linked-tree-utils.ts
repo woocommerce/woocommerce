@@ -14,8 +14,9 @@ const shouldItemBeExpanded = (
 	if ( ! createValue || ! item.children?.length ) {
 		return false;
 	}
+	const searchValue = createValue.toLowerCase();
 	return item.children.some( ( child ) => {
-		if ( new RegExp( createValue || '', 'ig' ).test( child.data.label ) ) {
+		if ( child.data.label.toLowerCase().includes( searchValue ) ) {
 			return true;
 		}
 		return shouldItemBeExpanded( child, createValue );
