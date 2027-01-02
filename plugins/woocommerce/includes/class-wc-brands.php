@@ -1071,10 +1071,6 @@ class WC_Brands {
 	/**
 	 * Reset Layered Nav cached counts on product status change.
 	 *
-	 * @param $new_status
-	 * @param $old_status
-	 * @param $post
-	 *
 	 * @return void
 	 */
 	function reset_layered_nav_counts_on_status_change( $new_status, $old_status, $post ) {

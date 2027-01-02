@@ -71,8 +71,6 @@ class CouponHelper {
 	/**
 	 * Delete a coupon.
 	 *
-	 * @param $coupon_id
-	 *
 	 * @return bool
 	 */
 	public static function delete_coupon( $coupon_id ) {
@@ -104,8 +102,6 @@ class CouponHelper {
 
 	/**
 	 * Unregister custom coupon type.
-	 *
-	 * @param $coupon_type
 	 */
 	public static function unregister_custom_type( $coupon_type ) {
 		unset( self::$custom_types[ $coupon_type ] );
