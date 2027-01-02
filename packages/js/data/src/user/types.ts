@@ -18,6 +18,8 @@ export type UserPreferences = {
 	dashboard_sections?: string;
 	homepage_layout?: string;
 	homepage_stats?: string;
+	order_fulfillments_tour_shown?: 'yes' | 'no' | '';
+	order_fulfillments_tour_snoozed_until?: number | '';
 	orders_report_columns?: string;
 	products_report_columns?: string;
 	revenue_report_columns?: string;

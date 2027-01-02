@@ -1,0 +1,59 @@
+.woocommerce-tour-kit .woocommerce-fulfillments-home-tooltip,
+.woocommerce-tour-kit .woocommerce-fulfillments-tour {
+	// TourKit can focus the card before it is positioned, which fails while the card is hidden.
+	&:not(.is-visible) {
+		visibility: visible;
+		opacity: 0;
+	}
+
+	// Matches the card inside, so that the shadow follows its corners.
+	.tour-kit-frame__container {
+		border-radius: 8px;
+	}
+
+	// The TourKit arrow is transparent, which is hard to see on a page that is not dimmed.
+	.tour-kit-frame__container > .tour-kit-frame__arrow::before {
+		inset: -2px;
+		width: 16px;
+		height: 16px;
+		box-sizing: border-box;
+		background: $white;
+		border: 0 solid $gray-300;
+		box-shadow: none;
+	}
+
+	// Only the two sides outside the card have a border, so that no line separates the arrow from it.
+	[data-popper-placement^="top"] > .tour-kit-frame__arrow::before {
+		border-width: 0 1px 1px 0;
+	}
+
+	[data-popper-placement^="bottom"] > .tour-kit-frame__arrow::before {
+		border-width: 1px 0 0 1px;
+	}
+}
+
+// These placements are physical sides, so the RTL stylesheet must not mirror them.
+/*!rtl:begin:ignore*/
+.woocommerce-tour-kit .woocommerce-fulfillments-home-tooltip,
+.woocommerce-tour-kit .woocommerce-fulfillments-tour {
+	[data-popper-placement^="left"] > .tour-kit-frame__arrow {
+		right: -6px;
+		left: auto;
+
+		&::before {
+			border-width: 1px 1px 0 0;
+			transform: rotate(45deg);
+		}
+	}
+
+	[data-popper-placement^="right"] > .tour-kit-frame__arrow {
+		right: auto;
+		left: -6px;
+
+		&::before {
+			border-width: 0 0 1px 1px;
+			transform: rotate(45deg);
+		}
+	}
+}
+/*!rtl:end:ignore*/

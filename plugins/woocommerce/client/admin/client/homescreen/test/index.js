@@ -28,6 +28,18 @@ jest.mock( '../activity-panel', () => ( {
 	ActivityPanel: jest.fn().mockReturnValue( <div>[ActivityPanel]</div> ),
 } ) );
 
+jest.mock( '../mobile-app-modal', () => ( {
+	MobileAppModal: () => null,
+} ) );
+
+jest.mock( '../email-improvements-modal', () => ( {
+	EmailImprovementsModal: () => null,
+} ) );
+
+jest.mock( '~/guided-tours/order-fulfillments-tour/home-tooltip', () => ( {
+	OrderFulfillmentsHomeTooltip: () => <div>[FulfillmentsTooltip]</div>,
+} ) );
+
 jest.mock( '@woocommerce/data', () => ( {
 	...jest.requireActual( '@woocommerce/data' ),
 	useUserPreferences: jest.fn().mockReturnValue( {} ),
@@ -95,6 +107,29 @@ describe( 'Homescreen Layout', () => {
 		const taskList = screen.queryByText( '[TaskList]' );
 		expect( taskList ).toBeInTheDocument();
 	} );
+
+	it.each( [
+		[ 'show', 'the homescreen', {}, 1 ],
+		[ 'not show', 'a task', { task: 'products' }, 0 ],
+		[ 'not show', 'the app modal', { mobileAppModal: 'true' }, 0 ],
+		[ 'not show', 'the email modal', { emailImprovementsModal: 'try' }, 0 ],
+	] )(
+		'should %s the fulfillments tooltip on %s',
+		( _verb, _case, query, count ) => {
+			render(
+				<Layout
+					requestingTaskList={ false }
+					hasTaskList={ true }
+					query={ query }
+					updateOptions={ () => {} }
+				/>
+			);
+
+			expect(
+				screen.queryAllByText( '[FulfillmentsTooltip]' )
+			).toHaveLength( count );
+		}
+	);
 
 	it( 'should not show TaskList when user has hidden', () => {
 		render(

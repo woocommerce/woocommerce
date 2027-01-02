@@ -35,6 +35,7 @@ import { StoreManagementLinks } from '../store-management-links';
 import { TasksPlaceholder, ProgressTitle } from '../task-lists';
 import { MobileAppModal } from './mobile-app-modal';
 import { EmailImprovementsModal } from './email-improvements-modal';
+import { OrderFulfillmentsHomeTooltip } from '~/guided-tours/order-fulfillments-tour/home-tooltip';
 import './style.scss';
 import '../dashboard/style.scss';
 import { getAdminSetting } from '~/utils/admin-settings';
@@ -184,6 +185,11 @@ export const Layout = ( {
 				{ shouldShowEmailImprovementsModal && (
 					<EmailImprovementsModal type={ emailImprovementsType } />
 				) }
+				{ isDashboardShown &&
+					! shouldShowMobileAppModal &&
+					! shouldShowEmailImprovementsModal && (
+						<OrderFulfillmentsHomeTooltip />
+					) }
 			</div>
 		</>
 	);

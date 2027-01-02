@@ -25,6 +25,12 @@ class FulfillmentsRenderer {
 	private const SHIPPING_PROVIDER_FILTER_ARG = 'fulfillment_shipping_provider';
 
 	/**
+	 * Option that turns on the onboarding tour. It is off unless set to 'yes', so that stores
+	 * that already use fulfillments do not get the tour.
+	 */
+	private const TOUR_ENABLED_OPTION = 'woocommerce_fulfillments_tour_enabled';
+
+	/**
 	 * Fulfillments cache, that holds the fulfillments for each order to eliminate
 	 * fetching fulfillment records of an order on each column render.
 	 *
@@ -60,6 +66,8 @@ class FulfillmentsRenderer {
 		// Hook into the order status text to append the fulfillment status.
 		add_filter( 'woocommerce_order_details_status', array( $this, 'render_fulfillment_status_text' ), 10, 2 );
 		add_filter( 'woocommerce_order_tracking_status', array( $this, 'render_fulfillment_status_text' ), 10, 2 );
+		// Let the onboarding tour remember the users who have closed or postponed it.
+		add_filter( 'woocommerce_admin_get_user_data_fields', array( $this, 'add_user_data_fields' ) );
 	}
 
 	/**
@@ -87,6 +95,25 @@ class FulfillmentsRenderer {
 			add_action( 'pre_get_posts', array( $this, 'filter_legacy_orders_by_shipping_provider' ) );
 			add_filter( 'posts_clauses', array( $this, 'filter_legacy_orders_clauses_by_shipping_provider' ), 10, 2 );
 		}
+	}
+
+	/**
+	 * Register the user preferences that keep the onboarding tour from showing again, or for a while.
+	 * The tour does not show when they are not registered.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @param array $user_data_fields User data fields.
+	 * @return array
+	 */
+	public function add_user_data_fields( $user_data_fields ) {
+		if ( ! is_array( $user_data_fields ) || 'yes' !== get_option( self::TOUR_ENABLED_OPTION, 'no' ) ) {
+			return $user_data_fields;
+		}
+
+		$user_data_fields[] = 'order_fulfillments_tour_shown';
+		$user_data_fields[] = 'order_fulfillments_tour_snoozed_until';
+		return $user_data_fields;
 	}
 
 	/**
@@ -172,7 +199,7 @@ class FulfillmentsRenderer {
 			);
 		}
 
-		echo '<mark class="fulfillment-status fulfillments-trigger" style="background-color:' . esc_attr( $status_props['background_color'] ) . '; color: ' . esc_attr( $status_props['text_color'] ) . ';" role="button" tabindex="0" data-order-id="' . esc_attr( (string) $order->get_id() ) . '"><span>' . esc_html( $status_props['label'] ) . '</span></mark>';
+		echo '<mark class="fulfillment-status fulfillments-trigger" style="background-color:' . esc_attr( $status_props['background_color'] ) . '; color: ' . esc_attr( $status_props['text_color'] ) . ';" role="button" tabindex="0" data-order-id="' . esc_attr( (string) $order->get_id() ) . '" data-fulfillment-status="' . esc_attr( $order_fulfillment_status ) . '"><span>' . esc_html( $status_props['label'] ) . '</span></mark>';
 		echo "<a href='#' class='fulfillments-trigger' data-order-id='" . esc_attr( $order->get_id() ) . "' title='" . esc_attr__( 'View Fulfillments', 'woocommerce' ) . "'>
 			<svg width='16' height='16' viewBox='0 0 12 14' xmlns='http://www.w3.org/2000/svg'>
 				<path d='M11.8333 2.83301L9.33329 0.333008L2.24996 7.41634L1.41663 10.7497L4.74996 9.91634L11.8333 2.83301ZM5.99996 12.4163H0.166626V13.6663H5.99996V12.4163Z' />

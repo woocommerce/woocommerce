@@ -1,0 +1,64 @@
+.woocommerce-tour-kit .woocommerce-fulfillments-home-tooltip {
+	.woocommerce-tour-kit-step {
+		width: 257px;
+		padding-bottom: 0;
+		border-radius: 8px;
+	}
+
+	.components-card-header {
+		height: 130px;
+		padding: 10px;
+		align-items: flex-start;
+		border-radius: 8px 8px 0 0;
+		background: #f2edff url(./hero.svg) no-repeat center;
+	}
+
+	.woocommerce-tour-kit-step-controls__close-btn {
+		width: 24px;
+		height: 24px;
+	}
+
+	.woocommerce-tour-kit-step__body {
+		padding: 16px 16px 14px;
+	}
+
+	.woocommerce-tour-kit-step__heading {
+		color: $gray-900;
+		font-size: 14px;
+		font-weight: 600;
+		line-height: 1.5;
+		letter-spacing: normal;
+	}
+
+	.woocommerce-tour-kit-step__description {
+		margin-top: 8px;
+		color: $gray-900;
+		font-size: 13px;
+		letter-spacing: normal;
+	}
+
+	.components-card-footer {
+		padding: 0 16px 16px;
+	}
+
+	.woocommerce-tour-kit-step-navigation {
+		justify-content: flex-end;
+
+		button {
+			height: 40px;
+			margin-inline-start: 12px;
+		}
+	}
+
+	.woocommerce-tour-kit-step-navigation__skip-btn {
+		padding: 0;
+	}
+
+	// Rotated, this is the size of the triangle that marks the current WordPress menu item.
+	.tour-kit-frame__container[data-popper-placement] > .tour-kit-frame__arrow::before {
+		inset: 0.35px;
+		width: 11.3px;
+		height: 11.3px;
+		border: 0;
+	}
+}

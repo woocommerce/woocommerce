@@ -36,6 +36,14 @@
 		}
 	}
 
+	// Stays in place at the top while the panel slides in, for the onboarding tour to point at.
+	&__tour-anchor {
+		position: absolute;
+		inset-inline: 0;
+		top: 0;
+		height: 252px;
+	}
+
 	&__header {
 		padding: 16px 20px;
 		display: flex;

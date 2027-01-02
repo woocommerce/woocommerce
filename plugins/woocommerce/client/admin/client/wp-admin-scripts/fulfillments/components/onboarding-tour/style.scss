@@ -1,0 +1,13 @@
+// The tour opens and closes the drawer itself, so what it points at is not clickable meanwhile.
+body:has(.woocommerce-fulfillments-tour) {
+	.wp-tour-kit-spotlit,
+	.wp-tour-kit-spotlit * {
+		pointer-events: none;
+	}
+}
+
+// Keeps what the tour scrolls to clear of the admin bar.
+.wp-list-table .column-fulfillment_status,
+.wp-list-table .fulfillments-trigger {
+	scroll-margin-block: 48px;
+}

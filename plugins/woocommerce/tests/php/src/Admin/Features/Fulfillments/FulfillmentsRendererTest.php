@@ -130,6 +130,53 @@ class FulfillmentsRendererTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should output the fulfillment status slug, so scripts do not depend on the label.
+	 */
+	public function test_fulfillment_status_badge_outputs_the_status_slug(): void {
+		$order = OrderHelper::create_order();
+		$order->update_meta_data( '_fulfillment_status', 'partially_fulfilled' );
+		$order->save();
+
+		ob_start();
+		$this->renderer->render_fulfillment_column_row_data( 'fulfillment_status', $order );
+		$output = ob_get_clean();
+
+		$this->assertStringContainsString( 'data-fulfillment-status="partially_fulfilled"', $output );
+	}
+
+	/**
+	 * @testdox Should add the tour preferences to the user fields only when the tour is turned on.
+	 *
+	 * @testWith [false, ["existing_field"]]
+	 *           ["no", ["existing_field"]]
+	 *           ["yes", ["existing_field", "order_fulfillments_tour_shown", "order_fulfillments_tour_snoozed_until"]]
+	 *
+	 * @param string|false $option   Value of the tour option, or false when it is not set.
+	 * @param string[]     $expected Expected user fields.
+	 */
+	public function test_register_adds_the_tour_preferences_when_the_tour_is_on( $option, array $expected ): void {
+		if ( false === $option ) {
+			delete_option( 'woocommerce_fulfillments_tour_enabled' );
+		} else {
+			update_option( 'woocommerce_fulfillments_tour_enabled', $option );
+		}
+		remove_all_filters( 'woocommerce_admin_get_user_data_fields' );
+		$this->renderer->register();
+
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Test code.
+		$fields = apply_filters( 'woocommerce_admin_get_user_data_fields', array( 'existing_field' ) );
+
+		$this->assertSame( $expected, $fields );
+	}
+
+	/**
+	 * @testdox Should pass through a value that another callback has broken.
+	 */
+	public function test_add_user_data_fields_ignores_unexpected_types(): void {
+		$this->assertNull( $this->renderer->add_user_data_fields( null ) );
+	}
+
+	/**
 	 * Test the render_fulfillment_drawer_slot method.
 	 */
 	public function test_render_fulfillment_drawer_slot_doesnt_render_without_current_screen() {

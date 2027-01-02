@@ -135,6 +135,7 @@ const serialRunSpecs = [
 	// Turns on the global fulfillments feature, which changes the orders list,
 	// the order screen and the customer order details that other specs read.
 	'**/tests/order/order-fulfillments-import.spec.ts',
+	'**/tests/order/order-fulfillments-tour.spec.ts',
 	// Submits and deletes product reviews via the Review Order form while it runs;
 	// that concurrent churn on the shared reviews list makes `product-reviews`'
 	// trash/undo/re-trash flow intermittently fail (proven by bisect: moving it

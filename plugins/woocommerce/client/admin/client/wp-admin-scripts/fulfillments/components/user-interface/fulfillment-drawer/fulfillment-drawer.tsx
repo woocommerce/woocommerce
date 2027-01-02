@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 
 /**
  * Internal dependencies
@@ -17,6 +17,8 @@ import FulfillmentDrawerBody from './fulfillment-drawer-body';
 interface Props {
 	isOpen: boolean;
 	hasBackdrop?: boolean;
+	/** Show the drawer without letting it, or anything inside it, be used. */
+	isInert?: boolean;
 	onClose: () => void;
 	orderId: number | null;
 }
@@ -24,17 +26,23 @@ interface Props {
 const FulfillmentDrawer: React.FC< Props > = ( {
 	isOpen,
 	hasBackdrop = false,
+	isInert = false,
 	onClose,
 	orderId,
 } ) => {
 	const drawerRef = useRef< HTMLDivElement >( null );
 	const previousFocusRef = useRef< HTMLElement | null >( null );
 
+	// A layout effect, so that it applies before the fields inside can take focus.
+	useLayoutEffect( () => {
+		drawerRef.current?.toggleAttribute( 'inert', isInert );
+	}, [ isInert ] );
+
 	// Focus management when drawer opens/closes
 	useEffect( () => {
 		let rafId1: number;
 		let rafId2: number;
-		if ( isOpen ) {
+		if ( isOpen && ! isInert ) {
 			const drawerElement = drawerRef.current;
 			if ( drawerElement ) {
 				// Save the previous focused element to restore focus later
@@ -51,7 +59,11 @@ const FulfillmentDrawer: React.FC< Props > = ( {
 					} );
 				} );
 			}
-		} else if ( previousFocusRef.current?.isConnected ) {
+		} else if (
+			! isOpen &&
+			! isInert &&
+			previousFocusRef.current?.isConnected
+		) {
 			// Restore focus to the previously focused element
 			previousFocusRef.current.focus();
 		}
@@ -59,7 +71,7 @@ const FulfillmentDrawer: React.FC< Props > = ( {
 			window.cancelAnimationFrame( rafId1 );
 			window.cancelAnimationFrame( rafId2 );
 		};
-	}, [ isOpen ] );
+	}, [ isOpen, isInert ] );
 
 	// Handle keyboard navigation: Escape to close and focus trapping
 	useEffect( () => {
@@ -113,14 +125,14 @@ const FulfillmentDrawer: React.FC< Props > = ( {
 			}
 		};
 
-		if ( isOpen ) {
+		if ( isOpen && ! isInert ) {
 			document.addEventListener( 'keydown', handleKeyDown );
 		}
 
 		return () => {
 			document.removeEventListener( 'keydown', handleKeyDown );
 		};
-	}, [ isOpen, onClose ] );
+	}, [ isOpen, isInert, onClose ] );
 
 	return (
 		<>
@@ -139,6 +151,9 @@ const FulfillmentDrawer: React.FC< Props > = ( {
 					event.currentTarget.scrollLeft = 0;
 				} }
 			>
+				{ isInert && (
+					<div className="woocommerce-fulfillment-drawer__tour-anchor" />
+				) }
 				<div
 					ref={ drawerRef }
 					className={ [
