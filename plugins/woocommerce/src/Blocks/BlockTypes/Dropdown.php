@@ -143,6 +143,9 @@ final class Dropdown extends AbstractBlock {
 						if ( empty( $option_label ) ) {
 							continue;
 						}
+						if ( isset( $item['count'] ) ) {
+							$option_label .= ' (' . $item['count'] . ')';
+						}
 						$item_id    = isset( $item['id'] ) && is_string( $item['id'] ) ? $item['id'] : '';
 						$item_value = isset( $item['value'] ) && is_string( $item['value'] ) ? $item['value'] : '';
 						?>
@@ -176,7 +179,7 @@ final class Dropdown extends AbstractBlock {
 							data-wp-bind--value="context.item.value"
 							data-wp-bind--disabled="context.item.disabled"
 							data-wp-bind--hidden="context.item.hidden"
-							data-wp-text="context.item.label"
+							data-wp-text="woocommerce/dropdown::state.optionText"
 						></option>
 					</template>
 				</select>

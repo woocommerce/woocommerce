@@ -21,7 +21,7 @@ import type { BlockAttributes, BlockEditProps } from '@wordpress/blocks';
  * Internal dependencies
  */
 import type { SelectableItemsBlockContext } from '@woocommerce/types';
-import { getSelectionSummary } from './utils';
+import { getOptionText, getSelectionSummary } from './utils';
 import {
 	getVisualAttributeTermStyle,
 	isVisualAttributeTermEmpty,
@@ -255,7 +255,10 @@ const Edit = ( props: EditProps ) => {
 										value={ item.value }
 										disabled={ !! item.disabled }
 									>
-										{ optionLabel }
+										{ getOptionText(
+											optionLabel,
+											item.count
+										) }
 									</option>
 								);
 							} ) }
