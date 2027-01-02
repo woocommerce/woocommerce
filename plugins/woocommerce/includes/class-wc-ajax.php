@@ -1387,6 +1387,25 @@ class WC_AJAX {
 				if ( $use_editor_tax_location ) {
 					remove_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX );
 				}
+			} elseif ( ! empty( $added_items ) && $order instanceof WC_Order ) {
+				/**
+				 * This filter is documented in includes/abstracts/abstract-wc-order.php
+				 *
+				 * @since 3.3.0
+				 */
+				$is_vat_exempt = (bool) apply_filters( 'woocommerce_order_is_vat_exempt', 'yes' === $order->get_meta( 'is_vat_exempt' ), $order );
+
+				// Only tax the added items, so amounts already edited on other lines are kept.
+				if ( ! $is_vat_exempt ) {
+					$item_tax_location = $order->get_taxable_location( empty( $tax_location['country'] ) ? array() : $tax_location );
+
+					foreach ( array_intersect_key( $order->get_items(), $added_items ) as $added_item ) {
+						$added_item->calculate_taxes( $item_tax_location );
+					}
+				}
+
+				$order->update_taxes();
+				$order->calculate_totals( false );
 			}
 
 			// Get HTML to return.
