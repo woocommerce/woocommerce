@@ -53,7 +53,8 @@
 		"lint:fix:lang:js": "eslint src --fix",
 		"lint:fix:lang:style": "stylelint 'styles/**/*.scss' --fix",
 		"lint:lang:js": "eslint src",
-		"lint:lang:style": "stylelint 'styles/**/*.scss'"
+		"lint:lang:style": "stylelint 'styles/**/*.scss'",
+		"lint:lang:types": "pnpm run build:project:type-overrides && tsc --project type-tests/tsconfig.json"
 	},
 	"dependencies": {
 		"@automattic/color-studio": "^4.0.0",
@@ -85,7 +86,14 @@
 		"ci": {
 			"lint": {
 				"command": "lint",
-				"changes": "{src/**/*.{js,jsx,ts,tsx,cjs},styles/**/*.scss}"
+				"changes": [
+					"src/**/*.{js,jsx,ts,tsx,cjs}",
+					"styles/**/*.scss",
+					"type-overrides/**/*.patch",
+					"type-tests/**/*.{ts,json}",
+					"scripts/generate-types.mjs",
+					"configs/tsconfig.json"
+				]
 			}
 		}
 	}
