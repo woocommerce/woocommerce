@@ -1,0 +1,4 @@
+Significance: minor
+Type: enhancement
+
+Let AI agents read and change the "From" and "Reply-to" addresses of store emails.

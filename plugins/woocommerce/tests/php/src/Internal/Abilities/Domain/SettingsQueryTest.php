@@ -519,6 +519,29 @@ class SettingsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should read the sender and reply addresses of store emails.
+	 */
+	public function test_email_addresses(): void {
+		$addresses = array(
+			'woocommerce_email_from_address'     => 'hello@example.test',
+			'woocommerce_email_reply_to_address' => 'support@example.test',
+		);
+		foreach ( $addresses as $id => $address ) {
+			update_option( $id, $address );
+		}
+
+		$result = wp_get_ability( 'woocommerce/settings-query' )->execute(
+			array(
+				'group'   => 'email',
+				'include' => array_keys( $addresses ),
+			)
+		);
+
+		$this->assertIsArray( $result );
+		$this->assertSame( $addresses, array_column( $result['settings'], 'value', 'id' ) );
+	}
+
+	/**
 	 * @testdox Should read approved email fields without returning adjacent credentials or recipients.
 	 */
 	public function test_email_option_members(): void {
