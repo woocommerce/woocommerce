@@ -181,6 +181,11 @@ class WC_Admin_Exporters {
 			}
 		}
 
+		// Not empty(): "0" is a valid delimiter.
+		if ( isset( $_POST['delimiter'] ) ) {
+			$exporter->set_delimiter( wp_unslash( $_POST['delimiter'] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- AJAX verifies nonce/capability; the setter only accepts one printable character.
+		}
+
 		if ( ! empty( $_POST['filename'] ) ) {
 			$exporter->set_filename( wp_unslash( $_POST['filename'] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- AJAX verifies nonce/capability; exporter setters sanitize values.
 		}

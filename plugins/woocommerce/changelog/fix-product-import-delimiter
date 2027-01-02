@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Import CSV files that use a space, "0" or "<" as delimiter, and explain when a delimiter is invalid.

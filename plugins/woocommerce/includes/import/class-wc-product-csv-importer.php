@@ -155,6 +155,11 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 			throw new RuntimeException( esc_html__( 'Unable to open the CSV file, please try again with a new file.', 'woocommerce' ) );
 		}
 
+		// Skip the UTF-8 BOM before parsing, else a quoted first header is not seen as quoted.
+		if ( "\xEF\xBB\xBF" !== fread( $handle, 3 ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread
+			rewind( $handle );
+		}
+
 		$headers = fgetcsv( $handle, 0, $this->params['delimiter'], $this->params['enclosure'], $this->params['escape'] ); // @codingStandardsIgnoreLine
 
 		// fgetcsv() returns false for an empty file; leave the keys empty so the empty-file error can be shown instead of fataling on array_map().

@@ -4705,4 +4705,43 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 		return $result;
 	}
+
+	/**
+	 * @testdox The product export AJAX request applies a "0" delimiter instead of treating it as empty.
+	 */
+	public function test_product_export_applies_zero_delimiter(): void {
+		include_once WC_ABSPATH . 'includes/admin/class-wc-admin-exporters.php';
+		include_once WC_ABSPATH . 'includes/export/class-wc-product-csv-exporter.php';
+		// The constructor only hooks the AJAX action for users who can export.
+		$this->_setRole( 'administrator' );
+		new WC_Admin_Exporters();
+
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_sku( 'zero-delimiter' );
+		$product->save();
+
+		$_POST['security']           = wp_create_nonce( 'wc-product-export' );
+		$_POST['selected_columns']   = array( 'id', 'sku' );
+		$_POST['export_product_ids'] = (string) $product->get_id();
+		$_POST['delimiter']          = '0';
+		$_POST['filename']           = 'zero-delimiter.csv';
+
+		try {
+			$this->_handleAjax( 'woocommerce_do_ajax_product_export' );
+		} catch ( WPAjaxDieContinueException $e ) {
+			unset( $e );
+		}
+
+		$exporter = new WC_Product_CSV_Exporter();
+		$exporter->set_filename( 'zero-delimiter.csv' );
+
+		// Parsed, not string matched: fputcsv() quotes an ID that contains a "0".
+		$row = str_getcsv( trim( $exporter->get_file() ), '0', '"', "\0" );
+
+		$path = trailingslashit( wp_upload_dir()['basedir'] ) . 'zero-delimiter.csv';
+		wp_delete_file( $path );
+		wp_delete_file( $path . '.headers' );
+
+		$this->assertSame( array( (string) $product->get_id(), 'zero-delimiter' ), $row );
+	}
 }

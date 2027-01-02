@@ -128,6 +128,20 @@ abstract class WC_CSV_Exporter {
 	}
 
 	/**
+	 * Set the delimiter to use in the CSV file.
+	 *
+	 * Falls back to a comma for anything else, including tabs and line breaks.
+	 *
+	 * @since 11.6.0
+	 * @param string $delimiter One printable single-byte character, except the double quote used to enclose fields.
+	 * @return void
+	 */
+	public function set_delimiter( $delimiter ) {
+		$is_valid        = is_string( $delimiter ) && 1 === strlen( $delimiter ) && ctype_print( $delimiter ) && '"' !== $delimiter;
+		$this->delimiter = $is_valid ? $delimiter : ',';
+	}
+
+	/**
 	 * Set columns to export.
 	 *
 	 * @since 3.1.0
