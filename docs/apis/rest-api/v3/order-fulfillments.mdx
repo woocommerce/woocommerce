@@ -35,6 +35,7 @@ The following parameters are also accepted when creating or updating a fulfillme
 | ----------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `notify_customer` | boolean | Whether to notify the customer about this change. Default is `false`. `WRITE-ONLY`                                     |
 | `customer_note`   | string  | An optional note from the merchant, included in the update notification email. Only used when updating a fulfillment. `WRITE-ONLY` |
+| `skip_quantity_check` | boolean | Whether to accept more of an order item than is left to fulfill, for example for a replacement shipment. Also accepted when updating fulfillment metadata. Default is `false`. `WRITE-ONLY` |
 
 :::note
 
@@ -65,6 +66,10 @@ The `_items` meta key is required and must be an array of objects describing whi
 | --------- | ------- | ---------------------------------------------- |
 | `item_id` | integer | The order line item ID.                        |
 | `qty`     | number  | Positive quantity of the item being fulfilled. |
+
+An item can be fulfilled up to its ordered quantity, minus what was refunded and what the order's other fulfillments already hold. A request that raises a quantity above that, or adds an item that is not on the order, returns a `400` with the code `woocommerce_fulfillment_error` and saves nothing. Quantities that stay the same or go down are always accepted, so a fulfillment that holds refunded items can still be edited.
+
+To fulfill more on purpose, for example for a replacement shipment, send `skip_quantity_check=true`. Items that are not on the order are still rejected. The extra quantity counts as fulfilled, so it reduces what is left for later requests. Sending such a create request twice fulfills the items twice.
 
 Other common (optional) meta keys: `_tracking_number`, `_shipment_provider`, `_tracking_url`, and `_date_fulfilled` (stored as GMT and returned in ISO 8601 format, e.g. `2024-01-16T11:45:00Z`). Meta keys prefixed with an underscore are private and only shown to merchants and in customer emails; unprefixed keys are also shown to merchants and customers alongside the fulfillment.
 
@@ -1228,12 +1233,12 @@ A failed row has one of these codes in `code`. The `message` says what to fix.
 | `no_items` | The row creates a fulfillment with a blank items cell, and the order has nothing left to fulfill. |
 | `save_failed` | The fulfillment could not be saved. When a `woocommerce_fulfillment_before_*` listener throws a `FulfillmentException`, `message` is the exception message. |
 | `row_failed` | An unexpected error stopped the row, for example an exception in a `woocommerce_fulfillments_csv_importer_resolve_order` callback. The error is logged under the `fulfillments-importer` source. |
-| `order_busy` | Another import holds the lock of the order, or the row's lock was taken over or ran short of time. See below. |
+| `order_busy` | Another import or request holds the lock of the order, or the row's lock was taken over or ran short of time. See below. |
 | `order_lock_failed` | The order lock could not be taken or checked because of a database error. See below. |
 
-Each row takes a lock on its order while it is saved, so that two imports do not save the same order at the same time. A lock that was never released can be taken over after two minutes. Just before it writes, a row checks that its lock is still its own and has at least 10 seconds left; otherwise it writes nothing. The row fails with the code `order_busy` when another import holds the lock, when the lock was taken over, or when it had less than 10 seconds left. It fails with `order_lock_failed` when the database returns an error while the lock is taken or while it is checked before the write. The importer does not save the fulfillment of such a row, and the row can be imported again later from the failed rows. Changes that a `woocommerce_fulfillment_before_create`, `woocommerce_fulfillment_before_update` or `woocommerce_fulfillment_before_fulfill` listener saved before the final check are not rolled back. The check runs once, just before the write, so a save that takes longer than 10 seconds after that check is not protected.
+Each row takes a lock on its order while it is saved, so that two imports, or an import and a create or update request, do not save the same order at the same time. A lock that was never released can be taken over after one minute. Just before it writes, a row checks that its lock is still its own and has at least 10 seconds left; otherwise it writes nothing. The row fails with the code `order_busy` when another import or request holds the lock, when the lock was taken over, or when it had less than 10 seconds left. It fails with `order_lock_failed` when the database returns an error while the lock is taken or while it is checked before the write. The importer does not save the fulfillment of such a row, and the row can be imported again later from the failed rows. Changes that a `woocommerce_fulfillment_before_create`, `woocommerce_fulfillment_before_update` or `woocommerce_fulfillment_before_fulfill` listener saved before the final check are not rolled back. The check runs once, just before the write, so a save that takes longer than 10 seconds after that check is not protected.
 
-When a row fails with `order_busy` because another import holds the lock of its order, later rows of the same order in the same chunk fail with `order_busy` at once, without waiting for the lock again. This applies only when the lock could not be taken. A row whose lock was taken over or ran short of time does not affect later rows, and neither does an `order_lock_failed` row.
+When a row fails with `order_busy` because another import or request holds the lock of its order, later rows of the same order in the same chunk fail with `order_busy` at once, without waiting for the lock again. This applies only when the lock could not be taken. A row whose lock was taken over or ran short of time does not affect later rows, and neither does an `order_lock_failed` row.
 
 #### Sending a chunk again
 
@@ -1278,4 +1283,5 @@ Common error codes for the fulfillments endpoints:
 -   `woocommerce_rest_order_id_missing` - The order ID is required but was not supplied.
 -   `rest_missing_callback_param` - A required parameter was omitted, for example a missing `tracking_number`.
 -   `woocommerce_rest_tracking_number_missing` - The `tracking_number` parameter was supplied but is empty.
+-   `woocommerce_fulfillment_error` - The fulfillment cannot be saved. The status is `400` when an item is not on the order or its quantity is more than what is left to fulfill, `409` when another request or import is changing the order's fulfillments, and `500` when the order could not be locked because of a database error. A `409` request saved nothing and can be sent again.
 -   Standard authentication/authorization errors. Creating, updating, and deleting fulfillments requires the `manage_woocommerce` capability. A customer who owns the order (but lacks `manage_woocommerce`) has read-only access: they can list and retrieve the order's fulfillments and metadata, but write requests return an authorization error.

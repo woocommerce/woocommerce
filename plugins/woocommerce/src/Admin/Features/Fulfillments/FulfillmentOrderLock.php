@@ -14,10 +14,10 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Lock the fulfillments of one order with an option row, as WC_Install::create_lock() does.
  *
- * Two imports that check the fulfillments of an order and then write one can both pass
+ * Two requests that check the fulfillments of an order and then write one can both pass
  * the check. A caller takes this lock before the check and releases it after the write.
  * The value is an expiry and a random token, so only the holder can check or release it,
- * even after another import took an expired lock over. A caller that reads the order again
+ * even after another request took an expired lock over. A caller that reads the order again
  * under the lock relies on the database connection reading its own site's writes, as core's
  * other option-row locks do. The methods are static because the importer is built with `new`
  * and the held locks are tracked once per PHP process for the release on shutdown.
@@ -40,18 +40,18 @@ final class FulfillmentOrderLock {
 	 * left behind by a killed PHP process or a release that failed. An expired row is not removed:
 	 * the next acquire() for the order replaces it. This is set well above the time one save takes.
 	 */
-	private const TTL = 2 * MINUTE_IN_SECONDS;
+	private const TTL = MINUTE_IN_SECONDS;
 
 	/**
 	 * Seconds that must be left before the lock expires for holds() to report it as held.
 	 *
 	 * The caller writes right after holds() returns. Without this margin a holder that checks
-	 * just before the expiry could still be writing after another import took the lock over.
+	 * just before the expiry could still be writing after another request took the lock over.
 	 */
 	private const HOLD_MARGIN = 10;
 
 	/**
-	 * Times acquire() tries to take a lock that another import holds before it gives up.
+	 * Times acquire() tries to take a lock that another request holds before it gives up.
 	 */
 	private const ATTEMPTS = 5;
 
@@ -77,7 +77,7 @@ final class FulfillmentOrderLock {
 	private static bool $shutdown_registered = false;
 
 	/**
-	 * Lock the fulfillments of an order, waiting a short time while another import holds the lock.
+	 * Lock the fulfillments of an order, waiting a short time while another request holds the lock.
 	 *
 	 * The lock remembers the options table it was taken in, so a callback that leaves another
 	 * site switched in cannot make holds() or release() look at the wrong site.
@@ -85,7 +85,7 @@ final class FulfillmentOrderLock {
 	 * @since 11.5.0
 	 *
 	 * @param int $order_id Order ID.
-	 * @return array|false|null The lock to check and release, null while another import holds it, or false on a database error.
+	 * @return array|false|null The lock to check and release, null while another request holds it, or false on a database error.
 	 *
 	 * @phpstan-return array{table:string, name:string, value:string}|false|null
 	 */
@@ -134,7 +134,7 @@ final class FulfillmentOrderLock {
 	 * HOLD_MARGIN seconds are left before the lock expires.
 	 *
 	 * A lock this process did not take, or already released, is not held. A lock close to its
-	 * expiry is not held either, so the caller has time to write before another import can take it over.
+	 * expiry is not held either, so the caller has time to write before another request can take it over.
 	 *
 	 * @since 11.5.0
 	 *
@@ -160,7 +160,7 @@ final class FulfillmentOrderLock {
 	}
 
 	/**
-	 * Release a lock, unless another import took it over after it expired.
+	 * Release a lock, unless another request took it over after it expired.
 	 *
 	 * A release whose query fails keeps the lock, so the release on shutdown tries again.
 	 *
@@ -197,14 +197,14 @@ final class FulfillmentOrderLock {
 	 * @param string $table Options table.
 	 * @param string $name  Option name of the lock.
 	 * @param string $value Value of the new lock.
-	 * @return bool|null True when the lock was taken, null while another import holds it, or false on a database error.
+	 * @return bool|null True when the lock was taken, null while another request holds it, or false on a database error.
 	 */
 	private static function try_take( string $table, string $name, string $value ): ?bool {
 		global $wpdb;
 
 		// The table name in the lock queries is $wpdb->options as it was when the lock was taken.
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		// INSERT IGNORE affects no rows while another import holds the lock, so contention is not logged as a DB error.
+		// INSERT IGNORE affects no rows while another request holds the lock, so contention is not logged as a DB error.
 		$inserted = $wpdb->query(
 			$wpdb->prepare( "INSERT IGNORE INTO {$table} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $name, $value )
 		);

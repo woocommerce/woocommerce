@@ -186,7 +186,7 @@ class FulfillmentOrderLockTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox acquire() writes a lock row with an expiry two minutes ahead, the holder can check and release it, and release() removes it.
+	 * @testdox acquire() writes a lock row with an expiry one minute ahead, the holder can check and release it, and release() removes it.
 	 */
 	public function test_acquire_then_release_leaves_no_row(): void {
 		$lock = $this->acquire();
@@ -196,7 +196,7 @@ class FulfillmentOrderLockTest extends WC_Unit_Test_Case {
 		list( $expiry, $token ) = array_pad( explode( ':', $lock['value'], 2 ), 2, '' );
 		$this->assertTrue( ctype_digit( $expiry ), 'The value starts with the expiry' );
 		$this->assertTrue( wp_is_uuid( $token, 4 ), 'The expiry is followed by a random UUID v4 token' );
-		$this->assertEqualsWithDelta( time() + 2 * MINUTE_IN_SECONDS, (int) $lock['value'], 1, 'The lock expires two minutes after it is taken' );
+		$this->assertEqualsWithDelta( time() + MINUTE_IN_SECONDS, (int) $lock['value'], 1, 'The lock expires one minute after it is taken' );
 		$this->assertTrue( FulfillmentOrderLock::holds( $lock ) );
 
 		$this->assertTrue( FulfillmentOrderLock::release( $lock ), 'The release removed the row of this lock' );

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop the fulfillments REST API from accepting more items than an order has left to fulfill.

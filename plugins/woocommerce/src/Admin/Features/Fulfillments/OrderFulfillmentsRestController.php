@@ -304,6 +304,11 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 			);
 		}
 
+		$lock = $this->lock_order_for_items( $order_id, $request );
+		if ( $lock instanceof WP_REST_Response ) {
+			return $lock;
+		}
+
 		// Create a new fulfillment.
 		try {
 			$fulfillment = new Fulfillment();
@@ -319,7 +324,9 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 				$this->apply_request_meta_data( $params['meta_data'], $fulfillment );
 			}
 
+			$this->validate_item_quantities( $fulfillment, array(), $order_id, (bool) $request->get_param( 'skip_quantity_check' ) );
 			$fulfillment->save();
+			$this->unlock_order( $lock );
 
 			FulfillmentsTracker::track_fulfillment_creation(
 				$this->check_request_source( $request ),
@@ -356,6 +363,8 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 				$e->getMessage(),
 				WP_Http::BAD_REQUEST
 			);
+		} finally {
+			$this->unlock_order( $lock );
 		}
 
 		return new WP_REST_Response( $this->prepare_fulfillment_response_data( $fulfillment->get_raw_data() ), WP_Http::CREATED );
@@ -429,12 +438,18 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 			);
 		}
 
+		$lock = $this->lock_order_for_items( $order_id, $request );
+		if ( $lock instanceof WP_REST_Response ) {
+			return $lock;
+		}
+
 		// Update the fulfillment for the order.
 		try {
 			$fulfillment     = new Fulfillment( $fulfillment_id );
 			$previous_state  = $fulfillment->get_is_fulfilled();
 			$previous_status = $fulfillment->get_status() ?? 'unfulfilled';
 			$this->validate_fulfillment( $fulfillment, $fulfillment_id, $order_id );
+			$stored_items = $fulfillment->get_items();
 
 			$params = (array) $request->get_json_params();
 			// Only mutable fields come from the body. Identity comes from the route and is set explicitly
@@ -464,7 +479,9 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 
 			$changed_fields = $fulfillment->get_changes();
 
+			$this->validate_item_quantities( $fulfillment, $stored_items, $order_id, (bool) $request->get_param( 'skip_quantity_check' ) );
 			$fulfillment->save();
+			$this->unlock_order( $lock );
 
 			FulfillmentsTracker::track_fulfillment_update(
 				$this->check_request_source( $request ),
@@ -516,6 +533,8 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 				$e->getMessage(),
 				WP_Http::BAD_REQUEST
 			);
+		} finally {
+			$this->unlock_order( $lock );
 		}
 
 		return new WP_REST_Response(
@@ -622,10 +641,16 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 		$order_id       = $this->resolve_route_id( $request, 'order_id' );
 		$fulfillment_id = $this->resolve_route_id( $request, 'fulfillment_id' );
 
+		$lock = $this->lock_order_for_items( $order_id, $request );
+		if ( $lock instanceof WP_REST_Response ) {
+			return $lock;
+		}
+
 		// Update the metadata for the fulfillment.
 		try {
 			$fulfillment = new Fulfillment( $fulfillment_id );
 			$this->validate_fulfillment( $fulfillment, $fulfillment_id, $order_id );
+			$stored_items = $fulfillment->get_items();
 
 			// Update the meta data keys that exist in the request.
 			$meta_data       = $request->get_json_params()['meta_data'];
@@ -641,6 +666,7 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 					}
 				}
 			}
+			$this->validate_item_quantities( $fulfillment, $stored_items, $order_id, (bool) $request->get_param( 'skip_quantity_check' ) );
 			$fulfillment->save();
 		} catch ( ApiException $ex ) {
 			return $this->prepare_error_response(
@@ -654,6 +680,8 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 				$e->getMessage(),
 				WP_Http::BAD_REQUEST
 			);
+		} finally {
+			$this->unlock_order( $lock );
 		}
 
 		return new WP_REST_Response(
@@ -958,19 +986,19 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 	 */
 	private function get_args_for_update_fulfillment_meta(): array {
 		return array(
-			'order_id'       => array(
+			'order_id'            => array(
 				'description' => __( 'Unique identifier for the order.', 'woocommerce' ),
 				'type'        => 'integer',
 				'required'    => true,
 				'context'     => array( 'view', 'edit' ),
 			),
-			'fulfillment_id' => array(
+			'fulfillment_id'      => array(
 				'description' => __( 'Unique identifier for the fulfillment.', 'woocommerce' ),
 				'type'        => 'integer',
 				'required'    => true,
 				'context'     => array( 'view', 'edit' ),
 			),
-			'meta_data'      => array(
+			'meta_data'           => array(
 				'description' => __( 'The meta data array.', 'woocommerce' ),
 				'type'        => 'array',
 				'required'    => true,
@@ -979,6 +1007,13 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 					'type'        => 'object',
 					'properties'  => $this->get_schema_for_meta_data(),
 				),
+			),
+			'skip_quantity_check' => array(
+				'description' => __( 'Whether to accept more of an order item than is left to fulfill, for example for a replacement shipment. Items that are not on the order are always rejected.', 'woocommerce' ),
+				'type'        => 'boolean',
+				'default'     => false,
+				'required'    => false,
+				'context'     => array( 'view', 'edit' ),
 			),
 		);
 	}
@@ -1192,28 +1227,35 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 				),
 			) : array(),
 			array(
-				'status'          => array(
+				'status'              => array(
 					'description' => __( 'The status of the fulfillment.', 'woocommerce' ),
 					'type'        => 'string',
 					'default'     => 'unfulfilled',
 					'required'    => false,
 					'context'     => array( 'view', 'edit' ),
 				),
-				'is_fulfilled'    => array(
+				'is_fulfilled'        => array(
 					'description' => __( 'Whether the fulfillment is fulfilled.', 'woocommerce' ),
 					'type'        => 'boolean',
 					'default'     => false,
 					'required'    => false,
 					'context'     => array( 'view', 'edit' ),
 				),
-				'meta_data'       => array(
+				'meta_data'           => array(
 					'description' => __( 'Meta data for the fulfillment.', 'woocommerce' ),
 					'type'        => 'array',
 					'required'    => true,
 					'schema'      => $this->get_schema_for_meta_data(),
 				),
-				'notify_customer' => array(
+				'notify_customer'     => array(
 					'description' => __( 'Whether to notify the customer about the fulfillment update.', 'woocommerce' ),
+					'type'        => 'boolean',
+					'default'     => false,
+					'required'    => false,
+					'context'     => array( 'view', 'edit' ),
+				),
+				'skip_quantity_check' => array(
+					'description' => __( 'Whether to accept more of an order item than is left to fulfill, for example for a replacement shipment. Items that are not on the order are always rejected.', 'woocommerce' ),
 					'type'        => 'boolean',
 					'default'     => false,
 					'required'    => false,
@@ -1300,6 +1342,155 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 		if ( $fulfillment->get_id() !== $fulfillment_id || $fulfillment->get_entity_type() !== WC_Order::class || $fulfillment->get_entity_id() !== "$order_id" ) {
 			throw new \Exception( esc_html__( 'Invalid fulfillment ID.', 'woocommerce' ) );
 		}
+	}
+
+	/**
+	 * Lock the order's fulfillments when the request sends items, so that two requests cannot both fulfill the same ones.
+	 *
+	 * @param int             $order_id The order ID.
+	 * @param WP_REST_Request $request  The request object.
+	 *
+	 * @return array|WP_REST_Response|null The lock, null when the request has no items, or an error response.
+	 *
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 * @phpstan-return array{table:string, name:string, value:string}|WP_REST_Response|null
+	 */
+	private function lock_order_for_items( int $order_id, WP_REST_Request $request ) {
+		$params    = (array) $request->get_json_params();
+		$meta_data = $params['meta_data'] ?? null;
+		$meta_keys = is_array( $meta_data ) ? array_column( MetaDataUtil::normalize( $meta_data, 0 ), 'key' ) : array();
+		if ( ! in_array( '_items', $meta_keys, true ) ) {
+			return null;
+		}
+
+		$lock = FulfillmentOrderLock::acquire( $order_id );
+		if ( null === $lock ) {
+			return $this->prepare_error_response(
+				'woocommerce_fulfillment_error',
+				__( 'The fulfillments of this order are being changed by another request. Please try again.', 'woocommerce' ),
+				WP_Http::CONFLICT
+			);
+		}
+		if ( false === $lock ) {
+			return $this->prepare_error_response(
+				'woocommerce_fulfillment_error',
+				__( 'Could not lock the fulfillments of this order. Please try again.', 'woocommerce' ),
+				WP_Http::INTERNAL_SERVER_ERROR
+			);
+		}
+
+		return $lock;
+	}
+
+	/**
+	 * Release a lock from lock_order_for_items(). Does nothing when it was already released.
+	 *
+	 * @param array|null $lock The lock.
+	 *
+	 * @phpstan-param array{table:string, name:string, value:string}|null $lock
+	 */
+	private function unlock_order( ?array $lock ): void {
+		if ( null !== $lock ) {
+			FulfillmentOrderLock::release( $lock );
+		}
+	}
+
+	/**
+	 * Check that every item is on the order, and that enough is left of each one whose quantity goes up.
+	 *
+	 * Refunds do not change fulfilled fulfillments, so one can hold more than the order has left.
+	 * Quantities that stay the same or go down are accepted to keep those editable.
+	 *
+	 * @param Fulfillment $fulfillment  The fulfillment with the requested items.
+	 * @param array       $stored_items The items the fulfillment had before the request.
+	 * @param int         $order_id     The order ID.
+	 * @param bool        $skip_limit   Whether to accept more than is left. Items still have to be on the order.
+	 *
+	 * @throws FulfillmentException If an item is not on the order, or not enough of it is left.
+	 *
+	 * @phpstan-param array<int, mixed> $stored_items
+	 */
+	private function validate_item_quantities( Fulfillment $fulfillment, array $stored_items, int $order_id, bool $skip_limit ): void {
+		$requested = $this->sum_item_quantities( $fulfillment->get_meta( '_items', true ) );
+		if ( null === $requested ) {
+			// The data store rejects malformed items with its own error.
+			return;
+		}
+
+		$stored    = $this->sum_item_quantities( $stored_items ) ?? array();
+		$increased = array_filter(
+			$requested,
+			function ( $qty, $item_id ) use ( $stored ) {
+				return ! isset( $stored[ $item_id ] ) || $qty > $stored[ $item_id ];
+			},
+			ARRAY_FILTER_USE_BOTH
+		);
+		if ( empty( $increased ) ) {
+			return;
+		}
+
+		$order = wc_get_order( $order_id );
+		if ( ! $order instanceof WC_Order ) {
+			throw new FulfillmentException( esc_html__( 'Invalid order ID.', 'woocommerce' ) );
+		}
+
+		$order_items = $order->get_items();
+		foreach ( $increased as $item_id => $qty ) {
+			if ( ! isset( $order_items[ $item_id ] ) ) {
+				/* translators: %d: order item ID. */
+				throw new FulfillmentException( sprintf( esc_html__( 'Item #%d is not part of this order.', 'woocommerce' ), (int) $item_id ) );
+			}
+		}
+		if ( $skip_limit ) {
+			return;
+		}
+
+		/**
+		 * Fulfillments data store.
+		 *
+		 * @var \Automattic\WooCommerce\Admin\Features\Fulfillments\DataStore\FulfillmentsDataStore $datastore
+		 */
+		$datastore          = \WC_Data_Store::load( 'order-fulfillment' );
+		$other_fulfillments = array_filter(
+			$datastore->read_fulfillments( WC_Order::class, "$order_id" ),
+			function ( $other ) use ( $fulfillment ) {
+				return $other->get_id() !== $fulfillment->get_id();
+			}
+		);
+		$pending_items      = FulfillmentUtils::get_pending_items( $order, $other_fulfillments );
+
+		foreach ( $increased as $item_id => $qty ) {
+			$available = round( (float) ( $pending_items[ $item_id ]['qty'] ?? 0 ), 6 );
+			if ( $qty > $available ) {
+				/* translators: 1: order item ID, 2: quantity left to fulfill. */
+				throw new FulfillmentException( sprintf( esc_html__( 'The quantity of item #%1$d is more than the %2$s left to fulfill.', 'woocommerce' ), (int) $item_id, esc_html( (string) $available ) ) );
+			}
+		}
+	}
+
+	/**
+	 * Add up the quantity of each item.
+	 *
+	 * @param mixed $items The fulfillment items.
+	 *
+	 * @return array<int, float>|null Quantities by order item ID, or null when an item is malformed.
+	 */
+	private function sum_item_quantities( $items ): ?array {
+		if ( ! is_array( $items ) ) {
+			return null;
+		}
+
+		$quantities = array();
+		foreach ( $items as $item ) {
+			$item_id = is_array( $item ) ? ( $item['item_id'] ?? null ) : null;
+			$qty     = is_array( $item ) ? ( $item['qty'] ?? null ) : null;
+			if ( ! is_int( $item_id ) || $item_id <= 0 || ! ( is_int( $qty ) || is_float( $qty ) ) || $qty <= 0 ) {
+				return null;
+			}
+			// Rounded because adding fractional quantities leaves a tiny difference.
+			$quantities[ $item_id ] = round( ( $quantities[ $item_id ] ?? 0.0 ) + (float) $qty, 6 );
+		}
+		return $quantities;
 	}
 
 	/**
