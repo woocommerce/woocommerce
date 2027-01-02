@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Line up the refund inputs on the order screen when an item shows a discount or an earlier refund.
