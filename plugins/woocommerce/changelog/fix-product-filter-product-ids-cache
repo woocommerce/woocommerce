@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Bound the product IDs object cache in FilterData with a day expiration, entry cap, and empty-result cache hits.

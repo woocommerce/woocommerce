@@ -33,6 +33,13 @@ class FilterData {
 	private $taxonomy_hierarchy_data;
 
 	/**
+	 * Request-local memo of product IDs keyed by normalized cache key.
+	 *
+	 * @var array<string, string>
+	 */
+	private static $request_product_ids_cache = array();
+
+	/**
 	 * Instance of Params.
 	 *
 	 * @var Params
@@ -728,11 +735,12 @@ class FilterData {
 	 *
 	 * @return bool True if the cache was set, false otherwise.
 	 */
-	private function set_cache( $key, $value ) {
-		if ( ! is_array( $value ) ) {
-			return false;
-		}
-
+	/**
+	 * Get the maximum number of cache entries allowed before new filter combinations are skipped.
+	 *
+	 * @return int Maximum number of entries, or 0 if uncapped.
+	 */
+	private function get_max_cache_entries(): int {
 		/**
 		 * Maximum number of cache entries (not unique filter combos).
 		 *
@@ -749,7 +757,31 @@ class FilterData {
 		 * @param int $max_entries Maximum number of cache entries. Default 1000.
 		 * @return int
 		 */
-		$max_entries = (int) apply_filters( 'woocommerce_product_filter_cache_max_entries', 1000 );
+		return (int) apply_filters( 'woocommerce_product_filter_cache_max_entries', 1000 );
+	}
+
+	/**
+	 * Set the cache with transient version to invalidate all at once when needed.
+	 *
+	 * When the number of cached filter combinations reaches the configured
+	 * maximum (default 1000), new combinations are silently skipped rather than
+	 * stored, preventing unbounded transient growth from bot enumeration.
+	 * The counter resets whenever the filter-data cache is invalidated.
+	 * The limit can be adjusted via the `woocommerce_product_filter_cache_max_entries`
+	 * filter. Set it to 0 to disable the cap entirely.
+	 *
+	 * @since 10.8.0 Cache-entry cap added.
+	 *
+	 * @param string $key   Transient key.
+	 * @param mixed  $value Value to set.
+	 * @return bool True if the value was set, false otherwise.
+	 */
+	private function set_cache( $key, $value ) {
+		if ( ! is_array( $value ) ) {
+			return false;
+		}
+
+		$max_entries = $this->get_max_cache_entries();
 
 		if ( $max_entries > 0 ) {
 			$count = (int) get_transient( CacheController::CACHE_ENTRY_COUNT_TRANSIENT );
@@ -776,6 +808,15 @@ class FilterData {
 	}
 
 	/**
+	 * Return the current Unix timestamp.
+	 *
+	 * @return int Current Unix timestamp.
+	 */
+	protected function get_current_time(): int {
+		return time();
+	}
+
+	/**
 	 * Get cached product IDs from query vars.
 	 *
 	 * Executes a WP_Query with the given query vars and returns a comma-separated string of product IDs.
@@ -785,7 +826,8 @@ class FilterData {
 	 * @return string Comma-separated list of product IDs.
 	 */
 	private function get_cached_product_ids( array $query_vars ) {
-		$cache_key = WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP ) . md5(
+		$cache_prefix = WC_Cache_Helper::get_cache_prefix( CacheController::CACHE_GROUP );
+		$cache_key    = $cache_prefix . md5(
 			wp_json_encode(
 				array(
 					'generator'  => get_class( $this->query_clauses ),
@@ -794,9 +836,15 @@ class FilterData {
 				)
 			)
 		);
-		$cache     = wp_cache_get( $cache_key );
 
-		if ( $cache ) {
+		if ( array_key_exists( $cache_key, self::$request_product_ids_cache ) ) {
+			return self::$request_product_ids_cache[ $cache_key ];
+		}
+
+		$cache = wp_cache_get( $cache_key );
+
+		if ( false !== $cache ) {
+			self::$request_product_ids_cache[ $cache_key ] = $cache;
 			return $cache;
 		}
 
@@ -819,13 +867,69 @@ class FilterData {
 		// The query is already prepared by WP_Query.
 		$results = $wpdb->get_results( $query->request, ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 
-		if ( ! $results ) {
-			$results = array();
+		if ( ! empty( $wpdb->last_error ) || ! is_array( $results ) ) {
+			return '';
 		}
 
-		$results = implode( ',', array_column( $results, 'ID' ) );
+		$results                                       = implode( ',', array_column( $results, 'ID' ) );
+		self::$request_product_ids_cache[ $cache_key ] = $results;
+		$max_entries                                   = $this->get_max_cache_entries();
+		$count_key                                     = '';
+		$window_expires_key                            = $cache_prefix . 'product_ids_entry_count_expires';
+		$entry_ttl                                     = DAY_IN_SECONDS;
+		$expires_at                                    = 0;
+		$reserved                                      = false;
 
-		wp_cache_set( $cache_key, $results );
+		if ( $max_entries > 0 ) {
+			$now        = $this->get_current_time();
+			$expires_at = $now + DAY_IN_SECONDS;
+			if ( wp_cache_add( $window_expires_key, $expires_at, '', DAY_IN_SECONDS ) ) {
+				$entry_ttl = DAY_IN_SECONDS;
+			} else {
+				$expires_at = (int) wp_cache_get( $window_expires_key );
+				$entry_ttl  = $expires_at - $now;
+
+				if ( $entry_ttl <= 0 ) {
+					return $results;
+				}
+
+				$entry_ttl = min( DAY_IN_SECONDS, $entry_ttl );
+			}
+
+			// A delayed rollback must never release a slot in the next window.
+			$count_key = $cache_prefix . 'product_ids_entry_count_' . $expires_at;
+			if ( (int) wp_cache_get( $count_key ) >= $max_entries ) {
+				return $results;
+			}
+
+			wp_cache_add( $count_key, 0, '', $entry_ttl );
+			$new_count = wp_cache_incr( $count_key );
+
+			if ( false === $new_count ) {
+				return $results;
+			}
+
+			if ( $new_count > $max_entries ) {
+				wp_cache_decr( $count_key );
+				return $results;
+			}
+
+			$reserved = true;
+		}
+
+		if ( $reserved ) {
+			$remaining_ttl = $expires_at - $this->get_current_time();
+			if ( $remaining_ttl <= 0 ) {
+				return $results;
+			}
+
+			$entry_ttl = min( DAY_IN_SECONDS, $remaining_ttl );
+		}
+
+		$stored = wp_cache_set( $cache_key, $results, '', $entry_ttl );
+		if ( ! $stored && $reserved ) {
+			wp_cache_decr( $count_key );
+		}
 
 		return $results;
 	}
