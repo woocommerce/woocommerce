@@ -1072,6 +1072,8 @@ class WC_Countries {
 			$this->country_locale_building = true;
 
 			try {
+				$house_number_hint = __( 'Check that your address includes a house number.', 'woocommerce' );
+
 				/**
 				 * Filters the address field settings of each country.
 				 *
@@ -1112,10 +1114,13 @@ class WC_Countries {
 							),
 						),
 						'AT' => array(
-							'postcode' => array(
+							'address_1' => array(
+								'houseNumberHint' => $house_number_hint,
+							),
+							'postcode'  => array(
 								'priority' => 65,
 							),
-							'state'    => array(
+							'state'     => array(
 								'required' => false,
 								'hidden'   => true,
 							),
@@ -1240,12 +1245,16 @@ class WC_Countries {
 							),
 						),
 						'CH' => array(
-							'postcode' => array(
+							'address_1' => array(
+								'houseNumberHint' => $house_number_hint,
+							),
+							'postcode'  => array(
 								'priority' => 65,
 							),
-							'state'    => array(
-								'label'    => __( 'Canton', 'woocommerce' ),
-								'required' => false,
+							'state'     => array(
+								'label'     => __( 'Canton', 'woocommerce' ),
+								'required'  => false,
+								'collapsed' => true,
 							),
 						),
 						'CL' => array(
@@ -1301,11 +1310,15 @@ class WC_Countries {
 							),
 						),
 						'DE' => array(
-							'postcode' => array(
+							'address_1' => array(
+								'houseNumberHint' => $house_number_hint,
+							),
+							'postcode'  => array(
 								'priority' => 65,
 							),
-							'state'    => array(
-								'required' => false,
+							'state'     => array(
+								'required'  => false,
+								'collapsed' => true,
 							),
 						),
 						'DK' => array(

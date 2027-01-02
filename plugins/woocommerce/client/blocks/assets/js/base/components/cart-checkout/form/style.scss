@@ -2,3 +2,18 @@
 	position: absolute;
 	left: -20000px;
 }
+
+.wc-block-components-address-form__optional-state {
+	flex-basis: 100%;
+	margin-block-start: $gap-small;
+
+	summary {
+		cursor: pointer;
+	}
+}
+
+.wc-block-components-address-form__house-number-hint {
+	@include motion-collapse;
+	padding-block-start: $gap-smaller;
+	line-height: 1.4;
+}

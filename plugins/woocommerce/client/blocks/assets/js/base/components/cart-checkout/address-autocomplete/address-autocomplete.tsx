@@ -492,7 +492,10 @@ export const AddressAutocomplete = ( {
 				ref={ inputRef }
 				onChange={ addressChangeHandler }
 				onKeyDown={ handleKeyDown }
-				onBlurCapture={ handleBlur }
+				onBlurCapture={ ( event ) => {
+					props.onBlurCapture?.( event );
+					handleBlur();
+				} }
 				aria-expanded={ suggestions.length > 0 }
 				aria-owns={ suggestions.length > 0 ? listId : undefined }
 				aria-activedescendant={ activeDescendantId }

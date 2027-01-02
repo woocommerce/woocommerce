@@ -61,7 +61,10 @@ export interface Field {
 /**
  * Countries can override fields props depending on the country, a fieldLocaleOverrides contains those overrides.
  */
-export type FieldLocaleOverrides = Partial< Field >;
+export type FieldLocaleOverrides = Partial< Field > & {
+	houseNumberHint?: string;
+	collapsed?: boolean;
+};
 
 /**
  * Shipping and billing address form fields.

@@ -28,6 +28,54 @@ jQuery( function( $ ) {
 		}
 	}
 
+	function updateHouseNumberHint( field, message ) {
+		const input = field.querySelector( 'input' );
+		if ( ! input ) {
+			return;
+		}
+
+		const hintId = input.id + '-house-number-hint';
+		const previous = document.getElementById( hintId );
+		if ( previous ) {
+			previous.remove();
+		}
+
+		const ids = ( input.getAttribute( 'aria-describedby' ) || '' ).split( /\s+/ ).filter( id => id && id !== hintId );
+		if ( message && input.value.trim() && ! /\d/.test( input.value ) ) {
+			const hint = document.createElement( 'small' );
+			hint.id = hintId;
+			hint.setAttribute( 'role', 'status' );
+			hint.textContent = message;
+			field.appendChild( hint );
+			ids.push( hintId );
+		}
+
+		if ( ids.length ) {
+			input.setAttribute( 'aria-describedby', ids.join( ' ' ) );
+		} else {
+			input.removeAttribute( 'aria-describedby' );
+		}
+	}
+
+	function toggleOptionalState( field, settings ) {
+		const details = field.querySelector( 'details.wc-optional-state' );
+		if ( details ) {
+			details.querySelector( 'summary' ).remove();
+			details.replaceWith( ...details.childNodes );
+		}
+
+		const select = field.querySelector( 'select' );
+		const label = field.querySelector( 'label' );
+		if ( settings.collapsed && ! settings.required && ! settings.hidden && select && ! select.value && label ) {
+			const disclosure = document.createElement( 'details' );
+			disclosure.className = 'wc-optional-state';
+			const summary = document.createElement( 'summary' );
+			summary.textContent = label.textContent;
+			disclosure.append( summary, ...field.childNodes );
+			field.appendChild( disclosure );
+		}
+	}
+
 	// Handle locale
 	$( document.body )
 		.on( 'country_to_state_changing', function( event, country, wrapper ) {
@@ -84,6 +132,25 @@ jQuery( function( $ ) {
 					field_is_required( field, fieldLocale.required && true !== fieldLocale.hidden );
 				} else {
 					field_is_required( field, false );
+				}
+
+				if ( 'address_1' === key ) {
+					field.filter( 'form.checkout .form-row' ).each( function() {
+						const row = this;
+						const input = $( row ).find( 'input' );
+						input.off( '.wcHouseNumber' );
+						updateHouseNumberHint( row, '' );
+						if ( fieldLocale.houseNumberHint ) {
+							input.on( 'blur.wcHouseNumber', () => updateHouseNumberHint( row, fieldLocale.houseNumberHint ) );
+							input.on( 'input.wcHouseNumber', () => updateHouseNumberHint( row, '' ) );
+						}
+					} );
+				}
+
+				if ( 'state' === key ) {
+					field.filter( 'form.checkout .form-row' ).each( function() {
+						toggleOptionalState( this, fieldLocale );
+					} );
 				}
 
 				// Priority.

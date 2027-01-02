@@ -11,6 +11,7 @@ import {
 } from '@woocommerce/base-components/state-input';
 import { useCheckoutAddress } from '@woocommerce/base-context';
 import { usePrevious, useShallowEqual } from '@woocommerce/base-hooks';
+import { COUNTRY_LOCALE } from '@woocommerce/block-settings';
 import { validationStore } from '@woocommerce/block-data';
 import {
 	CheckboxControl,
@@ -337,6 +338,10 @@ const Form = <
 
 					return (
 						<AddressLineFields
+							houseNumberHint={
+								COUNTRY_LOCALE[ currentCountry ]?.address_1
+									?.houseNumberHint ?? ''
+							}
 							address1={ address1 }
 							address2={ address2 }
 							addressType={ addressType }
@@ -388,7 +393,7 @@ const Form = <
 						addressType === 'shipping'
 							? ShippingStateInput
 							: BillingStateInput;
-					return (
+					const stateInput = (
 						<Tag
 							key={ field.key }
 							{ ...fieldProps }
@@ -402,6 +407,25 @@ const Form = <
 							}
 						/>
 					);
+
+					// Keep optional regions available to stores with state-based shipping or tax rates.
+					if (
+						! field.required &&
+						COUNTRY_LOCALE[ currentCountry ]?.state?.collapsed
+					) {
+						return (
+							<details
+								key={ currentCountry }
+								open={ !! values.state }
+								className="wc-block-components-address-form__optional-state"
+							>
+								<summary>{ fieldProps.label }</summary>
+								{ stateInput }
+							</details>
+						);
+					}
+
+					return stateInput;
 				}
 
 				if ( field.type === 'select' && 'options' in field ) {
