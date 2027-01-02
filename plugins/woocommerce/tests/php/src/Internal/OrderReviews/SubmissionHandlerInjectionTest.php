@@ -154,7 +154,7 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Review text payload "$payload" is stored and rendered without executable markup or breaking out of the prefilled row.
+	 * @testdox Review text payload "$payload" is stored and rendered without executable markup or breaking out of the reviewed row.
 	 *
 	 * @dataProvider provide_text_payloads
 	 *
@@ -166,48 +166,21 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 
 		$this->assert_review_is_safe( $comment, $built );
 
-		$baseline = $this->render_row( $built, 'Plain' );
-		$attacked = $this->render_row( $built, (string) $comment->comment_content );
+		$allowed  = $this->attribute_allowlist( wp_kses_allowed_html( 'pre_comment_content' ), array( 'a' => array( 'rel' ) ) );
+		$rendered = $this->render_reviewed_row( $built, (string) $comment->comment_content );
+		$start    = strpos( $rendered, '<div class="woocommerce-review-order__item-review">' );
+		$this->assertNotFalse( $start );
 
-		$this->assertSame(
-			$this->tag_signature( $baseline ),
-			$this->tag_signature( $attacked ),
-			'Stored review text must not add tags or attributes to the prefilled row.'
+		$allowed = array_merge_recursive(
+			$allowed,
+			array(
+				'div' => array( 'class' ),
+				'li'  => array(),
+				'p'   => array(),
+				'br'  => array(),
+			)
 		);
-	}
-
-	/**
-	 * @testdox Review text payload "$payload" is neutralised when it edits an existing review.
-	 *
-	 * @dataProvider provide_text_payloads
-	 *
-	 * @param string $payload Review text.
-	 */
-	public function test_text_payload_is_neutralised_on_update( string $payload ): void {
-		if ( ! mb_check_encoding( $payload, 'UTF-8' ) ) {
-			$this->markTestSkipped( 'Covered by test_invalid_utf8_edit_leaves_the_review_unchanged.' );
-		}
-
-		$built    = $this->get_shared_order();
-		$original = $this->submit_single_review( $built, 'A plain first review.' );
-
-		$updated = $this->submit_single_review( $built, $payload );
-
-		$this->assertSame( (int) $original->comment_ID, (int) $updated->comment_ID, 'The second submit must edit the first review.' );
-		$this->assert_review_is_safe( $updated, $built );
-	}
-
-	/**
-	 * @testdox An edit with invalid UTF-8 fails for that row and leaves the stored review unchanged.
-	 */
-	public function test_invalid_utf8_edit_leaves_the_review_unchanged(): void {
-		$built    = $this->make_order();
-		$original = $this->submit_single_review( $built, 'A plain first review.' );
-
-		$response = $this->submit_row( $built, array( 'text' => "Nice \xC3\x28 review" ) );
-
-		$this->assertSame( 'update_failed', $response['data']['results'][0]['error'] ?? null );
-		$this->assertSame( 'A plain first review.', get_comment( (int) $original->comment_ID )->comment_content );
+		$this->assert_html_allowed( substr( $rendered, $start ), $allowed, 'reviewed row' );
 	}
 
 	/**
@@ -297,14 +270,14 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	/**
 	 * @testdox A valid email with special characters is stored verbatim and a resubmit still finds the review.
 	 */
-	public function test_special_character_email_is_stored_raw_and_resubmit_reuses_review(): void {
+	public function test_special_character_email_is_stored_raw_and_review_is_found(): void {
 		$built = $this->make_order( array( 'email' => "a&b'c+d{e}~f@example.test" ) );
 
-		$first  = $this->submit_single_review( $built, 'First.' );
-		$second = $this->submit_single_review( $built, 'Second.' );
+		$first    = $this->submit_single_review( $built, 'First.' );
+		$response = $this->submit_row( $built, array( 'text' => 'Second.' ) );
 
 		$this->assertSame( "a&b'c+d{e}~f@example.test", $first->comment_author_email );
-		$this->assertSame( (int) $first->comment_ID, (int) $second->comment_ID, 'Resubmit must reuse the same review.' );
+		$this->assertSame( 'already_reviewed', $response['data']['results'][0]['error'] ?? null );
 	}
 
 	/**
@@ -731,96 +704,9 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Editing a review to add a disallowed word holds it instead of leaving it published.
+	 * @testdox A review whose author account was deleted is still found and cannot be changed.
 	 */
-	public function test_editing_a_review_to_add_a_disallowed_word_holds_it(): void {
-		update_option( 'disallowed_keys', 'casino-bonus' );
-		$built    = $this->make_order();
-		$original = $this->submit_single_review( $built, 'Totally clean.' );
-
-		$response = $this->submit(
-			$built['order'],
-			array(
-				array(
-					'product_id'    => $built['product_id'],
-					'order_item_id' => $built['item_id'],
-					'rating'        => 5,
-					'text'          => 'Visit casino-bonus now.',
-				),
-			)
-		);
-
-		$this->assertSame( 'pending_moderation', $response['data']['results'][0]['status'] );
-		$this->assertNotSame( 'approved', wp_get_comment_status( (int) $original->comment_ID ), 'An edit adding a disallowed word must not stay published.' );
-	}
-
-	/**
-	 * @testdox Editing only the star rating keeps an already published review published.
-	 */
-	public function test_editing_only_the_rating_keeps_the_published_review(): void {
-		$built    = $this->make_order();
-		$original = $this->submit_single_review( $built, 'Great product.' );
-		$this->assertSame( 'approved', wp_get_comment_status( (int) $original->comment_ID ) );
-
-		// A word in the already published review is later disallowed; a rating-only
-		// edit keeps the unchanged text and must not re-moderate and trash it.
-		update_option( 'disallowed_keys', 'product' );
-
-		$response = $this->submit(
-			$built['order'],
-			array(
-				array(
-					'product_id'    => $built['product_id'],
-					'order_item_id' => $built['item_id'],
-					'rating'        => 3,
-					'text'          => 'Great product.',
-				),
-			)
-		);
-
-		$this->assertSame( 'ok', $response['data']['results'][0]['status'] );
-		$this->assertSame( 'approved', wp_get_comment_status( (int) $original->comment_ID ) );
-		$this->assertSame( 3, (int) get_comment_meta( (int) $original->comment_ID, 'rating', true ) );
-	}
-
-	/**
-	 * @testdox A rating-only edit keeps a published review that contains a link approved.
-	 */
-	public function test_editing_only_the_rating_keeps_a_published_review_with_a_link(): void {
-		$built    = $this->make_order();
-		$original = $this->submit_single_review( $built, 'Great shop, see <a href="https://example.com">here</a>.' );
-
-		$this->assertSame( 'approved', wp_get_comment_status( (int) $original->comment_ID ) );
-		$this->assertStringContainsString( 'rel=', (string) $original->comment_content, 'Core should add rel to the stored link, which the raw text lacks.' );
-
-		// Turn on hold-everything moderation now, so if the edit wrongly saw the
-		// stored rel as a content change it would re-moderate and get held. The
-		// rel-aware comparison must treat the resubmit as unchanged and stay approved.
-		update_option( 'comment_moderation', '1' );
-
-		// Resubmit the prefilled content verbatim (what the form shows, rel and all)
-		// with only a new rating. It must not read as a content change and re-moderate.
-		$response = $this->submit(
-			$built['order'],
-			array(
-				array(
-					'product_id'    => $built['product_id'],
-					'order_item_id' => $built['item_id'],
-					'rating'        => 2,
-					'text'          => (string) $original->comment_content,
-				),
-			)
-		);
-
-		$this->assertSame( 'ok', $response['data']['results'][0]['status'] );
-		$this->assertSame( 'approved', wp_get_comment_status( (int) $original->comment_ID ) );
-		$this->assertSame( 2, (int) get_comment_meta( (int) $original->comment_ID, 'rating', true ) );
-	}
-
-	/**
-	 * @testdox Editing a review whose author account was deleted updates it without fataling.
-	 */
-	public function test_editing_after_the_author_account_is_deleted_does_not_fatal(): void {
+	public function test_review_by_a_deleted_account_cannot_be_changed(): void {
 		require_once ABSPATH . 'wp-admin/includes/user.php';
 
 		$built   = $this->make_order();
@@ -838,7 +724,7 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 		$original = $this->submit_single_review( $built, 'Solid purchase.' );
 		$this->assertSame( $user_id, (int) $original->user_id, 'Review should be attributed to the customer account.' );
 
-		// The account is deleted, then the customer edits via the order key as a guest.
+		// The account is deleted, then the customer returns with the order key as a guest.
 		wp_delete_user( $user_id );
 		wp_set_current_user( 0 );
 
@@ -854,8 +740,8 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertContains( $response['data']['results'][0]['status'] ?? null, array( 'ok', 'pending_moderation' ) );
-		$this->assertSame( 4, (int) get_comment_meta( (int) $original->comment_ID, 'rating', true ) );
+		$this->assertSame( 'already_reviewed', $response['data']['results'][0]['error'] ?? null );
+		$this->assertSame( 'Solid purchase.', get_comment( (int) $original->comment_ID )->comment_content );
 	}
 
 	/**
@@ -876,6 +762,7 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 				),
 			)
 		);
+		$this->age_reviews( $built['product_id'] );
 
 		$response = $this->submit(
 			$built['order'],
@@ -890,42 +777,144 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertSame( 'ok', $response['data']['results'][0]['status'] );
-		// The auto-rejected row is reused, not stacked.
-		$this->assertSame( 1, $this->count_comments( $built['product_id'] ) );
+		$this->assertSame( 1, $this->count_comments( $built['product_id'] ), 'Only the clean review is visible.' );
 	}
 
 	/**
-	 * @testdox Repeated disallowed resubmissions reuse the same rejected row instead of stacking new ones.
+	 * @testdox Quick retries of a rejected review are refused, also when other items are sent with it.
 	 */
-	public function test_repeated_disallowed_resubmissions_do_not_stack_rows(): void {
+	public function test_quick_retries_of_a_rejected_review_are_refused(): void {
 		update_option( 'disallowed_keys', 'casino-bonus' );
-		$built = $this->make_order();
+		$built = $this->make_order( array(), 2 );
+		$rows  = $this->rejected_rows( $built );
 
-		for ( $i = 0; $i < 3; $i++ ) {
-			$response = $this->submit(
-				$built['order'],
-				array(
-					array(
-						'product_id'    => $built['product_id'],
-						'order_item_id' => $built['item_id'],
-						'rating'        => 5,
-						'text'          => "Visit casino-bonus attempt {$i}.",
-					),
-				)
-			);
-			$this->assertSame( 'pending_moderation', $response['data']['results'][0]['status'] );
+		$first = $this->submit( $built['order'], $rows );
+		$this->assertSame( array( 'pending_moderation', 'pending_moderation' ), array_column( $first['data']['results'], 'status' ) );
+
+		$retry = $this->submit( $built['order'], $rows );
+		$this->assertSame( array( 'insert_failed', 'insert_failed' ), array_column( $retry['data']['results'], 'error' ) );
+		$this->assertSame( 2, $this->count_stored_reviews( $built['product_ids'] ), 'A refused retry must not be stored.' );
+	}
+
+	/**
+	 * @testdox A retry sent after the flood limit is stored and the earlier attempt is kept, as on the product page.
+	 */
+	public function test_later_retry_keeps_the_earlier_rejected_review(): void {
+		update_option( 'disallowed_keys', 'casino-bonus' );
+		$built = $this->make_order( array(), 2 );
+		$rows  = $this->rejected_rows( $built );
+
+		$this->submit( $built['order'], $rows );
+		$this->age_reviews( $built['product_ids'][0] );
+
+		$retry = $this->submit( $built['order'], $rows );
+
+		$this->assertSame( 'pending_moderation', $retry['data']['results'][0]['status'] );
+		$this->assertSame( 'insert_failed', $retry['data']['results'][1]['error'] ?? null, 'The other item is still inside the limit.' );
+		$this->assertSame( 2, $this->count_stored_reviews( array( $built['product_ids'][0] ) ) );
+
+		$quick_retry = $this->submit( $built['order'], array( $rows[0] ) );
+		$this->assertSame( 'insert_failed', $quick_retry['data']['results'][0]['error'] ?? null, 'The limit must count from the latest attempt.' );
+	}
+
+	/**
+	 * @testdox A longer flood limit set by a plugin applies to retries of the same review only.
+	 */
+	public function test_custom_flood_limit_applies_to_the_same_review(): void {
+		update_option( 'disallowed_keys', 'casino-bonus' );
+		add_filter(
+			'comment_flood_filter',
+			function ( $is_flood, $time_last, $time_new ) {
+				return $is_flood || $time_new - $time_last < 10 * MINUTE_IN_SECONDS;
+			},
+			10,
+			3
+		);
+		$built = $this->make_order( array(), 2 );
+		$rows  = $this->rejected_rows( $built );
+
+		$first = $this->submit( $built['order'], $rows );
+		$this->assertSame( array( 'pending_moderation', 'pending_moderation' ), array_column( $first['data']['results'], 'status' ) );
+
+		$this->age_reviews( $built['product_ids'][0] );
+		$retry = $this->submit( $built['order'], $rows );
+		$this->assertSame( array( 'insert_failed', 'insert_failed' ), array_column( $retry['data']['results'], 'error' ) );
+	}
+
+	/**
+	 * @testdox A flood filter that throws leaves no callback of ours behind.
+	 */
+	public function test_throwing_flood_filter_leaves_no_callback_behind(): void {
+		update_option( 'disallowed_keys', 'casino-bonus' );
+		$built = $this->make_order( array(), 2 );
+		$rows  = $this->rejected_rows( $built );
+		$this->submit( $built['order'], $rows );
+		$this->age_reviews( $built['product_ids'][0] );
+
+		$calls = 0;
+		$throw = function ( $is_flood ) use ( &$calls ) {
+			if ( 2 === ++$calls ) {
+				throw new \RuntimeException( 'Flood filter failed.' );
+			}
+			return $is_flood;
+		};
+		add_filter( 'comment_flood_filter', $throw, 20 );
+
+		$message = '';
+		try {
+			$this->submit( $built['order'], array( $rows[0] ) );
+		} catch ( \RuntimeException $e ) {
+			$message = $e->getMessage();
 		}
 
-		// Rows stay in trash, which the default comment count excludes, so count
-		// across every status to prove the table didn't grow.
-		$total = (int) get_comments(
+		$this->assertSame( 'Flood filter failed.', $message );
+		$this->assertArrayNotHasKey( PHP_INT_MAX, $GLOBALS['wp_filter']['comment_flood_filter']->callbacks );
+	}
+
+	/**
+	 * One row per order item, each with text the disallowed keys reject.
+	 *
+	 * @param array $built Order fixture.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function rejected_rows( array $built ): array {
+		$rows = array();
+		foreach ( $built['item_ids'] as $index => $item_id ) {
+			$rows[] = array(
+				'product_id'    => $built['product_ids'][ $index ],
+				'order_item_id' => $item_id,
+				'rating'        => 5,
+				'text'          => 'Visit casino-bonus now.',
+			);
+		}
+		return $rows;
+	}
+
+	/**
+	 * Move a product's reviews back one minute, past core's 15 second flood limit.
+	 *
+	 * @param int $product_id Product ID.
+	 */
+	private function age_reviews( int $product_id ): void {
+		global $wpdb;
+		$wpdb->update( $wpdb->comments, array( 'comment_date_gmt' => gmdate( 'Y-m-d H:i:s', time() - MINUTE_IN_SECONDS ) ), array( 'comment_post_ID' => $product_id ) );
+		wp_cache_flush();
+	}
+
+	/**
+	 * Count the reviews of some products in every status, spam and trash included.
+	 *
+	 * @param int[] $product_ids Product IDs.
+	 * @return int
+	 */
+	private function count_stored_reviews( array $product_ids ): int {
+		return (int) get_comments(
 			array(
-				'post_id' => $built['product_id'],
-				'status'  => array( 'approve', 'hold', 'spam', 'trash' ),
-				'count'   => true,
+				'post__in' => $product_ids,
+				'status'   => array( 'approve', 'hold', 'spam', 'trash' ),
+				'count'    => true,
 			)
 		);
-		$this->assertSame( 1, $total, 'Every disallowed retry must reuse one row, not grow the table.' );
 	}
 
 	/**
@@ -1147,42 +1136,20 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Tag names and attribute names in document order, ignoring text and attribute values.
-	 *
-	 * @param string $html HTML to summarise.
-	 * @return string[]
-	 */
-	private function tag_signature( string $html ): array {
-		$signature = array();
-		$processor = new WP_HTML_Tag_Processor( $html );
-		while ( $processor->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
-			$names = (array) $processor->get_attribute_names_with_prefix( '' );
-			sort( $names );
-			$signature[] = ( $processor->is_tag_closer() ? '/' : '' ) . $processor->get_tag() . '[' . implode( ',', $names ) . ']';
-		}
-
-		return $signature;
-	}
-
-	/**
-	 * Render the Review Order row template with the given prefilled text.
+	 * Render the read-only row shown for a stored review.
 	 *
 	 * @param array  $built Order fixture from make_order().
-	 * @param string $text  Prefilled review text.
+	 * @param string $text  Stored review text.
 	 * @return string
 	 */
-	private function render_row( array $built, string $text ): string {
-		$item = $built['order']->get_item( $built['item_id'] );
-
+	private function render_reviewed_row( array $built, string $text ): string {
 		return wc_get_template_html(
-			'order/customer-review-order-row.php',
+			'order/customer-review-order-reviewed-row.php',
 			array(
-				'item'            => $item,
-				'product'         => wc_get_product( $built['product_id'] ),
-				'order'           => $built['order'],
-				'row_index'       => 0,
-				'existing_rating' => 5,
-				'existing_text'   => $text,
+				'item'    => $built['order']->get_item( $built['item_id'] ),
+				'product' => wc_get_product( $built['product_id'] ),
+				'rating'  => 5,
+				'text'    => $text,
 			)
 		);
 	}

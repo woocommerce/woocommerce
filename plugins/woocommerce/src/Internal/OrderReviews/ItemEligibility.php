@@ -14,13 +14,13 @@ use WP_Comment;
 
 /**
  * Decides how each Review Order line item should be rendered and supplies
- * any pre-fill data for the row form.
+ * the review already left for it, if any.
  *
  * Two outcomes for a row:
  *
- * - `form` — render the editable form row (`customer-review-order-row.php`),
- *   optionally pre-filled with the rating + text the customer has already
- *   submitted for this product **on this order**.
+ * - `form` — render the form row (`customer-review-order-row.php`), or the
+ *   read-only row (`customer-review-order-reviewed-row.php`) when the customer
+ *   has already reviewed this product **on this order**.
  * - `skip` — render nothing (e.g. the product has reviews disabled).
  *
  * Reviews left for a *different* order are not surfaced here: a customer who
@@ -34,7 +34,7 @@ use WP_Comment;
 class ItemEligibility {
 
 	/**
-	 * Render the editable form row.
+	 * Render the form row, or the read-only row when a review already exists.
 	 *
 	 * @since 10.8.0
 	 */
@@ -296,7 +296,7 @@ class ItemEligibility {
 	}
 
 	/**
-	 * Pre-fill payload for a line item: rating, text, and comment id.
+	 * Existing review data for a line item: rating, text, and comment id.
 	 *
 	 * Returns zero/empty values when no review exists for this order's row,
 	 * so callers can use it unconditionally.

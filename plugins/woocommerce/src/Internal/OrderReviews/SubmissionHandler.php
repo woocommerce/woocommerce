@@ -50,21 +50,9 @@ class SubmissionHandler {
 	private const AUTO_REJECTED_META_KEY = '_wc_auto_rejected';
 
 	/**
-	 * Marks a review held by someone other than this handler, so a later edit cannot
-	 * approve it. An untagged hold came from the moderation checks and an edit may lift it.
-	 *
-	 * @since 11.4.0
+	 * Set by WooCommerce 11.3.2 to 11.5 on reviews a moderator put on hold.
 	 */
 	private const MODERATOR_HELD_META_KEY = '_wc_moderator_held';
-
-	/**
-	 * The review whose status this handler is changing, so the transition it causes is not
-	 * mistaken for a moderator's. Zero when idle. Scoped to one id so a callback that holds
-	 * a different review during the same call is still recorded.
-	 *
-	 * @var int
-	 */
-	private static int $changing_status_for = 0;
 
 	/**
 	 * Wire the AJAX endpoints.
@@ -77,16 +65,14 @@ class SubmissionHandler {
 		add_action( 'wp_ajax_' . self::ACTION, array( $this, 'handle' ) );
 		add_action( 'wp_ajax_nopriv_' . self::ACTION, array( $this, 'handle' ) );
 		add_action( 'transition_comment_status', array( $this, 'clear_auto_rejected_flag' ), 10, 3 );
-		add_action( 'transition_comment_status', array( $this, 'record_moderator_hold' ), 10, 3 );
 	}
 
 	/**
 	 * Drop the automatic-rejection tag when a tagged review's status later changes.
 	 *
-	 * A moderator confirming the rejection (or our own re-moderation approving a
-	 * resubmission) is the final word, so the row should no longer be skipped by
-	 * has_rejected_review(). Our own auto-rejection sets the tag after the status
-	 * transition, so it is not affected.
+	 * A moderator confirming the rejection is the final word, so the row should no
+	 * longer be skipped by has_rejected_review(). Our own auto-rejection sets the
+	 * tag after the status transition, so it is not affected.
 	 *
 	 * @param int|string  $new_status New comment status.
 	 * @param int|string  $old_status Old comment status.
@@ -103,38 +89,18 @@ class SubmissionHandler {
 	}
 
 	/**
-	 * Record a hold this handler did not apply, so a resubmission cannot approve it.
-	 *
-	 * Approving a pending review is a staff action. Holds the moderation checks applied
-	 * carry no tag and an edit may still lift them, which also leaves reviews held before
-	 * this tag existed working as they did.
+	 * Does nothing. It recorded a moderator's hold, so that editing a review could not undo it.
 	 *
 	 * @since 11.4.0
+	 * @deprecated 11.6.0 A submitted review can no longer be edited.
 	 *
 	 * @param int|string  $new_status New comment status.
 	 * @param int|string  $old_status Old comment status.
 	 * @param \WP_Comment $comment    The comment whose status changed.
 	 */
 	public function record_moderator_hold( $new_status, $old_status, $comment ): void {
-		unset( $old_status );
-		if ( ! $comment instanceof \WP_Comment || 'review' !== $comment->comment_type ) {
-			return;
-		}
-
-		$comment_id = (int) $comment->comment_ID;
-		if ( self::$changing_status_for > 0 && $comment_id === self::$changing_status_for ) {
-			return;
-		}
-
-		if ( 'unapproved' === $new_status ) {
-			update_comment_meta( $comment_id, self::MODERATOR_HELD_META_KEY, 1 );
-			return;
-		}
-
-		// Guarded like the sibling method: delete_metadata() queries even on a cache hit.
-		if ( get_comment_meta( $comment_id, self::MODERATOR_HELD_META_KEY, true ) ) {
-			delete_comment_meta( $comment_id, self::MODERATOR_HELD_META_KEY );
-		}
+		unset( $new_status, $old_status, $comment );
+		wc_deprecated_function( __METHOD__, '11.6.0' );
 	}
 
 	/**
@@ -215,7 +181,7 @@ class SubmissionHandler {
 	 *
 	 * @param WC_Order $order  Order being reviewed.
 	 * @param array    $rows_in Raw `$_POST['reviews']` value.
-	 * @return array<int, array{product_id:int, status:string, comment_id?:int, error?:string}>
+	 * @return array<int, array{product_id:int, status:string, comment_id?:int, error?:string, message?:string}>
 	 */
 	private function process_rows( WC_Order $order, array $rows_in ): array {
 		$results      = array();
@@ -233,7 +199,7 @@ class SubmissionHandler {
 		ItemEligibility::reset_cache();
 		ItemEligibility::preload_for_items( $item_index, $order );
 
-		// Comment id created or updated in THIS request, keyed by product|variation
+		// Comment id created in THIS request, keyed by product|variation
 		// slot. The eligibility cache only reflects pre-request state, so this lets
 		// the loop reject later rows for a slot already handled in the same request.
 		$request_slot_comments = array();
@@ -327,46 +293,16 @@ class SubmissionHandler {
 			$current_user_id = get_current_user_id();
 			$comment_user_id = ( $current_user_id > 0 && $current_user_id === $customer_id ) ? $current_user_id : 0;
 
-			// If the customer already has a review tied to this order for this
-			// product, update it in place instead of stacking duplicates. The
-			// existing comment id comes from the server-side lookup, not the
-			// client, so a tampered POST can't target someone else's review.
-			$existing = $decision['comment'] instanceof \WP_Comment ? $decision['comment'] : null;
-
-			if ( $existing instanceof \WP_Comment ) {
-				// decide() only returns approved or held reviews, so a spam/trash row
-				// here would be a moderator's final verdict; never edit it.
-				if ( in_array( wp_get_comment_status( $existing ), array( 'spam', 'trash' ), true ) ) {
-					$result['error']       = 'update_failed';
-					$results[ $row_index ] = $result;
-					continue;
-				}
-
-				$result = array_merge( $result, self::update_review_in_place( $existing, $text, $rating, $author_ip, $author_agent ) );
-				if ( ! isset( $result['error'] ) ) {
-					$request_slot_comments[ $slot_key ] = $result;
-				}
-				$results[ $row_index ] = $result;
+			// A submitted review is final, as on the product review form, so a merchant's
+			// reply cannot end up under text it was not written for.
+			if ( $decision['comment'] instanceof \WP_Comment ) {
+				$results[ $row_index ] = array_merge( $result, self::result_for_existing_review( $decision['comment'], $text, $rating ) );
 				continue;
 			}
 
 			// A moderator's spam/trash verdict for this slot is final.
 			if ( self::has_rejected_review( $order, $line_product_id, $line_variation_id ) ) {
 				$result['error']       = 'update_failed';
-				$results[ $row_index ] = $result;
-				continue;
-			}
-
-			// A row the pipeline auto-rejected earlier is invisible to decide()
-			// (it only looks at approved/held rows). Reuse it instead of storing a
-			// fresh row on every retry, so a disallowed resubmission can't grow the
-			// table without bound.
-			$auto_rejected = self::find_auto_rejected_review( $order, $line_product_id, $line_variation_id );
-			if ( $auto_rejected instanceof \WP_Comment ) {
-				$result = array_merge( $result, self::update_review_in_place( $auto_rejected, $text, $rating, $author_ip, $author_agent ) );
-				if ( ! isset( $result['error'] ) ) {
-					$request_slot_comments[ $slot_key ] = $result;
-				}
 				$results[ $row_index ] = $result;
 				continue;
 			}
@@ -396,7 +332,8 @@ class SubmissionHandler {
 					'comment_type'         => 'review',
 					'user_id'              => $comment_user_id,
 					'comment_meta'         => $comment_meta,
-				)
+				),
+				self::find_auto_rejected_review( $order, $line_product_id, $line_variation_id )
 			);
 			if ( ! $comment_id || is_wp_error( $comment_id ) ) {
 				$result['error']       = 'insert_failed';
@@ -428,159 +365,42 @@ class SubmissionHandler {
 	}
 
 	/**
-	 * Update a review row in place: re-moderate changed content, write the rating,
-	 * and move the row to the resulting status. Shared by the normal edit path and
-	 * by resubmitting after an automatic rejection, so a rejected row is corrected
-	 * rather than a new one stored.
+	 * Result for a row the customer has already reviewed on this order. Sending the
+	 * same review again, such as after a lost connection, reports it as saved.
 	 *
-	 * @param \WP_Comment $existing The review being updated.
-	 * @param string      $content  The new content (already run through comment kses).
-	 * @param int         $rating   Rating value 1-5.
-	 * @param string      $ip       Comment author IP.
-	 * @param string      $agent    Comment author user agent.
-	 * @return array{comment_id?:int, status?:string, error?:string}
+	 * @param \WP_Comment $existing The stored review.
+	 * @param string      $content  The submitted text (already run through comment kses).
+	 * @param int         $rating   The submitted rating.
+	 * @return array{comment_id?:int, status?:string, error?:string, message?:string}
 	 */
-	private static function update_review_in_place( \WP_Comment $existing, string $content, int $rating, string $ip, string $agent ): array {
-		$existing_id = (int) $existing->comment_ID;
+	private static function result_for_existing_review( \WP_Comment $existing, string $content, int $rating ): array {
+		$comment_id = (int) $existing->comment_ID;
+		// Core changes links and some character codes on save, so compare both texts in the same filtered form.
+		$content        = trim( convert_invalid_entities( $content ) );
+		$stored_content = trim( convert_invalid_entities( wp_kses( $existing->comment_content, 'pre_comment_content' ) ) );
 
-		// Compare against the stored content run back through comment kses so that
-		// filters core adds on save (e.g. rel="nofollow ugc" on links) don't read
-		// as a content change. Only re-moderate when the text actually changed; a
-		// rating-only edit keeps the row's current moderation state.
-		$stored_content = trim( wp_kses( (string) $existing->comment_content, 'pre_comment_content' ) );
-		$approved       = $content === $stored_content
-			? $existing->comment_approved
-			: self::moderate_edited_review( $existing, $content, $ip, $agent );
-
-		// Core re-filters the stored address on every update and encodes `&`, drifting it one
-		// step per write. Put it back for this row only, since callbacks inside
-		// wp_update_comment() can update other comments. No sanitize_email() as the insert path
-		// uses: that strips the `;` from an address an earlier write already encoded. No
-		// wp_slash() either: wp_update_comment_data receives unslashed data.
-		$stored_email   = (string) $existing->comment_author_email;
-		$keep_raw_email = function ( $data, $comment ) use ( $existing_id, $stored_email ) {
-			// A callback may short-circuit the update by returning WP_Error instead of data.
-			if ( is_array( $data ) && (int) ( $comment['comment_ID'] ?? 0 ) === $existing_id ) {
-				$data['comment_author_email'] = $stored_email;
-			}
-
-			return $data;
-		};
-		add_filter( 'wp_update_comment_data', $keep_raw_email, PHP_INT_MAX, 2 );
-		try {
-			$update_ok = wp_update_comment(
-				wp_slash(
-					array(
-						'comment_ID'      => $existing_id,
-						'comment_content' => $content,
-						// Stored by core before it recounts the product's ratings.
-						'comment_meta'    => array( 'rating' => $rating ),
-					)
-				)
+		if ( $content === $stored_content && (int) get_comment_meta( $comment_id, 'rating', true ) === $rating ) {
+			return array(
+				'comment_id' => $comment_id,
+				'status'     => 'approved' === wp_get_comment_status( $existing ) ? 'ok' : 'pending_moderation',
 			);
-		} finally {
-			remove_filter( 'wp_update_comment_data', $keep_raw_email, PHP_INT_MAX );
-		}
-		if ( false === $update_ok || is_wp_error( $update_ok ) ) {
-			return array( 'error' => 'update_failed' );
-		}
-
-		// Drive the status explicitly so a previously auto-rejected row is untrashed
-		// when it now approves or holds. Only when it actually changes, so an
-		// unchanged status doesn't fire a redundant transition (or approval notice).
-		// clear_auto_rejected_flag() drops the tag on a real transition; re-tag only
-		// when the row stays rejected.
-		$target = in_array( $approved, array( 'spam', 'trash' ), true )
-			? (string) $approved
-			: ( 1 === (int) $approved ? 'approve' : 'hold' );
-
-		$status_vocab   = array(
-			'approved'   => 'approve',
-			'unapproved' => 'hold',
-			'spam'       => 'spam',
-			'trash'      => 'trash',
-		);
-		$current_status = $status_vocab[ wp_get_comment_status( $existing_id ) ] ?? '';
-
-		// Hold back only the approval: a spam or trash verdict from the checks must still
-		// apply. The tag outlives those, so a rejected edit cannot launder the hold away
-		// and let the next clean one approve the row. Any staff action clears the tag.
-		if ( 'approve' === $target && get_comment_meta( $existing_id, self::MODERATOR_HELD_META_KEY, true ) ) {
-			$target = 'hold';
-		}
-
-		if ( $target !== $current_status ) {
-			$previously_changing       = self::$changing_status_for;
-			self::$changing_status_for = $existing_id;
-			try {
-				wp_set_comment_status( $existing_id, $target );
-			} finally {
-				self::$changing_status_for = $previously_changing;
-			}
-		}
-
-		if ( in_array( $approved, array( 'spam', 'trash' ), true ) ) {
-			update_comment_meta( $existing_id, self::AUTO_REJECTED_META_KEY, 1 );
 		}
 
 		return array(
-			'comment_id' => $existing_id,
-			'status'     => 'approved' === wp_get_comment_status( $existing_id ) ? 'ok' : 'pending_moderation',
+			'error'   => 'already_reviewed',
+			'message' => __( 'You have already reviewed this product for this order.', 'woocommerce' ),
 		);
-	}
-
-	/**
-	 * Approval status for an edited review, run through the same moderation an insert
-	 * gets, since `wp_update_comment()` never runs it. The one exception: a published
-	 * review skips the "previously approved comment" setting, as it was already approved.
-	 *
-	 * @param \WP_Comment $existing The review being edited.
-	 * @param string      $content  The new content.
-	 * @param string      $ip       Comment author IP.
-	 * @param string      $agent    Comment author user agent.
-	 * @return int|string 1 or 0 to approve/hold, or 'spam'/'trash' to reject.
-	 */
-	private static function moderate_edited_review( \WP_Comment $existing, string $content, string $ip, string $agent ) {
-		$comment_data = array(
-			'comment_ID'           => (int) $existing->comment_ID,
-			'comment_post_ID'      => (int) $existing->comment_post_ID,
-			'comment_author'       => $existing->comment_author,
-			'comment_author_email' => $existing->comment_author_email,
-			'comment_author_url'   => $existing->comment_author_url,
-			'comment_content'      => $content,
-			'comment_author_IP'    => $ip,
-			'comment_agent'        => $agent,
-			'comment_type'         => 'review',
-			// A deleted author would make wp_check_comment_data() call has_cap() on
-			// a false user and fatal, so fall back to an unattributed 0.
-			'user_id'              => get_userdata( (int) $existing->user_id ) ? (int) $existing->user_id : 0,
-		);
-
-		// Core does not count this review as an approved comment when a guest used an account's email.
-		$is_published = '1' === (string) $existing->comment_approved;
-		if ( $is_published ) {
-			add_filter( 'pre_option_comment_previously_approved', '__return_zero' );
-		}
-		try {
-			$approved = wp_check_comment_data( $comment_data );
-		} finally {
-			if ( $is_published ) {
-				remove_filter( 'pre_option_comment_previously_approved', '__return_zero' );
-			}
-		}
-
-		// A filter may return WP_Error; fall back to holding for moderation.
-		return is_wp_error( $approved ) ? 0 : $approved;
 	}
 
 	/**
 	 * Insert a review through `wp_new_comment()`, so it gets the same filters,
 	 * spam checks and notifications as a comment posted on the product page.
 	 *
-	 * @param array $comment_data Unslashed comment data.
+	 * @param array            $comment_data Unslashed comment data.
+	 * @param \WP_Comment|null $last_attempt The last rejected attempt at this same review, if any.
 	 * @return int|false|\WP_Error Comment ID, false on failure, or the error from the comment checks.
 	 */
-	private static function insert_review( array $comment_data ) {
+	private static function insert_review( array $comment_data, ?\WP_Comment $last_attempt ) {
 		// Sanitize the address as core's pre_comment_author_email chain would, but
 		// keep it un-encoded (sanitize_email preserves `&`): WordPress matches this
 		// column exactly elsewhere, the privacy exporter and eraser included.
@@ -589,19 +409,37 @@ class SubmissionHandler {
 			return $raw_email;
 		};
 
+		// Core compares with the customer's latest comment, which can be an order note or a review of
+		// another item. When that looks like a flood, ask again with the last attempt at this review.
+		$last_attempt_time = $last_attempt ? (int) mysql2date( 'U', $last_attempt->comment_date_gmt, false ) : 0;
+		$limit_to_same_row = function ( $is_flood, $time_last_comment, $time_new_comment ) use ( $last_attempt_time ) {
+			if ( ! $is_flood || (int) $time_last_comment === $last_attempt_time ) {
+				return $is_flood;
+			}
+			if ( ! $last_attempt_time ) {
+				return false;
+			}
+
+			/**
+			 * This filter is documented in wp-includes/comment.php.
+			 *
+			 * @since 2.1.0
+			 */
+			return apply_filters( 'comment_flood_filter', false, $last_attempt_time, $time_new_comment );
+		};
+
 		// Variations share the parent product, so identical text on two of them is not a duplicate.
 		add_filter( 'duplicate_comment_id', '__return_zero' );
 		// Keep the sanitized address as-is; core's chain would otherwise encode `&`.
 		add_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
-		// Rows are capped at one review per purchased item, and core's flood query matches order notes by IP.
-		add_filter( 'wp_is_comment_flood', '__return_false', PHP_INT_MAX );
+		add_filter( 'comment_flood_filter', $limit_to_same_row, PHP_INT_MAX, 3 );
 
 		try {
 			return wp_new_comment( wp_slash( $comment_data ), true );
 		} finally {
 			remove_filter( 'duplicate_comment_id', '__return_zero' );
 			remove_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
-			remove_filter( 'wp_is_comment_flood', '__return_false', PHP_INT_MAX );
+			remove_filter( 'comment_flood_filter', $limit_to_same_row, PHP_INT_MAX );
 		}
 	}
 
@@ -631,8 +469,15 @@ class SubmissionHandler {
 					),
 					array(
 						// Only a moderator's verdict is final; skip pipeline auto-rejections.
-						'key'     => self::AUTO_REJECTED_META_KEY,
-						'compare' => 'NOT EXISTS',
+						'relation' => 'OR',
+						array(
+							'key'     => self::AUTO_REJECTED_META_KEY,
+							'compare' => 'NOT EXISTS',
+						),
+						array(
+							'key'     => self::MODERATOR_HELD_META_KEY,
+							'compare' => 'EXISTS',
+						),
 					),
 					array(
 						'relation' => 'OR',
@@ -654,9 +499,9 @@ class SubmissionHandler {
 	}
 
 	/**
-	 * The customer's own auto-rejected (spam/trash, tagged) review for this
-	 * order/product/variation, if any, so a resubmission reuses that row instead
-	 * of stacking a new one. Moderator verdicts (untagged) are not returned.
+	 * The customer's latest auto-rejected (spam/trash, tagged) review for this
+	 * order/product/variation, if any, so the flood check can be limited to
+	 * attempts at the same review. Moderator verdicts (untagged) are not returned.
 	 *
 	 * @param WC_Order $order        Order being reviewed.
 	 * @param int      $product_id   Parent product id.

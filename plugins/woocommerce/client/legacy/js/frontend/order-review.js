@@ -200,6 +200,9 @@
 	 * @return {boolean}
 	 */
 	function isRowDirty( row ) {
+		if ( ! isRowOpen( row ) ) {
+			return false;
+		}
 		var initialRating = parseInt(
 			row.getAttribute( 'data-initial-rating' ) || '0',
 			10
@@ -209,6 +212,39 @@
 		return (
 			currentRating( row ) !== initialRating ||
 			currentText( row ) !== initialText
+		);
+	}
+
+	/**
+	 * @param {HTMLElement} row `.woocommerce-review-order__item`
+	 * @return {boolean} Whether the row can still be submitted.
+	 */
+	function isRowOpen( row ) {
+		return ! row.wcReviewOrderLocked;
+	}
+
+	/**
+	 * Lock a row whose review is stored. Disabled fields are left out of the
+	 * next request, so retrying another row does not send this one again.
+	 *
+	 * @param {HTMLElement} row `.woocommerce-review-order__item`
+	 */
+	function lockRow( row ) {
+		row.wcReviewOrderLocked = true;
+		// Disabling the focused field would drop focus to the document.
+		if ( row.contains( document.activeElement ) ) {
+			var submit = row
+				.closest( 'form' )
+				.querySelector( '.woocommerce-review-order__submit' );
+			if ( submit ) {
+				submit.focus( { preventScroll: true } );
+			}
+		}
+		Array.prototype.forEach.call(
+			row.querySelectorAll( 'input, textarea, select, button' ),
+			function ( field ) {
+				field.disabled = true;
+			}
 		);
 	}
 
@@ -239,7 +275,7 @@
 		hint = document.createElement( 'p' );
 		hint.className = HINT_CLASS;
 		hint.textContent =
-			i18n.submit_hint || 'Add or change a rating or review to submit.';
+			i18n.submit_hint || 'Add a rating or review to submit.';
 		parent.appendChild( hint );
 		return hint;
 	}
@@ -276,10 +312,9 @@
 			var ready = ! form.wcReviewOrderSubmitting && dirty;
 			submit.setAttribute( 'aria-disabled', ready ? 'false' : 'true' );
 			// Keyed on `dirty`, not `ready`: an in-flight submit closes the
-			// gate too, and the hint would then name the wrong reason. An
-			// override that renders the form with no rows offers nothing to
-			// add or change either.
-			var explain = ! dirty && rows.length > 0;
+			// gate too, and the hint would then name the wrong reason. With no
+			// open row there is nothing to add either.
+			var explain = ! dirty && rows.some( isRowOpen );
 			hint.hidden = ! explain;
 			toggleToken( submit, 'aria-describedby', idOf( hint ), explain );
 		}
@@ -471,6 +506,51 @@
 	}
 
 	/**
+	 * Make a row inert, except its status: screen readers do not announce an inert region.
+	 *
+	 * @param {HTMLElement} container
+	 * @param {boolean} inert
+	 */
+	function toggleInert( container, inert ) {
+		Array.prototype.forEach.call( container.children, function ( child ) {
+			if ( child.querySelector( '.' + STATUS_CLASS ) ) {
+				toggleInert( child, inert );
+			} else if (
+				! child.matches( '.' + STATUS_CLASS ) &&
+				// A theme may have made this part inert itself.
+				( inert ? ! child.hasAttribute( 'inert' ) : child.wcMadeInert )
+			) {
+				child.toggleAttribute( 'inert', inert );
+				child.wcMadeInert = inert;
+			}
+		} );
+	}
+
+	/**
+	 * Stop edits while the reviews are sent, so a saved row shows what was sent.
+	 *
+	 * @param {HTMLFormElement} form
+	 * @param {boolean} paused
+	 */
+	function pauseEditing( form, paused ) {
+		var submit = form.querySelector( '.woocommerce-review-order__submit' );
+		Array.prototype.forEach.call(
+			form.querySelectorAll( '.woocommerce-review-order__item' ),
+			function ( row ) {
+				// Focus would drop to the document otherwise.
+				if (
+					paused &&
+					submit &&
+					row.contains( document.activeElement )
+				) {
+					submit.focus( { preventScroll: true } );
+				}
+				toggleInert( row, paused );
+			}
+		);
+	}
+
+	/**
 	 * Intercept form submit and POST it to admin-ajax.
 	 *
 	 * @param {HTMLFormElement} form
@@ -511,11 +591,14 @@
 				submit.setAttribute( 'aria-disabled', 'true' );
 			}
 
+			var body = new window.FormData( form );
+			pauseEditing( form, true );
+
 			window
 				.fetch( ajaxUrl, {
 					method: 'POST',
 					credentials: 'same-origin',
-					body: new window.FormData( form ),
+					body: body,
 				} )
 				.then( function ( response ) {
 					return response.json().catch( function () {
@@ -523,6 +606,7 @@
 					} );
 				} )
 				.then( function ( payload ) {
+					pauseEditing( form, false );
 					if ( ! payload || ! payload.success || ! payload.data ) {
 						Array.prototype.forEach.call(
 							form.querySelectorAll(
@@ -531,7 +615,7 @@
 							function ( row ) {
 								if (
 									row.querySelector(
-										'.woocommerce-star-rating__input:checked'
+										'.woocommerce-star-rating__input:checked:not(:disabled)'
 									)
 								) {
 									renderRowStatus( row, 'error' );
@@ -552,7 +636,13 @@
 								'"]'
 						);
 						if ( row && entry && entry.status ) {
-							renderRowStatus( row, entry.status );
+							renderRowStatus( row, entry.status, entry.message );
+							if (
+								entry.status !== 'error' ||
+								entry.error === 'already_reviewed'
+							) {
+								lockRow( row );
+							}
 						}
 						if ( ! entry || ! entry.status ) {
 							anyFailed = true;
@@ -605,6 +695,7 @@
 					}
 				} )
 				.catch( function () {
+					pauseEditing( form, false );
 					Array.prototype.forEach.call(
 						form.querySelectorAll(
 							'.woocommerce-review-order__item'
@@ -612,7 +703,7 @@
 						function ( row ) {
 							if (
 								row.querySelector(
-									'.woocommerce-star-rating__input:checked'
+									'.woocommerce-star-rating__input:checked:not(:disabled)'
 								)
 							) {
 								renderRowStatus( row, 'error' );
