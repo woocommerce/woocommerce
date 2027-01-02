@@ -280,7 +280,7 @@ class WC_Shop_Customizer {
 			$message = sprintf(
 				/* translators: %s: Link to the editor page with the Checkout block. */
 				__( 'Checkout can be customized <a href="%s">in the Editor</a> with your active theme.', 'woocommerce' ),
-				admin_url( 'post.php?post=' . get_option( 'woocommerce_checkout_page_id' ) . '&action=edit' )
+				esc_url( admin_url( 'post.php?post=' . wc_get_page_id( 'checkout' ) . '&action=edit' ) )
 			);
 			?>
 			<script type="text/javascript">
@@ -848,9 +848,14 @@ class WC_Shop_Customizer {
 			$wp_customize->add_setting(
 				$id,
 				array(
-					'default'    => '',
-					'type'       => 'option',
-					'capability' => 'manage_woocommerce',
+					'default'           => '',
+					'type'              => 'option',
+					'capability'        => 'manage_woocommerce',
+					'sanitize_callback' => static function ( $value ) use ( $id ) {
+						return 'woocommerce_terms_page_id' === $id
+							? wc_get_container()->get( \Automattic\WooCommerce\Internal\Settings\OptionSanitizer::class )->sanitize_page_id( $value )
+							: absint( $value );
+					},
 				)
 			);
 			$wp_customize->add_control(
@@ -945,7 +950,7 @@ class WC_Shop_Customizer {
 	 * @return bool
 	 */
 	private function has_block_checkout() {
-		$post = get_post( get_option( 'woocommerce_checkout_page_id' ) );
+		$post = get_post( wc_get_page_id( 'checkout' ) );
 		return $post && strpos( $post->post_content, '<!-- wp:woocommerce/checkout' ) !== false;
 	}
 }

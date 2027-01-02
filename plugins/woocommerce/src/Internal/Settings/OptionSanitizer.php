@@ -37,6 +37,23 @@ class OptionSanitizer {
 		// Normalize stock threshold settings to non-negative integers.
 		add_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_notify_low_stock_amount', 'absint' );
 		add_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_notify_no_stock_amount', 'absint' );
+
+		// WC page ID options.
+		$page_id_options = array(
+			'woocommerce_cart_page_id',
+			'woocommerce_checkout_page_id',
+			'woocommerce_myaccount_page_id',
+			'woocommerce_terms_page_id',
+			'woocommerce_refund_returns_page_id',
+			'woocommerce_shop_page_id',
+		);
+
+		foreach ( $page_id_options as $option_name ) {
+			add_filter(
+				"woocommerce_admin_settings_sanitize_option_{$option_name}",
+				array( $this, 'sanitize_page_id' )
+			);
+		}
 	}
 
 	/**
@@ -94,5 +111,24 @@ class OptionSanitizer {
 		$stored = get_option( $option_id, '' );
 
 		return is_string( $stored ) ? $stored : '';
+	}
+
+	/**
+	 * Sanitizes a page ID option.
+	 *
+	 * @since 11.6.0
+	 * @param mixed $value Option value.
+	 * @return string|null
+	 *
+	 * @internal For exclusive usage of WooCommerce core, backwards compatibility not guaranteed.
+	 */
+	public function sanitize_page_id( $value ) {
+		if ( null === $value ) {
+			return null;
+		}
+
+		$value = is_scalar( $value ) ? (string) $value : '';
+
+		return ctype_digit( $value ) ? (string) absint( $value ) : '';
 	}
 }
