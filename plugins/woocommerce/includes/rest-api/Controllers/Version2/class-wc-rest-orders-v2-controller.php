@@ -993,6 +993,14 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 			&& array_key_exists( 'variation_id', $posted )
 			&& 0 === (int) $posted['variation_id'];
 
+		$entered_price = wc_get_container()->get( EnteredLinePrice::class );
+		// Check before the request changes the line: only a line that still matches its snapshot can be scaled from it.
+		$scale_split_line = 'update' === $action
+			&& $product_item
+			&& isset( $posted['quantity'] )
+			&& (float) $posted['quantity'] !== (float) $product_item->get_quantity()
+			&& $entered_price->is_split_line( $product_item );
+
 		// Only new items are checked, so orders whose products were deleted later stay editable.
 		// prepare_object_for_database() already checks them up front, but subclasses that skip it, like Subscriptions, rely on this check.
 		if ( 'create' === $action ) {
@@ -1070,7 +1078,11 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 
 		// A line priced from its product is split from that price when the order's taxes are calculated.
 		if ( $priced && $product_item ) {
-			wc_get_container()->get( EnteredLinePrice::class )->record_priced_line( $product_item, $product, $this->order_for_item, $posted );
+			$entered_price->record_priced_line( $product_item, $product, $this->order_for_item, $posted );
+		}
+
+		if ( $scale_split_line ) {
+			$entered_price->scale_to_quantity( $product_item );
 		}
 
 		return $item;

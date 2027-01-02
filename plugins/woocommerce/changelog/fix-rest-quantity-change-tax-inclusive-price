@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep the tax-inclusive price of an order line when the REST API changes its quantity, so the order total no longer drops 1p per unit.

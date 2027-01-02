@@ -154,6 +154,80 @@ class EnteredLinePrice {
 	}
 
 	/**
+	 * Keep a line split from its entered price when a request changes its quantity and scales its amounts by the same ratio.
+	 *
+	 * The REST API cannot set line taxes, so they stay at the old quantity. A subtotal within half a minor unit of the scaled
+	 * snapshot takes the scaled snapshot amounts and taxes. The total can keep the discount scaled, keep it as a fixed
+	 * amount, or remove it. Call it after the request is set, on a line that matched its snapshot before the request.
+	 *
+	 * @param WC_Order_Item_Product $item Order line.
+	 */
+	public function scale_to_quantity( WC_Order_Item_Product $item ): void {
+		$snapshot = $item->get_meta( self::META_KEY, true, 'edit' );
+
+		if ( ! is_array( $snapshot ) ) {
+			return;
+		}
+
+		$scale = $this->get_scale( $item, $snapshot );
+		// A small margin above half a minor unit, so a client that rounds the scaled amount half up still matches.
+		$tolerance = 0.5 / ( 10 ** wc_get_price_decimals() ) + 1e-9;
+
+		$matches = null !== $scale
+			&& (int) ( $snapshot['product'] ?? 0 ) === $this->get_product_key( $item )
+			&& (string) ( $snapshot['tax_class'] ?? '' ) === $item->get_tax_class()
+			&& is_numeric( $snapshot['total'] ?? null )
+			&& $this->is_scaled( $snapshot['subtotal'] ?? null, $item->get_subtotal( 'edit' ), $scale, $tolerance );
+
+		if ( ! $matches ) {
+			return;
+		}
+
+		$subtotal_taxes = (array) ( $snapshot['subtotal_taxes'] ?? array() );
+		$total_taxes    = (array) ( $snapshot['total_taxes'] ?? array() );
+		$subtotal       = (float) $snapshot['subtotal'] * $scale;
+		$discount       = (float) $snapshot['subtotal'] - (float) $snapshot['total'];
+		$total          = (float) $item->get_total( 'edit' );
+		$discount_scale = null;
+		$closest        = $tolerance;
+
+		// The posted total keeps the discount scaled with the quantity, keeps it as a fixed amount, or removes it. A small
+		// discount can match more than one of these, so take the closest.
+		foreach ( array( $scale, 1.0, 0.0 ) as $candidate ) {
+			$difference = abs( $total - ( $subtotal - $discount * $candidate ) );
+
+			if ( $difference < $closest ) {
+				$discount_scale = $candidate;
+				$closest        = $difference;
+			}
+		}
+
+		if ( null === $discount_scale ) {
+			return;
+		}
+
+		$format = fn( float $amount ): string => wc_format_decimal( $amount, wc_get_rounding_precision() );
+		$taxes  = array();
+
+		foreach ( array_keys( $subtotal_taxes + $total_taxes ) as $rate_id ) {
+			$subtotal_tax      = (float) ( $subtotal_taxes[ $rate_id ] ?? 0 );
+			$taxes[ $rate_id ] = $format( $subtotal_tax * $scale - ( $subtotal_tax - (float) ( $total_taxes[ $rate_id ] ?? 0 ) ) * $discount_scale );
+		}
+
+		$item->set_split_amounts(
+			$format( $subtotal ),
+			array_map( fn( $tax ) => $format( (float) $tax * $scale ), $subtotal_taxes ),
+			$format( $subtotal - $discount * $discount_scale ),
+			$taxes
+		);
+
+		// A fixed discount no longer scales with the quantity, so record the line as it is now.
+		if ( 1.0 === $discount_scale && 1.0 !== $scale ) {
+			$this->save_snapshot( $item, $snapshot, ! empty( $snapshot['checked'] ) );
+		}
+	}
+
+	/**
 	 * Split a line's entered price at the rates for a location, keeping its discount as an amount including tax.
 	 *
 	 * @param WC_Order_Item_Product $item      Order line.
@@ -420,13 +494,14 @@ class EnteredLinePrice {
 	/**
 	 * Whether an amount equals another scaled by a quantity change.
 	 *
-	 * @param mixed $recorded Amount in the snapshot.
-	 * @param mixed $current  Amount on the line.
-	 * @param float $scale    New quantity ÷ snapshot quantity.
+	 * @param mixed      $recorded  Amount in the snapshot.
+	 * @param mixed      $current   Amount on the line.
+	 * @param float      $scale     New quantity ÷ snapshot quantity.
+	 * @param float|null $tolerance Largest difference that counts as equal. Defaults to get_tolerance().
 	 * @return bool
 	 */
-	private function is_scaled( $recorded, $current, float $scale ): bool {
-		return is_numeric( $recorded ) && is_numeric( $current ) && abs( (float) $current - (float) $recorded * $scale ) < $this->get_tolerance();
+	private function is_scaled( $recorded, $current, float $scale, ?float $tolerance = null ): bool {
+		return is_numeric( $recorded ) && is_numeric( $current ) && abs( (float) $current - (float) $recorded * $scale ) < ( $tolerance ?? $this->get_tolerance() );
 	}
 
 	/**
