@@ -1,4 +1,5 @@
 {
+	"watchman": false,
 	"rootDir": "./",
 	"testEnvironment": "node",
 	"testMatch": [ "<rootDir>/lib/**/*.test.js" ]

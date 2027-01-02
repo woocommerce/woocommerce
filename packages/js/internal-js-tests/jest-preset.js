@@ -60,6 +60,8 @@ const wpModulesMapper = mapWpModules.reduce( ( acc, module ) => {
 }, {} );
 
 module.exports = {
+	// A single test run can otherwise leave Watchman tracking the entire worktree.
+	watchman: false,
 	moduleNameMapper: {
 		tinymce: path.resolve( __dirname, 'src/mocks/tinymce' ),
 		'@woocommerce/settings': path.resolve(

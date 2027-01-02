@@ -2,6 +2,7 @@ const preset = require( '@wordpress/jest-preset-default' );
 
 module.exports = {
 	...preset,
+	watchman: false,
 	rootDir: './js',
 	collectCoverageFrom: [ 'js/**/*.js', '!**/node_modules/**' ],
 	moduleDirectories: [ 'node_modules' ],
