@@ -406,6 +406,7 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 	 *
 	 * @since 10.1.0
 	 * @since 10.8.0 Date fields in the response are returned as ISO 8601 UTC with 'Z' suffix.
+	 * @since 11.6.0 Metadata keys that are not in the request are kept.
 	 *
 	 * @param WP_REST_Request $request The request object.
 	 *
@@ -446,21 +447,12 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 			$fulfillment->set_entity_id( (string) $order_id );
 			$next_state = $fulfillment->get_is_fulfilled();
 
-			if ( isset( $params['meta_data'] ) ) {
-				$meta_data       = $params['meta_data'];
-				$normalized_keys = $this->apply_request_meta_data( $meta_data, $fulfillment );
-
-				// Remove meta keys not in the request. Skip if all entries were malformed
-				// (non-empty input but no valid keys), to avoid accidental data loss.
-				if ( empty( $meta_data ) || ! empty( $normalized_keys ) ) {
-					$existing_meta_data = $fulfillment->get_meta_data();
-					foreach ( $existing_meta_data as $meta ) {
-						if ( ! in_array( $meta->key, $normalized_keys, true ) ) {
-							$fulfillment->delete_meta_data( $meta->key );
-						}
-					}
-				}
+			// The data store only sets a new date and runs the fulfill hooks when there is no date yet.
+			if ( $previous_state !== $next_state ) {
+				$fulfillment->delete_meta_data( '_date_fulfilled' );
 			}
+
+			$this->apply_request_meta_data( $params['meta_data'] ?? array(), $fulfillment );
 
 			$changed_fields = $fulfillment->get_changes();
 
@@ -474,8 +466,10 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 				$notify_customer
 			);
 
-			// Track if tracking information was added or changed in this update.
-			$this->maybe_track_tracking_added( $fulfillment, $request, $changed_fields );
+			// Track if tracking information was added or changed in this update. Empty changes would be read as a new fulfillment.
+			if ( ! empty( $changed_fields ) ) {
+				$this->maybe_track_tracking_added( $fulfillment, $request, $changed_fields );
+			}
 
 			if ( $notify_customer ) {
 				if ( ! $previous_state && $next_state ) {
@@ -614,6 +608,9 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 	/**
 	 * Update the metadata for a specific fulfillment.
 	 *
+	 * @since 10.1.0
+	 * @since 11.6.0 Metadata keys that are not in the request are kept.
+	 *
 	 * @param WP_REST_Request $request The request object.
 	 *
 	 * @return WP_REST_Response The updated metadata for the fulfillment, or an error if the request fails.
@@ -628,19 +625,7 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 			$this->validate_fulfillment( $fulfillment, $fulfillment_id, $order_id );
 
 			// Update the meta data keys that exist in the request.
-			$meta_data       = $request->get_json_params()['meta_data'];
-			$normalized_keys = $this->apply_request_meta_data( $meta_data, $fulfillment );
-
-			// Remove meta keys not in the request. Skip if all entries were malformed
-			// (non-empty input but no valid keys), to avoid accidental data loss.
-			if ( empty( $meta_data ) || ! empty( $normalized_keys ) ) {
-				$existing_meta_data = $fulfillment->get_meta_data();
-				foreach ( $existing_meta_data as $meta ) {
-					if ( ! in_array( $meta->key, $normalized_keys, true ) ) {
-						$fulfillment->delete_meta_data( $meta->key );
-					}
-				}
-			}
+			$this->apply_request_meta_data( $request->get_param( 'meta_data' ), $fulfillment );
 			$fulfillment->save();
 		} catch ( ApiException $ex ) {
 			return $this->prepare_error_response(
@@ -1374,11 +1359,11 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 	 *
 	 * @param mixed       $meta_data   Raw meta data from the request (non-array values are ignored).
 	 * @param Fulfillment $fulfillment Target fulfillment.
-	 * @return array<int, string> Normalized meta keys present in the request.
+	 * @return void
 	 */
-	private function apply_request_meta_data( $meta_data, Fulfillment $fulfillment ): array {
+	private function apply_request_meta_data( $meta_data, Fulfillment $fulfillment ): void {
 		if ( ! is_array( $meta_data ) ) {
-			return array();
+			return;
 		}
 
 		$normalized = MetaDataUtil::normalize( $meta_data, 0 );
@@ -1389,8 +1374,6 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 			}
 			$fulfillment->update_meta_data( $meta['key'], $meta['value'], $meta['id'] );
 		}
-
-		return array_column( $normalized, 'key' );
 	}
 
 	/**

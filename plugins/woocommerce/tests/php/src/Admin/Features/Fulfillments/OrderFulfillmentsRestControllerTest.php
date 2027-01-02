@@ -838,7 +838,6 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 					'status'       => 'fulfilled',
 					'is_fulfilled' => true,
 					'meta_data'    => array(
-						// Test value delete by changing the key.
 						array(
 							'id'    => 0,
 							'key'   => 'test_meta_key_ok',
@@ -889,10 +888,10 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertEquals( true, $fulfillment['is_fulfilled'] );
 
 		$this->assertIsArray( $fulfillment['meta_data'] );
-		$this->assertCount( 4, $fulfillment['meta_data'] ); // _fulfilled_date is added automatically.
+		$this->assertCount( 5, $fulfillment['meta_data'] ); // _date_fulfilled is added automatically.
 
 		// Test updated meta data.
-		$this->assertNotContains( 'test_meta_key', wp_list_pluck( $fulfillment['meta_data'], 'key' ) );
+		$this->assertContains( 'test_meta_key', wp_list_pluck( $fulfillment['meta_data'], 'key' ), 'Metadata that is not in the request should be kept' );
 		foreach ( $fulfillment['meta_data'] as $meta ) {
 			$this->assertArrayHasKey( 'id', $meta );
 			$this->assertArrayHasKey( 'key', $meta );
@@ -923,6 +922,347 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 		}
 
 		wp_set_current_user( self::$created_user_id );
+	}
+
+	/**
+	 * Data provider with the path suffix of each endpoint that updates metadata.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public function metadata_update_paths(): array {
+		return array(
+			'fulfillment endpoint' => array( '' ),
+			'metadata endpoint'    => array( '/metadata' ),
+		);
+	}
+
+	/**
+	 * @testdox Updating metadata keeps the keys and the fulfilled date that are not in the request.
+	 *
+	 * @dataProvider metadata_update_paths
+	 *
+	 * @param string $path Path suffix of the endpoint.
+	 */
+	public function test_metadata_update_keeps_keys_not_in_request( string $path ): void {
+		$fulfillment   = $this->create_fulfilled_fulfillment();
+		$fulfill_count = did_action( 'woocommerce_fulfillment_after_fulfill' );
+
+		$response = $this->put_fulfillment(
+			$fulfillment,
+			array(
+				'meta_data' => array(
+					array(
+						'key'   => '_tracking_number',
+						'value' => 'NEW',
+					),
+					array(
+						'key'   => '_items',
+						'value' => $fulfillment->get_items(),
+					),
+				),
+			),
+			$path
+		);
+
+		$this->assertSame( WP_Http::OK, $response->get_status() );
+		$saved = new Fulfillment( $fulfillment->get_id() );
+		$this->assertSame( 'NEW', $saved->get_meta( '_tracking_number' ) );
+		$this->assertSame( array( 'label' => 99 ), $saved->get_meta( '_extension_data' ), 'Extension metadata should be kept' );
+		$this->assertSame( '2025-01-15 10:30:00', $saved->get_date_fulfilled(), 'The fulfilled date should be kept' );
+		$this->assertSame( $fulfill_count, did_action( 'woocommerce_fulfillment_after_fulfill' ), 'Editing should not count as fulfilling again' );
+	}
+
+	/**
+	 * @testdox Sending null for a metadata key removes only that key.
+	 *
+	 * @dataProvider metadata_update_paths
+	 *
+	 * @param string $path Path suffix of the endpoint.
+	 */
+	public function test_metadata_update_removes_null_keys( string $path ): void {
+		$fulfillment = $this->create_fulfilled_fulfillment();
+
+		$response = $this->put_fulfillment(
+			$fulfillment,
+			array(
+				'meta_data' => array(
+					array(
+						'key'   => '_extension_data',
+						'value' => null,
+					),
+				),
+			),
+			$path
+		);
+
+		$this->assertSame( WP_Http::OK, $response->get_status() );
+		$response_meta = '' === $path ? $response->get_data()['meta_data'] : $response->get_data();
+		$this->assertNotContains( '_extension_data', wp_list_pluck( $response_meta, 'key' ) );
+		$saved = new Fulfillment( $fulfillment->get_id() );
+		$this->assertFalse( $saved->meta_exists( '_extension_data' ) );
+		$this->assertSame( 'OLD', $saved->get_meta( '_tracking_number' ) );
+	}
+
+	/**
+	 * @testdox An empty metadata list changes nothing.
+	 *
+	 * @dataProvider metadata_update_paths
+	 *
+	 * @param string $path Path suffix of the endpoint.
+	 */
+	public function test_metadata_update_with_empty_list_changes_nothing( string $path ): void {
+		$fulfillment = $this->create_fulfilled_fulfillment();
+
+		$response = $this->put_fulfillment( $fulfillment, array( 'meta_data' => array() ), $path );
+
+		$this->assertSame( WP_Http::OK, $response->get_status() );
+		$saved = new Fulfillment( $fulfillment->get_id() );
+		$this->assertEquals( $fulfillment->get_raw_meta_data(), $saved->get_raw_meta_data() );
+	}
+
+	/**
+	 * @testdox Removing the items with null is rejected and changes nothing.
+	 *
+	 * @dataProvider metadata_update_paths
+	 *
+	 * @param string $path Path suffix of the endpoint.
+	 */
+	public function test_metadata_update_cannot_remove_items( string $path ): void {
+		$fulfillment = $this->create_fulfilled_fulfillment();
+
+		$response = $this->put_fulfillment(
+			$fulfillment,
+			array(
+				'meta_data' => array(
+					array(
+						'key'   => '_tracking_number',
+						'value' => 'NEW',
+					),
+					array(
+						'key'   => '_items',
+						'value' => null,
+					),
+				),
+			),
+			$path
+		);
+
+		$this->assertSame( WP_Http::BAD_REQUEST, $response->get_status() );
+		$saved = new Fulfillment( $fulfillment->get_id() );
+		$this->assertSame( $fulfillment->get_items(), $saved->get_items() );
+		$this->assertSame( 'OLD', $saved->get_meta( '_tracking_number' ) );
+	}
+
+	/**
+	 * @testdox Fulfilling again after un-fulfilling sets a new date and runs the fulfill hooks.
+	 */
+	public function test_fulfilling_again_after_unfulfilling_sets_new_date(): void {
+		$fulfillment = $this->create_fulfilled_fulfillment();
+
+		$this->put_fulfillment(
+			$fulfillment,
+			array(
+				'status'    => 'unfulfilled',
+				'meta_data' => array(
+					array(
+						'key'   => '_tracking_number',
+						'value' => 'NEW',
+					),
+				),
+			)
+		);
+		$unfulfilled   = new Fulfillment( $fulfillment->get_id() );
+		$fulfill_count = did_action( 'woocommerce_fulfillment_after_fulfill' );
+		$response      = $this->put_fulfillment(
+			$fulfillment,
+			array(
+				'status'    => 'fulfilled',
+				'meta_data' => array(),
+			)
+		);
+		$refulfilled   = new Fulfillment( $fulfillment->get_id() );
+
+		$this->assertSame( WP_Http::OK, $response->get_status() );
+		$this->assertFalse( $unfulfilled->get_is_fulfilled() );
+		$this->assertNull( $unfulfilled->get_date_fulfilled(), 'An unfulfilled fulfillment should not keep the old date' );
+		$this->assertNotNull( $refulfilled->get_date_fulfilled() );
+		$this->assertNotSame( '2025-01-15 10:30:00', $refulfilled->get_date_fulfilled() );
+		$this->assertSame( $fulfill_count + 1, did_action( 'woocommerce_fulfillment_after_fulfill' ) );
+	}
+
+	/**
+	 * @testdox Fulfilling through the API replaces a date left behind by code that un-fulfilled without clearing it.
+	 */
+	public function test_fulfilling_replaces_leftover_date(): void {
+		$fulfillment = $this->create_fulfilled_fulfillment();
+		$fulfillment->set_status( 'unfulfilled' );
+		$fulfillment->save();
+		$fulfill_count = did_action( 'woocommerce_fulfillment_after_fulfill' );
+
+		$response = $this->put_fulfillment(
+			$fulfillment,
+			array(
+				'status'    => 'fulfilled',
+				'meta_data' => array(),
+			)
+		);
+
+		$this->assertSame( WP_Http::OK, $response->get_status() );
+		$saved = new Fulfillment( $fulfillment->get_id() );
+		$this->assertNotNull( $saved->get_date_fulfilled() );
+		$this->assertNotSame( '2025-01-15 10:30:00', $saved->get_date_fulfilled() );
+		$this->assertSame( $fulfill_count + 1, did_action( 'woocommerce_fulfillment_after_fulfill' ) );
+	}
+
+	/**
+	 * @testdox The metadata endpoint saves metadata sent as form data.
+	 */
+	public function test_metadata_endpoint_accepts_form_data(): void {
+		$fulfillment = $this->create_fulfilled_fulfillment();
+		wp_set_current_user( 1 );
+		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $fulfillment->get_entity_id() . '/fulfillments/' . $fulfillment->get_id() . '/metadata' );
+		$request->set_body_params(
+			array(
+				'meta_data' => array(
+					array(
+						'key'   => '_tracking_number',
+						'value' => 'NEW',
+					),
+				),
+			)
+		);
+
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( WP_Http::OK, $response->get_status() );
+		$saved = new Fulfillment( $fulfillment->get_id() );
+		$this->assertSame( 'NEW', $saved->get_meta( '_tracking_number' ) );
+	}
+
+	/**
+	 * @testdox An update that changes nothing is not tracked as added tracking information.
+	 */
+	public function test_update_without_changes_does_not_track_tracking_added(): void {
+		update_option( 'woocommerce_allow_tracking', 'yes' );
+		// WC_Tracks skips events for the users of the test suite, so the controller is called directly.
+		wp_set_current_user( 0 );
+		$fulfillment = $this->create_fulfilled_fulfillment();
+		$request     = new WP_REST_Request( 'PUT' );
+		$request->set_url_params(
+			array(
+				'order_id'       => $fulfillment->get_entity_id(),
+				'fulfillment_id' => $fulfillment->get_id(),
+			)
+		);
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_body( wp_json_encode( array( 'meta_data' => array() ) ) );
+		$events = array();
+		add_filter(
+			'woocommerce_tracks_event_properties',
+			function ( $properties, $event_name ) use ( &$events ) {
+				$events[] = $event_name;
+				return $properties;
+			},
+			10,
+			2
+		);
+
+		$response = $this->controller->update_fulfillment( $request );
+		$this->clear_tracks_events();
+
+		$this->assertSame( WP_Http::OK, $response->get_status() );
+		$this->assertContains( 'wcadmin_fulfillment_updated', $events );
+		$this->assertNotContains( 'wcadmin_fulfillment_tracking_added', $events );
+	}
+
+	/**
+	 * Data provider with dates sent while un-fulfilling and the date that should be stored.
+	 *
+	 * @return array<string, array{string|null, string|null}>
+	 */
+	public function unfulfilling_date_provider(): array {
+		return array(
+			'valid date'   => array( '2025-02-01T00:00:00Z', '2025-02-01 00:00:00' ),
+			'null'         => array( null, null ),
+			'empty date'   => array( '', null ),
+			'invalid date' => array( '2025-02-30', null ),
+		);
+	}
+
+	/**
+	 * @testdox Un-fulfilling keeps only a valid date sent in the request.
+	 *
+	 * @dataProvider unfulfilling_date_provider
+	 *
+	 * @param string|null $sent     The date sent in the request.
+	 * @param string|null $expected The date that should be stored.
+	 */
+	public function test_unfulfilling_keeps_only_a_valid_sent_date( ?string $sent, ?string $expected ): void {
+		$fulfillment = $this->create_fulfilled_fulfillment();
+
+		$response = $this->put_fulfillment(
+			$fulfillment,
+			array(
+				'status'    => 'unfulfilled',
+				'meta_data' => array(
+					array(
+						'key'   => '_date_fulfilled',
+						'value' => $sent,
+					),
+				),
+			)
+		);
+
+		$this->assertSame( WP_Http::OK, $response->get_status() );
+		$saved = new Fulfillment( $fulfillment->get_id() );
+		$this->assertFalse( $saved->get_is_fulfilled() );
+		$this->assertSame( $expected, $saved->get_date_fulfilled() );
+	}
+
+	/**
+	 * Create a fulfillment that was fulfilled in the past and carries extension metadata.
+	 *
+	 * @return Fulfillment
+	 */
+	private function create_fulfilled_fulfillment(): Fulfillment {
+		$fulfillment = FulfillmentsHelper::create_fulfillment(
+			array(
+				'entity_id' => self::$created_order_ids[0],
+				'status'    => 'fulfilled',
+			),
+			array(
+				'_items'           => array(
+					array(
+						'item_id' => 1,
+						'qty'     => 2,
+					),
+				),
+				'_tracking_number' => 'OLD',
+				'_extension_data'  => array( 'label' => 99 ),
+			)
+		);
+		// Creating a fulfilled fulfillment always sets the date to now.
+		$fulfillment->set_date_fulfilled( '2025-01-15T10:30:00Z' );
+		$fulfillment->save();
+
+		return new Fulfillment( $fulfillment->get_id() );
+	}
+
+	/**
+	 * Send an update request for a fulfillment as an admin.
+	 *
+	 * @param Fulfillment $fulfillment The fulfillment to update.
+	 * @param array       $body        The request body.
+	 * @param string      $path        Path suffix of the endpoint.
+	 * @return \WP_REST_Response
+	 */
+	private function put_fulfillment( Fulfillment $fulfillment, array $body, string $path = '' ): \WP_REST_Response {
+		wp_set_current_user( 1 );
+		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $fulfillment->get_entity_id() . '/fulfillments/' . $fulfillment->get_id() . $path );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_body( wp_json_encode( $body ) );
+
+		return $this->server->dispatch( $request );
 	}
 
 	/**
@@ -1373,8 +1713,8 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 						),
 						array(
 							'id'    => 0,
-							'key'   => 'test_meta_key_2',
-							'value' => 'test_meta_value_2',
+							'key'   => '_items',
+							'value' => array(),
 						),
 					),
 				)

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep extension data and the original fulfilled date when a fulfillment is edited.
