@@ -390,25 +390,31 @@ class OrdersTableQuery {
 	 * @since 8.2.0
 	 */
 	private function local_time_to_gmt_date_query( $dates_raw, $operator ) {
-		$result = array();
-
-		// Convert YYYY-MM-DD to UTC timestamp. Per https://developer.woocommerce.com/docs/features/orders/wc-get-orders/#date only date is relevant (time is ignored).
-		foreach ( $dates_raw as &$raw_date ) {
-			$raw_date = is_numeric( $raw_date ) ? $raw_date : strtotime( get_gmt_from_date( date( 'Y-m-d', strtotime( $raw_date ) ) ) );
+		if ( '...' === $operator ) {
+			return array(
+				'relation' => 'AND',
+				$this->local_time_to_gmt_date_query( array( $dates_raw[1] ), '<=' ),
+				$this->local_time_to_gmt_date_query( array( $dates_raw[0] ), '>=' ),
+			);
 		}
 
-		$date1 = end( $dates_raw );
+		// Resolve the calendar date in UTC before interpreting midnight in the store timezone, as post storage does.
+		$day   = gmdate( 'Y-m-d', (int) wc_string_to_timestamp( $dates_raw[0] ) );
+		$start = new \DateTimeImmutable( $day . ' 00:00:00', wp_timezone() );
+
+		// A local day can be shorter or longer than 24 hours. 'tomorrow' resets the clock even if midnight was skipped.
+		$end = $start->modify( 'tomorrow' );
 
 		switch ( $operator ) {
 			case '>':
 				$result = array(
-					'after'     => $this->date_to_date_query_arg( $date1 + DAY_IN_SECONDS ),
+					'after'     => $this->date_to_date_query_arg( $end->getTimestamp() ),
 					'inclusive' => true,
 				);
 				break;
 			case '>=':
 				$result = array(
-					'after'     => $this->date_to_date_query_arg( $date1 ),
+					'after'     => $this->date_to_date_query_arg( $start->getTimestamp() ),
 					'inclusive' => true,
 				);
 				break;
@@ -416,39 +422,29 @@ class OrdersTableQuery {
 				$result = array(
 					'relation' => 'AND',
 					array(
-						'after'     => $this->date_to_date_query_arg( $date1 ),
+						'after'     => $this->date_to_date_query_arg( $start->getTimestamp() ),
 						'inclusive' => true,
 					),
 					array(
-						'before'    => $this->date_to_date_query_arg( $date1 + DAY_IN_SECONDS ),
+						'before'    => $this->date_to_date_query_arg( $end->getTimestamp() ),
 						'inclusive' => false,
 					),
 				);
 				break;
 			case '<=':
 				$result = array(
-					'before'    => $this->date_to_date_query_arg( $date1 + DAY_IN_SECONDS ),
+					'before'    => $this->date_to_date_query_arg( $end->getTimestamp() ),
 					'inclusive' => false,
 				);
 				break;
 			case '<':
 				$result = array(
-					'before'    => $this->date_to_date_query_arg( $date1 ),
+					'before'    => $this->date_to_date_query_arg( $start->getTimestamp() ),
 					'inclusive' => false,
 				);
 				break;
-			case '...':
-				$result = array(
-					'relation' => 'AND',
-					$this->local_time_to_gmt_date_query( array( $dates_raw[1] ), '<=' ),
-					$this->local_time_to_gmt_date_query( array( $dates_raw[0] ), '>=' ),
-				);
-
-				break;
-		}
-
-		if ( ! $result ) {
-			throw new \Exception( 'Please specify a valid date shorthand operator.' );
+			default:
+				throw new \Exception( 'Please specify a valid date shorthand operator.' );
 		}
 
 		return $result;
