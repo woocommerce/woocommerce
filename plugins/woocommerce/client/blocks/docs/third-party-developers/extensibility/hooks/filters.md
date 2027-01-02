@@ -23,6 +23,7 @@
 - [woocommerce_adjust_non_base_location_prices](#woocommerce_adjust_non_base_location_prices)
 - [woocommerce_apply_individual_use_coupon](#woocommerce_apply_individual_use_coupon)
 - [woocommerce_apply_with_individual_use_coupon](#woocommerce_apply_with_individual_use_coupon)
+- [woocommerce_block_registration_per_page](#woocommerce_block_registration_per_page)
 - [woocommerce_blocks_hook_compatibility_additional_data](#woocommerce_blocks_hook_compatibility_additional_data)
 - [woocommerce_blocks_pre_get_routes_from_namespace](#woocommerce_blocks_pre_get_routes_from_namespace)
 - [woocommerce_blocks_product_filters_selected_items](#woocommerce_blocks_product_filters_selected_items)
@@ -40,6 +41,7 @@
 - [woocommerce_checkout_must_be_logged_in_message](#woocommerce_checkout_must_be_logged_in_message)
 - [woocommerce_checkout_show_terms](#woocommerce_checkout_show_terms)
 - [woocommerce_default_payment_method](#woocommerce_default_payment_method)
+- [woocommerce_defer_block_registration](#woocommerce_defer_block_registration)
 - [woocommerce_delete_expired_draft_orders_batch_size](#woocommerce_delete_expired_draft_orders_batch_size)
 - [woocommerce_disable_compatibility_layer](#woocommerce_disable_compatibility_layer)
 - [woocommerce_filter_fields_for_order_confirmation](#woocommerce_filter_fields_for_order_confirmation)
@@ -559,6 +561,31 @@ apply_filters( 'woocommerce_apply_with_individual_use_coupon', bool $apply_with_
 
 ---
 
+## woocommerce_block_registration_per_page
+
+
+Filters whether WooCommerce narrows block type registration down to the blocks of the post being viewed.
+
+```php
+apply_filters( 'woocommerce_block_registration_per_page', bool $per_page )
+```
+
+### Description
+
+When false, every block type that saved content anywhere on the site uses is registered instead.
+
+### Parameters
+
+| Argument | Type | Description |
+| -------- | ---- | ----------- |
+| $per_page | bool | Whether registration is narrowed down per post. |
+
+### Source
+
+- [Blocks/BlockTypesController.php](../../../../../../src/Blocks/BlockTypesController.php)
+
+---
+
 ## woocommerce_blocks_hook_compatibility_additional_data
 
 
@@ -986,6 +1013,31 @@ Return a gateway id from `$available_gateways` to preselect it, or an empty stri
 ### Source
 
 - [StoreApi/Utilities/PaymentUtils.php](../../../../../../src/StoreApi/Utilities/PaymentUtils.php)
+
+---
+
+## woocommerce_defer_block_registration
+
+
+Filters whether WooCommerce registers only the block types that saved content uses.
+
+```php
+apply_filters( 'woocommerce_defer_block_registration', bool $defer )
+```
+
+### Description
+
+By default this is true on front-end requests of classic themes once the block usage index is built; other WooCommerce block types are registered just before one renders. Return false if an extension checks the block type registry for WooCommerce blocks that are not in saved content, or unregisters WooCommerce block types on the front end.
+
+### Parameters
+
+| Argument | Type | Description |
+| -------- | ---- | ----------- |
+| $defer | bool | Whether registration is narrowed down. |
+
+### Source
+
+- [Blocks/BlockTypesController.php](../../../../../../src/Blocks/BlockTypesController.php)
 
 ---
 
