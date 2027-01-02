@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Orders;
 
 use Automattic\WooCommerce\Internal\Orders\OrderReceivedAccess;
+use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Helper_Customer;
 use WC_Order;
@@ -38,6 +39,7 @@ class OrderReceivedAccessTest extends WC_Unit_Test_Case {
 	public function tearDown(): void {
 		WC()->session->set( 'store_api_draft_order', null );
 		WC()->session->set( 'customer', null );
+		WC()->session->set( 'order_pay_email_verification', null );
 		delete_option( 'woocommerce_enable_guest_checkout' );
 		wp_set_current_user( 0 );
 		parent::tearDown();
@@ -192,6 +194,25 @@ class OrderReceivedAccessTest extends WC_Unit_Test_Case {
 		WC()->session->set( 'store_api_draft_order', null );
 
 		$this->assertFalse( $this->sut->current_user_can_view_order( $order, 'wc_order_unsaved' ) );
+	}
+
+	/**
+	 * @testdox A guest who verified the billing email on the order-pay page does not need to enter it again here.
+	 */
+	public function test_order_pay_verification_unlocks_order_received(): void {
+		$order = $this->create_old_order();
+
+		$this->assertFalse(
+			$this->sut->current_user_can_view_order( $order, $order->get_order_key() ),
+			'Baseline: an old guest order needs the email address.'
+		);
+
+		Users::should_user_verify_order_email( $order->get_id(), $order->get_billing_email(), 'order-pay' );
+
+		$this->assertTrue(
+			$this->sut->current_user_can_view_order( $order, $order->get_order_key() ),
+			'Verifying the email on the order-pay page stands in for verification here too.'
+		);
 	}
 
 	/**

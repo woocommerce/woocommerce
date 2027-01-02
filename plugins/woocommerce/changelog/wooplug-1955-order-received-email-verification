@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Stop asking guests to verify their email twice when paying for an order.
