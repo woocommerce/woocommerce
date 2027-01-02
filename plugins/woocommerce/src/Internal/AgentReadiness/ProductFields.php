@@ -25,9 +25,9 @@ class ProductFields {
 	public const GTIN_PLUGIN_META_KEYS = array( '_alg_ean', '_ts_gtin', '_wc_gla_gtin' );
 
 	/**
-	 * Brand taxonomies brand() reads, in order: WooCommerce, Perfect Brands, YITH.
+	 * Brand taxonomies brand() reads, in order: WooCommerce, Perfect Brands, YITH, BeRocket.
 	 */
-	public const BRAND_TAXONOMIES = array( 'product_brand', 'pwb-brand', 'yith_product_brand' );
+	public const BRAND_TAXONOMIES = array( 'product_brand', 'pwb-brand', 'yith_product_brand', 'berocket_brand' );
 
 	/**
 	 * Plain-text description, falling back to the short description, as feeds do.
@@ -64,7 +64,7 @@ class ProductFields {
 
 	/**
 	 * The product's brand names, comma separated, or '' when it has none: the
-	 * product_brand taxonomy, the Perfect Brands and YITH brand taxonomies when
+	 * product_brand taxonomy, the Perfect Brands, YITH and BeRocket taxonomies when
 	 * registered, then a "brand" attribute.
 	 *
 	 * @param \WC_Product $product Product, not a variation.

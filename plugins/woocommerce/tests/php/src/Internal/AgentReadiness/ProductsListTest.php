@@ -446,6 +446,28 @@ class ProductsListTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Assigning or removing a BeRocket brand updates the missing brand count without saving the product.
+	 */
+	public function test_berocket_brand_changes_are_rechecked(): void {
+		register_taxonomy( 'berocket_brand', 'product' );
+		try {
+			$product = WC_Helper_Product::create_simple_product();
+			$this->readiness->refresh_report();
+			$this->assertSame( 1, $this->check_count( 'missing_brand' ) );
+
+			wp_set_object_terms( $product->get_id(), 'Acme', 'berocket_brand' );
+			$this->run_retest();
+			$this->assertSame( 0, $this->check_count( 'missing_brand' ) );
+
+			wp_set_object_terms( $product->get_id(), array(), 'berocket_brand' );
+			$this->run_retest();
+			$this->assertSame( 1, $this->check_count( 'missing_brand' ) );
+		} finally {
+			unregister_taxonomy( 'berocket_brand' );
+		}
+	}
+
+	/**
 	 * @testdox Adding a brand, then saving with nothing else changed as the editor does, takes the product off the missing brand count and list.
 	 */
 	public function test_brand_added_before_save_is_rechecked(): void {
