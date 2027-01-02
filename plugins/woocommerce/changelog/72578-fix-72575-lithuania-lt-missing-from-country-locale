@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop asking for a state on Lithuanian addresses, so customers in Lithuania see shipping costs at checkout.

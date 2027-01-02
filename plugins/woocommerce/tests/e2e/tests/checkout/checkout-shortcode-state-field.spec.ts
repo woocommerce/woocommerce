@@ -43,7 +43,7 @@ test( 'Shortcode checkout shows or hides the State field for the selected countr
 	await page.context().clearCookies();
 	await addAProductToCart( page, product.id, 1 );
 	// Give Andorra an empty state list, as an extension can. The filter replaces
-	// every list, which leaves Cyprus and Lithuania as they are: neither has one.
+	// every list, which leaves Cyprus and Kazakhstan as they are: neither has one.
 	await setFilterValue( page, 'woocommerce_states', { AD: [] } );
 	await page.goto( CLASSIC_CHECKOUT_PAGE.slug );
 
@@ -54,8 +54,8 @@ test( 'Shortcode checkout shows or hides the State field for the selected countr
 	await country.selectOption( 'CY' );
 	await expect( stateRow ).toBeHidden();
 
-	// Lithuania has no state list and a required State.
-	await country.selectOption( 'LT' );
+	// Kazakhstan has no state list and a required State.
+	await country.selectOption( 'KZ' );
 	await expect( stateRow ).toBeVisible();
 	await expect( stateRow ).toContainClass( 'validate-required' );
 

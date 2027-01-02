@@ -1000,6 +1000,20 @@ class WC_Countries_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Lithuanian addresses don't use a state, so a complete address without one must count as a full shipping address.
+	 *
+	 * @testdox 'get_address_fields' hides the state and makes it optional for Lithuania, matching Estonia.
+	 *
+	 * @return void
+	 */
+	public function test_get_address_fields_hides_state_for_lithuania() {
+		$fields = ( new WC_Countries() )->get_address_fields( 'LT', 'shipping_' );
+
+		$this->assertFalse( $fields['shipping_state']['required'], 'Lithuanian addresses have no state, so the field should not be required.' );
+		$this->assertTrue( $fields['shipping_state']['hidden'] ?? false, 'Lithuanian addresses have no state, so the field should be hidden.' );
+	}
+
+	/**
 	 * @testdox 'get_address_fields' builds the billing phone from the phone setting, like the other address fields.
 	 *
 	 * @testWith ["required", true]
