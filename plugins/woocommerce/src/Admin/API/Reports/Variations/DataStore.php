@@ -93,7 +93,7 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 			'variation_id' => 'variation_id',
 			'items_sold'   => 'SUM(product_qty) as items_sold',
 			'net_revenue'  => 'SUM(product_net_revenue) AS net_revenue',
-			'orders_count' => "COUNT(DISTINCT {$table_name}.order_id) as orders_count",
+			'orders_count' => "COUNT( DISTINCT ( CASE WHEN product_gross_revenue >= 0 THEN {$table_name}.order_id END ) ) as orders_count",
 		);
 	}
 
