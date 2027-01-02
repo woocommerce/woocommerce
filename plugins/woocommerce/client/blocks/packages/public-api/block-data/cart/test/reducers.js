@@ -91,4 +91,17 @@ describe( 'cartReducer', () => {
 		expect( newState ).not.toBe( originalState );
 		expect( newState.metaData.removingCoupon ).toEqual( 'REMOVEME' );
 	} );
+	it( 'applies an address change when localStorage throws', () => {
+		jest.spyOn( Storage.prototype, 'setItem' ).mockImplementation( () => {
+			throw new DOMException( 'Quota exceeded', 'QuotaExceededError' );
+		} );
+
+		const newState = cartReducer( originalState, {
+			type: types.SET_SHIPPING_ADDRESS,
+			shippingAddress: { city: 'Berlin' },
+		} );
+
+		expect( newState.cartData.shippingAddress.city ).toBe( 'Berlin' );
+		jest.restoreAllMocks();
+	} );
 } );
