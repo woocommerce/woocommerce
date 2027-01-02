@@ -85,7 +85,7 @@ class WC_Admin_Tests_API_Reports_Downloads extends WC_REST_Unit_Test_Case {
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 
 		$download_report = reset( $reports );
 
@@ -194,7 +194,7 @@ class WC_Admin_Tests_API_Reports_Downloads extends WC_REST_Unit_Test_Case {
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $reports ) );
+		$this->assertCount( 2, $reports );
 
 		// Test date filtering.
 		$request = new WP_REST_Request( 'GET', $this->endpoint );
@@ -209,7 +209,7 @@ class WC_Admin_Tests_API_Reports_Downloads extends WC_REST_Unit_Test_Case {
 		$download_report = reset( $reports );
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 		$this->assertEquals( 'help.png', $download_report['file_name'] );
 	}
 
@@ -223,7 +223,7 @@ class WC_Admin_Tests_API_Reports_Downloads extends WC_REST_Unit_Test_Case {
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $reports ) );
+		$this->assertCount( 2, $reports );
 
 		// Test includes filtering.
 		$request = new WP_REST_Request( 'GET', $this->endpoint );
@@ -237,7 +237,7 @@ class WC_Admin_Tests_API_Reports_Downloads extends WC_REST_Unit_Test_Case {
 		$download_report = reset( $reports );
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 		$this->assertEquals( 'help.png', $download_report['file_name'] );
 
 		// Test excludes filtering.
@@ -252,7 +252,7 @@ class WC_Admin_Tests_API_Reports_Downloads extends WC_REST_Unit_Test_Case {
 		$download_report = reset( $reports );
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 		$this->assertEquals( 'help.png', $download_report['file_name'] );
 	}
 
@@ -266,7 +266,7 @@ class WC_Admin_Tests_API_Reports_Downloads extends WC_REST_Unit_Test_Case {
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $reports ) );
+		$this->assertCount( 2, $reports );
 
 		// Test includes filtering.
 		$request = new WP_REST_Request( 'GET', $this->endpoint );
@@ -280,7 +280,7 @@ class WC_Admin_Tests_API_Reports_Downloads extends WC_REST_Unit_Test_Case {
 		$download_report = reset( $reports );
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 		$this->assertEquals( 'help.png', $download_report['file_name'] );
 
 		// Test excludes filtering.
@@ -295,7 +295,7 @@ class WC_Admin_Tests_API_Reports_Downloads extends WC_REST_Unit_Test_Case {
 		$download_report = reset( $reports );
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 		$this->assertEquals( 'help.png', $download_report['file_name'] );
 	}
 
@@ -325,7 +325,7 @@ class WC_Admin_Tests_API_Reports_Downloads extends WC_REST_Unit_Test_Case {
 		$download_report = reset( $reports );
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 		$this->assertEquals( 'help.png', $download_report['file_name'] );
 		$this->assertEquals( 1, $download_report['user_id'] );
 
@@ -341,7 +341,7 @@ class WC_Admin_Tests_API_Reports_Downloads extends WC_REST_Unit_Test_Case {
 		$download_report = reset( $reports );
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 		$this->assertEquals( 'help.png', $download_report['file_name'] );
 		$this->assertEquals( 2, $download_report['user_id'] );
 	}
@@ -364,7 +364,7 @@ class WC_Admin_Tests_API_Reports_Downloads extends WC_REST_Unit_Test_Case {
 		$download_report = reset( $reports );
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 		$this->assertEquals( 'help.png', $download_report['file_name'] );
 
 		// Test excludes filtering.
@@ -379,7 +379,7 @@ class WC_Admin_Tests_API_Reports_Downloads extends WC_REST_Unit_Test_Case {
 		$download_report = reset( $reports );
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 		$this->assertEquals( 'help.png', $download_report['file_name'] );
 	}
 
@@ -396,7 +396,7 @@ class WC_Admin_Tests_API_Reports_Downloads extends WC_REST_Unit_Test_Case {
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $reports ) );
+		$this->assertCount( 2, $reports );
 
 		// Verify the first product's download info is blank.
 		$this->assertEquals( '', $reports[0]['file_name'] );
@@ -424,7 +424,7 @@ class WC_Admin_Tests_API_Reports_Downloads extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 12, count( $properties ) );
+		$this->assertCount( 12, $properties );
 		$this->assertArrayHasKey( 'id', $properties );
 		$this->assertArrayHasKey( 'product_id', $properties );
 		$this->assertArrayHasKey( 'date', $properties );

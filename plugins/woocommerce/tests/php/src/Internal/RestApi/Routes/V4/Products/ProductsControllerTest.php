@@ -522,7 +522,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$response_products = $response->get_data();
 
-		$this->assertEquals( 2, count( $response_products ) );
+		$this->assertCount( 2, $response_products );
 		$this->assertEquals( $response_products[0]['name'], 'Waffle 1' );
 		$this->assertEquals( $response_products[0]['sku'], 'pancake-2' );
 		$this->assertEquals( $response_products[1]['name'], 'Waffle 3' );
@@ -547,7 +547,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$response_products = $response->get_data();
 
-		$this->assertEquals( 2, count( $response_products ) );
+		$this->assertCount( 2, $response_products );
 		$this->assertEquals( $response_products[0]['name'], 'French Toast' );
 		$this->assertEquals( $response_products[0]['sku'], 'waffle-2' );
 		$this->assertEquals( $response_products[1]['name'], 'Waffle 3' );
@@ -573,7 +573,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$response_products = $response->get_data();
 
-		$this->assertEquals( 1, count( $response_products ) );
+		$this->assertCount( 1, $response_products );
 		$this->assertEquals( $response_products[0]['name'], 'Waffle 3' );
 		$this->assertEquals( $response_products[0]['sku'], 'waffle-3' );
 	}
@@ -599,7 +599,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$response_products = $response->get_data();
 
-		$this->assertEquals( 2, count( $response_products ) );
+		$this->assertCount( 2, $response_products );
 		$this->assertEquals( $response_products[0]['name'], 'Waffle 1' );
 		$this->assertEquals( $response_products[0]['sku'], 'pancake-2' );
 		$this->assertEquals( $response_products[1]['name'], 'Waffle 3' );
@@ -630,7 +630,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$response_products = $response->get_data();
 
-		$this->assertEquals( 1, count( $response_products ) );
+		$this->assertCount( 1, $response_products );
 		$this->assertEquals( $response_products[0]['name'], 'Waffle 6' );
 	}
 
@@ -655,7 +655,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$response_products = $response->get_data();
 
-		$this->assertEquals( 1, count( $response_products ) );
+		$this->assertCount( 1, $response_products );
 		$this->assertEquals( $response_products[0]['name'], $variation->get_name() );
 	}
 
@@ -674,7 +674,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 
 		foreach ( $response_data as $order ) {
 			$this->assertArrayHasKey( 'meta_data', $order );
-			$this->assertEquals( 1, count( $order['meta_data'] ) );
+			$this->assertCount( 1, $order['meta_data'] );
 			$meta_keys = array_map(
 				function ( $meta_item ) {
 					return $meta_item->get_data()['key'];
@@ -753,7 +753,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 
 		foreach ( $response_data as $order ) {
 			$this->assertArrayHasKey( 'meta_data', $order );
-			$this->assertEquals( 1, count( $order['meta_data'] ) );
+			$this->assertCount( 1, $order['meta_data'] );
 			$meta_keys = array_map(
 				function ( $meta_item ) {
 					return $meta_item->get_data()['key'];
@@ -1919,7 +1919,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 
 		$this->assertContains( ProductType::SIMPLE, $types );
 		$this->assertNotContains( ProductType::GROUPED, $types );
-		$this->assertEquals( 1, count( $types ) );
+		$this->assertCount( 1, $types );
 	}
 
 	/**
@@ -2386,7 +2386,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$response_products = $response->get_data();
 
-		$this->assertEquals( 1, count( $response_products ) );
+		$this->assertCount( 1, $response_products );
 		$this->assertEquals( 'Blue Shirt', $response_products[0]['name'] );
 	}
 
@@ -2416,7 +2416,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$response_products = $response->get_data();
 
-		$this->assertEquals( 1, count( $response_products ) );
+		$this->assertCount( 1, $response_products );
 		$this->assertEquals( 'Red Scarf', $response_products[0]['name'] );
 	}
 
@@ -2446,7 +2446,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$response_products = $response->get_data();
 
-		$this->assertEquals( 1, count( $response_products ) );
+		$this->assertCount( 1, $response_products );
 		$this->assertEquals( $test_product->get_id(), $response_products[0]['id'] );
 	}
 
@@ -2477,7 +2477,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$response_products = $response->get_data();
 
-		$this->assertEquals( 1, count( $response_products ) );
+		$this->assertCount( 1, $response_products );
 		$this->assertEquals( 'Blue Shirt', $response_products[0]['name'] );
 	}
 
@@ -2524,7 +2524,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$response_products = $response->get_data();
 
-		$this->assertEquals( 1, count( $response_products ) );
+		$this->assertCount( 1, $response_products );
 		$this->assertEquals( 'Premium Wool Scarf', $response_products[0]['name'] );
 	}
 
@@ -2553,7 +2553,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$response_products = $response->get_data();
 
-		$this->assertEquals( 1, count( $response_products ) );
+		$this->assertCount( 1, $response_products );
 		$this->assertEquals( $test_product->get_id(), $response_products[0]['id'] );
 	}
 
@@ -2582,7 +2582,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$response_products = $response->get_data();
 
-		$this->assertEquals( 1, count( $response_products ) );
+		$this->assertCount( 1, $response_products );
 		$this->assertEquals( $test_product->get_id(), $response_products[0]['id'] );
 	}
 
@@ -2612,7 +2612,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$response_products = $response->get_data();
 
-		$this->assertEquals( 1, count( $response_products ) );
+		$this->assertCount( 1, $response_products );
 		$this->assertEquals( $test_product->get_id(), $response_products[0]['id'] );
 	}
 
@@ -2640,7 +2640,7 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 		$this->assertEquals( 200, $response->get_status() );
 		$response_products = $response->get_data();
 
-		$this->assertEquals( 1, count( $response_products ) );
+		$this->assertCount( 1, $response_products );
 		$this->assertEquals( 'Classic Shirt', $response_products[0]['name'] );
 	}
 

@@ -60,7 +60,7 @@ class Customers extends WC_REST_Unit_Test_Case {
 		$date_created = get_date_from_gmt( gmdate( 'Y-m-d H:i:s', strtotime( $customer_1->get_date_created() ) ) );
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $customers ) );
+		$this->assertCount( 2, $customers );
 
 		$matching_customer_data = current(
 			array_filter(
@@ -607,7 +607,7 @@ class Customers extends WC_REST_Unit_Test_Case {
 		$response = $this->server->dispatch( $request );
 		$data     = $response->get_data();
 
-		$this->assertEquals( 3, count( $data ) );
+		$this->assertCount( 3, $data );
 	}
 
 	/**
@@ -864,7 +864,7 @@ class Customers extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 16, count( $properties ) );
+		$this->assertCount( 16, $properties );
 		$this->assertArrayHasKey( 'id', $properties );
 		$this->assertArrayHasKey( 'date_created', $properties );
 		$this->assertArrayHasKey( 'date_created_gmt', $properties );

@@ -278,6 +278,6 @@ class RestApiParameterUtilTest extends \WC_Unit_Test_Case {
 
 		RestApiParameterUtil::adjust_create_refund_request_parameters( $request );
 
-		$this->assertFalse( isset( $request['amount'] ) );
+		$this->assertArrayNotHasKey( 'amount', $request );
 	}
 }

@@ -25,7 +25,7 @@ class WC_Tests_WC_Cart_Fees extends WC_Unit_Test_Case {
 		$applied_fees = $cart_fees->get_fees();
 		$this->assertEquals( 'testfee', $applied_fees['testfee']->name );
 		$this->assertEquals( 10, $applied_fees['testfee']->amount );
-		$this->assertEquals( 1, count( $applied_fees ) );
+		$this->assertCount( 1, $applied_fees );
 
 		// Test remove_all_fees.
 		$cart_fees->remove_all_fees();
@@ -48,7 +48,7 @@ class WC_Tests_WC_Cart_Fees extends WC_Unit_Test_Case {
 		$applied_fees = $cart_fees->get_fees();
 		$this->assertEquals( -5, $applied_fees['newfee']->amount );
 		$this->assertEquals( 'Reduced rate', $applied_fees['newfee2']->tax_class );
-		$this->assertEquals( 2, count( $applied_fees ) );
+		$this->assertCount( 2, $applied_fees );
 
 		// Clean up.
 		WC()->cart->empty_cart();

@@ -73,7 +73,7 @@ class WC_Admin_Tests_API_Reports_Stock extends WC_REST_Unit_Test_Case {
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $reports ) );
+		$this->assertCount( 2, $reports );
 
 		$this->assertEquals( $low_stock->get_id(), $reports[0]['id'] );
 		$this->assertEquals( ProductStockStatus::IN_STOCK, $reports[0]['stock_status'] );
@@ -88,7 +88,7 @@ class WC_Admin_Tests_API_Reports_Stock extends WC_REST_Unit_Test_Case {
 		$reports  = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 1, count( $reports ) );
+		$this->assertCount( 1, $reports );
 	}
 
 	/**
@@ -111,7 +111,7 @@ class WC_Admin_Tests_API_Reports_Stock extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 7, count( $properties ) );
+		$this->assertCount( 7, $properties );
 		$this->assertArrayHasKey( 'id', $properties );
 		$this->assertArrayHasKey( 'parent_id', $properties );
 		$this->assertArrayHasKey( 'name', $properties );

@@ -280,7 +280,7 @@ class WC_Tests_Shipping_Zone extends WC_Unit_Test_Case {
 		$zone_id = $zone->get_id();
 
 		// Count zone locations, there should only be 2 as one is invalid.
-		$this->assertSame( 2, count( $zone->get_zone_locations() ) );
+		$this->assertCount( 2, $zone->get_zone_locations() );
 
 		$zone_read = new WC_Shipping_Zone();
 		$zone_read->read( $zone_id );

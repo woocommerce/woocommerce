@@ -36,29 +36,29 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 		// Just get some orders.
 		$query   = new WC_Order_Query();
 		$results = $query->get_orders();
-		$this->assertEquals( 2, count( $results ) );
+		$this->assertCount( 2, $results );
 
 		// Get orders with a specific property..
 		$query->set( 'prices_include_tax', 'no' );
 		$results = $query->get_orders();
-		$this->assertEquals( 1, count( $results ) );
+		$this->assertCount( 1, $results );
 		$this->assertEquals( $results[0]->get_id(), $order2->get_id() );
 
 		// Get orders with two specific properties.
 		$query->set( 'total', '100.00' );
 		$results = $query->get_orders();
-		$this->assertEquals( 1, count( $results ) );
+		$this->assertCount( 1, $results );
 		$this->assertEquals( $results[0]->get_id(), $order2->get_id() );
 
 		// Get multiple orders that have a the same specific property.
 		$query->set( 'prices_include_tax', '' );
 		$results = $query->get_orders();
-		$this->assertEquals( 2, count( $results ) );
+		$this->assertCount( 2, $results );
 
 		// Limit to one result.
 		$query->set( 'limit', 1 );
 		$results = $query->get_orders();
-		$this->assertEquals( 1, count( $results ) );
+		$this->assertCount( 1, $results );
 	}
 
 	/**
@@ -86,7 +86,7 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 			)
 		);
 		$orders = $query->get_orders();
-		$this->assertEquals( 1, count( $orders ) );
+		$this->assertCount( 1, $orders );
 
 		// Check date support.
 		$query = new WC_Order_Query(
@@ -94,9 +94,9 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 				'date_created' => $now_date,
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 		$query->set( 'date_created', $past );
-		$this->assertEquals( 0, count( $query->get_orders() ) );
+		$this->assertCount( 0, $query->get_orders() );
 
 		// Check timestamp support.
 		$query = new WC_Order_Query(
@@ -104,9 +104,9 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 				'date_created' => $order->get_date_created()->getTimestamp(),
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 		$query->set( 'date_created', $future_stamp );
-		$this->assertEquals( 0, count( $query->get_orders() ) );
+		$this->assertCount( 0, $query->get_orders() );
 
 		// Check comparison support.
 		$query = new WC_Order_Query(
@@ -114,11 +114,11 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 				'date_created' => '>' . $past,
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 		$query->set( 'date_created', '<' . $past );
-		$this->assertEquals( 0, count( $query->get_orders() ) );
+		$this->assertCount( 0, $query->get_orders() );
 		$query->set( 'date_created', '>=' . $now_date );
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 
 		// Check timestamp comparison support.
 		$query = new WC_Order_Query(
@@ -126,9 +126,9 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 				'date_created' => '<' . $future_stamp,
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 		$query->set( 'date_created', '<' . $past_stamp );
-		$this->assertEquals( 0, count( $query->get_orders() ) );
+		$this->assertCount( 0, $query->get_orders() );
 		$query->set( 'date_created', '>=' . $now_stamp );
 
 		// Check date range support.
@@ -137,11 +137,11 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 				'date_created' => $past . '...' . $future,
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 		$query->set( 'date_created', $past . '...' . $now_date );
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 		$query->set( 'date_created', $future . '...' . $now_date );
-		$this->assertEquals( 0, count( $query->get_orders() ) );
+		$this->assertCount( 0, $query->get_orders() );
 
 		// Check timestamp range support.
 		$query = new WC_Order_Query(
@@ -149,11 +149,11 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 				'date_created' => $past_stamp . '...' . $future_stamp,
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 		$query->set( 'date_created', $now_stamp . '...' . $future_stamp );
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 		$query->set( 'date_created', $future_stamp . '...' . $now_stamp );
-		$this->assertEquals( 0, count( $query->get_orders() ) );
+		$this->assertCount( 0, $query->get_orders() );
 	}
 
 	/**
@@ -181,7 +181,7 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 			)
 		);
 		$orders = $query->get_orders();
-		$this->assertEquals( 1, count( $orders ) );
+		$this->assertCount( 1, $orders );
 
 		// Check date support.
 		$query = new WC_Order_Query(
@@ -189,9 +189,9 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 				'date_completed' => $now_date,
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 		$query->set( 'date_completed', $past );
-		$this->assertEquals( 0, count( $query->get_orders() ) );
+		$this->assertCount( 0, $query->get_orders() );
 
 		// Check timestamp support.
 		$query = new WC_Order_Query(
@@ -199,9 +199,9 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 				'date_completed' => $order->get_date_completed()->getTimestamp(),
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 		$query->set( 'date_completed', $future_stamp );
-		$this->assertEquals( 0, count( $query->get_orders() ) );
+		$this->assertCount( 0, $query->get_orders() );
 
 		// Check comparison support.
 		$query = new WC_Order_Query(
@@ -209,11 +209,11 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 				'date_completed' => '>' . $past,
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 		$query->set( 'date_completed', '<' . $past );
-		$this->assertEquals( 0, count( $query->get_orders() ) );
+		$this->assertCount( 0, $query->get_orders() );
 		$query->set( 'date_completed', '>=' . $now_date );
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 
 		// Check timestamp comparison support.
 		$query = new WC_Order_Query(
@@ -221,9 +221,9 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 				'date_completed' => '<' . $future_stamp,
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 		$query->set( 'date_completed', '<' . $past_stamp );
-		$this->assertEquals( 0, count( $query->get_orders() ) );
+		$this->assertCount( 0, $query->get_orders() );
 		$query->set( 'date_completed', '>=' . $now_stamp );
 
 		// Check date range support.
@@ -232,11 +232,11 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 				'date_completed' => $past . '...' . $future,
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 		$query->set( 'date_completed', $now_date . '...' . $future );
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 		$query->set( 'date_completed', $future . '...' . $now_date );
-		$this->assertEquals( 0, count( $query->get_orders() ) );
+		$this->assertCount( 0, $query->get_orders() );
 
 		// Check timestamp range support.
 		$query = new WC_Order_Query(
@@ -244,11 +244,11 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 				'date_completed' => $past_stamp . '...' . $future_stamp,
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 		$query->set( 'date_completed', $now_stamp . '...' . $future_stamp );
-		$this->assertEquals( 1, count( $query->get_orders() ) );
+		$this->assertCount( 1, $query->get_orders() );
 		$query->set( 'date_completed', $future_stamp . '...' . $now_stamp );
-		$this->assertEquals( 0, count( $query->get_orders() ) );
+		$this->assertCount( 0, $query->get_orders() );
 	}
 
 	/**
@@ -276,7 +276,7 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 		);
 		$results = $query->get_orders();
 
-		$this->assertEquals( 1, count( $results ) );
+		$this->assertCount( 1, $results );
 	}
 
 	public function test_order_query_search_by_customers() {
@@ -317,7 +317,7 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 			)
 		);
 		$results = $query->get_orders();
-		$this->assertEquals( 3, count( $results ) );
+		$this->assertCount( 3, $results );
 
 		// Searching for user 1 email and user 2 ID should return all orders.
 		$query   = new WC_Order_Query(
@@ -326,7 +326,7 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 			)
 		);
 		$results = $query->get_orders();
-		$this->assertEquals( 3, count( $results ) );
+		$this->assertCount( 3, $results );
 
 		// Searching for orders that match the first user email AND ID should return only a single order
 		$query   = new WC_Order_Query(
@@ -335,7 +335,7 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 			)
 		);
 		$results = $query->get_orders();
-		$this->assertEquals( 1, count( $results ) );
+		$this->assertCount( 1, $results );
 
 		// Searching for orders that match the first user email AND the second user ID should return no orders.
 		$query   = new WC_Order_Query(
@@ -344,6 +344,6 @@ class WC_Tests_WC_Order_Query extends WC_Unit_Test_Case {
 			)
 		);
 		$results = $query->get_orders();
-		$this->assertEquals( 0, count( $results ) );
+		$this->assertCount( 0, $results );
 	}
 }

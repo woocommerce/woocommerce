@@ -1752,7 +1752,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		remove_filter( 'wp_register_ability_args', $on_ability, 10 );
 		$this->assertSame( 1, did_action( 'woocommerce_extensible_abilities_init' ) );
 		$this->assertSame( 'extensions', $events[0] );
-		$this->assertSame( 1, count( array_keys( $events, 'extensions', true ) ) );
+		$this->assertCount( 1, array_keys( $events, 'extensions', true ) );
 		$this->assertContains( 'woocommerce/products-query', $events );
 	}
 

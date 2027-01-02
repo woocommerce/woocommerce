@@ -209,7 +209,7 @@ class InitTest extends WC_Unit_Test_Case {
 
 		$this->assertTrue( count( $stored_transients['en_US'] ) === 0 );
 		$this->assertTrue( count( $bundles ) > 1 );
-		$this->assertEquals( count( $bundles ), count( $defaults ) );
+		$this->assertCount( count( $bundles ), $defaults );
 		foreach ( $bundles as $key => $bundle ) {
 			$this->assertEquals( $defaults[ $key ]->key, $bundle['key'] );
 		}

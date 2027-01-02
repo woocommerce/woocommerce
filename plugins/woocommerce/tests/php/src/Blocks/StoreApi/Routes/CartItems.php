@@ -358,7 +358,7 @@ class CartItems extends ControllerTestCase {
 		$data     = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 0, count( $data ) );
+		$this->assertCount( 0, $data );
 	}
 
 	/**

@@ -45,7 +45,7 @@ class Product_Variations_API_V2 extends WC_REST_Unit_Test_Case {
 		$response   = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v2/products/' . $product->get_id() . '/variations' ) );
 		$variations = $response->get_data();
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $variations ) );
+		$this->assertCount( 2, $variations );
 		$this->assertEquals( 'DUMMY SKU VARIABLE LARGE', $variations[0]['sku'] );
 		$this->assertEquals( 'size', $variations[0]['attributes'][0]['name'] );
 	}
@@ -63,7 +63,7 @@ class Product_Variations_API_V2 extends WC_REST_Unit_Test_Case {
 		$response   = $this->server->dispatch( $request );
 		$variations = $response->get_data();
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $variations ) );
+		$this->assertCount( 2, $variations );
 		$this->assertEquals( 'DUMMY SKU VARIABLE SMALL', $variations[0]['sku'] );
 		$this->assertEquals( 'size', $variations[0]['attributes'][0]['name'] );
 	}
@@ -131,7 +131,7 @@ class Product_Variations_API_V2 extends WC_REST_Unit_Test_Case {
 
 		$response   = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v2/products/' . $product->get_id() . '/variations' ) );
 		$variations = $response->get_data();
-		$this->assertEquals( 1, count( $variations ) );
+		$this->assertCount( 1, $variations );
 	}
 
 	/**
@@ -269,7 +269,7 @@ class Product_Variations_API_V2 extends WC_REST_Unit_Test_Case {
 
 		$response   = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v2/products/' . $product->get_id() . '/variations' ) );
 		$variations = $response->get_data();
-		$this->assertEquals( 2, count( $variations ) );
+		$this->assertCount( 2, $variations );
 
 		$request = new WP_REST_Request( 'POST', '/wc/v2/products/' . $product->get_id() . '/variations' );
 		$request->set_body_params(
@@ -297,7 +297,7 @@ class Product_Variations_API_V2 extends WC_REST_Unit_Test_Case {
 
 		$response   = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v2/products/' . $product->get_id() . '/variations' ) );
 		$variations = $response->get_data();
-		$this->assertEquals( 3, count( $variations ) );
+		$this->assertCount( 3, $variations );
 	}
 
 	/**
@@ -391,7 +391,7 @@ class Product_Variations_API_V2 extends WC_REST_Unit_Test_Case {
 		$response = $this->server->dispatch( $request );
 		$data     = $response->get_data();
 
-		$this->assertEquals( 2, count( $data ) );
+		$this->assertCount( 2, $data );
 
 		wp_delete_attachment( $data[1]['image']['id'], true );
 	}
@@ -409,7 +409,7 @@ class Product_Variations_API_V2 extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 37, count( $properties ) );
+		$this->assertCount( 37, $properties );
 		$this->assertArrayHasKey( 'id', $properties );
 		$this->assertArrayHasKey( 'date_created', $properties );
 		$this->assertArrayHasKey( 'date_modified', $properties );

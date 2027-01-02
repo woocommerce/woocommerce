@@ -315,7 +315,7 @@ class ShopifyClientTest extends WC_Unit_Test_Case {
 
 		$this->assertNotInstanceOf( WP_Error::class, $result );
 		$this->assertIsObject( $result );
-		$this->assertEquals( 1, count( $result->products->edges ) );
+		$this->assertCount( 1, $result->products->edges );
 		$this->assertEquals( 'Test Product', $result->products->edges[0]->node->title );
 	}
 

@@ -299,17 +299,17 @@ class WC_Tests_Webhook_Functions extends WC_Unit_Test_Case {
 		$webhook_two = $this->create_webhook( 'action.woocommerce_two_test' );
 
 		$this->assertFalse( wc_load_webhooks( '', 0 ) );
-		$this->assertFalse( isset( $wp_filter['woocommerce_one_test'] ) );
-		$this->assertFalse( isset( $wp_filter['woocommerce_two_test'] ) );
+		$this->assertArrayNotHasKey( 'woocommerce_one_test', $wp_filter );
+		$this->assertArrayNotHasKey( 'woocommerce_two_test', $wp_filter );
 
 		$this->assertTrue( wc_load_webhooks( '', 1 ) );
-		$this->assertFalse( isset( $wp_filter['woocommerce_one_test'] ) );
-		$this->assertTrue( isset( $wp_filter['woocommerce_two_test'] ) );
+		$this->assertArrayNotHasKey( 'woocommerce_one_test', $wp_filter );
+		$this->assertArrayHasKey( 'woocommerce_two_test', $wp_filter );
 
 		$webhook_two->delete( true );
 
 		$this->assertTrue( wc_load_webhooks( '', 1 ) );
-		$this->assertTrue( isset( $wp_filter['woocommerce_one_test'] ) );
+		$this->assertArrayHasKey( 'woocommerce_one_test', $wp_filter );
 
 		$webhook_one->delete( true );
 
@@ -331,13 +331,13 @@ class WC_Tests_Webhook_Functions extends WC_Unit_Test_Case {
 		$webhook_two = $this->create_webhook( 'action.' . $action_two, $status );
 
 		$this->assertTrue( wc_load_webhooks( $status, 1 ) );
-		$this->assertFalse( isset( $wp_filter[ $action_one ] ) );
-		$this->assertTrue( isset( $wp_filter[ $action_two ] ) );
+		$this->assertArrayNotHasKey( $action_one, $wp_filter );
+		$this->assertArrayHasKey( $action_two, $wp_filter );
 
 		$webhook_two->delete( true );
 
 		$this->assertTrue( wc_load_webhooks( $status, 1 ) );
-		$this->assertTrue( isset( $wp_filter[ $action_one ] ) );
+		$this->assertArrayHasKey( $action_one, $wp_filter );
 
 		$webhook_one->delete( true );
 		$this->assertFalse( wc_load_webhooks( $status, 1 ) );

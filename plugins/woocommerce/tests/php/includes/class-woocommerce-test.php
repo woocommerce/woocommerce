@@ -358,9 +358,9 @@ class WooCommerce_Test extends \WC_Unit_Test_Case {
 		$after_repeats = apply_filters( 'woocommerce_settings_groups', array() );
 
 		$this->assertNotEmpty( $after_first, 'The first call should register the settings groups.' );
-		$this->assertSame(
+		$this->assertCount(
 			count( $after_first ),
-			count( $after_repeats ),
+			$after_repeats,
 			'Repeat calls should not add duplicate settings groups.'
 		);
 
@@ -432,9 +432,9 @@ class WooCommerce_Test extends \WC_Unit_Test_Case {
 		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment, WordPress.NamingConventions.ValidHookName.UseUnderscores -- Reading the registered settings under test; the hook name is a core legacy one.
 		$general_after = apply_filters( 'woocommerce_settings-general', array() );
 		$this->assertNotEmpty( $general_before, 'The general settings group should have settings registered.' );
-		$this->assertSame(
+		$this->assertCount(
 			count( $general_before ),
-			count( $general_after ),
+			$general_after,
 			'Per-group settings should not be duplicated by re-registration.'
 		);
 	}

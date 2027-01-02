@@ -43,7 +43,7 @@ class WC_Admin_Tests_API_Data extends WC_REST_Unit_Test_Case {
 		$data     = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 4, count( $data ) );
+		$this->assertCount( 4, $data );
 		$this->assertEquals( 'download-ips', $data[3]['slug'] );
 	}
 
@@ -113,7 +113,7 @@ class WC_Admin_Tests_API_Data extends WC_REST_Unit_Test_Case {
 		$addresses = $response->get_data();
 
 		$this->assertEquals( 200, $response->get_status() );
-		$this->assertEquals( 2, count( $addresses ) );
+		$this->assertCount( 2, $addresses );
 
 		$this->assertEquals( '54.2.1.3', $addresses[0]['user_ip_address'] );
 		$this->assertEquals( '54.5.1.7', $addresses[1]['user_ip_address'] );

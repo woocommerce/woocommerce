@@ -148,7 +148,7 @@ class WC_Email_Cancelled_Order_Test extends \WC_Unit_Test_Case {
 
 		$this->assertSame( array( 'cancelled_order' ), $this->disabled );
 		$this->assertSame( array(), $this->skipped );
-		$this->assertSame( $sent_before, count( $mailer->mock_sent ) );
+		$this->assertCount( $sent_before, $mailer->mock_sent );
 	}
 
 	/**

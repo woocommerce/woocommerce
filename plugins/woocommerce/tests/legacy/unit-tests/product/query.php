@@ -42,30 +42,30 @@ class WC_Tests_WC_Product_Query extends WC_Unit_Test_Case {
 		// Just get some products.
 		$query   = new WC_Product_Query();
 		$results = $query->get_products();
-		$this->assertEquals( 2, count( $results ) );
+		$this->assertCount( 2, $results );
 
 		// Get products with a specific property..
 		$query->set( 'sku', 'sku2' );
 		$results = $query->get_products();
-		$this->assertEquals( 1, count( $results ) );
+		$this->assertCount( 1, $results );
 		$this->assertEquals( $results[0]->get_id(), $product2->get_id() );
 
 		// Get products with two specific properties.
 		$query->set( 'regular_price', '12.50' );
 		$results = $query->get_products();
-		$this->assertEquals( 1, count( $results ) );
+		$this->assertCount( 1, $results );
 		$this->assertEquals( $results[0]->get_id(), $product2->get_id() );
 
 		// Get multiple products that have the same specific property.
 		$query = new WC_Product_Query();
 		$query->set( 'sale_price', '5.00' );
 		$results = $query->get_products();
-		$this->assertEquals( 2, count( $results ) );
+		$this->assertCount( 2, $results );
 
 		// Limit to one result.
 		$query->set( 'limit', 1 );
 		$results = $query->get_products();
-		$this->assertEquals( 1, count( $results ) );
+		$this->assertCount( 1, $results );
 
 		$product3 = new WC_Product_Simple();
 		$product3->save();
@@ -74,13 +74,13 @@ class WC_Tests_WC_Product_Query extends WC_Unit_Test_Case {
 		$query = new WC_Product_Query();
 		$query->set( 'sku', '*' );
 		$results = $query->get_products();
-		$this->assertEquals( 2, count( $results ) );
+		$this->assertCount( 2, $results );
 
 		// Test another field using wildcard.
 		$query = new WC_Product_Query();
 		$query->set( 'sale_price', '*' );
 		$results = $query->get_products();
-		$this->assertEquals( 2, count( $results ) );
+		$this->assertCount( 2, $results );
 	}
 
 	/**
@@ -108,7 +108,7 @@ class WC_Tests_WC_Product_Query extends WC_Unit_Test_Case {
 			)
 		);
 		$products = $query->get_products();
-		$this->assertEquals( 1, count( $products ) );
+		$this->assertCount( 1, $products );
 
 		// Check date support.
 		$query = new WC_Product_Query(
@@ -116,9 +116,9 @@ class WC_Tests_WC_Product_Query extends WC_Unit_Test_Case {
 				'date_on_sale_from' => $now_date,
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_products() ) );
+		$this->assertCount( 1, $query->get_products() );
 		$query->set( 'date_on_sale_from', $past );
-		$this->assertEquals( 0, count( $query->get_products() ) );
+		$this->assertCount( 0, $query->get_products() );
 
 		// Check timestamp support.
 		$query = new WC_Product_Query(
@@ -126,9 +126,9 @@ class WC_Tests_WC_Product_Query extends WC_Unit_Test_Case {
 				'date_on_sale_from' => $product->get_date_on_sale_from()->getTimestamp(),
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_products() ) );
+		$this->assertCount( 1, $query->get_products() );
 		$query->set( 'date_on_sale_from', $future_stamp );
-		$this->assertEquals( 0, count( $query->get_products() ) );
+		$this->assertCount( 0, $query->get_products() );
 
 		// Check comparison support.
 		$query = new WC_Product_Query(
@@ -136,11 +136,11 @@ class WC_Tests_WC_Product_Query extends WC_Unit_Test_Case {
 				'date_on_sale_from' => '>' . $past,
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_products() ) );
+		$this->assertCount( 1, $query->get_products() );
 		$query->set( 'date_on_sale_from', '<' . $past );
-		$this->assertEquals( 0, count( $query->get_products() ) );
+		$this->assertCount( 0, $query->get_products() );
 		$query->set( 'date_on_sale_from', '>=' . $now_date );
-		$this->assertEquals( 1, count( $query->get_products() ) );
+		$this->assertCount( 1, $query->get_products() );
 
 		// Check timestamp comparison support.
 		$query = new WC_Product_Query(
@@ -148,9 +148,9 @@ class WC_Tests_WC_Product_Query extends WC_Unit_Test_Case {
 				'date_on_sale_from' => '<' . $future_stamp,
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_products() ) );
+		$this->assertCount( 1, $query->get_products() );
 		$query->set( 'date_on_sale_from', '<' . $past_stamp );
-		$this->assertEquals( 0, count( $query->get_products() ) );
+		$this->assertCount( 0, $query->get_products() );
 		$query->set( 'date_on_sale_from', '>=' . $now_stamp );
 
 		// Check date range support.
@@ -159,11 +159,11 @@ class WC_Tests_WC_Product_Query extends WC_Unit_Test_Case {
 				'date_on_sale_from' => $past . '...' . $future,
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_products() ) );
+		$this->assertCount( 1, $query->get_products() );
 		$query->set( 'date_on_sale_from', $now_date . '...' . $future );
-		$this->assertEquals( 1, count( $query->get_products() ) );
+		$this->assertCount( 1, $query->get_products() );
 		$query->set( 'date_on_sale_from', $future . '...' . $now_date );
-		$this->assertEquals( 0, count( $query->get_products() ) );
+		$this->assertCount( 0, $query->get_products() );
 
 		// Check timestamp range support.
 		$query = new WC_Product_Query(
@@ -171,10 +171,10 @@ class WC_Tests_WC_Product_Query extends WC_Unit_Test_Case {
 				'date_on_sale_from' => $past_stamp . '...' . $future_stamp,
 			)
 		);
-		$this->assertEquals( 1, count( $query->get_products() ) );
+		$this->assertCount( 1, $query->get_products() );
 		$query->set( 'date_on_sale_from', $now_stamp . '...' . $future_stamp );
-		$this->assertEquals( 1, count( $query->get_products() ) );
+		$this->assertCount( 1, $query->get_products() );
 		$query->set( 'date_on_sale_from', $future_stamp . '...' . $now_stamp );
-		$this->assertEquals( 0, count( $query->get_products() ) );
+		$this->assertCount( 0, $query->get_products() );
 	}
 }

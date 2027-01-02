@@ -901,30 +901,30 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 
 		// Get all orders.
 		$query = new OrdersTableQuery( $query_vars );
-		$this->assertEquals( 2, count( $query->orders ) );
+		$this->assertCount( 2, $query->orders );
 
 		// Get orders with a specific property.
 		$query_vars['prices_include_tax'] = 'no';
 		$query                            = new OrdersTableQuery( $query_vars );
-		$this->assertEquals( 1, count( $query->orders ) );
+		$this->assertCount( 1, $query->orders );
 		$this->assertEquals( $query->orders[0], $order2->get_id() );
 
 		$query_vars['prices_include_tax'] = 'yes';
 		$query                            = new OrdersTableQuery( $query_vars );
-		$this->assertEquals( 1, count( $query->orders ) );
+		$this->assertCount( 1, $query->orders );
 		$this->assertEquals( $query->orders[0], $order1->get_id() );
 
 		// Get orders with two specific properties.
 		$query_vars['total'] = '100.0';
 		$query               = new OrdersTableQuery( $query_vars );
-		$this->assertEquals( 1, count( $query->orders ) );
+		$this->assertCount( 1, $query->orders );
 		$this->assertEquals( $query->orders[0], $order1->get_id() );
 
 		// Limit results.
 		unset( $query_vars['total'], $query_vars['prices_include_tax'] );
 		$query_vars['limit'] = 1;
 		$query               = new OrdersTableQuery( $query_vars );
-		$this->assertEquals( 1, count( $query->orders ) );
+		$this->assertCount( 1, $query->orders );
 
 		// By customer ID.
 		$query = new OrdersTableQuery(
@@ -933,7 +933,7 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 				'customer_id' => $user_id,
 			)
 		);
-		$this->assertEquals( 1, count( $query->orders ) );
+		$this->assertCount( 1, $query->orders );
 	}
 
 	/**
@@ -974,7 +974,7 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 
 		// Test 'status' => 'any' - should return only valid WooCommerce statuses, excluding statuses with exclude_from_search=true (checkout-draft, auto-draft).
 		$query = new OrdersTableQuery( array( 'status' => 'any' ) );
-		$this->assertEquals( 3, count( $query->orders ), "status='any' should return only merchant-facing WooCommerce statuses" );
+		$this->assertCount( 3, $query->orders, "status='any' should return only merchant-facing WooCommerce statuses" );
 		$this->assertContains( $order_pending->get_id(), $query->orders, "status='any' should include pending orders" );
 		$this->assertContains( $order_processing->get_id(), $query->orders, "status='any' should include processing orders" );
 		$this->assertContains( $order_completed->get_id(), $query->orders, "status='any' should include completed orders" );
@@ -983,7 +983,7 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 
 		// Test 'status' => 'all' - should return all statuses without filtering.
 		$query = new OrdersTableQuery( array( 'status' => 'all' ) );
-		$this->assertEquals( 5, count( $query->orders ), "status='all' should return all orders regardless of status" );
+		$this->assertCount( 5, $query->orders, "status='all' should return all orders regardless of status" );
 		$this->assertContains( $order_pending->get_id(), $query->orders, "status='all' should include pending orders" );
 		$this->assertContains( $order_processing->get_id(), $query->orders, "status='all' should include processing orders" );
 		$this->assertContains( $order_completed->get_id(), $query->orders, "status='all' should include completed orders" );
@@ -992,20 +992,20 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 
 		// Test that internal statuses can still be queried explicitly.
 		$query = new OrdersTableQuery( array( 'status' => OrderStatus::AUTO_DRAFT ) );
-		$this->assertEquals( 1, count( $query->orders ), 'Internal statuses can be queried explicitly' );
+		$this->assertCount( 1, $query->orders, 'Internal statuses can be queried explicitly' );
 		$this->assertContains( $order_auto_draft->get_id(), $query->orders, 'Explicit query for auto-draft should return auto-draft order' );
 
 		$query = new OrdersTableQuery( array( 'status' => 'checkout-draft' ) );
-		$this->assertEquals( 1, count( $query->orders ), 'Internal statuses can be queried explicitly' );
+		$this->assertCount( 1, $query->orders, 'Internal statuses can be queried explicitly' );
 		$this->assertContains( $order_checkout_draft->get_id(), $query->orders, 'Explicit query for checkout-draft should return checkout-draft order' );
 
 		// Test with array of statuses including 'any'.
 		$query = new OrdersTableQuery( array( 'status' => array( 'any' ) ) );
-		$this->assertEquals( 3, count( $query->orders ), "status=['any'] should work same as status='any'" );
+		$this->assertCount( 3, $query->orders, "status=['any'] should work same as status='any'" );
 
 		// Test empty status (should behave like 'any') - historical and WP_Query like behavior.
 		$query = new OrdersTableQuery( array( 'status' => '' ) );
-		$this->assertEquals( 3, count( $query->orders ), "Empty status should behave like 'any' and return only merchant-facing WooCommerce statuses" );
+		$this->assertCount( 3, $query->orders, "Empty status should behave like 'any' and return only merchant-facing WooCommerce statuses" );
 		$this->assertContains( $order_pending->get_id(), $query->orders, 'Empty status should include pending orders' );
 		$this->assertContains( $order_processing->get_id(), $query->orders, 'Empty status should include processing orders' );
 		$this->assertContains( $order_completed->get_id(), $query->orders, 'Empty status should include completed orders' );
@@ -1014,7 +1014,7 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 
 		// Test omitted status (should behave like 'any').
 		$query = new OrdersTableQuery( array() );
-		$this->assertEquals( 3, count( $query->orders ), "Omitted status should behave like 'any' and return only merchant-facing WooCommerce statuses" );
+		$this->assertCount( 3, $query->orders, "Omitted status should behave like 'any' and return only merchant-facing WooCommerce statuses" );
 		$this->assertContains( $order_pending->get_id(), $query->orders, 'Omitted status should include pending orders' );
 		$this->assertContains( $order_processing->get_id(), $query->orders, 'Omitted status should include processing orders' );
 		$this->assertContains( $order_completed->get_id(), $query->orders, 'Omitted status should include completed orders' );
@@ -1067,7 +1067,7 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 				),
 			)
 		);
-		$this->assertEquals( 2, count( $query->orders ) );
+		$this->assertCount( 2, $query->orders );
 
 		// Orders with a 'movie' meta (regardless of value) and animal=lion.
 		$query = new OrdersTableQuery(
@@ -1083,7 +1083,7 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 				),
 			)
 		);
-		$this->assertEquals( 2, count( $query->orders ) );
+		$this->assertCount( 2, $query->orders );
 		$this->assertContains( $order1->get_id(), $query->orders );
 		$this->assertContains( $order3->get_id(), $query->orders );
 
@@ -1099,7 +1099,7 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 				),
 			)
 		);
-		$this->assertEquals( 2, count( $query->orders ) );
+		$this->assertCount( 2, $query->orders );
 		$this->assertContains( $order1->get_id(), $query->orders );
 		$this->assertContains( $order2->get_id(), $query->orders );
 
@@ -1124,7 +1124,7 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 				),
 			)
 		);
-		$this->assertEquals( 2, count( $query->orders ) );
+		$this->assertCount( 2, $query->orders );
 		$this->assertContains( $order2->get_id(), $query->orders );
 		$this->assertContains( $order3->get_id(), $query->orders );
 
@@ -1135,7 +1135,7 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 				'meta_compare' => 'NOT EXISTS',
 			)
 		);
-		$this->assertEquals( 1, count( $query->orders ) );
+		$this->assertCount( 1, $query->orders );
 		$this->assertContains( $order2->get_id(), $query->orders );
 
 		// phpcs:enable
@@ -3902,25 +3902,25 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 		$this->sut->create( $order );
 
 		$query = new OrdersTableQuery( array( 'date_created_gmt' => '2023-09-01' ) );
-		$this->assertEquals( 0, count( $query->orders ) ); // Should not return anything as the order was created on 2023-08-31 UTC.
+		$this->assertCount( 0, $query->orders ); // Should not return anything as the order was created on 2023-08-31 UTC.
 
 		$query = new OrdersTableQuery( array( 'date_created_gmt' => '2023-08-31' ) );
-		$this->assertEquals( 1, count( $query->orders ) );
+		$this->assertCount( 1, $query->orders );
 
 		$query = new OrdersTableQuery( array( 'date_created_gmt' => '<=2023-09-01' ) );
-		$this->assertEquals( 1, count( $query->orders ) );
+		$this->assertCount( 1, $query->orders );
 
 		$query = new OrdersTableQuery( array( 'date_created' => '2023-08-31' ) );
-		$this->assertEquals( 0, count( $query->orders ) );
+		$this->assertCount( 0, $query->orders );
 
 		$query = new OrdersTableQuery( array( 'date_created' => '2023-09-01' ) );
-		$this->assertEquals( 1, count( $query->orders ) );
+		$this->assertCount( 1, $query->orders );
 
 		$query = new OrdersTableQuery( array( 'date_created' => '>2023-09-01' ) );
-		$this->assertEquals( 0, count( $query->orders ) );
+		$this->assertCount( 0, $query->orders );
 
 		$query = new OrdersTableQuery( array( 'date_created' => '<2023-09-01' ) );
-		$this->assertEquals( 0, count( $query->orders ) );
+		$this->assertCount( 0, $query->orders );
 	}
 
 	/**

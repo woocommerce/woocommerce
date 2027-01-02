@@ -82,7 +82,7 @@ class WC_Tests_Coupon extends WC_Unit_Test_Case {
 		$this->assertTrue( WC()->cart->add_discount( $coupon->get_code() ) );
 
 		// Test if total amount of coupons is 1.
-		$this->assertEquals( 1, count( WC()->cart->get_applied_coupons() ) );
+		$this->assertCount( 1, WC()->cart->get_applied_coupons() );
 	}
 
 	/**
@@ -102,7 +102,7 @@ class WC_Tests_Coupon extends WC_Unit_Test_Case {
 		$this->assertFalse( WC()->cart->add_discount( $coupon->get_code() ) );
 
 		// Test if total amount of coupons is 1.
-		$this->assertEquals( 1, count( WC()->cart->get_applied_coupons() ) );
+		$this->assertCount( 1, WC()->cart->get_applied_coupons() );
 	}
 
 	/**

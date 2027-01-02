@@ -153,19 +153,19 @@ class WC_Admin_Tests_API_Reports_Coupons_Stats extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 2, count( $properties ) );
+		$this->assertCount( 2, $properties );
 		$this->assertArrayHasKey( 'totals', $properties );
 		$this->assertArrayHasKey( 'intervals', $properties );
 
 		$totals = $properties['totals']['properties'];
-		$this->assertEquals( 4, count( $totals ) );
+		$this->assertCount( 4, $totals );
 		$this->assertArrayHasKey( 'amount', $totals );
 		$this->assertArrayHasKey( 'coupons_count', $totals );
 		$this->assertArrayHasKey( 'orders_count', $totals );
 		$this->assertArrayHasKey( 'segments', $totals );
 
 		$intervals = $properties['intervals']['items']['properties'];
-		$this->assertEquals( 6, count( $intervals ) );
+		$this->assertCount( 6, $intervals );
 		$this->assertArrayHasKey( 'interval', $intervals );
 		$this->assertArrayHasKey( 'date_start', $intervals );
 		$this->assertArrayHasKey( 'date_start_gmt', $intervals );
@@ -174,7 +174,7 @@ class WC_Admin_Tests_API_Reports_Coupons_Stats extends WC_REST_Unit_Test_Case {
 		$this->assertArrayHasKey( 'subtotals', $intervals );
 
 		$subtotals = $properties['intervals']['items']['properties']['subtotals']['properties'];
-		$this->assertEquals( 4, count( $subtotals ) );
+		$this->assertCount( 4, $subtotals );
 		$this->assertArrayHasKey( 'amount', $subtotals );
 		$this->assertArrayHasKey( 'coupons_count', $subtotals );
 		$this->assertArrayHasKey( 'orders_count', $subtotals );

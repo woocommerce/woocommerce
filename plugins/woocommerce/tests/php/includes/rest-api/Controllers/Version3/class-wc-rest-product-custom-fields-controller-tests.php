@@ -70,7 +70,7 @@ class WC_REST_Product_Custom_Fields_Controller_Tests extends WC_REST_Unit_Test_C
 		$this->assertEquals( 200, $response->get_status() );
 		$data = $response->get_data();
 
-		$this->assertEquals( 10, count( $data ) );
+		$this->assertCount( 10, $data );
 		$this->assertEquals( 'Custom field 0', $data[0] );
 		$this->assertEquals( 'Custom field 1', $data[1] );
 		$this->assertEquals( 'Custom field 10', $data[2] );
@@ -99,7 +99,7 @@ class WC_REST_Product_Custom_Fields_Controller_Tests extends WC_REST_Unit_Test_C
 		$this->assertEquals( 200, $response->get_status() );
 		$data = $response->get_data();
 
-		$this->assertEquals( 2, count( $data ) );
+		$this->assertCount( 2, $data );
 		$this->assertEquals( 'Custom field 0', $data[0] );
 		$this->assertEquals( 'Custom field 10', $data[1] );
 	}
@@ -121,7 +121,7 @@ class WC_REST_Product_Custom_Fields_Controller_Tests extends WC_REST_Unit_Test_C
 		$this->assertEquals( 200, $response->get_status() );
 		$data = $response->get_data();
 
-		$this->assertEquals( 10, count( $data ) );
+		$this->assertCount( 10, $data );
 		$this->assertEquals( 'Custom field 9', $data[0] );
 		$this->assertEquals( 'Custom field 8', $data[1] );
 		$this->assertEquals( 'Custom field 7', $data[2] );
@@ -152,7 +152,7 @@ class WC_REST_Product_Custom_Fields_Controller_Tests extends WC_REST_Unit_Test_C
 		$this->assertEquals( 200, $response->get_status() );
 		$data = $response->get_data();
 
-		$this->assertEquals( 3, count( $data ) );
+		$this->assertCount( 3, $data );
 		$this->assertEquals( 'Custom field 11', $data[0] );
 		$this->assertEquals( 'Custom field 12', $data[1] );
 		$this->assertEquals( 'Custom field 13', $data[2] );

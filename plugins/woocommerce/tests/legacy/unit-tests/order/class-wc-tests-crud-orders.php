@@ -562,7 +562,7 @@ class WC_Tests_CRUD_Orders extends WC_Unit_Test_Case {
 		$item->save();
 		$object->add_item( $item->get_id() );
 		$object->save();
-		$this->assertTrue( $object->get_item( $item->get_id() ) instanceof WC_Order_Item_Product );
+		$this->assertInstanceOf( WC_Order_Item_Product::class, $object->get_item( $item->get_id() ) );
 
 		$object = new WC_Order();
 		$item   = new WC_Order_Item_Coupon();
@@ -576,7 +576,7 @@ class WC_Tests_CRUD_Orders extends WC_Unit_Test_Case {
 		$item_id = $item->save();
 		$object->add_item( $item );
 		$object->save();
-		$this->assertTrue( $object->get_item( $item_id ) instanceof WC_Order_Item_Coupon );
+		$this->assertInstanceOf( WC_Order_Item_Coupon::class, $object->get_item( $item_id ) );
 	}
 
 	/**
@@ -774,7 +774,7 @@ class WC_Tests_CRUD_Orders extends WC_Unit_Test_Case {
 		$order->calculate_taxes();
 
 		$tax = $order->get_taxes();
-		$this->assertEquals( 1, count( $tax ) );
+		$this->assertCount( 1, $tax );
 		$this->assertEquals( 'US-TAX-1', current( $tax )->get_name() );
 	}
 
@@ -2018,10 +2018,10 @@ class WC_Tests_CRUD_Orders extends WC_Unit_Test_Case {
 		$order2->set_billing_email( 'coupontest@example.com' );
 
 		$order1->apply_coupon( 'usage-limit-coupon' );
-		$this->assertEquals( 1, count( $order1->get_coupons() ) );
+		$this->assertCount( 1, $order1->get_coupons() );
 
 		$order2->apply_coupon( 'usage-limit-coupon' );
-		$this->assertEquals( 0, count( $order2->get_coupons() ) );
+		$this->assertCount( 0, $order2->get_coupons() );
 	}
 
 	/**
