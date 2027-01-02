@@ -173,6 +173,25 @@ class OptionsPermissionsTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Reading options without a comma-separated options string returns a 400 error.
+	 * @testWith [{}, "missing"]
+	 *           [{"options": ["woocommerce_allow_tracking"]}, "non-string"]
+	 *
+	 * @param array<string, mixed> $query_params Query parameters sent with the request.
+	 * @param string               $description Description of the options parameter.
+	 */
+	public function test_get_options_without_options_string_returns_bad_request( array $query_params, string $description ): void {
+		$this->login_as_administrator();
+		$request = new WP_REST_Request( 'GET', '/wc-admin/options' );
+		$request->set_query_params( $query_params );
+
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 400, $response->get_status(), "A {$description} options parameter should be rejected as a bad request." );
+		$this->assertSame( 'woocommerce_rest_cannot_view', $response->get_data()['code'], "A {$description} options parameter should return the expected error code." );
+	}
+
+	/**
 	 * Expect the deprecation notices emitted by unlisted option requests.
 	 */
 	private function expect_unlisted_option_deprecations(): void {
