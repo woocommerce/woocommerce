@@ -291,6 +291,9 @@ const jsConfig = {
 							// @wordpress/global-styles-engine is not a standard WordPress package available globally,
 							// so we need to bundle it instead of treating it as an external.
 							return null;
+						case '@wordpress/react-inert-value':
+							// A dependency of @wordpress/dataviews that WordPress doesn't register as a script.
+							return null;
 					}
 
 					if ( request.startsWith( '@wordpress/dataviews' ) ) {

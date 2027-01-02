@@ -7,8 +7,8 @@ import { pencil, external } from '@wordpress/icons';
 import { Icon } from '@wordpress/components';
 import { getAdminLink } from '@woocommerce/settings';
 import { __ } from '@wordpress/i18n';
-// @ts-expect-error - We need to use this /wp see https://developer.wordpress.org/block-editor/reference-guides/packages/packages-dataviews/#dataviews
-import { DataViews, View } from '@wordpress/dataviews/wp';
+import { DataViews } from '@wordpress/dataviews';
+import type { Field, View } from '@wordpress/dataviews';
 
 /**
  * Internal dependencies
@@ -73,6 +73,8 @@ const SendTestEmailModalContent = ( {
 	);
 };
 
+const DEFAULT_PER_PAGE = 20;
+
 export const ListView = ( { emailTypes }: { emailTypes: EmailType[] } ) => {
 	const [ view, setView ] = useState< View >( {
 		type: 'table',
@@ -80,7 +82,7 @@ export const ListView = ( { emailTypes }: { emailTypes: EmailType[] } ) => {
 		fields: [ 'recipients', 'status', 'updates' ],
 		filters: [],
 		page: 1,
-		perPage: 20,
+		perPage: DEFAULT_PER_PAGE,
 		titleField: 'title',
 		descriptionField: 'description',
 		showTitle: true,
@@ -90,7 +92,7 @@ export const ListView = ( { emailTypes }: { emailTypes: EmailType[] } ) => {
 	const { emails, total, updateEmailEnabledStatus, recreateEmailPost } =
 		useTransactionalEmails( emailTypes, view );
 
-	const fields = useMemo( () => {
+	const fields = useMemo< Field< EmailType >[] >( () => {
 		const recipientElements = Array.from(
 			emailTypes.reduce( ( acc, email ) => {
 				const recipients = [
@@ -300,15 +302,9 @@ export const ListView = ( { emailTypes }: { emailTypes: EmailType[] } ) => {
 		[ updateEmailEnabledStatus, editEmail ]
 	);
 
-	const form = {
-		type: 'panel',
-		fields: [ 'title' ],
-	};
-
 	return (
 		<DataViews
 			view={ view }
-			form={ form }
 			actions={ actions }
 			onChangeView={ setView }
 			onClickItem={ editEmail }
@@ -316,14 +312,15 @@ export const ListView = ( { emailTypes }: { emailTypes: EmailType[] } ) => {
 			data={ emails ?? [] }
 			paginationInfo={ {
 				totalItems: total,
-				totalPages: Math.ceil( total / view.perPage ),
+				totalPages: Math.ceil(
+					total / ( view.perPage ?? DEFAULT_PER_PAGE )
+				),
 			} }
 			defaultLayouts={ {
 				table: {
 					showMedia: false,
 				},
 			} }
-			showLayoutSwitcher={ false }
 			getItemId={ ( item: EmailType ) =>
 				`${ item.id }_${ item?.email_key || '' }`
 			}

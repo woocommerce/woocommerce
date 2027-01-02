@@ -6,8 +6,7 @@ import { useDispatch, select, subscribe } from '@wordpress/data';
 import { settingsStore } from '@woocommerce/data';
 import { useState, useCallback, useMemo } from '@wordpress/element';
 import apiFetch from '@wordpress/api-fetch';
-// @ts-expect-error - We need to use this /wp see https://developer.wordpress.org/block-editor/reference-guides/packages/packages-dataviews/#dataviews
-import type { View } from '@wordpress/dataviews/wp';
+import type { View } from '@wordpress/dataviews';
 
 /**
  * Internal dependencies
@@ -177,9 +176,10 @@ export const useTransactionalEmails = (
 
 	// Apply Sort
 	let sortedEmails: EmailType[] = emails;
-	if ( view.sort ) {
+	const { sort } = view;
+	if ( sort ) {
 		sortedEmails = sortedEmails.sort( ( a, b ) => {
-			const field = view.sort.field as keyof EmailType;
+			const field = sort.field as keyof EmailType;
 			if (
 				a[ field ] === undefined ||
 				b[ field ] === undefined ||
@@ -188,7 +188,7 @@ export const useTransactionalEmails = (
 			) {
 				return 0;
 			}
-			const direction = view.sort.direction === 'asc' ? 1 : -1;
+			const direction = sort.direction === 'asc' ? 1 : -1;
 			return direction * a[ field ].localeCompare( b[ field ] );
 		} );
 	}
@@ -204,8 +204,8 @@ export const useTransactionalEmails = (
 
 	// Apply Filter
 	filteredEmails = filteredEmails.filter( ( email ) => {
-		const statusFilter = view.filters.find(
-			( filter: View.Filter ) => filter.field === 'status'
+		const statusFilter = view.filters?.find(
+			( filter ) => filter.field === 'status'
 		);
 		if ( ! statusFilter || ! statusFilter.value ) {
 			return true;
@@ -215,8 +215,8 @@ export const useTransactionalEmails = (
 
 	// Apply Recipient Filter.
 	filteredEmails = filteredEmails.filter( ( email ) => {
-		const recipientFilter = view.filters.find(
-			( filter: View.Filter ) => filter.field === 'recipients'
+		const recipientFilter = view.filters?.find(
+			( filter ) => filter.field === 'recipients'
 		);
 
 		if ( ! recipientFilter || ! recipientFilter.value ) {
@@ -262,8 +262,8 @@ export const useTransactionalEmails = (
 
 	// Apply Updates Filter (RSM-140)
 	filteredEmails = filteredEmails.filter( ( email ) => {
-		const updatesFilter = view.filters.find(
-			( filter: View.Filter ) => filter.field === 'updates'
+		const updatesFilter = view.filters?.find(
+			( filter ) => filter.field === 'updates'
 		);
 		if ( ! updatesFilter || ! updatesFilter.value ) {
 			return true;
@@ -278,8 +278,9 @@ export const useTransactionalEmails = (
 	} );
 
 	// Apply pagination
-	const startIndex = ( view.page - 1 ) * view.perPage;
-	const endIndex = startIndex + view.perPage;
+	const { page = 1, perPage = filteredEmails.length } = view;
+	const startIndex = ( page - 1 ) * perPage;
+	const endIndex = startIndex + perPage;
 	const renderedEmails = filteredEmails.slice( startIndex, endIndex );
 
 	const updateEmailEnabledStatusInState = useCallback(

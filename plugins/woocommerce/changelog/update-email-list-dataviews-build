@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+
+Reduce the JavaScript that the email settings list loads.

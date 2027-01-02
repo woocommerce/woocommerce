@@ -28,7 +28,7 @@ type DataViewsAction = {
 let capturedActions: DataViewsAction[] = [];
 let capturedOnClickItem: ( ( item: EmailType ) => unknown ) | undefined;
 
-jest.mock( '@wordpress/dataviews/wp', () => ( {
+jest.mock( '@wordpress/dataviews', () => ( {
 	DataViews: ( {
 		actions,
 		onClickItem,
