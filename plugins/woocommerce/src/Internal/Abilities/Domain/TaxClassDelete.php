@@ -173,7 +173,7 @@ class TaxClassDelete extends AbstractDomainAbility implements AbilityDefinition 
 	 * @return null|\WP_Error
 	 */
 	private static function delete_class( \stdClass $tax_class ): ?\WP_Error {
-		// By ID, since WC_Tax compares slugs loosely and would delete the rates of the class 07 for 7.
+		// By ID, the same stored row this ability looked up and reported.
 		$deleted = \WC_Tax::delete_tax_class_by( 'id', $tax_class->tax_rate_class_id );
 		if ( true !== $deleted || 0 !== self::count_rates( $tax_class->slug ) ) {
 			return new \WP_Error( 'woocommerce_tax_class_delete_failed', __( 'The tax class could not be deleted.', 'woocommerce' ), array( 'status' => 500 ) );

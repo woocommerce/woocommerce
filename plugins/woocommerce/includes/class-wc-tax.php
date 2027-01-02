@@ -874,8 +874,7 @@ class WC_Tax {
 			return null;
 		}
 
-		// Both lookups go through these maps rather than get_tax_class_by(), which filters with
-		// wp_list_filter() and so compares loosely: '1' would match a class named or slugged '01'.
+		// Exact-match lookup maps, built once for all the candidates below.
 		$slugs      = array_flip( self::get_tax_class_slugs() );
 		$owners     = wp_list_pluck( self::get_tax_rate_classes(), 'slug', 'name' );
 		$value      = (string) $tax_class;
@@ -1048,6 +1047,8 @@ class WC_Tax {
 	/**
 	 * Get an existing tax class.
 	 *
+	 * Names and slugs must match exactly. An ID must be an integer or a string of digits.
+	 *
 	 * @since 3.7.0
 	 * @param string     $field Field to get by. Valid values are id, name, or slug.
 	 * @param string|int $item Item to get.
@@ -1058,22 +1059,11 @@ class WC_Tax {
 			return new WP_Error( 'invalid_field', __( 'Invalid field', 'woocommerce' ) );
 		}
 
-		if ( 'id' === $field ) {
-			$field = 'tax_rate_class_id';
-		}
+		$tax_class = self::find_tax_rate_class( $field, $item );
 
-		$matches = wp_list_filter(
-			self::get_tax_rate_classes(),
-			array(
-				$field => $item,
-			)
-		);
-
-		if ( ! $matches ) {
+		if ( ! $tax_class ) {
 			return false;
 		}
-
-		$tax_class = current( $matches );
 
 		return array(
 			'name' => $tax_class->name,
@@ -1082,7 +1072,53 @@ class WC_Tax {
 	}
 
 	/**
+	 * Find the stored row of a tax class by ID, name or slug.
+	 *
+	 * Names and slugs are compared as strings, so '1' does not match a class named or slugged '001'.
+	 * An ID is compared as a string with leading zeros removed, so '01' finds ID 1, while '1.0', '1E0'
+	 * or ' 1' match no class.
+	 *
+	 * @param string $field Field to find by: id, name, or slug.
+	 * @param mixed  $item  Value to find. Only strings and integers can match.
+	 * @return stdClass|null The tax class row, or null if no class matches.
+	 */
+	private static function find_tax_rate_class( $field, $item ) {
+		if ( is_int( $item ) ) {
+			$item = (string) $item;
+		}
+
+		if ( ! is_string( $item ) ) {
+			return null;
+		}
+
+		if ( 'id' === $field ) {
+			$item = ltrim( $item, '0' );
+
+			// An ID made only of zeros would otherwise match a cached row without an ID.
+			if ( '' === $item ) {
+				return null;
+			}
+		}
+
+		foreach ( self::get_tax_rate_classes() as $tax_class ) {
+			if ( ! $tax_class instanceof stdClass ) {
+				continue;
+			}
+
+			$value = 'id' === $field ? ltrim( (string) $tax_class->tax_rate_class_id, '0' ) : (string) $tax_class->{$field};
+
+			if ( $value === $item ) {
+				return $tax_class;
+			}
+		}
+
+		return null;
+	}
+
+	/**
 	 * Delete an existing tax class.
+	 *
+	 * Names and slugs must match exactly. An ID must be an integer or a string of digits.
 	 *
 	 * @since 3.7.0
 	 * @param string     $field Field to delete by. Valid values are id, name, or slug.
@@ -1096,26 +1132,23 @@ class WC_Tax {
 			return new WP_Error( 'invalid_field', __( 'Invalid field', 'woocommerce' ) );
 		}
 
-		$tax_class = self::get_tax_class_by( $field, $item );
+		$tax_class = self::find_tax_rate_class( $field, $item );
 
 		if ( ! $tax_class ) {
 			return new WP_Error( 'invalid_tax_class', __( 'Invalid tax class', 'woocommerce' ) );
 		}
 
-		if ( 'id' === $field ) {
-			$field = 'tax_rate_class_id';
-		}
-
+		// Delete the row that was found, by its ID, so the rates removed below are that class's own.
 		$delete = $wpdb->delete(
 			$wpdb->wc_tax_rate_classes,
 			array(
-				$field => $item,
+				'tax_rate_class_id' => $tax_class->tax_rate_class_id,
 			)
 		);
 
 		if ( $delete ) {
 			// Delete associated tax rates.
-			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}woocommerce_tax_rates WHERE tax_rate_class = %s;", $tax_class['slug'] ) );
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}woocommerce_tax_rates WHERE tax_rate_class = %s;", $tax_class->slug ) );
 			$wpdb->query( "DELETE locations FROM {$wpdb->prefix}woocommerce_tax_rate_locations locations LEFT JOIN {$wpdb->prefix}woocommerce_tax_rates rates ON rates.tax_rate_id = locations.tax_rate_id WHERE rates.tax_rate_id IS NULL;" );
 		}
 

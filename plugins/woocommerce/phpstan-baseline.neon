@@ -14611,12 +14611,6 @@ parameters:
 			path: includes/class-wc-tax.php
 
 		-
-			message: '#^Cannot access offset ''slug'' on non\-empty\-array\|true\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: includes/class-wc-tax.php
-
-		-
 			message: '#^Cannot access offset \(int\|string\) on 0\|0\.0\|''''\|''0''\|non\-empty\-array\|false\|null\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
 			count: 2

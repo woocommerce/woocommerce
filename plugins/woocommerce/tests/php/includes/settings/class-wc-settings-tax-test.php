@@ -174,6 +174,43 @@ class WC_Settings_Tax_Test extends WC_Settings_Unit_Test_Case {
 	}
 
 	/**
+	 * @testDox 'save_tax_classes' removes only the rates of the removed class when another class name is equal to it as a number.
+	 */
+	public function test_save_tax_classes_removes_only_the_rates_of_the_removed_class() {
+		global $wpdb;
+
+		WC_Tax::create_tax_class( '001' );
+		WC_Tax::create_tax_class( '1' );
+		$rate_001 = $this->insert_tax_rate( '001' );
+		$rate_1   = $this->insert_tax_rate( '1' );
+
+		$sut = new WC_Settings_Tax();
+		$sut->save_tax_classes( '001' );
+
+		$remaining_rates = $wpdb->get_col( "SELECT tax_rate_id FROM {$wpdb->prefix}woocommerce_tax_rates" );
+		$this->assertSame( array( '001' ), WC_Tax::get_tax_class_slugs(), 'Only the class 001 should be left.' );
+		$this->assertContains( (string) $rate_001, $remaining_rates, 'The rate of the class 001 should be kept.' );
+		$this->assertNotContains( (string) $rate_1, $remaining_rates, 'The rate of the removed class 1 should be deleted.' );
+	}
+
+	/**
+	 * Insert a tax rate for a tax class.
+	 *
+	 * @param string $tax_class_slug The tax class slug.
+	 * @return int The tax rate ID.
+	 */
+	private function insert_tax_rate( string $tax_class_slug ): int {
+		return WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country' => 'US',
+				'tax_rate'         => '10.0000',
+				'tax_rate_name'    => 'Tax ' . $tax_class_slug,
+				'tax_rate_class'   => $tax_class_slug,
+			)
+		);
+	}
+
+	/**
 	 * @testDox 'tax_configuration_validation_notice' shows notice when tax-inclusive pricing is enabled without base rate.
 	 */
 	public function test_tax_configuration_validation_notice_shows_when_prices_include_tax_but_no_base_rate() {
