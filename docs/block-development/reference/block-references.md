@@ -791,7 +791,7 @@ Block that displays the cart button when the Mini-Cart has products.
 - **Name:** woocommerce/mini-cart-cart-button-block
 - **Category:** woocommerce
 - **Parent:** woocommerce/mini-cart-footer-block
-- **Supports:** color (background, text), inserter, interactivity (clientNavigation), ~~align~~, ~~html~~, ~~multiple~~, ~~reusable~~
+- **Supports:** color (background, gradients, text), inserter, interactivity (clientNavigation), spacing (padding), typography (fontSize, lineHeight, textAlign), ~~align~~, ~~html~~, ~~multiple~~, ~~reusable~~
 - **Attributes:** cartButtonLabel, lock
 
 ## Mini-Cart Proceed to Checkout Button - woocommerce/mini-cart-checkout-button-block
@@ -801,7 +801,7 @@ Block that displays the checkout button when the Mini-Cart has products.
 - **Name:** woocommerce/mini-cart-checkout-button-block
 - **Category:** woocommerce
 - **Parent:** woocommerce/mini-cart-footer-block
-- **Supports:** color (background, text), inserter, interactivity (clientNavigation), ~~align~~, ~~html~~, ~~multiple~~, ~~reusable~~
+- **Supports:** color (background, gradients, text), inserter, interactivity (clientNavigation), spacing (padding), typography (fontSize, lineHeight, textAlign), ~~align~~, ~~html~~, ~~multiple~~, ~~reusable~~
 - **Attributes:** checkoutButtonLabel, lock
 
 ## Mini-Cart Footer - woocommerce/mini-cart-footer-block
@@ -841,7 +841,7 @@ Block that displays the shopping button when the Mini-Cart is empty.
 - **Name:** woocommerce/mini-cart-shopping-button-block
 - **Category:** woocommerce
 - **Parent:** woocommerce/empty-mini-cart-contents-block
-- **Supports:** color (background, text), inserter, interactivity (clientNavigation), ~~align~~, ~~html~~, ~~multiple~~, ~~reusable~~
+- **Supports:** color (background, gradients, text), inserter, interactivity (clientNavigation), spacing (padding), typography (fontSize, lineHeight, textAlign), ~~align~~, ~~html~~, ~~multiple~~, ~~reusable~~
 - **Attributes:** lock, startShoppingButtonLabel
 
 ## Mini-Cart Title - woocommerce/mini-cart-title-block

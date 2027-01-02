@@ -1,6 +1,9 @@
 <?php
 namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
+use Automattic\WooCommerce\Blocks\Utils\MiniCartUtils;
+use Automattic\WooCommerce\Blocks\Utils\StyleAttributesUtils;
+
 /**
  * MiniCartShoppingButtonBlock class.
  */
@@ -29,15 +32,17 @@ class MiniCartShoppingButtonBlock extends AbstractInnerBlock {
 		$default_start_shopping_label = __( 'Return to shop', 'woocommerce' );
 		$start_shopping_label         = $attributes['startShoppingButtonLabel'] ? $attributes['startShoppingButtonLabel'] : $default_start_shopping_label;
 		// Same markup and classes as a core Button block, so the theme's button styles apply.
-		$wrapper_attributes = get_block_wrapper_attributes( array( 'class' => 'wp-block-button__link wp-element-button wc-block-mini-cart__shopping-button' ) );
+		$wrapper_attributes = get_block_wrapper_attributes( array( 'class' => 'wp-block-button has-text-align-center' ) );
+		$button_styles      = StyleAttributesUtils::get_manual_serialization_styles( $attributes, $block->block_type );
 		?>
-		<div class="wp-block-button has-text-align-center">
+		<div <?php echo $wrapper_attributes; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>>
 			<a
-				href="<?php echo esc_attr( $shop_url ); ?>"
-				<?php echo $wrapper_attributes; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+				href="<?php echo esc_url( $shop_url ); ?>"
+				class="<?php echo esc_attr( trim( 'wp-block-button__link wp-element-button wc-block-mini-cart__shopping-button ' . $button_styles['classes'] ) ); ?>"
+				<?php echo $button_styles['styles'] ? 'style="' . esc_attr( $button_styles['styles'] ) . '"' : ''; ?>
 			><?php echo esc_html( $start_shopping_label ); ?></a>
 		</div>
 		<?php
-		return (string) ob_get_clean();
+		return MiniCartUtils::render_button_style( (string) ob_get_clean(), $attributes['className'] ?? '' );
 	}
 }

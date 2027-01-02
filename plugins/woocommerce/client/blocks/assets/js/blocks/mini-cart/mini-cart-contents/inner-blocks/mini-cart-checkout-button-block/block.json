@@ -3,6 +3,9 @@
 	"title": "Mini-Cart Proceed to Checkout Button",
 	"description": "Block that displays the checkout button when the Mini-Cart has products.",
 	"category": "woocommerce",
+	"selectors": {
+		"root": ".wp-block-woocommerce-mini-cart-checkout-button-block .wp-block-button__link"
+	},
 	"supports": {
 		"align": false,
 		"html": false,
@@ -10,8 +13,33 @@
 		"reusable": false,
 		"inserter": true,
 		"color": {
+			"__experimentalSkipSerialization": true,
 			"text": true,
-			"background": true
+			"background": true,
+			"gradients": true
+		},
+		"typography": {
+			"__experimentalSkipSerialization": true,
+			"fontSize": true,
+			"lineHeight": true,
+			"textAlign": true,
+			"__experimentalFontFamily": true,
+			"__experimentalFontWeight": true,
+			"__experimentalFontStyle": true,
+			"__experimentalTextTransform": true,
+			"__experimentalTextDecoration": true,
+			"__experimentalLetterSpacing": true
+		},
+		"__experimentalBorder": {
+			"__experimentalSkipSerialization": true,
+			"color": true,
+			"radius": true,
+			"style": true,
+			"width": true
+		},
+		"spacing": {
+			"__experimentalSkipSerialization": true,
+			"padding": true
 		},
 		"interactivity": {
 			"clientNavigation": true

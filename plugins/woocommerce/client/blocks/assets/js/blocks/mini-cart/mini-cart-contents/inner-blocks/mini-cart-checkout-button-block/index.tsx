@@ -9,6 +9,7 @@ import { registerBlockType } from '@wordpress/blocks';
  */
 import { Edit, Save } from './edit';
 import attributes from './attributes';
+import deprecated from '../deprecated';
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore -- TypeScript expects some required properties which we already
@@ -25,4 +26,5 @@ registerBlockType( 'woocommerce/mini-cart-checkout-button-block', {
 	attributes,
 	edit: Edit,
 	save: Save,
+	deprecated: deprecated.map( ( version ) => ( { ...version, attributes } ) ),
 } );

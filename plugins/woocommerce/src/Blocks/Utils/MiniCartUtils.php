@@ -6,6 +6,46 @@ namespace Automattic\WooCommerce\Blocks\Utils;
  */
 class MiniCartUtils {
 	/**
+	 * Render Mini-Cart button markup through Core Button's styling pipeline.
+	 *
+	 * @internal For use by the Mini-Cart button blocks only. It may change without notice.
+	 * @since 11.5.0
+	 * @param string $content    Button markup, including its wp-block-button wrapper.
+	 * @param string $class_name Button classes, including the selected style variation.
+	 * @return string Rendered button markup.
+	 */
+	public static function render_button_style( string $content, string $class_name ): string {
+		// Class names can be separated by any whitespace, not just spaces.
+		$class_names   = explode( ' ', str_replace( array( "\t", "\n", "\r", "\f", "\v" ), ' ', $class_name ) );
+		$variations    = array_filter(
+			$class_names,
+			static function ( $token ) {
+				// Match whole class names with a variation suffix, not embedded prefixes or bare "is-style-".
+				return 0 === strpos( $token, 'is-style-' ) && 'is-style-' !== $token;
+			}
+		);
+		$style_classes = implode( ' ', $variations );
+		$processor     = new \WP_HTML_Tag_Processor( $content );
+		if ( $processor->next_tag() ) {
+			foreach ( $variations as $style_class ) {
+				$processor->add_class( $style_class );
+			}
+			$content = $processor->get_updated_html();
+		}
+
+		// Core generates both the variation instance class and its theme CSS during block rendering.
+		return render_block(
+			array(
+				'blockName'    => 'core/button',
+				'attrs'        => $style_classes ? array( 'className' => $style_classes ) : array(),
+				'innerBlocks'  => array(),
+				'innerHTML'    => $content,
+				'innerContent' => array( $content ),
+			)
+		);
+	}
+
+	/**
 	 * Migrate attributes to color panel component format.
 	 *
 	 * @param array $attributes  Any attributes that currently are available from the block.
