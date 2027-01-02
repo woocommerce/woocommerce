@@ -159,18 +159,20 @@ defined( 'ABSPATH' ) || exit;
 		</div>
 		<?php endif; ?>
 
-		<div class="inline-edit-group">
-			<span class="title"><?php esc_html_e( 'Shipping class', 'woocommerce' ); ?></span>
-			<span class="input-text-wrap">
-				<select class="shipping_class" name="_shipping_class">
-					<option value="_no_shipping_class"><?php esc_html_e( 'No shipping class', 'woocommerce' ); ?></option>
-					<?php
-					foreach ( $shipping_class as $key => $value ) {
-						echo '<option value="' . esc_attr( $value->slug ) . '">' . esc_html( $value->name ) . '</option>';
-					}
-					?>
-				</select>
-			</span>
+		<div class="shipping_class_field inline-edit-group">
+			<label>
+				<span class="title"><?php esc_html_e( 'Shipping class', 'woocommerce' ); ?></span>
+				<span class="input-text-wrap">
+					<select class="shipping_class" name="_shipping_class">
+						<option value="_no_shipping_class"><?php esc_html_e( 'No shipping class', 'woocommerce' ); ?></option>
+						<?php
+						foreach ( $shipping_class as $key => $value ) {
+							echo '<option value="' . esc_attr( $value->slug ) . '">' . esc_html( $value->name ) . '</option>';
+						}
+						?>
+					</select>
+				</span>
+			</label>
 		</div>
 
 		<div class="inline-edit-group">
