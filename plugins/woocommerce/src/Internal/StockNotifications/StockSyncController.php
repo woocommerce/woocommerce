@@ -198,7 +198,7 @@ class StockSyncController {
 	 * @return void
 	 */
 	public function output_admin_notice(): void {
-		if ( ! get_current_user_id() || ! function_exists( 'wp_admin_notice' ) ) {
+		if ( ! get_current_user_id() ) {
 			return;
 		}
 

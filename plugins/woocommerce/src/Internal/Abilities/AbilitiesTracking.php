@@ -845,7 +845,7 @@ class AbilitiesTracking {
 	 *                `none` (logged out, WP-CLI or cron).
 	 */
 	private static function get_auth_method(): string {
-		if ( function_exists( 'rest_get_authenticated_app_password' ) && rest_get_authenticated_app_password() ) {
+		if ( rest_get_authenticated_app_password() ) {
 			return 'application_password';
 		}
 		if ( self::is_jetpack_signed_request() ) {

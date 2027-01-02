@@ -271,7 +271,7 @@ class RestApi {
 
 		// If no session token, this is the first step: generate and store a new token.
 		if ( ! $session_token ) {
-			$session_token = function_exists( 'wp_generate_uuid4' ) ? wp_generate_uuid4() : uniqid( 'bp_', true );
+			$session_token = wp_generate_uuid4();
 		}
 
 		if ( ! $this->can_import_blueprint( $session_token ) ) {

@@ -18,12 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * @return string
  */
 function wc_importer_current_locale() {
-	$locale = get_locale();
-	if ( function_exists( 'get_user_locale' ) ) {
-		$locale = get_user_locale();
-	}
-
-	return $locale;
+	return get_user_locale();
 }
 
 /**

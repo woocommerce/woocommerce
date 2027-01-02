@@ -1142,7 +1142,7 @@ function wc_taxonomy_metadata_update_content_for_split_terms( $old_term_id, $new
  */
 function update_woocommerce_term_meta( $term_id, $meta_key, $meta_value, $prev_value = '' ) {
 	wc_deprecated_function( 'update_woocommerce_term_meta', '3.6', 'update_term_meta' );
-	return function_exists( 'update_term_meta' ) ? update_term_meta( $term_id, $meta_key, $meta_value, $prev_value ) : update_metadata( 'woocommerce_term', $term_id, $meta_key, $meta_value, $prev_value );
+	return update_term_meta( $term_id, $meta_key, $meta_value, $prev_value );
 }
 
 /**
@@ -1160,7 +1160,7 @@ function update_woocommerce_term_meta( $term_id, $meta_key, $meta_value, $prev_v
  */
 function add_woocommerce_term_meta( $term_id, $meta_key, $meta_value, $unique = false ) {
 	wc_deprecated_function( 'add_woocommerce_term_meta', '3.6', 'add_term_meta' );
-	return function_exists( 'add_term_meta' ) ? add_term_meta( $term_id, $meta_key, $meta_value, $unique ) : add_metadata( 'woocommerce_term', $term_id, $meta_key, $meta_value, $unique );
+	return add_term_meta( $term_id, $meta_key, $meta_value, $unique );
 }
 
 /**
@@ -1178,7 +1178,7 @@ function add_woocommerce_term_meta( $term_id, $meta_key, $meta_value, $unique = 
  */
 function delete_woocommerce_term_meta( $term_id, $meta_key, $meta_value = '', $deprecated = false ) {
 	wc_deprecated_function( 'delete_woocommerce_term_meta', '3.6', 'delete_term_meta' );
-	return function_exists( 'delete_term_meta' ) ? delete_term_meta( $term_id, $meta_key, $meta_value ) : delete_metadata( 'woocommerce_term', $term_id, $meta_key, $meta_value );
+	return delete_term_meta( $term_id, $meta_key, $meta_value );
 }
 
 /**
@@ -1195,7 +1195,7 @@ function delete_woocommerce_term_meta( $term_id, $meta_key, $meta_value = '', $d
  */
 function get_woocommerce_term_meta( $term_id, $key, $single = true ) {
 	wc_deprecated_function( 'get_woocommerce_term_meta', '3.6', 'get_term_meta' );
-	return function_exists( 'get_term_meta' ) ? get_term_meta( $term_id, $key, $single ) : get_metadata( 'woocommerce_term', $term_id, $key, $single );
+	return get_term_meta( $term_id, $key, $single );
 }
 
 /**

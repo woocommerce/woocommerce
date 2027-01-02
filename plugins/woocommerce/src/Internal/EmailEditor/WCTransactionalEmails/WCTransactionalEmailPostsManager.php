@@ -377,7 +377,7 @@ class WCTransactionalEmailPostsManager {
 	 * persistent object cache. Runs once per request.
 	 */
 	private function maybe_prime_mapping_option_caches(): void {
-		if ( $this->mapping_options_primed || ! function_exists( 'wp_prime_option_caches' ) ) {
+		if ( $this->mapping_options_primed ) {
 			return;
 		}
 		$this->mapping_options_primed = true;

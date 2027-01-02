@@ -305,10 +305,6 @@ class WCAdminAssets {
 	 * Registers all the necessary scripts and styles to show the admin experience.
 	 */
 	public function register_scripts() {
-		if ( ! function_exists( 'wp_set_script_translations' ) ) {
-			return;
-		}
-
 		// Register the JS scripts.
 		$scripts = array(
 			'wc-admin-layout',

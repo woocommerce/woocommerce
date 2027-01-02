@@ -78,10 +78,6 @@ class ComingSoonTemplate extends AbstractPageTemplate {
 			);
 		}
 
-		if ( ! function_exists( 'wp_get_global_settings' ) ) {
-			return $default_fonts;
-		}
-
 		$settings = wp_get_global_settings();
 		if (
 			! isset( $settings['typography']['fontFamilies']['theme'] )

@@ -54,8 +54,8 @@ function wc_get_brand_thumbnail_image( $brand, $size = '' ) {
 		$image_src    = wp_get_attachment_image_src( $thumbnail_id, $size );
 		$image_src    = $image_src[0];
 		$dimensions   = wc_get_image_size( $size );
-		$image_srcset = function_exists( 'wp_get_attachment_image_srcset' ) ? wp_get_attachment_image_srcset( $thumbnail_id, $size ) : false;
-		$image_sizes  = function_exists( 'wp_get_attachment_image_sizes' ) ? wp_get_attachment_image_sizes( $thumbnail_id, $size ) : false;
+		$image_srcset = wp_get_attachment_image_srcset( $thumbnail_id, $size );
+		$image_sizes  = wp_get_attachment_image_sizes( $thumbnail_id, $size );
 	} else {
 		$image_src    = wc_placeholder_img_src();
 		$dimensions   = wc_get_image_size( $size );

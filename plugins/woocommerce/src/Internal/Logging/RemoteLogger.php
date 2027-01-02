@@ -373,9 +373,6 @@ class RemoteLogger extends \WC_Log_Handler {
 			}
 		}
 
-		if ( ! function_exists( 'apply_filters' ) ) {
-			require_once ABSPATH . WPINC . '/plugin.php';
-		}
 		/**
 		 * Filter to allow other plugins to overwrite the result of the third-party error check for remote logging.
 		 *
@@ -441,10 +438,6 @@ class RemoteLogger extends \WC_Log_Handler {
 
 		$sanitized = $this->normalize_paths( $content );
 		$sanitized = $this->redact_user_data( $sanitized );
-
-		if ( ! function_exists( 'apply_filters' ) ) {
-			require_once ABSPATH . WPINC . '/plugin.php';
-		}
 
 		/**
 		 * Filter the sanitized log content before it's sent to the remote logging service.

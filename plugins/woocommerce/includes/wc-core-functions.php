@@ -1311,11 +1311,7 @@ function wc_rand_hash( $prefix = '', $max_length = null ) {
 	try {
 		$random = bin2hex( random_bytes( 20 ) );
 	} catch ( Exception $e ) {
-		if ( function_exists( 'wp_fast_hash' ) ) {
-			$random = bin2hex( substr( wp_fast_hash( wp_rand() ), -20 ) );
-		} else {
-			$random = bin2hex( substr( sha1( wp_rand() ), -20 ) );
-		}
+		$random = bin2hex( substr( wp_fast_hash( wp_rand() ), -20 ) );
 	}
 
 	if ( $max_length && $max_length > 0 ) {
@@ -2251,7 +2247,7 @@ function wc_get_permalink_structure() {
 function wc_switch_to_site_locale() {
 	global $wp_locale_switcher;
 
-	if ( function_exists( 'switch_to_locale' ) && isset( $wp_locale_switcher ) ) {
+	if ( isset( $wp_locale_switcher ) ) {
 		switch_to_locale( get_locale() );
 
 		// Filter on plugin_locale so load_plugin_textdomain loads the correct locale.
@@ -2271,7 +2267,7 @@ function wc_switch_to_site_locale() {
 function wc_restore_locale() {
 	global $wp_locale_switcher;
 
-	if ( function_exists( 'restore_previous_locale' ) && isset( $wp_locale_switcher ) ) {
+	if ( isset( $wp_locale_switcher ) ) {
 		restore_previous_locale();
 
 		// Remove filter.

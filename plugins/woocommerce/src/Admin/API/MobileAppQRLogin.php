@@ -462,16 +462,6 @@ class MobileAppQRLogin extends \WC_REST_Data_Controller {
 	}
 
 	/**
-	 * Check if Application Passwords are available.
-	 *
-	 * @return bool
-	 */
-	private function are_application_passwords_available() {
-		return function_exists( 'wp_is_application_passwords_available' )
-			&& wp_is_application_passwords_available();
-	}
-
-	/**
 	 * Return a REST response carrying WordPress' no-cache headers.
 	 *
 	 * @param array<string, mixed> $data Response payload.
@@ -535,9 +525,8 @@ class MobileAppQRLogin extends \WC_REST_Data_Controller {
 
 		$site_url     = $this->get_secure_site_url();
 		$https_ok     = ! is_wp_error( $site_url );
-		$ap_supported = function_exists( 'wp_is_application_passwords_supported' )
-			&& wp_is_application_passwords_supported();
-		$ap_available = $this->are_application_passwords_available();
+		$ap_supported = wp_is_application_passwords_supported();
+		$ap_available = wp_is_application_passwords_available();
 
 		$https_ok  = is_ssl() && $https_ok;
 		$available = $https_ok && $ap_available;
@@ -905,7 +894,7 @@ class MobileAppQRLogin extends \WC_REST_Data_Controller {
 		}
 
 		// Check Application Passwords are available.
-		if ( ! $this->are_application_passwords_available() ) {
+		if ( ! wp_is_application_passwords_available() ) {
 			return new \WP_Error(
 				'application_passwords_unavailable',
 				__( 'Application Passwords are not available on this site.', 'woocommerce' ),
@@ -1126,7 +1115,7 @@ class MobileAppQRLogin extends \WC_REST_Data_Controller {
 		}
 
 		// Application Passwords may have been disabled after the token was minted.
-		if ( ! $this->are_application_passwords_available() ) {
+		if ( ! wp_is_application_passwords_available() ) {
 			$this->release_token_exchange_claim( $token_hash );
 			return new \WP_Error(
 				'application_passwords_unavailable',
@@ -1389,7 +1378,7 @@ class MobileAppQRLogin extends \WC_REST_Data_Controller {
 			);
 		}
 
-		if ( ! $this->are_application_passwords_available() ) {
+		if ( ! wp_is_application_passwords_available() ) {
 			return new \WP_Error(
 				'application_passwords_unavailable',
 				__( 'Application Passwords are not available on this site.', 'woocommerce' ),

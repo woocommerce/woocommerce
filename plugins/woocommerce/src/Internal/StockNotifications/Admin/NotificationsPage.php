@@ -89,10 +89,6 @@ class NotificationsPage {
 	 * @return void
 	 */
 	public function output_admin_notice(): void {
-		if ( ! function_exists( 'wp_admin_notice' ) ) {
-			return;
-		}
-
 		$notice_data = get_option( self::ADMIN_NOTICE_OPTION_NAME );
 		if ( false === $notice_data ) {
 			return;

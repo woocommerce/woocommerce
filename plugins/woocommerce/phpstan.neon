@@ -19,6 +19,7 @@ parameters:
 		- vendor/autoload.php
 		- tests/Tools/phpstan/AbilityClassRule.php
 		- tests/Tools/phpstan/AbilityRegistrationRule.php
+		- tests/Tools/phpstan/RedundantWordPressGuardRule.php
 		- tests/Tools/phpstan/SplObjectStorageMethodRule.php
 	scanDirectories:
 		- vendor/wordpress/abilities-api
@@ -69,6 +70,10 @@ services:
 			- phpstan.rules.rule
 	-
 		class: Automattic\WooCommerce\Testing\Tools\phpstan\AbilityRegistrationRule
+		tags:
+			- phpstan.rules.rule
+	-
+		class: Automattic\WooCommerce\Testing\Tools\phpstan\RedundantWordPressGuardRule
 		tags:
 			- phpstan.rules.rule
 	-

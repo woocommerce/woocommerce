@@ -1357,8 +1357,8 @@ function wc_get_product_attachment_props( $attachment_id = null, $product = fals
 		$props['src']    = $src[0] ?? null;
 		$props['src_w']  = $src[1] ?? null;
 		$props['src_h']  = $src[2] ?? null;
-		$props['srcset'] = function_exists( 'wp_get_attachment_image_srcset' ) ? wp_get_attachment_image_srcset( $attachment_id, $image_size ) : false;
-		$props['sizes']  = function_exists( 'wp_get_attachment_image_sizes' ) ? wp_get_attachment_image_sizes( $attachment_id, $image_size ) : false;
+		$props['srcset'] = wp_get_attachment_image_srcset( $attachment_id, $image_size );
+		$props['sizes']  = wp_get_attachment_image_sizes( $attachment_id, $image_size );
 	}
 	return $props;
 }

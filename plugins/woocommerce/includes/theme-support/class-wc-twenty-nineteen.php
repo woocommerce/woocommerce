@@ -105,7 +105,7 @@ class WC_Twenty_Nineteen {
 	 * @param string $saturation    Filtered theme color saturation level.
 	 */
 	public static function custom_colors_css( $css, $primary_color, $saturation ) {
-		if ( function_exists( 'register_block_type' ) && is_admin() ) {
+		if ( is_admin() ) {
 			return $css;
 		}
 

@@ -719,11 +719,11 @@ class StoreOutputChecks {
 	}
 
 	/**
-	 * Whether WooCommerce adds Open Graph tags to product pages. It needs WordPress's template output buffer.
+	 * Whether WooCommerce adds Open Graph tags to product pages.
 	 */
 	private static function core_open_graph_on(): bool {
 		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Documented in StructuredData\OpenGraph.
-		return function_exists( 'wp_start_template_enhancement_output_buffer' ) && (bool) apply_filters( 'woocommerce_enable_open_graph', true );
+		return (bool) apply_filters( 'woocommerce_enable_open_graph', true );
 	}
 
 	/**
@@ -763,7 +763,7 @@ class StoreOutputChecks {
 			self::MAX_LISTED_SITEMAPS
 		);
 		$defaults = array( '/sitemap_index.xml', '/sitemap.xml' );
-		if ( function_exists( 'wp_sitemaps_get_server' ) && wp_sitemaps_get_server()->sitemaps_enabled() ) {
+		if ( wp_sitemaps_get_server()->sitemaps_enabled() ) {
 			// /?sitemap=index with plain permalinks.
 			$defaults[] = (string) get_sitemap_url( 'index' );
 		}
