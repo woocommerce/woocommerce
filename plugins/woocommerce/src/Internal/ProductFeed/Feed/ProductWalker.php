@@ -252,8 +252,10 @@ class ProductWalker {
 
 		$batches_processed = 0;
 		do {
-			$result   = $this->iterate( $this->query_args, $after_id, $this->per_page );
-			$iterated = count( $result->products );
+			// Counting the remaining products is slow on large catalogs, so only the first batch does it.
+			$is_first_batch = 0 === $batches_processed;
+			$result         = $this->iterate( $this->query_args, $after_id, $this->per_page, $is_first_batch );
+			$iterated       = count( $result->products );
 
 			// Only build the progress object once, so the totals reflect what remained when this call started.
 			if ( is_null( $progress ) ) {
@@ -323,12 +325,13 @@ class ProductWalker {
 	/**
 	 * Iterates through a batch of products.
 	 *
-	 * @param array $args     The arguments to pass to wc_get_products().
-	 * @param int   $after_id Only include products with an ID greater than this one.
-	 * @param int   $limit    The maximum number of products to iterate through.
-	 * @return \stdClass The result of the query with properties: products, total, max_num_pages.
+	 * @param array $args       The arguments to pass to wc_get_products().
+	 * @param int   $after_id   Only include products with an ID greater than this one.
+	 * @param int   $limit      The maximum number of products to iterate through.
+	 * @param bool  $with_total Whether to also count all products matching the query.
+	 * @return \stdClass The result of the query with a products property, plus total and max_num_pages if $with_total is true.
 	 */
-	private function iterate( array $args = array(), int $after_id = 0, int $limit = 100 ): \stdClass {
+	private function iterate( array $args, int $after_id, int $limit, bool $with_total ): \stdClass {
 		// WP_Query has no "ID greater than" argument, so add it to the WHERE clause of this query only.
 		$after_id_where = static function ( $where, $query ) {
 			global $wpdb;
@@ -342,23 +345,23 @@ class ProductWalker {
 
 		add_filter( 'posts_where', $after_id_where, 10, 2 );
 		try {
-			/**
-			 * Result is always stdClass when paginate=true.
-			 *
-			 * @var \stdClass $result
-			 */
 			$result = $this->product_loader->get_products(
 				array_merge(
 					$args,
 					array(
 						self::AFTER_ID_QUERY_VAR => $after_id,
 						'limit'                  => $limit,
-						'paginate'               => true,
+						'paginate'               => $with_total,
 					)
 				)
 			);
 		} finally {
 			remove_filter( 'posts_where', $after_id_where, 10 );
+		}
+
+		// Without pagination, the loader returns a plain array of products.
+		if ( is_array( $result ) ) {
+			$result = (object) array( 'products' => $result );
 		}
 
 		foreach ( $result->products as $product ) {

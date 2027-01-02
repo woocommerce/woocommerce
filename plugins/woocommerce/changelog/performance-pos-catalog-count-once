@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+
+Generate the Point of Sale product catalog faster on stores with many products.
