@@ -17,7 +17,7 @@ import { StatusBadge } from '~/settings-payments/components/status-badge';
 import { EllipsisMenuWrapper as EllipsisMenu } from '~/settings-payments/components/ellipsis-menu-content';
 import {
 	hasIncentive,
-	isWooPayEligible,
+	getBusinessCountry,
 	isWooPayments,
 } from '~/settings-payments/utils';
 import { DefaultDragHandle } from '~/settings-payments/components/sortable';
@@ -231,10 +231,13 @@ export const PaymentGatewayListItem = ( {
 					/>
 					{ itemIsWooPayments && (
 						<WooPaymentsMethodsLogos
+							country={ getBusinessCountry() }
+							recommendedPaymentMethods={
+								gateway.onboarding?.recommended_payment_methods
+							}
 							maxElements={ 10 }
 							tabletWidthBreakpoint={ 1080 } // Reduce the number of logos earlier.
 							mobileWidthBreakpoint={ 768 } // Reduce the number of logos earlier.
-							isWooPayEligible={ isWooPayEligible( gateway ) }
 						/>
 					) }
 				</div>

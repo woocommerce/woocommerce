@@ -16,9 +16,9 @@ import {
 import sanitizeHTML from '~/lib/sanitize-html';
 import { EllipsisMenuWrapper as EllipsisMenu } from '~/settings-payments/components/ellipsis-menu-content';
 import {
+	getBusinessCountry,
 	isWooPayments,
 	hasIncentive,
-	isWooPayEligible,
 	recordPaymentsProviderEvent,
 } from '~/settings-payments/utils';
 import { DefaultDragHandle } from '~/settings-payments/components/sortable';
@@ -132,10 +132,10 @@ export const PaymentExtensionSuggestionListItem = ( {
 					/>
 					{ isWooPayments( suggestion.id ) && (
 						<WooPaymentsMethodsLogos
+							country={ getBusinessCountry() }
 							maxElements={ 10 }
 							tabletWidthBreakpoint={ 1080 } // Reduce the number of logos earlier.
 							mobileWidthBreakpoint={ 768 } // Reduce the number of logos earlier.
-							isWooPayEligible={ isWooPayEligible( suggestion ) }
 						/>
 					) }
 				</div>

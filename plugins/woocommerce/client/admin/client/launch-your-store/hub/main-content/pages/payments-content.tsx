@@ -20,6 +20,7 @@ import { createNoticesFromResponse } from '~/lib/notices';
 import './payments-content.scss';
 import { useSetUpPaymentsContext } from '~/launch-your-store/data/setup-payments-context';
 import {
+	getBusinessCountry,
 	recordPaymentsEvent,
 	isWooPayments,
 	recordPaymentsOnboardingEvent,
@@ -87,11 +88,6 @@ const InstallWooPaymentsStep = ( {
 		);
 	}, [] );
 
-	const isWooPayEligible = useSelect( ( select ) => {
-		const store = select( paymentSettingsStore );
-		return store.getIsWooPayEligible();
-	}, [] );
-
 	const wooPaymentsProvider = useSelect( ( select ) => {
 		const store = select( paymentSettingsStore );
 		return store
@@ -99,9 +95,7 @@ const InstallWooPaymentsStep = ( {
 			.find( ( provider ) => isWooPayments( provider.id ) );
 	}, [] );
 
-	const businessCountry =
-		window.wcSettings?.admin?.woocommerce_payments_nox_profile
-			?.business_country_code || null;
+	const businessCountry = getBusinessCountry();
 
 	let buttonText = __< string >( 'Install', 'woocommerce' );
 
@@ -137,8 +131,8 @@ const InstallWooPaymentsStep = ( {
 			</p>
 			<div className="launch-your-store-payments-content__step--install-woopayments-logos">
 				<WooPaymentsMethodsLogos
+					country={ businessCountry }
 					maxElements={ 10 }
-					isWooPayEligible={ isWooPayEligible }
 				/>
 			</div>
 			<Button

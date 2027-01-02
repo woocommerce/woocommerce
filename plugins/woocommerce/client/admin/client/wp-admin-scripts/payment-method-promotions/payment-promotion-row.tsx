@@ -4,11 +4,7 @@
 import { Button } from '@wordpress/components';
 import { EllipsisMenu, Link } from '@woocommerce/components';
 import { useState, useEffect } from '@wordpress/element';
-import {
-	pluginsStore,
-	paymentGatewaysStore,
-	paymentSettingsStore,
-} from '@woocommerce/data';
+import { pluginsStore, paymentGatewaysStore } from '@woocommerce/data';
 import { recordEvent } from '@woocommerce/tracks';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { sanitizeHTML } from '@woocommerce/sanitize';
@@ -18,6 +14,7 @@ import { WooPaymentsMethodsLogos } from '@woocommerce/onboarding';
 /**
  * Internal dependencies
  */
+import { getBusinessCountry } from '~/settings-payments/utils';
 import './payment-promotion-row.scss';
 
 function sanitizeHTMLForReact( html: string ) {
@@ -72,11 +69,6 @@ export const PaymentPromotionRow = ( {
 			gatewayIsActive: isActive,
 			paymentGateway: paymentGatewayData,
 		};
-	}, [] );
-
-	const isWooPayEligible = useSelect( ( select ) => {
-		const store = select( paymentSettingsStore );
-		return store.getIsWooPayEligible();
 	}, [] );
 
 	useEffect( () => {
@@ -142,10 +134,8 @@ export const PaymentPromotionRow = ( {
 									'pre_install_woocommerce_payments_promotion' && (
 									<div className="pre-install-payment-gateway__subtitle">
 										<WooPaymentsMethodsLogos
+											country={ getBusinessCountry() }
 											maxElements={ 5 }
-											isWooPayEligible={
-												isWooPayEligible
-											}
 										/>
 									</div>
 								) }

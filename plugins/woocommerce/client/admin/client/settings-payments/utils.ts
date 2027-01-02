@@ -112,14 +112,11 @@ export const isWooPayments = ( id: string ) => {
 };
 
 /**
- * Checks whether a provider is WooPayments and that it is eligible for WooPay.
+ * Get the business location selected in the Payments settings, as an ISO 3166-1 alpha-2 country code.
  */
-export const isWooPayEligible = ( provider: PaymentsProvider ) => {
-	return (
-		isWooPayments( provider.id ) &&
-		( provider.tags?.includes( 'woopay_eligible' ) || false )
-	);
-};
+export const getBusinessCountry = (): string | null =>
+	window.wcSettings?.admin?.woocommerce_payments_nox_profile
+		?.business_country_code ?? null;
 
 export const getWooPaymentsSetupLiveAccountLink = () => {
 	return getAdminLink(
@@ -309,9 +306,7 @@ export const recordPaymentsEvent = (
 
 	// Capture the business registration country code from the WooCommerce settings if not provided.
 	if ( ! data.business_country ) {
-		data.business_country =
-			window.wcSettings?.admin?.woocommerce_payments_nox_profile
-				?.business_country_code ?? 'unknown';
+		data.business_country = getBusinessCountry() ?? 'unknown';
 	}
 
 	recordEvent( eventName, data );
@@ -398,9 +393,7 @@ export const recordPaymentsOnboardingEvent = (
 
 	// Capture the business registration country code from the WooCommerce settings if not provided.
 	if ( ! data.business_country ) {
-		data.business_country =
-			window.wcSettings?.admin?.woocommerce_payments_nox_profile
-				?.business_country_code ?? 'unknown';
+		data.business_country = getBusinessCountry() ?? 'unknown';
 	}
 
 	// Capture the onboarding flow `source` from the URL parameters, if not provided.
