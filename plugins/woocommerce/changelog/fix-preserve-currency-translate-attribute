@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Prevent browser translation from changing currency symbols on customer payment pages.
