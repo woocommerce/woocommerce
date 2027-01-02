@@ -1350,6 +1350,13 @@ return array(
 			'unchanged' => array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ),
 		),
 		array(
+			'hook'      => 'rest_request_before_callbacks',
+			'priority'  => 10,
+			'object'    => 'StoreApi::container()->get(Automattic\\WooCommerce\\StoreApi\\Authentication)',
+			'method'    => 'handle_rest_request_before_callbacks',
+			'unchanged' => array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ),
+		),
+		array(
 			'hook'     => 'sanitize_option_woocommerce_feature_customer_stock_notifications_enabled',
 			'priority' => 10,
 			'class'    => 'Automattic\\WooCommerce\\Internal\\StockNotifications\\LegacyExtensionSupport',

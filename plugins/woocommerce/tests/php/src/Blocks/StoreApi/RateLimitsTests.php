@@ -18,10 +18,18 @@ use WP_REST_Server;
  */
 class RateLimitsTests extends \WC_Unit_Test_Case {
 	/**
+	 * Server variables from before the test.
+	 *
+	 * @var array
+	 */
+	private $original_server;
+
+	/**
 	 * Setup Rest API server.
 	 */
 	public function setUp(): void {
 		parent::setUp();
+		$this->original_server = $_SERVER;
 
 		/** @var WP_REST_Server $wp_rest_server */
 		global $wp_rest_server;
@@ -48,6 +56,7 @@ class RateLimitsTests extends \WC_Unit_Test_Case {
 		global $wp_rest_server;
 		$wp_rest_server = null;
 		unset( $GLOBALS['wp']->query_vars['rest_route'] );
+		$_SERVER = $this->original_server;
 
 		parent::tearDown();
 	}
@@ -109,6 +118,108 @@ class RateLimitsTests extends \WC_Unit_Test_Case {
 		$this->assertArrayHasKey( 'RateLimit-Retry-After', $spy_rest_server->sent_headers );
 		$this->assertIsInt( $spy_rest_server->sent_headers['RateLimit-Retry-After'] );
 		$this->assertLessThanOrEqual( $rate_limiting_options->seconds, $spy_rest_server->sent_headers['RateLimit-Retry-After'] );
+	}
+
+	/**
+	 * @testdox Should not rate limit internal Store API calls outside an outer Store API request.
+	 * @testWith [""]
+	 *           ["/wp/v2/posts"]
+	 *
+	 * @param string $outer_route Outer request's REST route, or empty for a page request.
+	 */
+	public function test_internal_store_api_requests_are_not_rate_limited( string $outer_route ): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+		add_filter(
+			'woocommerce_store_api_rate_limit_options',
+			static function () {
+				return array(
+					'enabled' => true,
+					'limit'   => 1,
+					'seconds' => 60,
+				);
+			}
+		);
+		$this->init_rest_api( $outer_route );
+
+		for ( $index = 0; $index < 4; ++$index ) {
+			$response = rest_do_request( new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' ) );
+			$this->assertNotSame( 429, $response->get_status(), 'Internal checkout calls must not be rate limited.' );
+		}
+
+		$this->assertArrayNotHasKey( 'RateLimit-Limit', rest_get_server()->sent_headers, 'Internal calls must not send rate limit headers.' );
+
+		$GLOBALS['wp']->query_vars['rest_route'] = '/wc/store/v1/cart';
+
+		$response = rest_do_request( new \WP_REST_Request( 'GET', '/wc/store/v1/cart' ) );
+		$this->assertNotSame( 429, $response->get_status(), 'Internal calls must not consume the outer request quota.' );
+		$this->assertSame( 0, rest_get_server()->sent_headers['RateLimit-Remaining'], 'An outer Store API request must still consume quota.' );
+	}
+
+	/**
+	 * @testdox Internal Store API requests in route callbacks should not consume direct or batched request quota.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $batched Whether to dispatch the outer requests in a batch.
+	 */
+	public function test_callback_internal_requests_do_not_consume_quota( bool $batched ): void {
+		$this->init_rest_api( $batched ? '/wc/store/v1/batch' : '/wc/store/v1/rate-limit-test' );
+		add_filter(
+			'woocommerce_store_api_rate_limit_options',
+			static function () {
+				return array(
+					'enabled' => true,
+					'limit'   => 2,
+					'seconds' => 60,
+				);
+			}
+		);
+
+		$identifier_calls = 0;
+		add_filter(
+			'woocommerce_store_api_rate_limit_id',
+			static function ( $id ) use ( &$identifier_calls ) {
+				++$identifier_calls;
+				return $id;
+			}
+		);
+
+		$nested_statuses = array();
+		register_rest_route(
+			'wc/store/v1',
+			'/rate-limit-test',
+			array(
+				'methods'             => 'POST',
+				'allow_batch'         => array( 'v1' => true ),
+				'permission_callback' => '__return_true',
+				'callback'            => static function () use ( &$nested_statuses ) {
+					for ( $index = 0; $index < 2; ++$index ) {
+						$nested_statuses[] = rest_do_request( new \WP_REST_Request( 'GET', '/wc/store/v1/cart' ) )->get_status();
+					}
+					return new \WP_REST_Response( array( 'success' => true ) );
+				},
+			)
+		);
+
+		if ( $batched ) {
+			$batch    = $this->dispatch_batch( array_fill( 0, 3, '/wc/store/v1/rate-limit-test' ) );
+			$statuses = array_column( $batch['responses'], 'status' );
+		} else {
+			$statuses = array();
+			for ( $index = 0; $index < 3; ++$index ) {
+				$statuses[] = rest_do_request( new \WP_REST_Request( 'POST', '/wc/store/v1/rate-limit-test' ) )->get_status();
+			}
+		}
+
+		$this->assertSame( 200, $statuses[0], 'The first outer request should be allowed.' );
+		$this->assertSame( 200, $statuses[1], 'Internal requests must leave quota for the second outer request.' );
+		$this->assertSame( 429, $statuses[2], 'The third outer request should exceed the quota.' );
+		$this->assertCount( 4, $nested_statuses, 'Both allowed callbacks should dispatch their internal requests.' );
+		foreach ( $nested_statuses as $status ) {
+			$this->assertSame( 200, $status, 'Internal requests must succeed even when the outer request uses the last quota unit.' );
+		}
+		$this->assertSame( 3, $identifier_calls, 'Only outer requests should resolve the rate-limit identifier.' );
+		$this->assertSame( 0, rest_get_server()->sent_headers['RateLimit-Remaining'], 'Internal requests must not overwrite outer quota headers.' );
 	}
 
 	/**
@@ -178,6 +289,234 @@ class RateLimitsTests extends \WC_Unit_Test_Case {
 		$options = RateLimits::get_options();
 		$this->assertSame( $expected, $options->enabled );
 		$this->assertSame( $expected ? 3 : RateLimits::LIMIT, $options->limit );
+		$this->assertSame( $expected ? 60 : RateLimits::SECONDS, $options->seconds );
+	}
+
+	/**
+	 * @testdox Should count each checkout sub-request without charging the batch wrapper.
+	 * @testWith ["/wc/store/v1/checkout"]
+	 *           ["/wc/store/v1/checkout/123"]
+	 *           ["/wc/store/v1/Checkout"]
+	 *
+	 * @param string $route Checkout route.
+	 */
+	public function test_checkout_batch_rate_limit( string $route ): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+		$this->init_rest_api( '/wc/store/v1/batch' );
+
+		$response = $this->dispatch_batch( array_fill( 0, 5, $route ) );
+
+		$this->assertCount( 5, $response['responses'], 'Every sub-request should have a response.' );
+		foreach ( $response['responses'] as $index => $sub_response ) {
+			if ( $index < 3 ) {
+				$this->assertNotSame( 429, $sub_response['status'], 'The first three checkout attempts should be allowed.' );
+			} else {
+				$this->assertSame( 429, $sub_response['status'], 'Later checkout attempts should be rate limited.' );
+				$this->assertSame( 'rate_limit_exceeded', $sub_response['body']['code'] );
+			}
+		}
+
+		$direct = rest_do_request( new \WP_REST_Request( 'POST', $route ) );
+		$this->assertSame( 429, $direct->get_status(), 'Direct requests should share the batch quota.' );
+		$this->assertFalse( RateLimits::get_options()->enabled, 'Checkout options must not leak beyond the sub-request.' );
+	}
+
+	/**
+	 * @testdox Should preserve outer checkout options through nested Store API requests and the quota update.
+	 * @testWith ["GET", "/wc/store/v1/cart"]
+	 *           ["POST", "/wc/store/v1/checkout"]
+	 *
+	 * @param string $method Nested request method.
+	 * @param string $route Nested request route.
+	 */
+	public function test_nested_requests_preserve_checkout_options( string $method, string $route ): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+		$this->init_rest_api( '/wc/store/v1/checkout' );
+
+		$nested = false;
+		add_filter(
+			'woocommerce_store_api_rate_limit_id',
+			function ( $id ) use ( &$nested, $method, $route ) {
+				if ( ! $nested ) {
+					$nested = true;
+					rest_do_request( new \WP_REST_Request( $method, $route ) );
+
+					$options = RateLimits::get_options();
+					$this->assertTrue( $options->enabled, 'The outer checkout filter must remain enabled after the nested request.' );
+					$this->assertSame( 3, $options->limit, 'The outer checkout limit must survive nested cleanup.' );
+					$this->assertSame( 60, $options->seconds, 'The outer checkout window must survive nested cleanup.' );
+				}
+				return $id;
+			}
+		);
+
+		$started  = time();
+		$response = rest_do_request( new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' ) );
+		$this->assertTrue( $nested, 'The outer rate limit check must dispatch the nested request.' );
+		$this->assertNotSame( 429, $response->get_status(), 'Two requests should fit within the checkout quota.' );
+
+		$headers = rest_get_server()->sent_headers;
+		$this->assertSame( 3, $headers['RateLimit-Limit'], 'The check must use the checkout limit.' );
+		$this->assertSame( 2, $headers['RateLimit-Remaining'], 'Only the outer request must update the checkout quota.' );
+		$this->assertGreaterThanOrEqual( $started + 60, $headers['RateLimit-Reset'], 'The persisted quota must use the checkout window.' );
+		$this->assertLessThanOrEqual( time() + 60, $headers['RateLimit-Reset'], 'The checkout window must remain sixty seconds.' );
+		$this->assertFalse( RateLimits::get_options()->enabled, 'The outer request must still clean up its own filter.' );
+	}
+
+	/**
+	 * @testdox Should share the checkout quota between direct and batched requests using the effective method.
+	 * @testWith ["/wc/store/v1/checkout"]
+	 *           ["/wc/store/v1/checkout/123"]
+	 *
+	 * @param string $route Checkout route.
+	 */
+	public function test_direct_checkout_rate_limit( string $route ): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$this->init_rest_api( $route );
+
+		for ( $index = 0; $index < 4; ++$index ) {
+			apply_filters( 'rest_authentication_errors', null );
+			$response = rest_do_request( new \WP_REST_Request( 'POST', $route ) );
+			if ( $index < 3 ) {
+				$this->assertNotSame( 429, $response->get_status(), 'Authentication must not double-count checkout attempts.' );
+			} else {
+				$this->assertSame( 429, $response->get_status(), 'The fourth effective POST should be rate limited.' );
+			}
+		}
+
+		$batch = $this->dispatch_batch( array( $route ) );
+		$this->assertSame( 429, $batch['responses'][0]['status'], 'A batch cannot bypass an exhausted direct-request quota.' );
+	}
+
+	/**
+	 * @testdox Should not count cart writes against the checkout-only quota.
+	 */
+	public function test_cart_writes_do_not_consume_checkout_quota(): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+		$this->init_rest_api( '/wc/store/v1/batch' );
+
+		$routes = array(
+			'/wc/store/v1/cart/add-item',
+			'/wc/store/v1/cart/update-customer',
+			'/wc/store/v1/checkout',
+			'/wc/store/v1/cart/update-customer',
+			'/wc/store/v1/checkout',
+			'/wc/store/v1/checkout',
+			'/wc/store/v1/checkout',
+			'/wc/store/v1/cart/update-customer',
+		);
+		$batch  = $this->dispatch_batch( $routes );
+
+		foreach ( $batch['responses'] as $index => $response ) {
+			if ( 6 === $index ) {
+				$this->assertSame( 429, $response['status'], 'Only the fourth checkout should exceed the quota.' );
+			} else {
+				$this->assertNotSame( 429, $response['status'], 'Cart writes must neither consume nor inherit checkout limits.' );
+			}
+		}
+	}
+
+	/**
+	 * @testdox Should count each batched cart write when general Store API rate limiting is enabled.
+	 */
+	public function test_general_rate_limit_counts_batch_sub_requests(): void {
+		add_filter(
+			'woocommerce_store_api_rate_limit_options',
+			static function () {
+				return array(
+					'enabled' => true,
+					'limit'   => 3,
+					'seconds' => 60,
+				);
+			}
+		);
+		$this->init_rest_api( '/wc/store/v1/batch' );
+		apply_filters( 'rest_authentication_errors', null );
+
+		$batch = $this->dispatch_batch( array_fill( 0, 5, '/wc/store/v1/cart/update-customer' ) );
+
+		foreach ( $batch['responses'] as $index => $response ) {
+			if ( $index < 3 ) {
+				$this->assertNotSame( 429, $response['status'], 'Neither authentication nor the batch wrapper should consume quota.' );
+			} else {
+				$this->assertSame( 429, $response['status'], 'Each cart write should consume one unit of general quota.' );
+			}
+		}
+		$repeat = $this->dispatch_batch( array( '/wc/store/v1/cart/update-customer' ) );
+		$this->assertSame( 429, $repeat['responses'][0]['status'], 'Repeated batches must share the same quota.' );
+	}
+
+	/**
+	 * @testdox Should leave checkout batching unrestricted when rate limiting is disabled.
+	 */
+	public function test_checkout_rate_limit_disabled(): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'no' );
+		$this->init_rest_api( '/wc/store/v1/batch' );
+
+		$batch = $this->dispatch_batch( array_fill( 0, 5, '/wc/store/v1/checkout' ) );
+
+		foreach ( $batch['responses'] as $response ) {
+			$this->assertNotSame( 429, $response['status'], 'Checkout rate limiting should remain opt-in.' );
+		}
+	}
+
+	/**
+	 * @testdox Should share the quota across checkout routes but not charge checkout updates.
+	 */
+	public function test_checkout_updates_do_not_consume_quota(): void {
+		update_option( 'woocommerce_feature_rate_limit_checkout_enabled', 'yes' );
+		$this->init_rest_api( '/wc/store/v1/checkout' );
+
+		for ( $index = 0; $index < 4; ++$index ) {
+			$response = rest_do_request( new \WP_REST_Request( 'PUT', '/wc/store/v1/checkout' ) );
+			$this->assertNotSame( 429, $response->get_status(), 'Only order-placing POST requests should consume checkout quota.' );
+		}
+
+		$batch = $this->dispatch_batch(
+			array(
+				'/wc/store/v1/checkout',
+				'/wc/store/v1/checkout/123',
+				'/wc/store/v1/checkout',
+				'/wc/store/v1/checkout/123',
+			)
+		);
+		foreach ( $batch['responses'] as $index => $response ) {
+			if ( 3 === $index ) {
+				$this->assertSame( 429, $response['status'], 'Both order-placing routes should share the same quota.' );
+			} else {
+				$this->assertNotSame( 429, $response['status'], 'Checkout updates must not consume the shared quota.' );
+			}
+		}
+	}
+
+	/**
+	 * Dispatch a batch of POST requests without executing payments.
+	 *
+	 * @param string[] $routes Sub-request routes.
+	 * @return array Batch response data.
+	 */
+	private function dispatch_batch( array $routes ): array {
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/batch' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body_params(
+			array(
+				'requests' => array_map(
+					static function ( $route ) {
+						return array(
+							'method' => 'POST',
+							'path'   => $route,
+							'body'   => array(),
+						);
+					},
+					$routes
+				),
+			)
+		);
+
+		$response = rest_do_request( $request );
+		$this->assertSame( 207, $response->get_status(), 'The batch wrapper should remain available even after the quota is exhausted.' );
+		return $response->get_data();
 	}
 
 	/**

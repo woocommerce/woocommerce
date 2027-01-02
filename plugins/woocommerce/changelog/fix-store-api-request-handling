@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Improve Store API request handling consistency.

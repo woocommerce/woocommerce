@@ -222,16 +222,35 @@ class RateLimits extends WC_Rate_Limiter {
 			/**
 			 * Filters options for Rate Limits.
 			 *
+			 * The filter runs once per request. Nested Store API requests dispatched while rate limiting is in
+			 * progress are skipped and do not re-invoke this filter.
+			 *
 			 * @param array $rate_limit_options Array of option values.
 			 * @return array
 			 *
 			 * @since 8.9.0
+			 * @since 11.6.0 No longer re-invoked by nested requests dispatched during rate limit identification.
 			 */
 			apply_filters(
 				'woocommerce_store_api_rate_limit_options',
 				$default_options
 			)
 		);
+	}
+
+	/**
+	 * Apply the checkout rate limit defaults.
+	 *
+	 * @since 11.6.0
+	 * @param mixed $options Rate limit options.
+	 * @return array
+	 */
+	public static function get_checkout_options( $options ): array {
+		$options            = is_array( $options ) ? $options : array();
+		$options['enabled'] = true;
+		$options['limit']   = 3;
+		$options['seconds'] = 60;
+		return $options;
 	}
 
 	/**
