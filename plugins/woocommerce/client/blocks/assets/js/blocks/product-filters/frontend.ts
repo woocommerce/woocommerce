@@ -31,6 +31,7 @@ const {
 const BLOCK_NAME = PRODUCT_FILTERS_STORE_NAME;
 
 let pendingNavigation: { source: string; destination: string } | undefined;
+let hasWarnedSelectedItems = false;
 
 window.addEventListener( 'popstate', () => {
 	pendingNavigation = undefined;
@@ -163,7 +164,21 @@ const productFiltersStore = {
 					uid: `${ item.type }/${ item.value }`,
 				} ) );
 		},
+		/**
+		 * @deprecated Since 11.5.0. Read `selected` on `state.selectableItems`
+		 * instead; it now also holds active values that have no option.
+		 * Filters without options, such as the price slider, have no items:
+		 * read `state.activeFilters` for them.
+		 * It will be removed in a future release.
+		 */
 		get selectedItems(): FilterOptionItem[] {
+			if ( ! hasWarnedSelectedItems ) {
+				hasWarnedSelectedItems = true;
+				// eslint-disable-next-line no-console
+				console.warn(
+					'state.selectedItems is deprecated since WooCommerce 11.5.0 and will be removed in a future release. Use selected on state.selectableItems instead, or state.activeFilters for filters without options, such as the price slider.'
+				);
+			}
 			const { filterType } = getContext< ProductFiltersContext >();
 			return state.activeFilters
 				.filter( ( item ) => item.type === filterType )

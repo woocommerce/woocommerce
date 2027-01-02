@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Product Filters no longer show "All" as selected when the chosen value isn't in the list, mix up a category and a tag with the same slug, or skip non-Latin values.

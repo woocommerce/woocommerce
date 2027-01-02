@@ -13,8 +13,8 @@ use WP_Block;
  * Product Filter: Price Block.
  */
 final class ProductFilterPrice extends AbstractBlock {
-
 	use EnableBlockJsonAssetsTrait;
+	use ProductFilterSelectedItemsTrait;
 
 	/**
 	 * Block name.
@@ -61,7 +61,8 @@ final class ProductFilterPrice extends AbstractBlock {
 		}
 
 		$item = array(
-			'type' => 'price',
+			'type'  => 'price',
+			'label' => self::get_price_range_label( $min_price, $max_price ),
 		);
 
 		if ( $formatted_min_price && $formatted_max_price ) {
@@ -156,8 +157,9 @@ final class ProductFilterPrice extends AbstractBlock {
 		$display_style  = $attributes['displayStyle'] ?? '';
 		$is_range_style = is_string( $display_style ) && '' !== $display_style && 'woocommerce/product-filter-price-slider' !== $display_style;
 		$range_items    = $is_range_style ? $this->get_price_range_items( $attributes, $block, $filter_params ) : array();
+		$items          = $is_range_style ? $this->add_missing_selected_items( $range_items, $filter_params, 'price' ) : array();
 		$items_context  = array(
-			'items'          => $range_items,
+			'items'          => $items,
 			'selectionMode'  => 'single',
 			'storeNamespace' => 'woocommerce/product-filters',
 			'groupLabel'     => __( 'Price', 'woocommerce' ),
@@ -171,7 +173,7 @@ final class ProductFilterPrice extends AbstractBlock {
 		if ( $is_range_style ) {
 			/* translators: {{label}} is the price range label, such as "$10 - $25". */
 			$context['activeLabelTemplate'] = __( 'Price: {{label}}', 'woocommerce' );
-			$context['items']               = $range_items;
+			$context['items']               = $items;
 			$context['selectionMode']       = 'single';
 		}
 		$wrapper_attributes['data-wp-context'] = wp_json_encode( $context, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP );
