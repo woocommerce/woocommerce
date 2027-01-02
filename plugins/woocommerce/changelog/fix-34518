@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix a JavaScript error when updating a product with usage tracking on and the product tag or purchase note field missing.
