@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Allow double spacing in SKU codes by preserving repeated inner whitespace when saving products.

@@ -250,7 +250,7 @@ class WC_REST_Product_Variations_Controller extends WC_REST_Product_Variations_V
 
 		// SKU.
 		if ( isset( $request['sku'] ) ) {
-			$variation->set_sku( wc_clean( $request['sku'] ) );
+			$variation->set_sku( wc_clean_sku( $request['sku'] ) );
 		}
 
 		// Unique ID.
