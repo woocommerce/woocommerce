@@ -1058,5 +1058,166 @@ describe( 'pushChanges', () => {
 			expect( updateCustomerDataMock ).not.toHaveBeenCalled();
 			expect( isShippingRatesUpdateQueued() ).toBe( false );
 		} );
+
+		const invalidFields = ( ...keys: string[] ) =>
+			getValidationErrorMock.mockImplementation( ( key: string ) =>
+				keys.includes( key )
+					? { message: 'Please fill in this field', hidden: true }
+					: undefined
+			);
+
+		it( 'Queues an update when fixing another field unblocks a rate field that failed to send', () => {
+			// The postcode changes while the street is empty, so nothing can be sent yet.
+			invalidFields( 'shipping_address_1' );
+			const shippingAddress = {
+				...initialShippingAddress,
+				address_1: '',
+				postcode: '10002',
+			};
+			getCustomerDataMock.mockReturnValue( {
+				billingAddress: { ...initialBillingAddress },
+				shippingAddress: { ...shippingAddress },
+			} );
+			pushChanges();
+			jest.advanceTimersByTime( 1500 );
+
+			expect( updateCustomerDataMock ).not.toHaveBeenCalled();
+			expect( isShippingRatesUpdateQueued() ).toBe( false );
+
+			getValidationErrorMock.mockReturnValue( undefined );
+			getCustomerDataMock.mockReturnValue( {
+				billingAddress: { ...initialBillingAddress },
+				shippingAddress: {
+					...shippingAddress,
+					address_1: '456 Side St',
+				},
+			} );
+			pushChanges();
+
+			expect( isShippingRatesUpdateQueued() ).toBe( true );
+
+			jest.advanceTimersByTime( 1500 );
+
+			expect( updateCustomerDataMock ).toHaveBeenCalledTimes( 1 );
+			expect( isShippingRatesUpdateQueued() ).toBe( false );
+		} );
+
+		it( 'Queues an update when fixing the email unblocks a rate field that failed to send', () => {
+			invalidFields( 'billing_email' );
+			const shippingAddress = {
+				...initialShippingAddress,
+				postcode: '10002',
+			};
+			getCustomerDataMock.mockReturnValue( {
+				billingAddress: { ...initialBillingAddress, email: 'jane@' },
+				shippingAddress: { ...shippingAddress },
+			} );
+			pushChanges();
+			jest.advanceTimersByTime( 1500 );
+
+			getValidationErrorMock.mockReturnValue( undefined );
+			getCustomerDataMock.mockReturnValue( {
+				billingAddress: {
+					...initialBillingAddress,
+					email: 'jane.doe@mail.com',
+				},
+				shippingAddress: { ...shippingAddress },
+			} );
+			pushChanges();
+
+			expect( isShippingRatesUpdateQueued() ).toBe( true );
+
+			jest.advanceTimersByTime( 1500 );
+
+			expect( updateCustomerDataMock ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		it( 'Does not queue an update while a waiting rate field is still blocked by an invalid field', () => {
+			invalidFields( 'shipping_postcode' );
+			const shippingAddress = {
+				...initialShippingAddress,
+				postcode: 'INVALID',
+			};
+			getCustomerDataMock.mockReturnValue( {
+				billingAddress: { ...initialBillingAddress },
+				shippingAddress: { ...shippingAddress },
+			} );
+			pushChanges();
+			jest.advanceTimersByTime( 1500 );
+
+			getCustomerDataMock.mockReturnValue( {
+				billingAddress: { ...initialBillingAddress },
+				shippingAddress: {
+					...shippingAddress,
+					address_1: '456 Side St',
+				},
+			} );
+			pushChanges();
+
+			// Disabling Place order here would swallow the click that shows the postcode error.
+			expect( isShippingRatesUpdateQueued() ).toBe( false );
+		} );
+
+		it( 'Does not queue an update again for rate fields that are already being sent', async () => {
+			let resolvePush: () => void = () => undefined;
+			updateCustomerDataMock.mockReturnValueOnce(
+				new Promise< void >( ( resolve ) => {
+					resolvePush = resolve;
+				} )
+			);
+			const shippingAddress = {
+				...initialShippingAddress,
+				postcode: '10002',
+			};
+			getCustomerDataMock.mockReturnValue( {
+				billingAddress: { ...initialBillingAddress },
+				shippingAddress: { ...shippingAddress },
+			} );
+			pushChanges( false );
+
+			getCustomerDataMock.mockReturnValue( {
+				billingAddress: { ...initialBillingAddress },
+				shippingAddress: {
+					...shippingAddress,
+					address_1: '456 Side St',
+				},
+			} );
+			pushChanges();
+
+			expect( isShippingRatesUpdateQueued() ).toBe( false );
+
+			resolvePush();
+			await Promise.resolve();
+			jest.advanceTimersByTime( 1500 );
+		} );
+
+		it( 'Does not queue an update when the latest change blocks a waiting rate field', async () => {
+			updateCustomerDataMock.mockRejectedValueOnce( 'error' );
+			const shippingAddress = {
+				...initialShippingAddress,
+				postcode: '10002',
+			};
+			getCustomerDataMock.mockReturnValue( {
+				billingAddress: { ...initialBillingAddress },
+				shippingAddress: { ...shippingAddress },
+			} );
+			// The request fails, so the postcode stays waiting.
+			pushChanges( false );
+			await Promise.resolve();
+			await Promise.resolve();
+
+			invalidFields( 'billing_email' );
+			getCustomerDataMock.mockReturnValue( {
+				billingAddress: { ...initialBillingAddress, email: 'jane@' },
+				shippingAddress: { ...shippingAddress },
+			} );
+			pushChanges();
+
+			expect( isShippingRatesUpdateQueued() ).toBe( false );
+
+			jest.advanceTimersByTime( 1500 );
+			expect( updateCustomerDataMock ).toHaveBeenCalledTimes( 1 );
+			getValidationErrorMock.mockReturnValue( undefined );
+		} );
 	} );
 } );
