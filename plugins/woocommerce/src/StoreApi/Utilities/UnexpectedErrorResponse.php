@@ -76,6 +76,40 @@ final class UnexpectedErrorResponse {
 	}
 
 	/**
+	 * Log an ordinary exception caught while handling a Store API request.
+	 *
+	 * The response is left to the caller, so its message and status are unchanged.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @param \Exception $error           Caught exception.
+	 * @param string     $failure_context Context in which the exception occurred.
+	 * @return void
+	 */
+	public static function log_exception( \Exception $error, string $failure_context ): void {
+		$log_message = sprintf(
+			'Store API request failed in %1$s: %2$s: %3$s in %4$s:%5$d',
+			$failure_context,
+			get_class( $error ),
+			$error->getMessage(),
+			$error->getFile(),
+			$error->getLine()
+		);
+
+		try {
+			wc_get_logger()->error(
+				$log_message,
+				array(
+					'source'    => 'store-api',
+					'backtrace' => self::get_backtrace( $error ),
+				)
+			);
+		} catch ( \Throwable $logging_error ) {
+			error_log( $log_message . ' (logging failed: ' . $logging_error->getMessage() . ')' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+		}
+	}
+
+	/**
 	 * Format the original call sites without exposing argument values.
 	 *
 	 * @param \Throwable $error Caught failure.

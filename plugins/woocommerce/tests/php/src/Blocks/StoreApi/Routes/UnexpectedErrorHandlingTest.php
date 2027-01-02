@@ -4,11 +4,13 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Routes;
 
 use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\StoreApi\Exceptions\InvalidCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Routes\V1\AbstractCartRoute;
 use Automattic\WooCommerce\StoreApi\Routes\V1\AbstractRoute;
 use Automattic\WooCommerce\StoreApi\Routes\V1\Batch;
 use Automattic\WooCommerce\StoreApi\Routes\V1\Checkout;
+use WC_Logger_Interface;
 use WC_Unit_Test_Case;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -178,6 +180,51 @@ class UnexpectedErrorHandlingTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should log an ordinary exception, but not an expected route error, from the $_dataName route.
+	 * @dataProvider provider_route_dispatchers
+	 *
+	 * @param \Closure $dispatch Dispatches a request whose route throws the given failure.
+	 */
+	public function test_ordinary_exception_is_logged_but_expected_route_error_is_not( \Closure $dispatch ): void {
+		$logged = array();
+		$this->record_logged_errors( $logged );
+
+		$dispatch( $this, new RouteException( 'fixture_expected_error', 'Fixture expected error.', 400 ) );
+
+		$this->assertSame( array(), $logged, 'Expected route errors should not be logged as errors.' );
+
+		$dispatch( $this, new \RuntimeException( 'Fixture logged ordinary exception.' ) );
+
+		$this->assertNotEmpty( $logged, 'Ordinary exceptions that return a 500 should be logged as errors.' );
+		$this->assertSame( 'store-api', $logged[0]['context']['source'] ?? null, 'Ordinary exceptions should be logged to the store-api source.' );
+		$this->assertStringContainsString( \RuntimeException::class, $logged[0]['message'], 'The log entry should name the exception class.' );
+		$this->assertStringContainsString( 'Fixture logged ordinary exception.', $logged[0]['message'], 'The log entry should include the exception message.' );
+	}
+
+	/**
+	 * @testdox Should log an ordinary exception, but not an invalid cart exception, from the cart route, and keep the existing response.
+	 */
+	public function test_cart_route_logs_ordinary_exception_but_not_invalid_cart_exception(): void {
+		$logged = array();
+		$this->record_logged_errors( $logged );
+
+		$response = $this->create_cart_route(
+			new InvalidCartException( 'woocommerce_cart_error', new \WP_Error( 'fixture_cart_error', 'Fixture cart error.' ) )
+		)->get_response( new WP_REST_Request( 'GET', '/unexpected-cart-error-fixture' ) );
+
+		$this->assertSame( array(), $logged, 'Invalid cart exceptions should not be logged as errors.' );
+		$this->assertSame( 500, $response->get_status(), 'Invalid cart exceptions on cart routes should keep status 500.' );
+		$this->assertSame( 'woocommerce_rest_unknown_server_error', $response->get_data()['code'] ?? null, 'Invalid cart exceptions on cart routes should keep the existing error code.' );
+
+		$this->create_cart_route( new \RuntimeException( 'Fixture cart ordinary exception.' ) )
+			->get_response( new WP_REST_Request( 'GET', '/unexpected-cart-error-fixture' ) );
+
+		$this->assertCount( 1, $logged, 'Ordinary exceptions on cart routes should be logged once as errors.' );
+		$this->assertSame( 'store-api', $logged[0]['context']['source'] ?? null, 'Ordinary exceptions on cart routes should be logged to the store-api source.' );
+		$this->assertStringContainsString( 'Fixture cart ordinary exception.', $logged[0]['message'], 'The log entry should include the exception message.' );
+	}
+
+	/**
 	 * @testdox Should preserve expected route error details.
 	 */
 	public function test_expected_route_exception_response_is_unchanged(): void {
@@ -332,6 +379,24 @@ class UnexpectedErrorHandlingTest extends WC_Unit_Test_Case {
 			 */
 			protected function load_cart_session( WP_REST_Request $request ) {}
 		};
+	}
+
+	/**
+	 * Record error-level log entries written through wc_get_logger().
+	 *
+	 * @param array $logged Receives each logged message and context.
+	 */
+	private function record_logged_errors( array &$logged ): void {
+		$logger = $this->createMock( WC_Logger_Interface::class );
+		$logger->method( 'error' )->willReturnCallback(
+			static function ( $message, $context = array() ) use ( &$logged ) {
+				$logged[] = array(
+					'message' => $message,
+					'context' => $context,
+				);
+			}
+		);
+		add_filter( 'woocommerce_logging_class', fn() => $logger );
 	}
 
 	/**

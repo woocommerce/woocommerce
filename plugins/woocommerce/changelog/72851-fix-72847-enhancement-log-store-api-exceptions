@@ -1,0 +1,4 @@
+Significance: minor
+Type: enhancement
+
+Record unexpected Store API server errors in the store-api log under WooCommerce > Status > Logs to help with troubleshooting.

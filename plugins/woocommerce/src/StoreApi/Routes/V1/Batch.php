@@ -127,6 +127,7 @@ class Batch extends AbstractRoute implements RouteInterface {
 		} catch ( RouteException $error ) {
 			$response = $this->get_route_error_response( $error->getErrorCode(), $error->getMessage(), $error->getCode(), $error->getAdditionalData() );
 		} catch ( \Exception $error ) {
+			UnexpectedErrorResponse::log_exception( $error, static::class );
 			$response = $this->get_route_error_response( 'woocommerce_rest_unknown_server_error', $error->getMessage(), 500 );
 		} catch ( \Throwable $error ) {
 			$response = UnexpectedErrorResponse::create( $error, static::class );
