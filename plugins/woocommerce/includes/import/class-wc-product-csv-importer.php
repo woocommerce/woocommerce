@@ -155,7 +155,10 @@ class WC_Product_CSV_Importer extends WC_Product_Importer {
 			throw new RuntimeException( esc_html__( 'Unable to open the CSV file, please try again with a new file.', 'woocommerce' ) );
 		}
 
-		$headers = fgetcsv( $handle, 0, $this->params['delimiter'], $this->params['enclosure'], $this->params['escape'] ); // @codingStandardsIgnoreLine
+		// Skip blank lines before the header row; fgetcsv() returns array( null ) for each, or only the BOM if the file starts with one.
+		do {
+			$headers = fgetcsv( $handle, 0, $this->params['delimiter'], $this->params['enclosure'], $this->params['escape'] ); // @codingStandardsIgnoreLine
+		} while ( array( null ) === $headers || array( "\xEF\xBB\xBF" ) === $headers );
 
 		// fgetcsv() returns false for an empty file; leave the keys empty so the empty-file error can be shown instead of fataling on array_map().
 		$this->raw_keys = is_array( $headers ) ? array_map( 'trim', $headers ) : array();

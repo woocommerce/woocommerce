@@ -343,6 +343,70 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A file with only blank lines is read as having no headers, without a deprecation notice.
+	 */
+	public function test_read_file_with_only_blank_lines(): void {
+		$file = get_temp_dir() . 'product-import-' . wp_generate_uuid4() . '.csv';
+		file_put_contents( $file, "\n\n\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Temporary CSV fixture.
+
+		$notices = array();
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- Capture deprecation notices, which PHPUnit does not report.
+		set_error_handler(
+			static function ( $errno, $errstr ) use ( &$notices ) {
+				$notices[] = $errstr;
+				return true;
+			},
+			E_DEPRECATED
+		);
+
+		try {
+			$sut = new WC_Product_CSV_Importer( $file );
+		} finally {
+			restore_error_handler();
+			wp_delete_file( $file );
+		}
+
+		$this->assertSame( array(), $notices, 'Reading the file must not raise a deprecation notice' );
+		$this->assertSame( array(), $sut->get_raw_keys(), 'A file with only blank lines has no headers' );
+		$this->assertSame( array(), $sut->get_raw_data(), 'A file with only blank lines has no rows, so the empty-file error is shown' );
+	}
+
+	/**
+	 * @testdox Blank lines before the header row are skipped.
+	 *
+	 * @dataProvider data_provider_blank_lines_before_headers
+	 *
+	 * @param string $prefix File contents before the header row.
+	 */
+	public function test_read_file_skips_blank_lines_before_headers( string $prefix ): void {
+		$file = get_temp_dir() . 'product-import-' . wp_generate_uuid4() . '.csv';
+		file_put_contents( $file, $prefix . "SKU,Name\nblank-lines-sku,Blank lines product\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Temporary CSV fixture.
+
+		try {
+			$sut = new WC_Product_CSV_Importer( $file );
+		} finally {
+			wp_delete_file( $file );
+		}
+
+		$this->assertSame( array( 'SKU', 'Name' ), $sut->get_raw_keys(), 'The first non-blank line is the header row' );
+		$this->assertSame( array( array( 'blank-lines-sku', 'Blank lines product' ) ), $sut->get_raw_data(), 'Rows start after the header row' );
+	}
+
+	/**
+	 * Data provider for test_read_file_skips_blank_lines_before_headers.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public function data_provider_blank_lines_before_headers(): array {
+		return array(
+			'blank lines'           => array( "\n\r\n" ),
+			'BOM, then blank lines' => array( "\xEF\xBB\xBF\n\r\n" ),
+			'blank lines, then BOM' => array( "\n\r\n\xEF\xBB\xBF" ),
+			'BOM only'              => array( "\xEF\xBB\xBF" ),
+		);
+	}
+
+	/**
 	 * @testdox Resolved original IDs are reused consistently without repeated lookups
 	 */
 	public function test_original_id_mapping_is_reused_within_an_import() {
