@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show a message when a fulfillment being edited was already deleted, instead of reporting that it was saved.

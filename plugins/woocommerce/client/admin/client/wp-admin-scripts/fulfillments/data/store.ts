@@ -3,6 +3,7 @@
  */
 import apiFetch from '@wordpress/api-fetch';
 import { createReduxStore, register } from '@wordpress/data';
+import { __ } from '@wordpress/i18n';
 import { addQueryArgs } from '@wordpress/url';
 
 /**
@@ -11,6 +12,11 @@ import { addQueryArgs } from '@wordpress/url';
 import { Order, Fulfillment, Refund } from './types';
 
 export const STORE_NAME = 'order/fulfillments';
+
+export const FULFILLMENT_DELETED_MESSAGE = __(
+	'This fulfillment was already deleted, so no changes were saved.',
+	'woocommerce'
+);
 
 const getFulfillmentErrorMessage = (
 	error: unknown,
@@ -25,6 +31,9 @@ const getFulfillmentErrorMessage = (
 		const apiError = error as { message: string; code: string };
 		if ( apiError.code === 'woocommerce_fulfillment_error' ) {
 			return apiError.message;
+		}
+		if ( apiError.code === 'woocommerce_rest_fulfillment_not_found' ) {
+			return FULFILLMENT_DELETED_MESSAGE;
 		}
 	}
 	return defaultMessage;

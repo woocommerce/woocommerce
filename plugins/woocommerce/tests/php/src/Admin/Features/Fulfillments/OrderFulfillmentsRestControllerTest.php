@@ -1233,6 +1233,65 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * Data provider with every request that uses a fulfillment ID.
+	 *
+	 * @return array<string, array{string, string, array<string, mixed>, int|string}>
+	 */
+	public function single_fulfillment_requests(): array {
+		$meta_data = array(
+			array(
+				'key'   => '_tracking_number',
+				'value' => 'NEW-1',
+			),
+		);
+
+		return array(
+			'get'             => array( 'GET', '', array(), WP_Http::NOT_FOUND ),
+			'update'          => array( 'PUT', '', array( 'meta_data' => $meta_data ), 'woocommerce_rest_fulfillment_not_found' ),
+			'delete'          => array( 'DELETE', '', array(), 'woocommerce_rest_fulfillment_not_found' ),
+			'get metadata'    => array( 'GET', '/metadata', array(), WP_Http::NOT_FOUND ),
+			'update metadata' => array( 'PUT', '/metadata', array( 'meta_data' => $meta_data ), 'woocommerce_rest_fulfillment_not_found' ),
+			'delete metadata' => array( 'DELETE', '/metadata', array( 'meta_key' => '_tracking_number' ), 'woocommerce_rest_fulfillment_not_found' ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+		);
+	}
+
+	/**
+	 * @testdox A deleted fulfillment is reported as not found and the customer is not notified.
+	 *
+	 * @dataProvider single_fulfillment_requests
+	 *
+	 * @param string               $method The HTTP method.
+	 * @param string               $path   The path after the fulfillment ID.
+	 * @param array<string, mixed> $body   The request body.
+	 * @param int|string           $code   The expected error code.
+	 */
+	public function test_deleted_fulfillment_is_not_found( string $method, string $path, array $body, $code ): void {
+		$fulfillment = FulfillmentsHelper::create_fulfillment(
+			array(
+				'entity_id'    => (string) WC_Helper_Order::create_order()->get_id(),
+				'status'       => 'fulfilled',
+				'is_fulfilled' => true,
+			)
+		);
+		// Deleting resets the ID on the object.
+		$route = '/wc/v3/orders/' . $fulfillment->get_entity_id() . '/fulfillments/' . $fulfillment->get_id() . $path;
+		$fulfillment->delete();
+		$notifications = did_action( 'woocommerce_fulfillment_updated_notification' ) + did_action( 'woocommerce_fulfillment_deleted_notification' );
+
+		wp_set_current_user( 1 );
+		$request = new WP_REST_Request( $method, $route );
+		$request->set_query_params( array( 'notify_customer' => 'true' ) );
+		$request->set_header( 'content-type', 'application/json' );
+		$request->set_body( wp_json_encode( $body ) );
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( WP_Http::BAD_REQUEST, $response->get_status() );
+		$this->assertSame( $code, $response->get_data()['code'] );
+		$this->assertSame( 'Fulfillment not found.', $response->get_data()['message'] );
+		$this->assertSame( $notifications, did_action( 'woocommerce_fulfillment_updated_notification' ) + did_action( 'woocommerce_fulfillment_deleted_notification' ) );
+	}
+
+	/**
 	 * Test updating a fulfillment with an invalid order ID.
 	 */
 	public function test_update_fulfillment_invalid_order_id() {

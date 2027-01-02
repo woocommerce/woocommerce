@@ -370,8 +370,6 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 	 * @param WP_REST_Request $request The request object.
 	 *
 	 * @return WP_REST_Response The fulfillment for the order, or an error if the request fails.
-	 *
-	 * @throws \Exception If the fulfillment is not found or is deleted.
 	 */
 	public function get_fulfillment( WP_REST_Request $request ): WP_REST_Response {
 		$order_id       = $this->resolve_route_id( $request, 'order_id' );
@@ -381,12 +379,6 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 		try {
 			$fulfillment = new Fulfillment( $fulfillment_id );
 			$this->validate_fulfillment( $fulfillment, $fulfillment_id, $order_id );
-			if ( $fulfillment->get_date_deleted() ) {
-				throw new \Exception(
-					esc_html__( 'Fulfillment not found.', 'woocommerce' ),
-					WP_Http::NOT_FOUND
-				);
-			}
 		} catch ( \Throwable $e ) {
 			return $this->prepare_error_response(
 				$e->getCode(),
@@ -1295,10 +1287,19 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 	 * @param int         $order_id The order ID.
 	 *
 	 * @throws \Exception If the fulfillment ID is invalid.
+	 * @throws ApiException If the fulfillment is deleted.
 	 */
 	private function validate_fulfillment( Fulfillment $fulfillment, int $fulfillment_id, int $order_id ) {
 		if ( $fulfillment->get_id() !== $fulfillment_id || $fulfillment->get_entity_type() !== WC_Order::class || $fulfillment->get_entity_id() !== "$order_id" ) {
 			throw new \Exception( esc_html__( 'Invalid fulfillment ID.', 'woocommerce' ) );
+		}
+
+		if ( $fulfillment->get_date_deleted() ) {
+			throw new ApiException(
+				'woocommerce_rest_fulfillment_not_found',
+				esc_html__( 'Fulfillment not found.', 'woocommerce' ),
+				WP_Http::NOT_FOUND // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Integer constant.
+			);
 		}
 	}
 

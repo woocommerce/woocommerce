@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { dispatch, resolveSelect } from '@wordpress/data';
+import { dispatch, resolveSelect, select } from '@wordpress/data';
 import { __ } from '@wordpress/i18n';
 
 /**
@@ -73,6 +73,21 @@ export async function refreshOrderFulfillmentStatus( orderId: number ) {
 			);
 		}
 	}
+}
+
+export async function refreshFulfillments(
+	orderId: number
+): Promise< string | null > {
+	void dispatch( FulfillmentStore ).invalidateResolution(
+		'readFulfillments',
+		[ orderId ]
+	);
+	await resolveSelect( FulfillmentStore ).readFulfillments( orderId );
+	const error = select( FulfillmentStore ).getError( orderId );
+	if ( ! error ) {
+		await refreshOrderFulfillmentStatus( orderId );
+	}
+	return error;
 }
 
 export function getFulfillmentLockState( fulfillment: Fulfillment ): {

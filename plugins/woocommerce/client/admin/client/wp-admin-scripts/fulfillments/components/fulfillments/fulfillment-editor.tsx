@@ -1,13 +1,14 @@
 /**
  * External dependencies
  */
-import { Icon } from '@wordpress/components';
+import { Button, Icon, Modal } from '@wordpress/components';
 import { useEffect, useState, useRef } from 'react';
 import { __, sprintf } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
  */
+import { FULFILLMENT_DELETED_MESSAGE } from '../../data/store';
 import { Fulfillment } from '../../data/types';
 import {
 	combineItems,
@@ -29,7 +30,10 @@ import ShipmentViewer from '../shipment-form/shipment-viewer';
 import ShipmentForm from '../shipment-form';
 import { ShipmentFormProvider } from '../../context/shipment-form-context';
 import MetadataViewer from '../metadata-viewer';
-import { getFulfillmentLockState } from '../../utils/fulfillment-utils';
+import {
+	getFulfillmentLockState,
+	refreshFulfillments,
+} from '../../utils/fulfillment-utils';
 import LockLabel from '../user-interface/lock-label';
 
 interface FulfillmentEditorProps {
@@ -94,6 +98,15 @@ export default function FulfillmentEditor( {
 			cancelAnimationFrame( rafId2 );
 		};
 	}, [ isEditing, expanded ] );
+
+	const isDeleted = error === FULFILLMENT_DELETED_MESSAGE;
+
+	const handleDeletedModalClose = async () => {
+		setError( null );
+		if ( order ) {
+			setError( await refreshFulfillments( order.id ) );
+		}
+	};
 
 	const handleChevronClick = () => {
 		if ( isEditing ) {
@@ -172,7 +185,32 @@ export default function FulfillmentEditor( {
 					className="woocommerce-fulfillment-stored-fulfillment-list-item-content"
 					ref={ contentRef }
 				>
-					{ error && <ErrorLabel error={ error } /> }
+					{ error && ! isDeleted && <ErrorLabel error={ error } /> }
+					{ isDeleted && (
+						<Modal
+							title={ __( 'Fulfillment deleted', 'woocommerce' ) }
+							onRequestClose={ handleDeletedModalClose }
+							size="medium"
+							isDismissible={ false }
+							className="woocommerce-fulfillment-modal"
+						>
+							<p className="woocommerce-fulfillment-modal-text">
+								{ FULFILLMENT_DELETED_MESSAGE }
+							</p>
+							<div className="woocommerce-fulfillment-modal-actions">
+								<Button
+									variant="primary"
+									onClick={ handleDeletedModalClose }
+									__next40pxDefaultSize
+								>
+									{ __(
+										'Refresh fulfillments',
+										'woocommerce'
+									) }
+								</Button>
+							</div>
+						</Modal>
+					) }
 
 					<ShipmentFormProvider fulfillment={ fulfillment }>
 						<FulfillmentProvider

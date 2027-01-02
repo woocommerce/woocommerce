@@ -68,9 +68,11 @@ const FulfillmentDrawer: React.FC< Props > = ( {
 				return;
 			}
 
-			// Close drawer on Escape key
+			// Close drawer on Escape key, unless a modal or field already handled it.
 			if ( event.key === 'Escape' ) {
-				onClose();
+				if ( ! event.defaultPrevented ) {
+					onClose();
+				}
 				return;
 			}
 
