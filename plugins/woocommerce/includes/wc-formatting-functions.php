@@ -654,10 +654,28 @@ function wc_price( $price, $args = array() ) {
 	}
 
 	if ( $args['in_span'] ) {
-		// dir="auto" isolates the symbol so RTL-script symbols (e.g. Lebanese Pound) can't flip the visual order of the price or bleed into surrounding text; it must stay "auto" (not "ltr") so those symbols' glyphs keep rendering in their native right-to-left order.
-		$formatted_price = ( $negative ? '-' : '' ) . sprintf( $args['price_format'], '<span class="woocommerce-Price-currencySymbol" translate="no" dir="auto">' . get_woocommerce_currency_symbol( $args['currency'] ) . '</span>', $price );
+		$currency_symbol = get_woocommerce_currency_symbol( $args['currency'] );
+		// dir="auto" keeps an RTL-script symbol (e.g. Lebanese Pound) on its configured side of the number on a left-to-right page.
+		$symbol_dir = ' dir="auto"';
+		$price_dir  = '';
+
+		if ( is_rtl() ) {
+			// On a right-to-left page the symbol gets no dir, so the <bdi> can read its direction from it: a <bdi> ignores children that have a dir.
+			$symbol_dir = '';
+
+			// A price reads right to left when its first strong character (letter or directional mark) is an RTL one, e.g. an Arabic or Hebrew letter.
+			$price_text     = html_entity_decode( wp_strip_all_tags( sprintf( $args['price_format'], $currency_symbol, $price ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			$reads_from_rtl = 1 === preg_match( '/^[^\p{L}\x{060B}\x{061C}\x{200E}\x{200F}\x{FDFC}]*+[\x{0590}-\x{08FF}\x{200F}\x{FB1D}-\x{FDFF}\x{FE70}-\x{FEFF}\x{10800}-\x{10FFF}\x{1E800}-\x{1EFFF}]/u', $price_text );
+
+			if ( $reads_from_rtl ) {
+				// The same direction goes on the outer span, the only wrapper wp_kses_post() keeps.
+				$price_dir = ' dir="rtl"';
+			}
+		}
+
+		$formatted_price = ( $negative ? '-' : '' ) . sprintf( $args['price_format'], '<span class="woocommerce-Price-currencySymbol" translate="no"' . $symbol_dir . '>' . $currency_symbol . '</span>', $price );
 		$aria_hidden     = $args['aria-hidden'] ? ' aria-hidden="true"' : '';
-		$return          = '<span class="woocommerce-Price-amount amount"' . $aria_hidden . '><bdi>' . $formatted_price . '</bdi></span>';
+		$return          = '<span class="woocommerce-Price-amount amount"' . $aria_hidden . $price_dir . '><bdi>' . $formatted_price . '</bdi></span>';
 	} else {
 		$formatted_price = ( $negative ? '-' : '' ) . sprintf( $args['price_format'], get_woocommerce_currency_symbol( $args['currency'] ), $price );
 		$return          = $formatted_price;

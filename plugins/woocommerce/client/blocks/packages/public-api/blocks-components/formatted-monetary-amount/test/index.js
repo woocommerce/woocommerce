@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { fireEvent, render, screen } from '@testing-library/react';
+import { isRTL } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
@@ -25,6 +26,11 @@ jest.mock( '@woocommerce/settings', () => ( {
 		prefix: '',
 		suffix: ' TEST',
 	},
+} ) );
+
+jest.mock( '@wordpress/i18n', () => ( {
+	...jest.requireActual( '@wordpress/i18n' ),
+	isRTL: jest.fn( () => false ),
 } ) );
 
 describe( 'FormattedMonetaryAmount', () => {
@@ -416,6 +422,120 @@ describe( 'FormattedMonetaryAmount', () => {
 			// NumericFormat does not apply getInputRef when renderText is set,
 			// so the component wires it to the span itself.
 			expect( getInputRef ).toHaveBeenCalledWith( container.firstChild );
+		} );
+
+		test( 'sets no direction on the price on a left-to-right page', () => {
+			const { container } = render(
+				<FormattedMonetaryAmount
+					value="156345"
+					currency={ lbpCurrency }
+				/>
+			);
+
+			expect( container.firstChild ).not.toHaveAttribute( 'dir' );
+			expect( container.querySelector( symbolSelector ) ).toHaveAttribute(
+				'dir',
+				'auto'
+			);
+		} );
+
+		describe( 'on a right-to-left page', () => {
+			beforeEach( () => {
+				isRTL.mockReturnValue( true );
+			} );
+
+			afterEach( () => {
+				isRTL.mockReturnValue( false );
+			} );
+
+			test.each( [
+				[ 'prefix', lbpCurrency, `${ lbpSymbol } 1,563.45` ],
+				[
+					'suffix',
+					{ ...lbpCurrency, prefix: '', suffix: ` ${ lbpSymbol }` },
+					`1,563.45 ${ lbpSymbol }`,
+				],
+				[
+					'rial sign suffix',
+					{ ...lbpCurrency, prefix: '', suffix: '﷼' },
+					'1,563.45﷼',
+				],
+			] )(
+				'reads a price with an RTL-script %s right to left and leaves the symbol without a direction',
+				( _case, currency, text ) => {
+					const { container } = render(
+						<FormattedMonetaryAmount
+							value="156345"
+							currency={ currency }
+						/>
+					);
+
+					expect( container.firstChild ).toHaveAttribute(
+						'dir',
+						'rtl'
+					);
+					expect(
+						container.querySelector( symbolSelector )
+					).not.toHaveAttribute( 'dir' );
+					// The logical order still follows the position setting.
+					expect(
+						container.querySelector( 'bdi' )?.textContent
+					).toBe( text );
+				}
+			);
+
+			test.each( [
+				[ 'a euro sign', eurCurrency ],
+				[ 'a shekel sign', { ...eurCurrency, prefix: '₪' } ],
+				[
+					'a symbol that starts with a Latin letter',
+					{ ...lbpCurrency, prefix: `LBP ${ lbpSymbol } ` },
+				],
+				[
+					'a symbol that starts with a left-to-right mark',
+					{ ...lbpCurrency, prefix: `${ lrm }${ lbpSymbol } ` },
+				],
+			] )(
+				'sets no direction on a price with %s or on its symbol',
+				( _case, currency ) => {
+					const { container } = render(
+						<FormattedMonetaryAmount
+							value="156345"
+							currency={ currency }
+						/>
+					);
+
+					expect( container.firstChild ).not.toHaveAttribute( 'dir' );
+					expect(
+						container.querySelector( symbolSelector )
+					).not.toHaveAttribute( 'dir' );
+				}
+			);
+
+			test( 'lets a dir prop passed by the consumer override the computed one', () => {
+				const { container } = render(
+					<FormattedMonetaryAmount
+						value="156345"
+						currency={ lbpCurrency }
+						dir="ltr"
+					/>
+				);
+
+				expect( container.firstChild ).toHaveAttribute( 'dir', 'ltr' );
+			} );
+
+			test( 'keeps the negative sign first inside the bdi', () => {
+				const { container } = render(
+					<FormattedMonetaryAmount
+						value="-156345"
+						currency={ lbpCurrency }
+					/>
+				);
+
+				expect( container.querySelector( 'bdi' )?.textContent ).toBe(
+					`-${ lbpSymbol } 1,563.45`
+				);
+			} );
 		} );
 
 		test( 'leaves a consumer-supplied renderText in control of the output', () => {
