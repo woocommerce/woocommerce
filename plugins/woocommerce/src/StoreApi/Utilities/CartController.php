@@ -404,32 +404,13 @@ class CartController {
 	}
 
 	/**
-	 * Generates the error message for out of stock products and adds product names to it.
+	 * Format a stock error for one or more cart items.
 	 *
-	 * @param string $singular The message to use when only one product is in the list.
-	 * @param string $plural The message to use when more than one product is in the list.
-	 * @param array  $items The list of cart items whose names should be inserted into the message.
-	 * @returns string The translated and correctly pluralised message.
-	 */
-	private function add_product_names_to_message( $singular, $plural, $items ) {
-		$product_names = wc_list_pluck( $items, 'getProductName' );
-		$message       = ( count( $items ) > 1 ) ? $plural : $singular;
-		return sprintf(
-			$message,
-			ArrayUtils::natural_language_join( $product_names, true )
-		);
-	}
-
-	/**
-	 * Takes a string describing the type of stock extension, whether there is a single product or multiple products
-	 * causing this exception and returns an appropriate error message.
-	 *
-	 * @param string $exception_type     The type of exception encountered.
-	 * @param string $singular_or_plural Whether to get the error message for a single product or multiple.
-	 *
+	 * @param string $exception_type The type of stock exception.
+	 * @param array  $items          The affected cart items.
 	 * @return string
 	 */
-	private function get_error_message_for_stock_exception_type( $exception_type, $singular_or_plural ) {
+	private function get_error_message_for_stock_exception_type( $exception_type, $items ) {
 		$stock_error_messages = [
 			'out_of_stock'         => [
 				/* translators: %s: product name. */
@@ -481,14 +462,31 @@ class CartController {
 			],
 		];
 
-		if (
-			isset( $stock_error_messages[ $exception_type ] ) &&
-			isset( $stock_error_messages[ $exception_type ][ $singular_or_plural ] )
-		) {
-			return $stock_error_messages[ $exception_type ][ $singular_or_plural ];
+		if ( ! isset( $stock_error_messages[ $exception_type ] ) ) {
+			return esc_html__( 'There was an error with an item in your cart.', 'woocommerce' );
 		}
 
-		return esc_html__( 'There was an error with an item in your cart.', 'woocommerce' );
+		$product_names = wc_list_pluck( $items, 'getProductName' );
+		$template      = $stock_error_messages[ $exception_type ][ count( $items ) > 1 ? 'plural' : 'singular' ];
+		$message       = sprintf( $template, ArrayUtils::natural_language_join( $product_names, true ) );
+
+		// Cart responses and the preloaded checkout error screen also use these messages.
+		$route = strtolower( $GLOBALS['wp']->query_vars['rest_route'] ?? '' );
+		if ( ! in_array( $route, array( '/wc/store/checkout', '/wc/store/checkout/', '/wc/store/v1/checkout', '/wc/store/v1/checkout/' ), true ) ) {
+			return $message;
+		}
+
+		$cart_url = wc_get_page_permalink( 'cart', '' );
+		if ( ! $cart_url ) {
+			return $message;
+		}
+
+		return sprintf(
+			'%s <a href="%s">%s</a>',
+			esc_html( wp_strip_all_tags( $message ) ),
+			esc_url( $cart_url ),
+			esc_html__( 'Edit your cart', 'woocommerce' )
+		);
 	}
 
 	/**
@@ -650,43 +648,30 @@ class CartController {
 		$error = new WP_Error();
 
 		if ( count( $out_of_stock_products ) > 0 ) {
-
-			$singular_error = $this->get_error_message_for_stock_exception_type( 'out_of_stock', 'singular' );
-			$plural_error   = $this->get_error_message_for_stock_exception_type( 'out_of_stock', 'plural' );
-
 			$error->add(
 				'woocommerce_rest_product_out_of_stock',
-				$this->add_product_names_to_message( $singular_error, $plural_error, $out_of_stock_products )
+				$this->get_error_message_for_stock_exception_type( 'out_of_stock', $out_of_stock_products )
 			);
 		}
 
 		if ( count( $not_purchasable_products ) > 0 ) {
-			$singular_error = $this->get_error_message_for_stock_exception_type( 'not_purchasable', 'singular' );
-			$plural_error   = $this->get_error_message_for_stock_exception_type( 'not_purchasable', 'plural' );
-
 			$error->add(
 				'woocommerce_rest_product_not_purchasable',
-				$this->add_product_names_to_message( $singular_error, $plural_error, $not_purchasable_products )
+				$this->get_error_message_for_stock_exception_type( 'not_purchasable', $not_purchasable_products )
 			);
 		}
 
 		if ( count( $too_many_in_cart_products ) > 0 ) {
-			$singular_error = $this->get_error_message_for_stock_exception_type( 'too_many_in_cart', 'singular' );
-			$plural_error   = $this->get_error_message_for_stock_exception_type( 'too_many_in_cart', 'plural' );
-
 			$error->add(
 				'woocommerce_rest_product_too_many_in_cart',
-				$this->add_product_names_to_message( $singular_error, $plural_error, $too_many_in_cart_products )
+				$this->get_error_message_for_stock_exception_type( 'too_many_in_cart', $too_many_in_cart_products )
 			);
 		}
 
 		if ( count( $partial_out_of_stock_products ) > 0 ) {
-			$singular_error = $this->get_error_message_for_stock_exception_type( 'partial_out_of_stock', 'singular' );
-			$plural_error   = $this->get_error_message_for_stock_exception_type( 'partial_out_of_stock', 'plural' );
-
 			$error->add(
 				'woocommerce_rest_product_partially_out_of_stock',
-				$this->add_product_names_to_message( $singular_error, $plural_error, $partial_out_of_stock_products )
+				$this->get_error_message_for_stock_exception_type( 'partial_out_of_stock', $partial_out_of_stock_products )
 			);
 		}
 

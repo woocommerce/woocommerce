@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Link shoppers to the cart when checkout fails because items are unavailable or quantities need adjusting.
