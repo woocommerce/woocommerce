@@ -222,8 +222,6 @@ class SubmissionHandler {
 		$item_index   = $this->index_eligible_order_items( $order );
 		$author_name  = trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() );
 		$author_email = $order->get_billing_email();
-		$author_ip    = $order->get_customer_ip_address();
-		$author_agent = $order->get_customer_user_agent();
 
 		// Drop any per-request memoisation a prior caller may have populated,
 		// then preload the eligibility cache so the per-row decide() calls
@@ -342,7 +340,7 @@ class SubmissionHandler {
 					continue;
 				}
 
-				$result = array_merge( $result, self::update_review_in_place( $existing, $text, $rating, $author_ip, $author_agent ) );
+				$result = array_merge( $result, self::update_review_in_place( $existing, $text, $rating ) );
 				if ( ! isset( $result['error'] ) ) {
 					$request_slot_comments[ $slot_key ] = $result;
 				}
@@ -363,7 +361,7 @@ class SubmissionHandler {
 			// table without bound.
 			$auto_rejected = self::find_auto_rejected_review( $order, $line_product_id, $line_variation_id );
 			if ( $auto_rejected instanceof \WP_Comment ) {
-				$result = array_merge( $result, self::update_review_in_place( $auto_rejected, $text, $rating, $author_ip, $author_agent ) );
+				$result = array_merge( $result, self::update_review_in_place( $auto_rejected, $text, $rating ) );
 				if ( ! isset( $result['error'] ) ) {
 					$request_slot_comments[ $slot_key ] = $result;
 				}
@@ -390,8 +388,6 @@ class SubmissionHandler {
 					'comment_author'       => '' !== sanitize_text_field( $author_name ) ? $author_name : __( 'Anonymous', 'woocommerce' ),
 					'comment_author_email' => $author_email,
 					'comment_author_url'   => '',
-					'comment_author_IP'    => $author_ip,
-					'comment_agent'        => $author_agent,
 					'comment_content'      => $text,
 					'comment_type'         => 'review',
 					'user_id'              => $comment_user_id,
@@ -436,11 +432,9 @@ class SubmissionHandler {
 	 * @param \WP_Comment $existing The review being updated.
 	 * @param string      $content  The new content (already run through comment kses).
 	 * @param int         $rating   Rating value 1-5.
-	 * @param string      $ip       Comment author IP.
-	 * @param string      $agent    Comment author user agent.
 	 * @return array{comment_id?:int, status?:string, error?:string}
 	 */
-	private static function update_review_in_place( \WP_Comment $existing, string $content, int $rating, string $ip, string $agent ): array {
+	private static function update_review_in_place( \WP_Comment $existing, string $content, int $rating ): array {
 		$existing_id = (int) $existing->comment_ID;
 
 		// Compare against the stored content run back through comment kses so that
@@ -450,7 +444,7 @@ class SubmissionHandler {
 		$stored_content = trim( wp_kses( (string) $existing->comment_content, 'pre_comment_content' ) );
 		$approved       = $content === $stored_content
 			? $existing->comment_approved
-			: self::moderate_edited_review( $existing, $content, $ip, $agent );
+			: self::moderate_edited_review( $existing, $content );
 
 		// Core re-filters the stored address on every update and encodes `&`, drifting it one
 		// step per write. Put it back for this row only, since callbacks inside
@@ -536,11 +530,9 @@ class SubmissionHandler {
 	 *
 	 * @param \WP_Comment $existing The review being edited.
 	 * @param string      $content  The new content.
-	 * @param string      $ip       Comment author IP.
-	 * @param string      $agent    Comment author user agent.
 	 * @return int|string 1 or 0 to approve/hold, or 'spam'/'trash' to reject.
 	 */
-	private static function moderate_edited_review( \WP_Comment $existing, string $content, string $ip, string $agent ) {
+	private static function moderate_edited_review( \WP_Comment $existing, string $content ) {
 		$comment_data = array(
 			'comment_ID'           => (int) $existing->comment_ID,
 			'comment_post_ID'      => (int) $existing->comment_post_ID,
@@ -548,8 +540,8 @@ class SubmissionHandler {
 			'comment_author_email' => $existing->comment_author_email,
 			'comment_author_url'   => $existing->comment_author_url,
 			'comment_content'      => $content,
-			'comment_author_IP'    => $ip,
-			'comment_agent'        => $agent,
+			'comment_author_IP'    => isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '',
+			'comment_agent'        => wc_get_user_agent(),
 			'comment_type'         => 'review',
 			// A deleted author would make wp_check_comment_data() call has_cap() on
 			// a false user and fatal, so fall back to an unattributed 0.
@@ -593,7 +585,7 @@ class SubmissionHandler {
 		add_filter( 'duplicate_comment_id', '__return_zero' );
 		// Keep the sanitized address as-is; core's chain would otherwise encode `&`.
 		add_filter( 'pre_comment_author_email', $keep_raw_email, PHP_INT_MAX );
-		// Rows are capped at one review per purchased item, and core's flood query matches order notes by IP.
+		// Rows are capped at one review per purchased item, so several at once are not a flood.
 		add_filter( 'wp_is_comment_flood', '__return_false', PHP_INT_MAX );
 
 		try {
