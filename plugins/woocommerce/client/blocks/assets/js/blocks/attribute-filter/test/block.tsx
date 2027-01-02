@@ -5,7 +5,7 @@
 /**
  * External dependencies
  */
-import { act, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import * as hooks from '@woocommerce/base-context/hooks';
 import userEvent from '@testing-library/user-event';
 
@@ -261,9 +261,7 @@ describe( 'Filter by Attribute block', () => {
 			const { applyButton, smallAttributeCheckbox } =
 				setupWithoutSelectedFilterAttributes();
 
-			await act( async () => {
-				await userEvent.click( smallAttributeCheckbox );
-			} );
+			await userEvent.click( smallAttributeCheckbox );
 			expect( applyButton ).not.toBeDisabled();
 		} );
 	} );
@@ -279,9 +277,7 @@ describe( 'Filter by Attribute block', () => {
 			const { applyButton, smallAttributeCheckbox } =
 				setupWithSelectedFilterAttributes();
 
-			await act( async () => {
-				await userEvent.click( smallAttributeCheckbox );
-			} );
+			await userEvent.click( smallAttributeCheckbox );
 			expect( applyButton ).not.toBeDisabled();
 		} );
 
@@ -289,14 +285,10 @@ describe( 'Filter by Attribute block', () => {
 			const { applyButton, smallAttributeCheckbox } =
 				setupWithSelectedFilterAttributes( { filterSize: 'small' } );
 
-			await act( async () => {
-				await userEvent.click( smallAttributeCheckbox );
-			} );
+			await userEvent.click( smallAttributeCheckbox );
 			expect( applyButton ).not.toBeDisabled();
 
-			await act( async () => {
-				await userEvent.click( smallAttributeCheckbox );
-			} );
+			await userEvent.click( smallAttributeCheckbox );
 			expect( applyButton ).toBeDisabled();
 		} );
 	} );

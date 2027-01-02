@@ -1,13 +1,7 @@
 /**
  * External dependencies
  */
-import {
-	act,
-	fireEvent,
-	render,
-	screen,
-	waitFor,
-} from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { getSetting } from '@woocommerce/settings';
 
@@ -224,7 +218,7 @@ describe( 'Product Reviews contracts', () => {
 			const loadMore = await screen.findByRole( 'button', {
 				name: 'Load more reviews',
 			} );
-			await act( () => user.click( loadMore ) );
+			await user.click( loadMore );
 			await waitFor( () =>
 				expect( mockGetReviews ).toHaveBeenCalledTimes( 2 )
 			);
@@ -239,7 +233,7 @@ describe( 'Product Reviews contracts', () => {
 			const orderBy = screen.getByRole( 'combobox', {
 				name: 'Order reviews by',
 			} );
-			await act( () => user.selectOptions( orderBy, 'lowest-rating' ) );
+			await user.selectOptions( orderBy, 'lowest-rating' );
 			await waitFor( () =>
 				expect( mockGetReviews ).toHaveBeenCalledTimes( 3 )
 			);

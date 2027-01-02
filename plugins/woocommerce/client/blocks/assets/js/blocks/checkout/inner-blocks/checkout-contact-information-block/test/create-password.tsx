@@ -49,10 +49,8 @@ describe( 'CreatePassword', () => {
 		).toHaveClass( 'hidden' );
 
 		// Type a password
-		await act( async () => {
-			await user.clear( input );
-			await user.type( input, 'g' );
-		} );
+		await user.clear( input );
+		await user.type( input, 'g' );
 
 		// The meter should now be visible
 		await waitFor( () => {
@@ -68,40 +66,32 @@ describe( 'CreatePassword', () => {
 			).toBeInTheDocument();
 		} );
 
-		await act( async () => {
-			await user.clear( input );
-			await user.type( input, 'test12!' );
-		} );
+		await user.clear( input );
+		await user.type( input, 'test12!' );
 		await waitFor( () => {
 			expect(
 				screen.getByText( /Password Strength: Weak/i )
 			).toBeInTheDocument();
 		} );
 
-		await act( async () => {
-			await user.clear( input );
-			await user.type( input, 'med len 1' );
-		} );
+		await user.clear( input );
+		await user.type( input, 'med len 1' );
 		await waitFor( () => {
 			expect(
 				screen.getByText( /Password Strength: Medium/i )
 			).toBeInTheDocument();
 		} );
 
-		await act( async () => {
-			await user.clear( input );
-			await user.type( input, '!StrongPass!2' );
-		} );
+		await user.clear( input );
+		await user.type( input, '!StrongPass!2' );
 		await waitFor( () => {
 			expect(
 				screen.getByText( /Password Strength: Strong/i )
 			).toBeInTheDocument();
 		} );
 
-		await act( async () => {
-			await user.clear( input );
-			await user.type( input, 'This$IsA%Super()Strong935:Pa5W0Rd' );
-		} );
+		await user.clear( input );
+		await user.type( input, 'This$IsA%Super()Strong935:Pa5W0Rd' );
 		await waitFor( () => {
 			expect(
 				screen.getByText( /Password Strength: Very strong/i )
@@ -122,11 +112,9 @@ describe( 'CreatePassword', () => {
 		).toHaveClass( 'hidden' );
 
 		// Type a password
-		await act( async () => {
-			await user.clear( input );
-			await user.click( input );
-			await user.paste( 'This$IsA%Super()Strong935:Pa5W0Rd' );
-		} );
+		await user.clear( input );
+		await user.click( input );
+		await user.paste( 'This$IsA%Super()Strong935:Pa5W0Rd' );
 		await waitFor( () => {
 			expect(
 				screen.getByText( /Password Strength: Very strong/i )

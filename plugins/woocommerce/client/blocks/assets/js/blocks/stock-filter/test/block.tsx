@@ -6,7 +6,6 @@
  * External dependencies
  */
 import {
-	act,
 	cleanup,
 	render,
 	screen,
@@ -269,17 +268,13 @@ describe( 'Filter by Stock block', () => {
 			const dropdown = getDropdown();
 
 			if ( dropdown ) {
-				await act( async () => {
-					await user.click( dropdown );
-				} );
+				await user.click( dropdown );
 			}
 
 			const outOfStockSuggestion = getOutOfStockSuggestion();
 
 			if ( outOfStockSuggestion ) {
-				await act( async () => {
-					await user.click( outOfStockSuggestion );
-				} );
+				await user.click( outOfStockSuggestion );
 			}
 
 			expect( getOutOfStockChips() ).toBeInTheDocument();
@@ -304,9 +299,7 @@ describe( 'Filter by Stock block', () => {
 				getRemoveButtonFromChips( getOutOfStockChips() );
 
 			if ( removeOutOfStockButton ) {
-				await act( async () => {
-					await user.click( removeOutOfStockButton );
-				} );
+				await user.click( removeOutOfStockButton );
 			}
 
 			expect( getOnBackorderChips() ).toBeNull();
@@ -356,17 +349,13 @@ describe( 'Filter by Stock block', () => {
 			const dropdown = getDropdown();
 
 			if ( dropdown ) {
-				await act( async () => {
-					await user.click( dropdown );
-				} );
+				await user.click( dropdown );
 			}
 
 			const inStockSuggestion = getInStockSuggestion();
 
 			if ( inStockSuggestion ) {
-				await act( async () => {
-					await user.click( inStockSuggestion );
-				} );
+				await user.click( inStockSuggestion );
 			}
 
 			expect( getInStockChips() ).toBeInTheDocument();
@@ -375,17 +364,13 @@ describe( 'Filter by Stock block', () => {
 
 			const freshDropdown = getDropdown();
 			if ( freshDropdown ) {
-				await act( async () => {
-					await user.click( freshDropdown );
-				} );
+				await user.click( freshDropdown );
 			}
 
 			const outOfStockSuggestion = getOutOfStockSuggestion();
 
 			if ( outOfStockSuggestion ) {
-				await act( async () => {
-					await userEvent.click( outOfStockSuggestion );
-				} );
+				await userEvent.click( outOfStockSuggestion );
 			}
 
 			expect( getOnBackorderChips() ).toBeInTheDocument();
@@ -411,9 +396,7 @@ describe( 'Filter by Stock block', () => {
 				getRemoveButtonFromChips( getOutOfStockChips() );
 
 			if ( removeOutOfStockButton ) {
-				await act( async () => {
-					await user.click( removeOutOfStockButton );
-				} );
+				await user.click( removeOutOfStockButton );
 			}
 
 			expect( getOnBackorderChips() ).toBeInTheDocument();
@@ -460,9 +443,7 @@ describe( 'Filter by Stock block', () => {
 			const onBackorderCheckbox = getOnBackorderCheckbox();
 
 			if ( onBackorderCheckbox ) {
-				await act( async () => {
-					await user.click( onBackorderCheckbox );
-				} );
+				await user.click( onBackorderCheckbox );
 			}
 
 			expect( getOnBackorderCheckbox()?.checked ).toBeTruthy();

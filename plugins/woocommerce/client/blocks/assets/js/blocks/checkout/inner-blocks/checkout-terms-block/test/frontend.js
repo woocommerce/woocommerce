@@ -86,9 +86,7 @@ describe( 'FrontendBlock', () => {
 			container,
 			'I agree to the terms and conditions'
 		);
-		await act( async () => {
-			await user.click( checkbox );
-		} );
+		await user.click( checkbox );
 		expect( actionCreators.clearValidationError ).toHaveBeenLastCalledWith(
 			expect.stringMatching( /terms-and-conditions-\d/ )
 		);

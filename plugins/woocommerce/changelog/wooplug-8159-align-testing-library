@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Update Testing Library in the Admin and Blocks tests to the version shared across the monorepo; no production change.
+

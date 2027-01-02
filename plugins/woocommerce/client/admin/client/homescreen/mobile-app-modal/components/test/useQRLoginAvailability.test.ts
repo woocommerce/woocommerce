@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { renderHook, act } from '@testing-library/react-hooks/dom';
+import { renderHook, act, waitFor } from '@testing-library/react';
 import apiFetch from '@wordpress/api-fetch';
 
 /**
@@ -33,9 +33,7 @@ describe( 'useQRLoginAvailability', () => {
 			} )
 		);
 
-		const { result, waitForNextUpdate } = renderHook( () =>
-			useQRLoginAvailability()
-		);
+		const { result } = renderHook( () => useQRLoginAvailability() );
 
 		// Synchronously after mount the probe is still in flight.
 		expect( result.current.isLoading ).toBe( true );
@@ -44,7 +42,6 @@ describe( 'useQRLoginAvailability', () => {
 
 		await act( async () => {
 			resolveFetch?.( { available: true, reason: null } );
-			await waitForNextUpdate();
 		} );
 
 		expect( result.current.isLoading ).toBe( false );
@@ -58,13 +55,9 @@ describe( 'useQRLoginAvailability', () => {
 			reason: QRLoginUnavailableReasons.APPLICATION_PASSWORDS_DISABLED_BY_FILTER,
 		} );
 
-		const { result, waitForNextUpdate } = renderHook( () =>
-			useQRLoginAvailability()
-		);
+		const { result } = renderHook( () => useQRLoginAvailability() );
 
-		await act( async () => {
-			await waitForNextUpdate();
-		} );
+		await waitFor( () => expect( result.current.isLoading ).toBe( false ) );
 
 		expect( result.current.isLoading ).toBe( false );
 		expect( result.current.available ).toBe( false );
@@ -76,13 +69,9 @@ describe( 'useQRLoginAvailability', () => {
 	it( 'falls through to optimistic-available on a network failure so the existing token-fetch path takes over', async () => {
 		mockApiFetch.mockRejectedValue( new Error( 'network down' ) );
 
-		const { result, waitForNextUpdate } = renderHook( () =>
-			useQRLoginAvailability()
-		);
+		const { result } = renderHook( () => useQRLoginAvailability() );
 
-		await act( async () => {
-			await waitForNextUpdate();
-		} );
+		await waitFor( () => expect( result.current.isLoading ).toBe( false ) );
 
 		expect( result.current.isLoading ).toBe( false );
 		expect( result.current.available ).toBe( true );
@@ -92,13 +81,9 @@ describe( 'useQRLoginAvailability', () => {
 	it( 'is defensive against unexpected response shapes (still falls through to optimistic-available)', async () => {
 		mockApiFetch.mockResolvedValue( { foo: 'bar' } );
 
-		const { result, waitForNextUpdate } = renderHook( () =>
-			useQRLoginAvailability()
-		);
+		const { result } = renderHook( () => useQRLoginAvailability() );
 
-		await act( async () => {
-			await waitForNextUpdate();
-		} );
+		await waitFor( () => expect( result.current.isLoading ).toBe( false ) );
 
 		expect( result.current.isLoading ).toBe( false );
 		expect( result.current.available ).toBe( true );
@@ -107,12 +92,8 @@ describe( 'useQRLoginAvailability', () => {
 	it( 'hits the expected REST path', async () => {
 		mockApiFetch.mockResolvedValue( { available: true, reason: null } );
 
-		const { waitForNextUpdate } = renderHook( () =>
-			useQRLoginAvailability()
-		);
-		await act( async () => {
-			await waitForNextUpdate();
-		} );
+		const { result } = renderHook( () => useQRLoginAvailability() );
+		await waitFor( () => expect( result.current.isLoading ).toBe( false ) );
 
 		expect( mockApiFetch ).toHaveBeenCalledWith( {
 			path: '/wc-admin/mobile-app/qr-login-availability',

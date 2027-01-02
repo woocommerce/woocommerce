@@ -53,7 +53,7 @@ describe( 'TourKit', () => {
 		const { queryByText, getByRole } = render(
 			<TourKit config={ config } />
 		);
-		userEvent.click( getByRole( 'button', { name: 'Next' } ) );
+		await userEvent.click( getByRole( 'button', { name: 'Next' } ) );
 
 		await waitFor( () =>
 			expect( queryByText( 'Step2' ) ).toBeInTheDocument()

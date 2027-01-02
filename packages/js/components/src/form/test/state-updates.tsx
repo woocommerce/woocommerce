@@ -66,7 +66,7 @@ const validatedValues = ( validate: jest.Mock ) =>
 	validate.mock.calls.map( ( [ values ] ) => values );
 
 describe( 'Form state updates', () => {
-	it( 'reports one entry per setValue with the complete next values', () => {
+	it( 'reports one entry per setValue with the complete next values', async () => {
 		const { onChange, onChanges } = renderForm(
 			initialNameValues(),
 			( { setValue } ) => (
@@ -76,7 +76,7 @@ describe( 'Form state updates', () => {
 			)
 		);
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Update first name' } )
 		);
 
@@ -89,7 +89,7 @@ describe( 'Form state updates', () => {
 		] );
 	} );
 
-	it( 'applies three same-stack writes in order and reports each with its own snapshot', () => {
+	it( 'applies three same-stack writes in order and reports each with its own snapshot', async () => {
 		const { validate, onChange, onChanges } = renderForm(
 			{ firstName: '', lastName: '', email: '' },
 			( { setValue } ) => (
@@ -105,7 +105,7 @@ describe( 'Form state updates', () => {
 			)
 		);
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Update all fields' } )
 		);
 
@@ -128,7 +128,7 @@ describe( 'Form state updates', () => {
 		] );
 	} );
 
-	it( 'reports repeated and same-value writes to one field without deduplicating', () => {
+	it( 'reports repeated and same-value writes to one field without deduplicating', async () => {
 		const { validate, onChange, onChanges } = renderForm(
 			initialNameValues(),
 			( { setValue } ) => (
@@ -144,7 +144,7 @@ describe( 'Form state updates', () => {
 			)
 		);
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Rewrite first name' } )
 		);
 
@@ -169,7 +169,7 @@ describe( 'Form state updates', () => {
 		);
 	} );
 
-	it( 'reports a nested write under its top-level key and keeps its siblings', () => {
+	it( 'reports a nested write under its top-level key and keeps its siblings', async () => {
 		const { onChange, onChanges } = renderForm(
 			{
 				profile: { firstName: 'Initial', lastName: 'Person' },
@@ -184,7 +184,7 @@ describe( 'Form state updates', () => {
 			)
 		);
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Update profile' } )
 		);
 
@@ -209,7 +209,7 @@ describe( 'Form state updates', () => {
 		] );
 	} );
 
-	it( 'merges a setValues batch onto a same-stack write and reports its keys in order', () => {
+	it( 'merges a setValues batch onto a same-stack write and reports its keys in order', async () => {
 		const patch = {
 			email: 'updated@example.com',
 			firstName: 'Updated',
@@ -228,7 +228,7 @@ describe( 'Form state updates', () => {
 			)
 		);
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Apply values' } )
 		);
 
@@ -269,7 +269,7 @@ describe( 'Form state updates', () => {
 		] );
 	} );
 
-	it( 'builds a same-stack write on reset values and does not report the reset', () => {
+	it( 'builds a same-stack write on reset values and does not report the reset', async () => {
 		const resetValues: NameValues = {
 			firstName: 'Reset',
 			lastName: 'Values',
@@ -289,7 +289,7 @@ describe( 'Form state updates', () => {
 			)
 		);
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Reset and update' } )
 		);
 
@@ -308,7 +308,7 @@ describe( 'Form state updates', () => {
 		] );
 	} );
 
-	it( 'applies a write issued from inside onChange on top of the outer write and notifies depth-first', () => {
+	it( 'applies a write issued from inside onChange on top of the outer write and notifies depth-first', async () => {
 		const notifications: string[] = [];
 		let writeFromCallback = () => {};
 		const { validate, onChange, onChanges } = renderForm(
@@ -334,7 +334,7 @@ describe( 'Form state updates', () => {
 			notifications.push( `onChanges:${ changes[ 0 ].name }` );
 		} );
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Update with nested change' } )
 		);
 
@@ -361,7 +361,7 @@ describe( 'Form state updates', () => {
 		] );
 	} );
 
-	it( 'reports each write once under StrictMode', () => {
+	it( 'reports each write once under StrictMode', async () => {
 		const { validate, onChange, onChanges } = renderForm(
 			initialNameValues(),
 			( { setValue } ) => (
@@ -372,7 +372,7 @@ describe( 'Form state updates', () => {
 			{ strict: true }
 		);
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Update in StrictMode' } )
 		);
 
@@ -403,7 +403,7 @@ describe( 'Form state updates', () => {
 			)
 		);
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Update in transition' } )
 		);
 
@@ -426,7 +426,7 @@ describe( 'Form state updates', () => {
 		] );
 	} );
 
-	it( 'applies two same-stack checkbox toggles in order', () => {
+	it( 'applies two same-stack checkbox toggles in order', async () => {
 		const checkboxEvent = {
 			target: { type: 'checkbox' },
 		} as unknown as ChangeEvent< HTMLInputElement >;
@@ -454,7 +454,7 @@ describe( 'Form state updates', () => {
 			}
 		);
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Toggle twice' } )
 		);
 
@@ -478,7 +478,7 @@ describe( 'Form state updates', () => {
 		] );
 	} );
 
-	it( 'reports a literal dotted key as written rather than as a path', () => {
+	it( 'reports a literal dotted key as written rather than as a path', async () => {
 		const { onChange, onChanges } = renderForm(
 			{ 'a.b': 1, other: 2 },
 			( { setValue } ) => (
@@ -488,7 +488,7 @@ describe( 'Form state updates', () => {
 			)
 		);
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Update dotted key' } )
 		);
 
@@ -502,7 +502,7 @@ describe( 'Form state updates', () => {
 		] );
 	} );
 
-	it( 'writes a literal key holding a segment lodash refuses in a path', () => {
+	it( 'writes a literal key holding a segment lodash refuses in a path', async () => {
 		const { onChange, onChanges } = renderForm(
 			{ 'a.constructor': 1, other: 2 },
 			( { setValue } ) => (
@@ -512,7 +512,7 @@ describe( 'Form state updates', () => {
 			)
 		);
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Update literal key' } )
 		);
 
@@ -528,7 +528,7 @@ describe( 'Form state updates', () => {
 
 	it.each( [ 'constructor', 'prototype', '__proto__', 'a.constructor' ] )(
 		'drops a %s write that lodash refuses to make',
-		( name ) => {
+		async ( name ) => {
 			const initialValues: Record< string, unknown > = {
 				a: { b: 1 },
 				other: 2,
@@ -542,7 +542,7 @@ describe( 'Form state updates', () => {
 				)
 			);
 
-			userEvent.click(
+			await userEvent.click(
 				screen.getByRole( 'button', { name: 'Write refused key' } )
 			);
 
@@ -553,7 +553,7 @@ describe( 'Form state updates', () => {
 		}
 	);
 
-	it( 'reports only the own keys a setValues patch merges', () => {
+	it( 'reports only the own keys a setValues patch merges', async () => {
 		// The merge takes own keys only, so an inherited one must stay unreported.
 		const patch = Object.create( {
 			inherited: 'From the prototype',
@@ -569,7 +569,9 @@ describe( 'Form state updates', () => {
 			)
 		);
 
-		userEvent.click( screen.getByRole( 'button', { name: 'Apply patch' } ) );
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Apply patch' } )
+		);
 
 		const nextValues = { ...initialNameValues(), firstName: 'Updated' };
 		expect( renderedValues() ).toBe( JSON.stringify( nextValues ) );
@@ -584,7 +586,7 @@ describe( 'Form state updates', () => {
 	it.each( [
 		[ 'null', null ],
 		[ 'undefined', undefined ],
-	] )( 'ignores a %s patch rather than throwing', ( _label, patch ) => {
+	] )( 'ignores a %s patch rather than throwing', async ( _label, patch ) => {
 		const initialValues = initialNameValues();
 		const { onChange, onChanges } = renderForm(
 			initialValues,
@@ -597,7 +599,7 @@ describe( 'Form state updates', () => {
 			)
 		);
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Apply nullish patch' } )
 		);
 
@@ -622,7 +624,7 @@ describe( 'Form state updates', () => {
 		1.5,
 	] )(
 		'writes the name %p under the literal key lodash set() uses',
-		( name ) => {
+		async ( name ) => {
 			const initialValues: Record< string, unknown > = { other: 2 };
 			const { onChange, onChanges } = renderForm(
 				initialValues,
@@ -637,7 +639,7 @@ describe( 'Form state updates', () => {
 				)
 			);
 
-			userEvent.click(
+			await userEvent.click(
 				screen.getByRole( 'button', { name: 'Write literal name' } )
 			);
 
@@ -653,7 +655,7 @@ describe( 'Form state updates', () => {
 		}
 	);
 
-	it( 'leaves a held field alone when a name with an unbalanced bracket starts with it', () => {
+	it( 'leaves a held field alone when a name with an unbalanced bracket starts with it', async () => {
 		const { onChange, onChanges } = renderForm(
 			{ a: 5, other: 2 },
 			( { setValue } ) => (
@@ -663,7 +665,7 @@ describe( 'Form state updates', () => {
 			)
 		);
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Write unbalanced name' } )
 		);
 
@@ -677,7 +679,7 @@ describe( 'Form state updates', () => {
 		] );
 	} );
 
-	it( 'writes an array name as a path even when the form holds its joined key', () => {
+	it( 'writes an array name as a path even when the form holds its joined key', async () => {
 		const { onChange, onChanges } = renderForm(
 			{ 'a,b': 1, other: 2 } as Record< string, unknown >,
 			( { setValue } ) => (
@@ -691,7 +693,7 @@ describe( 'Form state updates', () => {
 			)
 		);
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Write array name' } )
 		);
 
@@ -705,7 +707,7 @@ describe( 'Form state updates', () => {
 		] );
 	} );
 
-	it( 'drops a write to an empty-array path, as lodash set() does', () => {
+	it( 'drops a write to an empty-array path, as lodash set() does', async () => {
 		const initialValues: Record< string, unknown > = { other: 2 };
 		const { validate, onChange, onChanges } = renderForm(
 			initialValues,
@@ -720,7 +722,7 @@ describe( 'Form state updates', () => {
 			)
 		);
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Write empty path' } )
 		);
 
@@ -730,7 +732,7 @@ describe( 'Form state updates', () => {
 		expect( onChanges ).not.toHaveBeenCalled();
 	} );
 
-	it( 'drops a write to a bracketed name with no segments, as lodash set() does', () => {
+	it( 'drops a write to a bracketed name with no segments, as lodash set() does', async () => {
 		const initialValues: Record< string, unknown > = { other: 2 };
 		const { validate, onChange, onChanges } = renderForm(
 			initialValues,
@@ -741,7 +743,7 @@ describe( 'Form state updates', () => {
 			)
 		);
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Write bracketed name' } )
 		);
 
@@ -753,7 +755,7 @@ describe( 'Form state updates', () => {
 
 	// lodash treats every symbol as a key, boxed ones included, so the name never
 	// reaches the string checks, which would throw on it.
-	it( 'writes a boxed symbol name as a key, as lodash set() does', () => {
+	it( 'writes a boxed symbol name as a key, as lodash set() does', async () => {
 		const name = Object( Symbol( 'boxed' ) );
 		const initialValues: Record< string, unknown > = { other: 2 };
 		let latest: Record< string, unknown > = {};
@@ -773,7 +775,7 @@ describe( 'Form state updates', () => {
 			}
 		);
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Write boxed symbol' } )
 		);
 

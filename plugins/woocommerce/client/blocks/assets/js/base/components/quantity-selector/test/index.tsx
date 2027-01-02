@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { act, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -61,7 +61,7 @@ describe( 'QuantitySelector', () => {
 		const decreaseButton = screen.getByLabelText(
 			`Reduce quantity of ${ defaults.itemName }`
 		);
-		await act( () => user.click( decreaseButton ) );
+		await user.click( decreaseButton );
 
 		// Verify onChange was called with new quantity
 		expect( onChange ).toHaveBeenCalledWith( 9 );

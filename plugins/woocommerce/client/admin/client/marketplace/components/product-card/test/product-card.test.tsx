@@ -62,7 +62,7 @@ const product: Product = {
 	vendorName: '',
 	vendorUrl: '',
 	icon: '',
-	url: '',
+	url: 'https://woocommerce.com/products/test-product/',
 	price: 0,
 	isInstallable: false,
 	currency: 'USD',

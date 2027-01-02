@@ -101,7 +101,7 @@ describe( 'Products', () => {
 
 	it( 'should send a request to load sample products when the "Import sample products" button is clicked', async () => {
 		const fetchMock = jest.spyOn( global, 'fetch' );
-		const { queryByText, getByRole } = render( <Products /> );
+		const { queryByText, getByRole, getByText } = render( <Products /> );
 
 		await userEvent.click(
 			getByRole( 'button', { name: 'Or add your products from scratch' } )
@@ -109,7 +109,7 @@ describe( 'Products', () => {
 		expect( queryByText( 'Load Sample Products' ) ).toBeInTheDocument();
 
 		await userEvent.click(
-			getByRole( 'link', { name: 'Load Sample Products' } )
+			getByText( 'Load Sample Products', { selector: 'a[href]' } )
 		);
 		await waitFor( () =>
 			expect( queryByText( confirmModalText ) ).toBeInTheDocument()
@@ -134,7 +134,7 @@ describe( 'Products', () => {
 	} );
 
 	it( 'should close the confirmation modal when the cancel button is clicked', async () => {
-		const { queryByText, getByRole } = render( <Products /> );
+		const { queryByText, getByRole, getByText } = render( <Products /> );
 
 		await userEvent.click(
 			getByRole( 'button', { name: 'Or add your products from scratch' } )
@@ -142,7 +142,7 @@ describe( 'Products', () => {
 		expect( queryByText( 'Load Sample Products' ) ).toBeInTheDocument();
 
 		await userEvent.click(
-			getByRole( 'link', { name: 'Load Sample Products' } )
+			getByText( 'Load Sample Products', { selector: 'a[href]' } )
 		);
 		await waitFor( () =>
 			expect( queryByText( confirmModalText ) ).toBeInTheDocument()

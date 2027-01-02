@@ -541,17 +541,13 @@ describe( 'Testing Checkout', () => {
 		const countrySelect =
 			within( shippingForm ).getByLabelText( /Country\/Region/i );
 
-		await act( async () => {
-			await user.selectOptions( countrySelect, 'Austria' );
-		} );
+		await user.selectOptions( countrySelect, 'Austria' );
 
 		expect(
 			await within( shippingForm ).findByLabelText( /Postal code/i )
 		).toBeInTheDocument();
 
-		await act( async () => {
-			await user.selectOptions( countrySelect, 'Spain' );
-		} );
+		await user.selectOptions( countrySelect, 'Spain' );
 
 		expect(
 			within( shippingForm ).queryByLabelText( /Postal code/i )
@@ -593,28 +589,23 @@ describe( 'Testing Checkout', () => {
 		};
 
 		// Fill the fields
-		await act( async () => {
-			for ( const [ key, value ] of Object.entries( fieldValues ) ) {
-				switch ( key ) {
-					case 'terms':
-						if ( fields.terms.checked !== value ) {
-							await user.click( fields.terms );
-						}
-						break;
-					case 'state':
-						await user.selectOptions(
-							fields.state,
-							value as string
-						);
-						break;
-					default:
-						await user.type(
-							fields[ key as keyof typeof fields ],
-							value as string
-						);
-				}
+		for ( const [ key, value ] of Object.entries( fieldValues ) ) {
+			switch ( key ) {
+				case 'terms':
+					if ( fields.terms.checked !== value ) {
+						await user.click( fields.terms );
+					}
+					break;
+				case 'state':
+					await user.selectOptions( fields.state, value as string );
+					break;
+				default:
+					await user.type(
+						fields[ key as keyof typeof fields ],
+						value as string
+					);
 			}
-		} );
+		}
 
 		// Wait for the form to be ready. Changing the country recalculates the cart, which
 		// disables the button until the push settles, so allow for the 1.5s push debounce.
@@ -627,11 +618,9 @@ describe( 'Testing Checkout', () => {
 		);
 
 		// Submit the form
-		await act( async () => {
-			await user.click(
-				screen.getByRole( 'button', { name: /Place order/i } )
-			);
-		} );
+		await user.click(
+			screen.getByRole( 'button', { name: /Place order/i } )
+		);
 
 		// Given we're checking for invisible errors here, reaching to the data store is a good option.
 		expect( select( validationStore ).hasValidationErrors() ).toBe( false );
@@ -699,61 +688,51 @@ describe( 'Testing Checkout', () => {
 		);
 
 		// Apply a coupon the server rejects.
-		await act( async () => {
-			await user.click( screen.getByText( 'Add coupons' ) );
-		} );
-		await act( async () => {
-			await user.type(
-				screen.getByLabelText( 'Enter code' ),
-				'5fixedcheckout'
-			);
-		} );
-		await act( async () => {
-			await user.click( screen.getByRole( 'button', { name: 'Apply' } ) );
-		} );
+		await user.click( screen.getByText( 'Add coupons' ) );
+		await user.type(
+			screen.getByLabelText( 'Enter code' ),
+			'5fixedcheckout'
+		);
+		await user.click( screen.getByRole( 'button', { name: 'Apply' } ) );
 		expect( await screen.findByText( couponError ) ).toBeVisible();
 
 		// Fill the rest of the form.
 		const shippingForm = screen.getByRole( 'group', {
 			name: /shipping address/i,
 		} );
-		await act( async () => {
-			await user.selectOptions(
-				within( shippingForm ).getByLabelText( /Country\/Region/i ),
-				'Spain'
-			);
-		} );
-		await act( async () => {
-			await user.type(
-				screen.getByLabelText( /Email address/i ),
-				'test@test.com'
-			);
-			await user.type(
-				within( shippingForm ).getByLabelText( /First name/i ),
-				'John'
-			);
-			await user.type(
-				within( shippingForm ).getByLabelText( /Last name/i ),
-				'Doe'
-			);
-			await user.type(
-				within( shippingForm ).getByLabelText( 'Address' ),
-				'123 Main St'
-			);
-			await user.type(
-				within( shippingForm ).getByLabelText( /City/i ),
-				'BCN'
-			);
-			await user.selectOptions(
-				within( shippingForm ).getByLabelText( /Province/i ),
-				'Barcelona'
-			);
-			await user.click(
-				screen.getByRole( 'checkbox', {
-					name: /terms and conditions/i,
-				} )
-			);
-		} );
+		await user.selectOptions(
+			within( shippingForm ).getByLabelText( /Country\/Region/i ),
+			'Spain'
+		);
+		await user.type(
+			screen.getByLabelText( /Email address/i ),
+			'test@test.com'
+		);
+		await user.type(
+			within( shippingForm ).getByLabelText( /First name/i ),
+			'John'
+		);
+		await user.type(
+			within( shippingForm ).getByLabelText( /Last name/i ),
+			'Doe'
+		);
+		await user.type(
+			within( shippingForm ).getByLabelText( 'Address' ),
+			'123 Main St'
+		);
+		await user.type(
+			within( shippingForm ).getByLabelText( /City/i ),
+			'BCN'
+		);
+		await user.selectOptions(
+			within( shippingForm ).getByLabelText( /Province/i ),
+			'Barcelona'
+		);
+		await user.click(
+			screen.getByRole( 'checkbox', {
+				name: /terms and conditions/i,
+			} )
+		);
 
 		// Address edits debounce a Store API update (~1.5s). Wait until Place
 		// Order is clickable so slower CI runners do not race isCalculating.
@@ -764,9 +743,7 @@ describe( 'Testing Checkout', () => {
 			timeout: 5000,
 		} );
 
-		await act( async () => {
-			await user.click( placeOrderButton );
-		} );
+		await user.click( placeOrderButton );
 
 		// The coupon failure must not stop the order from being sent.
 		await waitFor( () => expect( checkoutRequests ).toBe( 1 ), {

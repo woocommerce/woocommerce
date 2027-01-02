@@ -4,6 +4,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { recordEvent } from '@woocommerce/tracks';
+import { ENTER } from '@wordpress/keycodes';
 
 /**
  * Internal dependencies
@@ -88,7 +89,13 @@ describe( 'ProductRecommendations', () => {
 		render( <ProductRecommendations items={ items } /> );
 		( recordEvent as jest.Mock ).mockClear();
 
-		screen.getByRole( 'menuitem', { name: /Bookings/ } ).focus();
+		const card = screen.getByRole( 'menuitem', { name: /Bookings/ } );
+		card.focus();
+		expect( card ).toHaveFocus();
+		// The card's handler reads `keyCode`, which user-event does not set.
+		card.addEventListener( 'keydown', ( event ) =>
+			Object.defineProperty( event, 'keyCode', { value: ENTER } )
+		);
 		await userEvent.keyboard( '{Enter}' );
 
 		expect( recordEvent ).toHaveBeenCalledTimes( 1 );

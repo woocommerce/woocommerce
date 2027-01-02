@@ -40,35 +40,35 @@ describe( 'PhoneNumberInput', () => {
 		);
 	} );
 
-	it( 'calls onChange callback on number input', () => {
+	it( 'calls onChange callback on number input', async () => {
 		const onChange = jest.fn();
 		render( <PhoneNumberInput value="" onChange={ onChange } /> );
 
 		const input = screen.getByRole( 'textbox' );
-		userEvent.type( input, '1' );
+		await userEvent.type( input, '1' );
 
 		expect( onChange ).toHaveBeenCalledWith( '+1 1', '+11', 'US' );
 	} );
 
-	it( 'calls onChange callback when a country is selected', () => {
+	it( 'calls onChange callback when a country is selected', async () => {
 		const onChange = jest.fn();
 		render( <PhoneNumberInput value="0 0" onChange={ onChange } /> );
 
 		const select = screen.getByRole( 'button' );
-		userEvent.click( select );
+		await userEvent.click( select );
 
 		const option = screen.getByRole( 'option', { name: /es/i } );
-		userEvent.click( option );
+		await userEvent.click( option );
 
 		expect( onChange ).toHaveBeenCalledWith( '+34 0 0', '+3400', 'ES' );
 	} );
 
-	it( 'prevents consecutive spaces and hyphens', () => {
+	it( 'prevents consecutive spaces and hyphens', async () => {
 		const onChange = jest.fn();
 		render( <PhoneNumberInput value="0-" onChange={ onChange } /> );
 
 		const input = screen.getByRole( 'textbox' );
-		userEvent.type( input, '-' );
+		await userEvent.type( input, '-' );
 
 		expect( onChange ).not.toHaveBeenCalled();
 	} );

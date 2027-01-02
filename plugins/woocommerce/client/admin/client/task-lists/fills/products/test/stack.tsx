@@ -19,7 +19,7 @@ describe( 'Stack', () => {
 	} );
 
 	it( 'should render stack with given product type and two links', () => {
-		const { queryByText, queryAllByRole } = render(
+		const { container, queryByText } = render(
 			<Stack
 				onClickLoadSampleProduct={ () => {} }
 				items={ [
@@ -31,7 +31,13 @@ describe( 'Stack', () => {
 			/>
 		);
 		expect( queryByText( productTypes[ 0 ].title ) ).toBeInTheDocument();
-		expect( queryAllByRole( 'link' ) ).toHaveLength( 2 );
+		expect(
+			queryByText( 'Start Blank', { selector: 'a[href]' } )
+		).toBeInTheDocument();
+		expect(
+			queryByText( 'Load Sample Products', { selector: 'a[href]' } )
+		).toBeInTheDocument();
+		expect( container.querySelectorAll( 'a[href]' ) ).toHaveLength( 2 );
 	} );
 
 	it( 'should not render other product options', () => {
@@ -54,7 +60,7 @@ describe( 'Stack', () => {
 
 	it( 'should call onClickLoadSampleProduct when the "Load Sample Products" link is clicked', async () => {
 		const onClickLoadSampleProduct = jest.fn();
-		const { getByRole } = render(
+		const { getByText } = render(
 			<Stack
 				onClickLoadSampleProduct={ onClickLoadSampleProduct }
 				items={ [
@@ -67,7 +73,7 @@ describe( 'Stack', () => {
 		);
 
 		await userEvent.click(
-			getByRole( 'link', { name: 'Load Sample Products' } )
+			getByText( 'Load Sample Products', { selector: 'a[href]' } )
 		);
 		await waitFor( () =>
 			expect( onClickLoadSampleProduct ).toHaveBeenCalled()
@@ -76,7 +82,7 @@ describe( 'Stack', () => {
 
 	it( 'should fire the tasklist_add_product and task_completion_time events when the "Start Blank" link is clicked', async () => {
 		const onClickLoadSampleProduct = jest.fn();
-		const { getByRole } = render(
+		const { getByText } = render(
 			<Stack
 				onClickLoadSampleProduct={ onClickLoadSampleProduct }
 				items={ [
@@ -88,7 +94,9 @@ describe( 'Stack', () => {
 			/>
 		);
 
-		await userEvent.click( getByRole( 'link', { name: 'Start Blank' } ) );
+		await userEvent.click(
+			getByText( 'Start Blank', { selector: 'a[href]' } )
+		);
 		expect( recordEvent ).toHaveBeenNthCalledWith(
 			1,
 			'tasklist_add_product',

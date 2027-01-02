@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { renderHook } from '@testing-library/react-hooks/dom';
+import { renderHook } from '@testing-library/react';
 import { useSelect } from '@wordpress/data';
 import { TaskType } from '@woocommerce/data';
 

@@ -9,7 +9,6 @@ import React from '@wordpress/element';
 import { dispatch } from '@wordpress/data';
 import { QUERY_STATE_STORE_KEY } from '@woocommerce/block-data';
 import {
-	act,
 	cleanup,
 	render,
 	screen,
@@ -244,17 +243,13 @@ describe( 'Filter by Rating block', () => {
 			const dropdown = getDropdown();
 
 			if ( dropdown ) {
-				await act( async () => {
-					await userEvent.click( dropdown );
-				} );
+				await userEvent.click( dropdown );
 			}
 
 			const rating4Suggestion = getRating4Suggestion();
 
 			if ( rating4Suggestion ) {
-				await act( async () => {
-					await userEvent.click( rating4Suggestion );
-				} );
+				await userEvent.click( rating4Suggestion );
 			}
 
 			expect( getRating4Chips() ).toBeInTheDocument();
@@ -278,9 +273,7 @@ describe( 'Filter by Rating block', () => {
 				getRemoveButtonFromChips( getRating4Chips() );
 
 			if ( removeRating4Button ) {
-				await act( async () => {
-					await userEvent.click( removeRating4Button );
-				} );
+				await userEvent.click( removeRating4Button );
 			}
 
 			expect( getRating5Chips() ).toBeNull();
@@ -326,17 +319,13 @@ describe( 'Filter by Rating block', () => {
 			const dropdown = getDropdown();
 
 			if ( dropdown ) {
-				await act( async () => {
-					await userEvent.click( dropdown );
-				} );
+				await userEvent.click( dropdown );
 			}
 
 			const rating4Suggestion = getRating4Suggestion();
 
 			if ( rating4Suggestion ) {
-				await act( async () => {
-					await userEvent.click( rating4Suggestion );
-				} );
+				await userEvent.click( rating4Suggestion );
 			}
 
 			expect( getRating2Chips() ).toBeInTheDocument();
@@ -346,9 +335,7 @@ describe( 'Filter by Rating block', () => {
 			const rating5Suggestion = getRating5Suggestion();
 
 			if ( rating5Suggestion ) {
-				await act( async () => {
-					await userEvent.click( rating5Suggestion );
-				} );
+				await userEvent.click( rating5Suggestion );
 			}
 
 			expect( getRating5Chips() ).toBeInTheDocument();
@@ -373,9 +360,7 @@ describe( 'Filter by Rating block', () => {
 				getRemoveButtonFromChips( getRating4Chips() );
 
 			if ( removeRating4Button ) {
-				await act( async () => {
-					await userEvent.click( removeRating4Button );
-				} );
+				await userEvent.click( removeRating4Button );
 			}
 
 			expect( getRating5Chips() ).toBeInTheDocument();
@@ -421,9 +406,7 @@ describe( 'Filter by Rating block', () => {
 			const rating4checkbox = getRating4Checkbox();
 
 			if ( rating4checkbox ) {
-				await act( async () => {
-					await userEvent.click( rating4checkbox );
-				} );
+				await userEvent.click( rating4checkbox );
 			}
 
 			expect( getRating5Checkbox()?.checked ).toBeFalsy();
@@ -446,9 +429,7 @@ describe( 'Filter by Rating block', () => {
 			const rating4checkbox = getRating4Checkbox();
 
 			if ( rating4checkbox ) {
-				await act( async () => {
-					await userEvent.click( rating4checkbox );
-				} );
+				await userEvent.click( rating4checkbox );
 			}
 
 			expect( getRating5Checkbox()?.checked ).toBeFalsy();
@@ -494,9 +475,7 @@ describe( 'Filter by Rating block', () => {
 			const rating5checkbox = getRating5Checkbox();
 
 			if ( rating5checkbox ) {
-				await act( async () => {
-					await userEvent.click( rating5checkbox );
-				} );
+				await userEvent.click( rating5checkbox );
 			}
 
 			expect( getRating5Checkbox()?.checked ).toBeTruthy();
@@ -519,9 +498,7 @@ describe( 'Filter by Rating block', () => {
 			const rating2checkbox = getRating2Checkbox();
 
 			if ( rating2checkbox ) {
-				await act( async () => {
-					await userEvent.click( rating2checkbox );
-				} );
+				await userEvent.click( rating2checkbox );
 			}
 
 			expect( getRating5Checkbox()?.checked ).toBeFalsy();

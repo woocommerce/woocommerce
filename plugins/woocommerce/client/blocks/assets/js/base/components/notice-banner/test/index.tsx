@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { render, findByText, act } from '@testing-library/react';
+import { render, findByText } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -62,9 +62,7 @@ describe( 'NoticeBanner', () => {
 			</NoticeBanner>
 		);
 		const closeButton = getByRole( 'button' );
-		await act( async () => {
-			await userEvent.click( closeButton );
-		} );
+		await userEvent.click( closeButton );
 		expect( onRemoveMock ).toHaveBeenCalled();
 	} );
 
@@ -76,9 +74,7 @@ describe( 'NoticeBanner', () => {
 			</NoticeBanner>
 		);
 		const closeButton = getByRole( 'button' );
-		await act( async () => {
-			await userEvent.click( closeButton );
-		} );
+		await userEvent.click( closeButton );
 		expect( onRemoveMock ).toHaveBeenCalled();
 	} );
 

@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { render, act } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import { useDispatch } from '@wordpress/data';
 import userEvent from '@testing-library/user-event';
 import { getHistory } from '@woocommerce/navigation';
@@ -97,7 +97,7 @@ describe( 'Task', () => {
 		expect( queryByText( 'test' ) ).toBeInTheDocument();
 	} );
 
-	it( 'should update history and invalidate store selector onComplete', () => {
+	it( 'should update history and invalidate store selector onComplete', async () => {
 		const historyPushMock = jest.fn();
 		( getHistory as jest.Mock ).mockImplementation( () => {
 			return {
@@ -109,11 +109,7 @@ describe( 'Task', () => {
 				<Task query={ { task: 'test' } } task={ task } />
 			</div>
 		);
-		act( async () => {
-			await userEvent.click(
-				getByRole( 'button', { name: 'complete' } )
-			);
-		} );
+		await userEvent.click( getByRole( 'button', { name: 'complete' } ) );
 		expect( optimisticallyCompleteTask ).toHaveBeenCalledWith( 'test' );
 		expect( invalidateResolutionForStoreSelector ).toHaveBeenCalledWith(
 			'getTaskLists'

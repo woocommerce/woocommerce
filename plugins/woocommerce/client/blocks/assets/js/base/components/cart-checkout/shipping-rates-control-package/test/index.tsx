@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { act, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useShippingData, useStoreCart } from '@woocommerce/base-context/hooks';
 
@@ -110,15 +110,11 @@ test( 'skips mount selection when disabled but still handles user selection', as
 
 	expect( selectShippingRate ).not.toHaveBeenCalled();
 
-	// This Jest environment requires an explicit boundary for controlled radio updates.
-	// eslint-disable-next-line testing-library/no-unnecessary-act
-	await act( async () => {
-		await userEvent.click(
-			screen.getByRole( 'radio', {
-				name: 'Flat rate (premium) $ 15.00',
-			} )
-		);
-	} );
+	await userEvent.click(
+		screen.getByRole( 'radio', {
+			name: 'Flat rate (premium) $ 15.00',
+		} )
+	);
 
 	expect( selectShippingRate ).toHaveBeenCalledTimes( 1 );
 	expect( selectShippingRate ).toHaveBeenCalledWith( 'flat_rate:2', 0 );
@@ -161,9 +157,7 @@ test( 'changes rate selection locally and informs API about it', async () => {
 	expect( firstRate ).toBeInTheDocument();
 	expect( firstRate ).toBeChecked();
 
-	await act( async () => {
-		await userEvent.click( secondRate );
-	} );
+	await userEvent.click( secondRate );
 
 	expect( secondRate ).toBeChecked();
 	expect( selectShippingRate ).toHaveBeenLastCalledWith( 'flat_rate:2', 0 );

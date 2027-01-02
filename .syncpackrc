@@ -66,7 +66,6 @@
 			"dependencies": [
 				"@automattic/color-studio",
 				"@storybook/*",
-				"@testing-library/*",
 				"@typescript-eslint/*",
 				"@wordpress/autop",
 				"@wordpress/private-apis",
@@ -136,6 +135,10 @@
 				"@commander-js/extra-typings",
 				"@jest/globals",
 				"@oclif/core",
+				"@testing-library/dom",
+				"@testing-library/jest-dom",
+				"@testing-library/react",
+				"@testing-library/user-event",
 				"@wordpress/browserslist-config",
 				"@wordpress/env",
 				"@wordpress/jest-preset-default",
@@ -197,24 +200,6 @@
 			"packages": [
 				"**"
 			]
-		},
-		{
-			"dependencies": [
-				"@testing-library/react"
-			],
-			"packages": [
-				"**"
-			],
-			"pinVersion": "^16.x.x"
-		},
-		{
-			"dependencies": [
-				"@testing-library/jest-dom"
-			],
-			"packages": [
-				"**"
-			],
-			"pinVersion": "^6.x.x"
 		},
 		{
 			"dependencies": [

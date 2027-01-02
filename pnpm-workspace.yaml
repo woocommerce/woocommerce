@@ -76,6 +76,10 @@ catalogs:
         '@commander-js/extra-typings': ^10.0.3
         '@jest/globals': 30.5.2
         '@oclif/core': ^4.13.5
+        '@testing-library/dom': 10.4.1
+        '@testing-library/jest-dom': ^6.9.1
+        '@testing-library/react': ^16.3.2
+        '@testing-library/user-event': 14.6.6
         '@wordpress/browserslist-config': next
         '@wordpress/build': 0.24.0
         '@wordpress/env': 12.0.0

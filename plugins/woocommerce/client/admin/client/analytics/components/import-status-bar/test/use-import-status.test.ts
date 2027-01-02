@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { renderHook, act } from '@testing-library/react-hooks/dom';
+import { renderHook, act, waitFor } from '@testing-library/react';
 import apiFetch from '@wordpress/api-fetch';
 
 /**
@@ -39,14 +39,12 @@ describe( 'useImportStatus', () => {
 		const mockStatus = createMockStatus();
 		mockApiFetch.mockResolvedValue( mockStatus );
 
-		const { result, waitForNextUpdate } = renderHook( () =>
-			useImportStatus()
-		);
+		const { result } = renderHook( () => useImportStatus() );
 
 		expect( result.current.isLoading ).toBe( true );
 		expect( result.current.status ).toBeNull();
 
-		await waitForNextUpdate();
+		await waitFor( () => expect( result.current.isLoading ).toBe( false ) );
 
 		expect( result.current.isLoading ).toBe( false );
 		expect( result.current.status ).toEqual( mockStatus );
@@ -63,8 +61,8 @@ describe( 'useImportStatus', () => {
 		} );
 		mockApiFetch.mockResolvedValue( mockStatus );
 
-		const { waitForNextUpdate } = renderHook( () => useImportStatus() );
-		await waitForNextUpdate();
+		const { result } = renderHook( () => useImportStatus() );
+		await waitFor( () => expect( result.current.isLoading ).toBe( false ) );
 
 		// Initial fetch
 		expect( mockApiFetch ).toHaveBeenCalledTimes( 1 );
@@ -105,14 +103,16 @@ describe( 'useImportStatus', () => {
 			.mockResolvedValueOnce( initialStatus )
 			.mockResolvedValueOnce( updatedStatus );
 
-		const { waitForNextUpdate } = renderHook( () => useImportStatus() );
-		await waitForNextUpdate();
+		const { result } = renderHook( () => useImportStatus() );
+		await waitFor( () => expect( result.current.isLoading ).toBe( false ) );
 
 		// Polling starts
 		act( () => {
 			jest.advanceTimersByTime( 5000 );
 		} );
-		await waitForNextUpdate();
+		await waitFor( () =>
+			expect( result.current.status ).toEqual( updatedStatus )
+		);
 
 		// Now polling should have stopped
 		const callCountAfterStop = mockApiFetch.mock.calls.length;
@@ -129,10 +129,8 @@ describe( 'useImportStatus', () => {
 		const mockStatus = createMockStatus();
 		mockApiFetch.mockResolvedValue( mockStatus );
 
-		const { result, waitForNextUpdate } = renderHook( () =>
-			useImportStatus()
-		);
-		await waitForNextUpdate();
+		const { result } = renderHook( () => useImportStatus() );
+		await waitFor( () => expect( result.current.isLoading ).toBe( false ) );
 
 		mockApiFetch.mockClear();
 
@@ -162,10 +160,8 @@ describe( 'useImportStatus', () => {
 		const errorMessage = 'Network error';
 		mockApiFetch.mockRejectedValue( new Error( errorMessage ) );
 
-		const { result, waitForNextUpdate } = renderHook( () =>
-			useImportStatus()
-		);
-		await waitForNextUpdate();
+		const { result } = renderHook( () => useImportStatus() );
+		await waitFor( () => expect( result.current.isLoading ).toBe( false ) );
 
 		expect( result.current.error ).toBe( errorMessage );
 		expect( result.current.status ).toBeNull();
@@ -176,19 +172,17 @@ describe( 'useImportStatus', () => {
 		const mockStatus = createMockStatus();
 		mockApiFetch.mockResolvedValue( mockStatus );
 
-		const { result, waitForNextUpdate } = renderHook( () =>
-			useImportStatus()
-		);
-		await waitForNextUpdate();
+		const { result } = renderHook( () => useImportStatus() );
+		await waitFor( () => expect( result.current.isLoading ).toBe( false ) );
 
 		const errorMessage = 'API Error';
 		mockApiFetch.mockRejectedValue( new Error( errorMessage ) );
 
-		await expect(
-			act( async () => {
-				await result.current.triggerImport();
-			} )
-		).rejects.toThrow( errorMessage );
+		await act( async () => {
+			await expect( result.current.triggerImport() ).rejects.toThrow(
+				errorMessage
+			);
+		} );
 
 		expect( result.current.error ).toBe( errorMessage );
 	} );
@@ -197,10 +191,8 @@ describe( 'useImportStatus', () => {
 		const mockStatus = createMockStatus();
 		mockApiFetch.mockResolvedValue( mockStatus );
 
-		const { result, waitForNextUpdate } = renderHook( () =>
-			useImportStatus()
-		);
-		await waitForNextUpdate();
+		const { result } = renderHook( () => useImportStatus() );
+		await waitFor( () => expect( result.current.isLoading ).toBe( false ) );
 
 		expect( result.current.isTriggeringImport ).toBe( false );
 
@@ -224,10 +216,8 @@ describe( 'useImportStatus', () => {
 		} );
 		mockApiFetch.mockResolvedValue( mockStatus );
 
-		const { unmount, waitForNextUpdate } = renderHook( () =>
-			useImportStatus()
-		);
-		await waitForNextUpdate();
+		const { result, unmount } = renderHook( () => useImportStatus() );
+		await waitFor( () => expect( result.current.isLoading ).toBe( false ) );
 
 		const callCountBeforeUnmount = mockApiFetch.mock.calls.length;
 		unmount();
@@ -247,8 +237,8 @@ describe( 'useImportStatus', () => {
 		} );
 		mockApiFetch.mockResolvedValue( mockStatus );
 
-		const { waitForNextUpdate } = renderHook( () => useImportStatus() );
-		await waitForNextUpdate();
+		const { result } = renderHook( () => useImportStatus() );
+		await waitFor( () => expect( result.current.isLoading ).toBe( false ) );
 
 		// Only initial fetch
 		expect( mockApiFetch ).toHaveBeenCalledTimes( 1 );
@@ -265,10 +255,8 @@ describe( 'useImportStatus', () => {
 	it( 'should handle non-Error fetch failures gracefully', async () => {
 		mockApiFetch.mockRejectedValue( 'String error' );
 
-		const { result, waitForNextUpdate } = renderHook( () =>
-			useImportStatus()
-		);
-		await waitForNextUpdate();
+		const { result } = renderHook( () => useImportStatus() );
+		await waitFor( () => expect( result.current.isLoading ).toBe( false ) );
 
 		expect( result.current.error ).toBe( 'Failed to fetch status' );
 	} );
@@ -277,18 +265,16 @@ describe( 'useImportStatus', () => {
 		const mockStatus = createMockStatus();
 		mockApiFetch.mockResolvedValue( mockStatus );
 
-		const { result, waitForNextUpdate } = renderHook( () =>
-			useImportStatus()
-		);
-		await waitForNextUpdate();
+		const { result } = renderHook( () => useImportStatus() );
+		await waitFor( () => expect( result.current.isLoading ).toBe( false ) );
 
 		mockApiFetch.mockRejectedValue( 'String error' );
 
-		await expect(
-			act( async () => {
-				await result.current.triggerImport();
-			} )
-		).rejects.toBe( 'String error' );
+		await act( async () => {
+			await expect( result.current.triggerImport() ).rejects.toBe(
+				'String error'
+			);
+		} );
 
 		expect( result.current.error ).toBe( 'Failed to trigger import' );
 	} );

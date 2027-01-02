@@ -224,25 +224,25 @@ describe( 'AdvancedFilters', () => {
 		).toBeInTheDocument();
 	} );
 
-	test( 'should retain value/state when the rule is switched from "Before" to "After" in <DateFilter />', () => {
+	test( 'should retain value/state when the rule is switched from "Before" to "After" in <DateFilter />', async () => {
 		render( <AdvancedFiltersComponent /> );
 
 		// Add a new filter.
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Add a filter' } )
 		);
 
 		// Add a "Before" date filter.
-		userEvent.click( screen.getByRole( 'button', { name: 'Date' } ) );
+		await userEvent.click( screen.getByRole( 'button', { name: 'Date' } ) );
 
 		// Add a date in mm/dd/yyyy format.
-		userEvent.type(
+		await userEvent.type(
 			screen.getByRole( 'textbox', { name: 'Choose a date' } ),
 			'01/01/2020'
 		);
 
 		// Switch the date filter from "Before" to "After".
-		userEvent.selectOptions(
+		await userEvent.selectOptions(
 			screen.getByRole( 'combobox', {
 				name: 'Select a date filter match',
 			} ),
@@ -255,25 +255,25 @@ describe( 'AdvancedFilters', () => {
 		).toHaveValue( '01/01/2020' );
 	} );
 
-	test( 'should reset value/state when the rule is switched to/from "Between" in <DateFilter />', () => {
+	test( 'should reset value/state when the rule is switched to/from "Between" in <DateFilter />', async () => {
 		render( <AdvancedFiltersComponent /> );
 
 		// Add a new filter.
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Add a filter' } )
 		);
 
 		// Add a "Before" date filter.
-		userEvent.click( screen.getByRole( 'button', { name: 'Date' } ) );
+		await userEvent.click( screen.getByRole( 'button', { name: 'Date' } ) );
 
 		// Add a date in mm/dd/yyyy format.
-		userEvent.type(
+		await userEvent.type(
 			screen.getByRole( 'textbox', { name: 'Choose a date' } ),
 			'01/01/2020'
 		);
 
 		// Switch the date filter from "Before" to "Between".
-		userEvent.selectOptions(
+		await userEvent.selectOptions(
 			screen.getByRole( 'combobox', {
 				name: 'Select a date filter match',
 			} ),
@@ -289,16 +289,16 @@ describe( 'AdvancedFilters', () => {
 		expect( dateFields[ 1 ] ).not.toHaveValue();
 	} );
 
-	test( 'should render the Test option component set in the old way', () => {
+	test( 'should render the Test option component set in the old way', async () => {
 		render( <AdvancedFiltersComponent /> );
 
 		// Add a new filter.
-		userEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Add a filter' } )
 		);
 
 		// Select Test filter.
-		userEvent.click( screen.getByRole( 'button', { name: 'Test' } ) );
+		await userEvent.click( screen.getByRole( 'button', { name: 'Test' } ) );
 		expect(
 			screen.getByRole( 'combobox', { name: 'Select a test type' } )
 		).toHaveValue();

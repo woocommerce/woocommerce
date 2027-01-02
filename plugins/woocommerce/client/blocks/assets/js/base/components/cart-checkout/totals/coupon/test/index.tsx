@@ -43,14 +43,8 @@ describe( 'TotalsCoupon', () => {
 
 			const couponInput = screen.getByLabelText( 'Enter code' );
 
-			await act( async () => {
-				await user.type( couponInput, '5fixedcheckout' );
-			} );
-			await act( async () => {
-				await user.click(
-					screen.getByRole( 'button', { name: 'Apply' } )
-				);
-			} );
+			await user.type( couponInput, '5fixedcheckout' );
+			await user.click( screen.getByRole( 'button', { name: 'Apply' } ) );
 
 			expect( mockOnSubmit ).toHaveBeenCalledWith( '5fixedcheckout' );
 			expect( await screen.findByRole( 'alert' ) ).toHaveTextContent(
@@ -91,19 +85,11 @@ describe( 'TotalsCoupon', () => {
 
 			const couponInput = screen.getByLabelText( 'Enter code' );
 
-			await act( async () => {
-				await user.type( couponInput, 'bad' );
-			} );
-			await act( async () => {
-				await user.click(
-					screen.getByRole( 'button', { name: 'Apply' } )
-				);
-			} );
+			await user.type( couponInput, 'bad' );
+			await user.click( screen.getByRole( 'button', { name: 'Apply' } ) );
 			expect( await screen.findByRole( 'alert' ) ).toBeInTheDocument();
 
-			await act( async () => {
-				await user.type( couponInput, '2' );
-			} );
+			await user.type( couponInput, '2' );
 
 			expect( screen.queryByRole( 'alert' ) ).not.toBeInTheDocument();
 			expect( couponInput ).toHaveAttribute( 'aria-invalid', 'false' );
@@ -125,9 +111,7 @@ describe( 'TotalsCoupon', () => {
 				<TotalsCoupon instanceId="coupon" displayCouponForm={ true } />
 			);
 
-			await act( async () => {
-				await user.type( screen.getByLabelText( 'Enter code' ), 'a' );
-			} );
+			await user.type( screen.getByLabelText( 'Enter code' ), 'a' );
 
 			expect(
 				select( validationStore ).getValidationError( 'coupon' )
@@ -149,21 +133,11 @@ describe( 'TotalsCoupon', () => {
 				/>
 			);
 
-			await act( async () => {
-				await user.type( screen.getByLabelText( 'Enter code' ), 'bad' );
-			} );
-			await act( async () => {
-				await user.click(
-					screen.getByRole( 'button', { name: 'Apply' } )
-				);
-			} );
+			await user.type( screen.getByLabelText( 'Enter code' ), 'bad' );
+			await user.click( screen.getByRole( 'button', { name: 'Apply' } ) );
 			expect( await screen.findByRole( 'alert' ) ).toBeInTheDocument();
 
-			await act( async () => {
-				await user.click(
-					screen.getByRole( 'button', { name: 'Apply' } )
-				);
-			} );
+			await user.click( screen.getByRole( 'button', { name: 'Apply' } ) );
 
 			await waitFor( () => {
 				expect(
@@ -187,14 +161,8 @@ describe( 'TotalsCoupon', () => {
 				/>
 			);
 
-			await act( async () => {
-				await user.type( screen.getByLabelText( 'Enter code' ), 'bad' );
-			} );
-			await act( async () => {
-				await user.click(
-					screen.getByRole( 'button', { name: 'Apply' } )
-				);
-			} );
+			await user.type( screen.getByLabelText( 'Enter code' ), 'bad' );
+			await user.click( screen.getByRole( 'button', { name: 'Apply' } ) );
 			expect( await screen.findByRole( 'alert' ) ).toBeInTheDocument();
 
 			// Place Order and a payment method's own button both validate the
@@ -225,26 +193,16 @@ describe( 'TotalsCoupon', () => {
 				/>
 			);
 
-			await act( async () => {
-				await user.type( screen.getByLabelText( 'Enter code' ), 'bad' );
-			} );
-			await act( async () => {
-				await user.click(
-					screen.getByRole( 'button', { name: 'Apply' } )
-				);
-			} );
+			await user.type( screen.getByLabelText( 'Enter code' ), 'bad' );
+			await user.click( screen.getByRole( 'button', { name: 'Apply' } ) );
 			expect( await screen.findByRole( 'alert' ) ).toBeInTheDocument();
 
-			await act( async () => {
-				await user.click( screen.getByText( 'Add coupons' ) );
-			} );
+			await user.click( screen.getByText( 'Add coupons' ) );
 			expect(
 				screen.queryByLabelText( 'Enter code' )
 			).not.toBeInTheDocument();
 
-			await act( async () => {
-				await user.click( screen.getByText( 'Add coupons' ) );
-			} );
+			await user.click( screen.getByText( 'Add coupons' ) );
 			expect( await screen.findByRole( 'alert' ) ).toHaveTextContent(
 				'Invalid coupon code'
 			);
@@ -267,13 +225,9 @@ describe( 'TotalsCoupon', () => {
 			const couponInput = screen.getByLabelText( 'Enter code' );
 			const applyButton = screen.getByRole( 'button', { name: 'Apply' } );
 
-			await act( async () => {
-				await user.type( couponInput, '5fixedcheckout' );
-			} );
+			await user.type( couponInput, '5fixedcheckout' );
 
-			await act( async () => {
-				await user.click( applyButton );
-			} );
+			await user.click( applyButton );
 
 			expect( mockOnSubmit ).toHaveBeenCalledWith( '5fixedcheckout' );
 
@@ -305,9 +259,7 @@ describe( 'TotalsCoupon', () => {
 			const applyButton = screen.getByText( 'Apply' ).closest( 'button' );
 
 			// Enter coupon code
-			await act( async () => {
-				await user.type( couponInput, 'test_coupon' );
-			} );
+			await user.type( couponInput, 'test_coupon' );
 
 			// Verify button is disabled while loading
 			expect( applyButton ).toBeDisabled();
@@ -347,9 +299,7 @@ describe( 'TotalsCoupon', () => {
 			expect( applyButton ).toBeDisabled();
 
 			// Type in the input
-			await act( async () => {
-				await user.type( couponInput, 'test' );
-			} );
+			await user.type( couponInput, 'test' );
 
 			// Button should now be enabled
 			expect( applyButton ).not.toBeDisabled();
@@ -371,16 +321,12 @@ describe( 'TotalsCoupon', () => {
 			const applyButton = screen.getByRole( 'button', { name: 'Apply' } );
 
 			// Type something first
-			await act( async () => {
-				await user.type( couponInput, 'test' );
-			} );
+			await user.type( couponInput, 'test' );
 
 			expect( applyButton ).not.toBeDisabled();
 
 			// Clear the input
-			await act( async () => {
-				await user.clear( couponInput );
-			} );
+			await user.clear( couponInput );
 
 			// Button should be disabled again
 			expect( applyButton ).toBeDisabled();
@@ -402,20 +348,14 @@ describe( 'TotalsCoupon', () => {
 
 			// First coupon application
 			const openButton = screen.getByText( 'Add coupons' );
-			await act( async () => {
-				await user.click( openButton );
-			} );
+			await user.click( openButton );
 
 			let couponInput = screen.getByLabelText( 'Enter code' );
 			let applyButton = screen.getByRole( 'button', { name: 'Apply' } );
 
-			await act( async () => {
-				await user.type( couponInput, '5fixedcheckout' );
-			} );
+			await user.type( couponInput, '5fixedcheckout' );
 
-			await act( async () => {
-				await user.click( applyButton );
-			} );
+			await user.click( applyButton );
 
 			expect( mockOnSubmit ).toHaveBeenCalledWith( '5fixedcheckout' );
 
@@ -430,20 +370,14 @@ describe( 'TotalsCoupon', () => {
 
 			// Second coupon application
 			const openButton2 = screen.getByText( 'Add coupons' );
-			await act( async () => {
-				await user.click( openButton2 );
-			} );
+			await user.click( openButton2 );
 
 			couponInput = screen.getByLabelText( 'Enter code' );
 			applyButton = screen.getByRole( 'button', { name: 'Apply' } );
 
-			await act( async () => {
-				await user.type( couponInput, '50percoffcheckout' );
-			} );
+			await user.type( couponInput, '50percoffcheckout' );
 
-			await act( async () => {
-				await user.click( applyButton );
-			} );
+			await user.click( applyButton );
 
 			expect( mockOnSubmit ).toHaveBeenCalledWith( '50percoffcheckout' );
 			expect( mockOnSubmit ).toHaveBeenCalledTimes( 2 );
@@ -463,9 +397,7 @@ describe( 'TotalsCoupon', () => {
 
 			// Click to open form
 			const openButton = screen.getByText( 'Add coupons' );
-			await act( async () => {
-				await user.click( openButton );
-			} );
+			await user.click( openButton );
 
 			// Form should now be visible
 			expect( screen.getByLabelText( 'Enter code' ) ).toBeInTheDocument();
@@ -477,9 +409,7 @@ describe( 'TotalsCoupon', () => {
 			render( <TotalsCoupon instanceId="coupon" /> );
 
 			const openButton = screen.getByText( 'Add coupons' );
-			await act( async () => {
-				await user.click( openButton );
-			} );
+			await user.click( openButton );
 
 			const couponInput = screen.getByLabelText( 'Enter code' );
 			expect( couponInput ).toHaveFocus();
@@ -507,9 +437,7 @@ describe( 'TotalsCoupon', () => {
 
 			const couponInput = screen.getByLabelText( 'Enter code' );
 
-			await act( async () => {
-				await user.type( couponInput, 'test_coupon{enter}' );
-			} );
+			await user.type( couponInput, 'test_coupon{enter}' );
 
 			expect( mockOnSubmit ).toHaveBeenCalledWith( 'test_coupon' );
 		} );
@@ -531,13 +459,9 @@ describe( 'TotalsCoupon', () => {
 			const couponInput = screen.getByLabelText( 'Enter code' );
 			const applyButton = screen.getByRole( 'button', { name: 'Apply' } );
 
-			await act( async () => {
-				await user.type( couponInput, 'test_coupon' );
-			} );
+			await user.type( couponInput, 'test_coupon' );
 
-			await act( async () => {
-				await user.click( applyButton );
-			} );
+			await user.click( applyButton );
 
 			expect( mockOnSubmit ).toHaveBeenCalledWith( 'test_coupon' );
 			// Should not crash when onSubmit returns undefined
@@ -558,13 +482,9 @@ describe( 'TotalsCoupon', () => {
 			const couponInput = screen.getByLabelText( 'Enter code' );
 			const applyButton = screen.getByRole( 'button', { name: 'Apply' } );
 
-			await act( async () => {
-				await user.type( couponInput, '  test_coupon  ' );
-			} );
+			await user.type( couponInput, '  test_coupon  ' );
 
-			await act( async () => {
-				await user.click( applyButton );
-			} );
+			await user.click( applyButton );
 
 			// Should pass the coupon code as entered (trimming typically happens server-side)
 			expect( mockOnSubmit ).toHaveBeenCalledWith( '  test_coupon  ' );
@@ -585,13 +505,9 @@ describe( 'TotalsCoupon', () => {
 			const couponInput = screen.getByLabelText( 'Enter code' );
 			const applyButton = screen.getByRole( 'button', { name: 'Apply' } );
 
-			await act( async () => {
-				await user.type( couponInput, '$5 off' );
-			} );
+			await user.type( couponInput, '$5 off' );
 
-			await act( async () => {
-				await user.click( applyButton );
-			} );
+			await user.click( applyButton );
 
 			expect( mockOnSubmit ).toHaveBeenCalledWith( '$5 off' );
 		} );

@@ -118,7 +118,7 @@ describe( 'FilterPicker', () => {
 				showClearButton: true,
 			};
 
-			openDropdown(
+			await openDropdown(
 				render( <FilterPicker path="/foo/bar" config={ config } /> )
 			);
 
@@ -134,7 +134,7 @@ describe( 'FilterPicker', () => {
 		it( 'should render a filter without `labels`', async () => {
 			delete config.filters[ 1 ].settings.labels;
 
-			openDropdown(
+			await openDropdown(
 				render( <FilterPicker path="/foo/bar" config={ config } /> )
 			);
 
@@ -152,7 +152,7 @@ describe( 'FilterPicker', () => {
 				staticResults: false,
 			};
 
-			openDropdown(
+			await openDropdown(
 				render( <FilterPicker path="/foo/bar" config={ config } /> )
 			);
 
@@ -169,7 +169,7 @@ describe( 'FilterPicker', () => {
 			settings.autocompleter = productAutocompleter;
 			settings.labels.placeholder = 'Type to search for a product';
 
-			openDropdown(
+			await openDropdown(
 				render( <FilterPicker path="/foo/bar" config={ config } /> )
 			);
 
@@ -189,7 +189,7 @@ describe( 'FilterPicker', () => {
 			settings.autocompleter = productAutocompleter;
 			settings.labels.placeholder = 'Changed placeholder';
 
-			openDropdown(
+			await openDropdown(
 				render( <FilterPicker path="/foo/bar" config={ config } /> )
 			);
 

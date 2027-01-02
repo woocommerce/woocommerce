@@ -57,8 +57,8 @@
 		"watch:build:project:esm": "node build.mjs --watch"
 	},
 	"dependencies": {
-		"@testing-library/jest-dom": "^6.x.x",
-		"@testing-library/react": "^16.x.x",
+		"@testing-library/jest-dom": "catalog:tooling",
+		"@testing-library/react": "catalog:tooling",
 		"@wordpress/i18n": "catalog:wp-min",
 		"@wordpress/private-apis": "catalog:wp-min",
 		"@wordpress/jest-console": "^5.4.0",

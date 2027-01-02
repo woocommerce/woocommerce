@@ -55,8 +55,12 @@ const renderFilters = ( onDateSelect ) =>
 		/>
 	);
 
+const user = userEvent.setup( {
+	advanceTimers: ( delay ) => jest.advanceTimersByTime( delay ),
+} );
+
 const openDatePicker = async () => {
-	await userEvent.click(
+	await user.click(
 		screen.getByRole( 'button', {
 			name: /Today \(February 15, 2022\).*Previous year/,
 		} )
@@ -79,12 +83,8 @@ describe( 'ReportFilters date selection', () => {
 		renderFilters( onDateSelect );
 		await openDatePicker();
 
-		await userEvent.click(
-			screen.getByRole( 'radio', { name: 'Last month' } )
-		);
-		await userEvent.click(
-			screen.getByRole( 'button', { name: 'Update' } )
-		);
+		await user.click( screen.getByRole( 'radio', { name: 'Last month' } ) );
+		await user.click( screen.getByRole( 'button', { name: 'Update' } ) );
 
 		const expectedSelection = {
 			period: 'last_month',
@@ -113,18 +113,16 @@ describe( 'ReportFilters date selection', () => {
 		renderFilters( onDateSelect );
 		await openDatePicker();
 
-		await userEvent.click( screen.getByRole( 'tab', { name: 'Custom' } ) );
-		await userEvent.type(
+		await user.click( screen.getByRole( 'tab', { name: 'Custom' } ) );
+		await user.type(
 			screen.getByRole( 'textbox', { name: 'Start Date' } ),
 			'01/01/2022'
 		);
-		await userEvent.type(
+		await user.type(
 			screen.getByRole( 'textbox', { name: 'End Date' } ),
 			'01/30/2022'
 		);
-		await userEvent.click(
-			screen.getByRole( 'button', { name: 'Update' } )
-		);
+		await user.click( screen.getByRole( 'button', { name: 'Update' } ) );
 
 		const expectedSelection = {
 			period: 'custom',

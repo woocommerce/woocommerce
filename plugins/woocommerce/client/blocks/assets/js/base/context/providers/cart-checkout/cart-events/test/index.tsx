@@ -3,7 +3,7 @@
  */
 import { useCartEventsContext } from '@woocommerce/base-context';
 import { useEffect } from '@wordpress/element';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -50,13 +50,9 @@ describe( 'CartEventsProvider', () => {
 		// Forcibly set the button URL to # to prevent JSDOM error: `["Error: Not implemented: navigation (except hash changes)`
 		button.closest( 'a' )?.removeAttribute( 'href' );
 
-		await act( async () => {
-			await user.click( button );
-		} );
+		await user.click( button );
 
-		await act( async () => {
-			await user.click( button );
-		} );
+		await user.click( button );
 
 		await waitFor( () => {
 			expect( mockObserver ).toHaveBeenCalledTimes( 1 );
