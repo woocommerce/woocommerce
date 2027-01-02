@@ -70,7 +70,7 @@ class FulfillmentsManager {
 	 */
 	private function init_refund_hooks() {
 		add_action( 'woocommerce_refund_created', array( $this, 'update_fulfillments_after_refund' ), 10, 1 );
-		add_action( 'woocommerce_delete_order_refund', array( $this, 'update_fulfillment_status_after_refund_deleted' ), 10, 1 );
+		add_action( 'woocommerce_order_refund_deleted', array( $this, 'update_fulfillment_status_after_refund_deleted' ), 10, 1 );
 	}
 
 	/**
@@ -347,30 +347,19 @@ class FulfillmentsManager {
 	/**
 	 * Update fulfillment status after a refund is deleted.
 	 *
-	 * This method updates the fulfillment status after a refund is deleted to ensure that the fulfillment status
-	 * and items are correctly adjusted based on the refund deletion.
+	 * The refunded items need fulfilling again, so the order's status can change.
 	 *
-	 * @param int $refund_id The ID of the refund being deleted.
+	 * @param int $order_id The ID of the order the refund belonged to.
 	 *
 	 * @return void
 	 */
-	public function update_fulfillment_status_after_refund_deleted( int $refund_id ): void {
-		$refund = wc_get_order( $refund_id );
-		if ( ! $refund instanceof \WC_Order ) {
-			return; // If the refund is not a valid order, do nothing.
-		}
-
-		$order_id = $refund->get_parent_id();
-		if ( ! $order_id ) {
-			return; // If the refund does not have a parent order, do nothing.
-		}
-
-		$order = wc_get_order( $order_id );
-		if ( ! $order instanceof \WC_Order ) {
-			return; // If the order is not valid, do nothing.
-		}
-
+	public function update_fulfillment_status_after_refund_deleted( int $order_id ): void {
 		try {
+			$order = wc_get_order( $order_id );
+			if ( ! $order instanceof \WC_Order ) {
+				return; // If the order is not valid, do nothing.
+			}
+
 			/**
 			 * Fulfillments data store.
 			 *
@@ -378,15 +367,18 @@ class FulfillmentsManager {
 			 */
 			$fulfillments_data_store = \WC_Data_Store::load( 'order-fulfillment' );
 			$fulfillments            = $fulfillments_data_store->read_fulfillments( \WC_Order::class, (string) $order_id );
+			if ( empty( $fulfillments ) ) {
+				return; // No fulfillments found for the order.
+			}
+
+			$this->update_fulfillment_status( $order, $fulfillments );
 		} catch ( \Throwable $e ) {
+			// The refund is already deleted, so a failure here must not stop the caller.
 			wc_get_logger()->error(
-				sprintf( 'Failed to load fulfillments for order %d: %s', $order_id, $e->getMessage() ),
+				sprintf( 'Failed to update the fulfillment status for order %d after a refund was deleted: %s', $order_id, $e->getMessage() ),
 				array( 'source' => 'fulfillments' )
 			);
-			return;
 		}
-
-		$this->update_fulfillment_status( $order, $fulfillments );
 	}
 
 	/**
