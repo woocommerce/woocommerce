@@ -13,7 +13,6 @@ import PullRequest from './pull-requests/commands';
 import CodeFreeze from './code-freeze/commands';
 import Github from './github/commands';
 import Slack from './slack';
-import Changefile from './changefile';
 import CIJobs from './ci-jobs';
 import WorkflowProfiler from './workflow-profiler/commands';
 import SlackTestReport from './slack-test-report';
@@ -37,7 +36,6 @@ const program = new Command()
 	.description( 'Monorepo utilities' )
 	.addCommand( CodeFreeze )
 	.addCommand( Slack )
-	.addCommand( Changefile )
 	.addCommand( CIJobs )
 	.addCommand( WorkflowProfiler )
 	.addCommand( SlackTestReport )

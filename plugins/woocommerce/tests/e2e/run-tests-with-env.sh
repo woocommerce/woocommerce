@@ -43,14 +43,11 @@ title
 title "Preparing to run tests with environment: $envName"
 title
 
-if [ -f "$SCRIPT_PATH/envs/$envName/.env.enc" ]; then
-	echo "Found an encrypted .env file for environment '$envName'"
-	"$SCRIPT_PATH/bin/dotenv.sh" -d "$envName"
-elif [ -f "$SCRIPT_PATH/envs/$envName/.env" ]; then
-	echo "Found a non encrypted .env file for environment '$envName'. Will copy and overwrite the main .env (if it exists)"
+if [ -f "$SCRIPT_PATH/envs/$envName/.env" ]; then
+	echo "Found a .env file for environment '$envName'. Will copy and overwrite the main .env (if it exists)"
 	cp "$SCRIPT_PATH/envs/$envName/.env" "$SCRIPT_PATH/.env"
 else
-	echo "No encrypted .env file found for environment '$envName'."
+	echo "No .env file found for environment '$envName'."
 	echo "Removing .env file if it exists."
 	rm -f "$SCRIPT_PATH/.env"
 fi

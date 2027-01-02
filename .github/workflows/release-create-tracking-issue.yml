@@ -30,8 +30,6 @@ on:
     secrets:
       LINEAR_OAUTH_TOKEN:
         required: true
-      LINEAR_TEAM_ID:
-        required: true
 
 permissions:
   contents: read
@@ -112,6 +110,8 @@ jobs:
       - name: Check if tracking issue already exists
         id: check-existing
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          LINEAR_TEAM_ID: ${{ vars.LINEAR_TEAM_ID }}
         with:
           script: |
             const { LinearClient } = require( '@linear/sdk' );
@@ -127,7 +127,7 @@ jobs:
 
             const existingIssues = await linearClient.issues( {
               filter: {
-                team: { id: { eq: '${{ secrets.LINEAR_TEAM_ID }}' } },
+                team: { id: { eq: process.env.LINEAR_TEAM_ID } },
                 title: { eq: specificTitle }
               }
             } );
@@ -184,6 +184,8 @@ jobs:
         if: ${{ steps.check-existing.outputs.issue-exists != 'true' }}
         id: get-parent-issue
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          LINEAR_TEAM_ID: ${{ vars.LINEAR_TEAM_ID }}
         with:
           script: |
             const { LinearClient } = require( '@linear/sdk' );
@@ -199,7 +201,7 @@ jobs:
             const parentIssues = await linearClient.issues( {
               includeArchived: true,
               filter: {
-                team: { id: { eq: '${{ secrets.LINEAR_TEAM_ID }}' } },
+                team: { id: { eq: process.env.LINEAR_TEAM_ID } },
                 title: { eq: parentTitle }
               }
             } );
@@ -226,6 +228,8 @@ jobs:
       - name: Process template and create Linear issue
         if: ${{ steps.check-existing.outputs.issue-exists != 'true' }}
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          LINEAR_TEAM_ID: ${{ vars.LINEAR_TEAM_ID }}
         with:
           script: |
             const { LinearClient } = require( '@linear/sdk' );
@@ -294,7 +298,7 @@ jobs:
 
             try {
               const result = await linearClient.createIssue( {
-                teamId: '${{ secrets.LINEAR_TEAM_ID }}',
+                teamId: process.env.LINEAR_TEAM_ID,
                 title: processedTitle,
                 description: processedBody,
                 priority: 2,

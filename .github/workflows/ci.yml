@@ -8,7 +8,6 @@ on:
       - '**'
       - '!docs/**'
       - '!**/changelog/**'
-      - '!.cursor/**'
       - '!**/*.md'
       - '!**/changelog.txt'
       - '!.gitignore'
@@ -65,7 +64,6 @@ env:
     "{,**/}changelog/!(*.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|*.php|*.json|*.scss|*.css)",
     ".github/**",
     ".husky/**",
-    ".cursor/**",
     ".gitignore",
     "{,**/}readme.txt"]
 
@@ -567,7 +565,6 @@ jobs:
         if: ${{ steps.local-ci-receipt.outputs.substituted != 'true' }}
         timeout-minutes: ${{ ( ( github.event_name == 'pull_request' || github.event_name == 'merge_group' ) && ( ( matrix.testType == 'e2e' && ( github.event.repository.private && 30 || 20 ) ) || ( matrix.testType == 'unit:php' && 25 ) ) ) || 360 }}
         env:
-          E2E_ENV_KEY: ${{ secrets.E2E_ENV_KEY }}
           CODEVITALS_PROJECT_TOKEN: ${{ secrets.CODEVITALS_PROJECT_TOKEN }} # required by Metrics tests
           LAST_FAILED_RUN: ${{ vars.LAST_FAILED_RUN }}
           GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
@@ -704,9 +701,9 @@ jobs:
       - name: 'Send messages for failed jobs'
         env:
           SLACK_TOKEN: ${{ secrets.E2E_SLACK_TOKEN }}
-          DEFAULT_CHECKS_CHANNEL: ${{ secrets.TEST_REPORTS_SLACK_CHANNEL }}
-          RELEASE_CHECKS_CHANNEL: ${{ secrets.RELEASE_CHECKS_CHANNEL }}
-          DAILY_CHECKS_CHANNEL: ${{ secrets.DAILY_CHECKS_CHANNEL }}
+          DEFAULT_CHECKS_CHANNEL: ${{ vars.TEST_REPORTS_SLACK_CHANNEL }}
+          RELEASE_CHECKS_CHANNEL: ${{ vars.RELEASE_CHECKS_CHANNEL }}
+          DAILY_CHECKS_CHANNEL: ${{ vars.DAILY_CHECKS_CHANNEL }}
           HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
           INPUT_TRIGGER: ${{ inputs.trigger }}
         run: |
