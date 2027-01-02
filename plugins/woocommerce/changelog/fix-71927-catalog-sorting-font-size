@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Let theme.json, Global Styles and block font sizes apply to the Catalog Sorting and Breadcrumbs blocks, which now get their small default from block styles instead of a fixed class.
