@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix a PHP 8.6 deprecation when the stored state of a batch processor is cleared.
