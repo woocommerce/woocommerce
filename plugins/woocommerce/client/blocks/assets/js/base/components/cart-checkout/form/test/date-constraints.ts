@@ -1,4 +1,9 @@
 /**
+ * External dependencies
+ */
+import { getSetting } from '@woocommerce/settings';
+
+/**
  * Internal dependencies
  */
 import {
@@ -6,7 +11,18 @@ import {
 	resolveDateConstraints,
 } from '../date-constraints';
 
+jest.mock( '@woocommerce/settings', () => ( {
+	getSetting: jest.fn(),
+} ) );
+
+const mockGetSetting = getSetting as jest.Mock;
+
 describe( 'resolveDateConstraint', () => {
+	beforeEach( () => {
+		// No store timezone exposed, so today falls back to local time.
+		mockGetSetting.mockReturnValue( '' );
+	} );
+
 	afterEach( () => {
 		jest.useRealTimers();
 	} );
@@ -118,5 +134,36 @@ describe( 'resolveDateConstraint', () => {
 
 		jest.setSystemTime( new Date( '2026-08-27T12:00:00Z' ) );
 		expect( resolveDateConstraint( 'P0D' ) ).toBe( '2026-08-27' );
+	} );
+
+	// Relative bounds resolve against today in the store timezone, matching
+	// server-side validation, even when the shopper's calendar day differs.
+	it.each( [
+		// Just after midnight UTC, it is still the previous day in Los Angeles.
+		[ 'America/Los_Angeles', '2026-08-27T00:30:00Z', '2026-08-26' ],
+		// In the evening UTC, it is already the next day in Kathmandu.
+		[ 'Asia/Kathmandu', '2026-08-26T19:00:00Z', '2026-08-27' ],
+		// Stores without a named timezone expose a UTC offset instead.
+		[ '+05:45', '2026-08-26T19:00:00Z', '2026-08-27' ],
+		[ '-05:00', '2026-08-27T00:30:00Z', '2026-08-26' ],
+	] )(
+		'resolves P0D against today in the store timezone %s at %s',
+		( timeZone, now, expected ) => {
+			mockGetSetting.mockReturnValue( timeZone );
+			jest.useFakeTimers().setSystemTime( new Date( now ) );
+
+			expect( resolveDateConstraint( 'P0D' ) ).toBe( expected );
+		}
+	);
+
+	it( 'keeps a same-day range valid at the store timezone midnight boundary', () => {
+		mockGetSetting.mockReturnValue( 'America/Los_Angeles' );
+		jest.useFakeTimers().setSystemTime(
+			new Date( '2026-08-27T00:30:00Z' )
+		);
+
+		expect( resolveDateConstraints( { min: 'P0D', max: 'P0D' } ) ).toEqual(
+			{ min: '2026-08-26', max: '2026-08-26' }
+		);
 	} );
 } );

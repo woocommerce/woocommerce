@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+
+Remove Checkout's direct dependency on the WordPress date library.
