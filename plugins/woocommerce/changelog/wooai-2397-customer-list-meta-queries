@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+
+Make lists of customers faster for AI agents by loading their extra data in one query.

@@ -205,8 +205,15 @@ class CustomersQuery extends AbstractDomainAbility implements AbilityDefinition 
 			$total = (int) $first_page->total;
 		}
 
-		$rows = $data->data;
-		cache_users( array_filter( array_column( $rows, 'user_id' ) ) );
+		$rows     = $data->data;
+		$user_ids = array_map( 'intval', array_filter( array_column( $rows, 'user_id' ) ) );
+		cache_users( $user_ids );
+		$data_store = \WC_Data_Store::load( 'customer' );
+		// A data store that an extension replaced may not have the method. Its customers then load their own meta.
+		$preloads = $data_store->has_callable( 'preload_meta_for_next_read' );
+		if ( $preloads ) {
+			$data_store->preload_meta_for_next_read( $user_ids );
+		}
 
 		$accounts = array();
 		foreach ( $rows as $index => $row ) {
@@ -226,6 +233,9 @@ class CustomersQuery extends AbstractDomainAbility implements AbilityDefinition 
 				continue;
 			}
 			$accounts[ $index ] = $account;
+		}
+		if ( $preloads ) {
+			$data_store->preload_meta_for_next_read( array() );
 		}
 		ExtensibleAbilitiesRuntime::prime( 'customer', $accounts );
 
