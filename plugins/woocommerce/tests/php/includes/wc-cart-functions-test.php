@@ -101,6 +101,30 @@ class WC_Cart_Functions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The shipping method label uses the translated separator between the method name and its price.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $display_prices_including_tax Whether the cart displays prices including tax.
+	 */
+	public function test_shipping_method_label_uses_translated_separator( bool $display_prices_including_tax ): void {
+		add_filter(
+			'gettext_with_context',
+			static function ( $translation, $text, $context, $domain ) {
+				return ( 'woocommerce' === $domain && '%1$s: %2$s' === $text && 'shipping method name and price' === $context ) ? '%1$s : %2$s' : $translation;
+			},
+			10,
+			4
+		);
+		add_filter( 'woocommerce_cart_display_prices_including_tax', $display_prices_including_tax ? '__return_true' : '__return_false' );
+
+		$label = wc_cart_totals_shipping_method_label( new WC_Shipping_Rate( 'flat_rate:1', 'Flat rate', 10, array(), 'flat_rate' ) );
+
+		$this->assertSame( 'Flat rate : ' . wc_price( 10 ), $label, 'Translators should be able to change the separator between the shipping method name and its price.' );
+	}
+
+	/**
 	 * Creates a cart with a coupon and renders its discount HTML.
 	 *
 	 * @return string
