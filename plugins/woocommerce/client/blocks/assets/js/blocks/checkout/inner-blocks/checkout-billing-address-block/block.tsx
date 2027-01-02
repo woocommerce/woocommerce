@@ -4,6 +4,7 @@
 import { Fragment, useEffect } from '@wordpress/element';
 import {
 	useCheckoutAddress,
+	useCustomerData,
 	useEditorContext,
 	noticeContexts,
 } from '@woocommerce/base-context';
@@ -21,13 +22,21 @@ const Block = (): JSX.Element => {
 		defaultFields,
 		billingAddress,
 		setShippingAddress,
+		forcedBillingAddress,
 		useBillingAsShipping,
 	} = useCheckoutAddress();
 	const { isEditor } = useEditorContext();
+	const { isInitialized } = useCustomerData();
 
 	// Syncs shipping address with billing address if "Force shipping to the customer billing address" is enabled.
+	// This runs each time the cart has loaded: changes made before that are overwritten by the cart response and never
+	// sent, so shipping and tax would stay calculated for the saved shipping address.
 	useEffect( () => {
-		if ( useBillingAsShipping ) {
+		if ( ! isInitialized ) {
+			return;
+		}
+
+		if ( forcedBillingAddress ) {
 			const { email, ...addressValues } = billingAddress;
 			const syncValues: Partial< ShippingAddress > = {
 				...addressValues,
@@ -43,9 +52,8 @@ const Block = (): JSX.Element => {
 
 			setShippingAddress( syncValues );
 		}
-		// The address should only be initialized on mount.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [] );
+	}, [ isInitialized ] );
 
 	const WrapperComponent = isEditor ? Noninteractive : Fragment;
 	const noticeContext = useBillingAsShipping
