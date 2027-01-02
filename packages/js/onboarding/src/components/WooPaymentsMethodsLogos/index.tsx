@@ -8,82 +8,14 @@ import { Popover } from '@wordpress/components';
 /**
  * Internal dependencies
  */
-import visa from '../../images/cards/visa.svg';
-import mastercard from '../../images/cards/mastercard.svg';
-import amex from '../../images/cards/amex.svg';
-import discover from '../../images/cards/discover.svg';
-import applepay from '../../images/cards/applepay.svg';
-import googlepay from '../../images/cards/googlepay.svg';
-import jcb from '../../images/cards/jcb.svg';
-import cartebancaire from '../../images/cards/cb.svg';
-import unionpay from '../../images/cards/unionpay.svg';
-import diners from '../../images/cards/diners.svg';
-import eftpos from '../../images/cards/eftpos.svg';
-import woopay from '../../images/payment-methods/woopay.svg';
-import afterpay from '../../images/payment-methods/afterpay.svg';
-import affirm from '../../images/payment-methods/affirm.svg';
-import klarna from '../../images/payment-methods/klarna.svg';
-import ideal from '../../images/payment-methods/ideal.svg';
-import bancontact from '../../images/payment-methods/bancontact.svg';
-import eps from '../../images/payment-methods/eps.svg';
-import becs from '../../images/payment-methods/becs.svg';
-import przelewy24 from '../../images/payment-methods/przelewy24.svg';
-import grabpay from '../../images/payment-methods/grabpay.svg';
-import alipay from '../../images/payment-methods/alipay.svg';
-import wechatpay from '../../images/payment-methods/wechatpay.svg';
-import multibanco from '../../images/payment-methods/multibanco.svg';
-
-interface PaymentMethod {
-	name: string;
-	/** URL of the logo asset. */
-	src: string;
-	/**
-	 * CSS background painted on the element behind the logo. Some marks ship
-	 * with a non-transparent backdrop; since the logo is rendered through an
-	 * <img> (and letterboxed to the fixed box), the backdrop has to live on
-	 * the element rather than inside the asset so it fills the whole box.
-	 */
-	background?: string;
-}
-
-/**
- * Payment methods list.
- */
-const PaymentMethods: PaymentMethod[] = [
-	{ name: 'visa', src: visa },
-	{ name: 'mastercard', src: mastercard },
-	{ name: 'amex', src: amex, background: '#006FCF' },
-	{ name: 'discover', src: discover },
-	{ name: 'woopay', src: woopay, background: '#873EFF' },
-	{ name: 'applepay', src: applepay },
-	{ name: 'googlepay', src: googlepay },
-	{ name: 'afterpay', src: afterpay, background: '#B2FCE4' },
-	{ name: 'affirm', src: affirm },
-	{ name: 'klarna', src: klarna, background: '#FFA8CD' },
-	{
-		name: 'cartebancaire',
-		src: cartebancaire,
-		background:
-			'linear-gradient(30deg, #2E2E79 0%, #2581C4 25%, #E6D6DB 50%, #E3756A 75%, #C90C0F 100%)',
-	},
-	{ name: 'unionpay', src: unionpay },
-	{ name: 'diners', src: diners },
-	{ name: 'eftpos', src: eftpos, background: 'rgba(31, 0, 56, 1)' },
-	{ name: 'jcb', src: jcb, background: 'rgba(14, 76, 150, 1)' },
-	{ name: 'bancontact', src: bancontact },
-	{ name: 'becs', src: becs },
-	{ name: 'eps', src: eps },
-	{ name: 'ideal', src: ideal },
-	{ name: 'przelewy24', src: przelewy24 },
-	{ name: 'grabpay', src: grabpay },
-	{ name: 'alipay', src: alipay },
-	{ name: 'wechatpay', src: wechatpay },
-	{ name: 'multibanco', src: multibanco },
-];
+import {
+	getPaymentMethodLogos,
+	type PaymentMethodLogo,
+} from './payment-methods';
 
 // Logos are decorative: the surrounding copy and the "+N" affordance convey
 // the meaning, so they carry no accessible name (matching the prior inline SVGs).
-const renderLogo = ( pm: PaymentMethod ) => (
+const renderLogo = ( pm: PaymentMethodLogo ) => (
 	<img
 		key={ pm.name }
 		src={ pm.src }
@@ -98,10 +30,14 @@ const renderLogo = ( pm: PaymentMethod ) => (
 
 export const WooPaymentsMethodsLogos = ( {
 	/**
-	 * Whether the store (location) is eligible for WooPay.
-	 * Based on this we will include or not the WooPay logo in the list.
+	 * The selected business country code. Without one, only the logos that apply everywhere are shown.
 	 */
-	isWooPayEligible = false,
+	country,
+	/**
+	 * The WooPayments recommended payment methods for the business country, when available.
+	 * They take precedence over the bundled per-country availability.
+	 */
+	recommendedPaymentMethods,
 	/**
 	 * Maximum number of logos to be displayed (on a desktop screen).
 	 */
@@ -122,20 +58,14 @@ export const WooPaymentsMethodsLogos = ( {
 	 * Maximum number of logos to be displayed on a mobile screen.
 	 */
 	maxElementsMobile = 5,
-	/**
-	 * Total number of payment methods that WooPayments supports.
-	 * Defaults to the number of logos in the list, so adding a logo keeps the "+N" count in sync.
-	 * If not eligible for WooPay, the total number of payment methods is reduced by one.
-	 */
-	totalPaymentMethods = PaymentMethods.length,
 }: {
-	isWooPayEligible: boolean;
-	maxElements: number;
+	country: string | null;
+	recommendedPaymentMethods?: { id: string }[];
+	maxElements?: number;
 	tabletWidthBreakpoint?: number;
 	maxElementsTablet?: number;
 	mobileWidthBreakpoint?: number;
 	maxElementsMobile?: number;
-	totalPaymentMethods?: number;
 } ) => {
 	const [ maxShownElements, setMaxShownElements ] = useState( maxElements );
 	const [ isPopoverVisible, setPopoverVisible ] = useState( false );
@@ -189,22 +119,6 @@ export const WooPaymentsMethodsLogos = ( {
 		};
 	}, [ isPopoverVisible ] );
 
-	// Reduce the total number of payment methods by one if the store is not eligible for WooPay.
-	const maxSupportedPaymentMethods = isWooPayEligible
-		? totalPaymentMethods
-		: totalPaymentMethods - 1;
-
-	/**
-	 * Determine the maximum number of logos to display, taking into account WooPay’s eligibility.
-	 */
-	const getMaxShownElements = ( maxElementsNumber: number ) => {
-		if ( ! isWooPayEligible ) {
-			return maxElementsNumber + 1;
-		}
-
-		return maxElementsNumber;
-	};
-
 	useEffect( () => {
 		const updateMaxElements = () => {
 			if ( window.innerWidth <= mobileWidthBreakpoint ) {
@@ -233,19 +147,14 @@ export const WooPaymentsMethodsLogos = ( {
 		mobileWidthBreakpoint,
 	] );
 
-	const visiblePaymentMethods = PaymentMethods.slice(
-		0,
-		getMaxShownElements( maxShownElements )
-	).filter( ( pm ) => isWooPayEligible || pm.name !== 'woopay' );
-
-	const hiddenPaymentMethods = PaymentMethods.slice(
-		getMaxShownElements( maxShownElements )
-	).filter( ( pm ) => isWooPayEligible || pm.name !== 'woopay' );
+	const logos = getPaymentMethodLogos( country, recommendedPaymentMethods );
+	const visibleLogos = logos.slice( 0, maxShownElements );
+	const hiddenLogos = logos.slice( maxShownElements );
 
 	return (
 		<div className="woocommerce-woopayments-payment-methods-logos">
-			{ visiblePaymentMethods.map( renderLogo ) }
-			{ maxShownElements < maxSupportedPaymentMethods && (
+			{ visibleLogos.map( renderLogo ) }
+			{ hiddenLogos.length > 0 && (
 				<div
 					className="woocommerce-woopayments-payment-methods-logos-count"
 					role="button"
@@ -254,7 +163,7 @@ export const WooPaymentsMethodsLogos = ( {
 					onClick={ handleClick }
 					onKeyDown={ handleKeyDown }
 				>
-					+ { maxSupportedPaymentMethods - maxShownElements }
+					+ { hiddenLogos.length }
 					{ isPopoverVisible && (
 						<Popover
 							className="woocommerce-woopayments-payment-methods-logos-popover"
@@ -268,7 +177,7 @@ export const WooPaymentsMethodsLogos = ( {
 							onKeyDown={ handleKeyDown }
 						>
 							<div className="woocommerce-woopayments-payment-methods-logos">
-								{ hiddenPaymentMethods.map( renderLogo ) }
+								{ hiddenLogos.map( renderLogo ) }
 							</div>
 						</Popover>
 					) }

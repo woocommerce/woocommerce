@@ -15,6 +15,7 @@ import { paymentSettingsStore } from '@woocommerce/data';
 /**
  * Internal dependencies
  */
+import { getBusinessCountry } from '~/settings-payments/utils';
 import { Action } from '../Action';
 import { connectWcpay } from './utils';
 import './suggestion.scss';
@@ -82,10 +83,9 @@ export const Suggestion = ( {
 						/>
 					}
 					bannerImage={ <WCPayBannerImageCut /> }
-					isWooPayEligible={ isWooPayEligible }
 				/>
 				<WCPayBenefits isWooPayEligible={ isWooPayEligible } />
-				<WCPayBannerFooter isWooPayEligible={ isWooPayEligible } />
+				<WCPayBannerFooter country={ getBusinessCountry() } />
 			</WCPayBanner>
 		</div>
 	);

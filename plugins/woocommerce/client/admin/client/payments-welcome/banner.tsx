@@ -10,6 +10,7 @@ import { paymentSettingsStore } from '@woocommerce/data';
 /**
  * Internal dependencies
  */
+import { getBusinessCountry } from '~/settings-payments/utils';
 import { getAdminSetting } from '~/utils/admin-settings';
 import sanitizeHTML from '~/lib/sanitize-html';
 import WooPaymentsLogo from './woopayments.svg';
@@ -82,7 +83,7 @@ const Banner = ( { isSubmitted, handleSetup }: Props ) => {
 			<CardBody className="woopayments-welcome-page__payments">
 				<p>{ strings.paymentOptions }</p>
 				<WooPaymentsMethodsLogos
-					isWooPayEligible={ isWooPayEligible }
+					country={ getBusinessCountry() }
 					maxElements={ 10 }
 				/>
 			</CardBody>

@@ -17,8 +17,8 @@ import { WooPaymentsMethodsLogos } from '../WooPaymentsMethodsLogos';
 import { WCPayBannerImage } from './WCPayBannerImage';
 
 export const WCPayBannerFooter: React.VFC< {
-	isWooPayEligible: boolean;
-} > = ( { isWooPayEligible } ) => (
+	country: string | null;
+} > = ( { country } ) => (
 	<CardFooter className="woocommerce-recommended-payments-banner__footer">
 		<div>
 			<Text variant="caption" as="p" size="12" lineHeight="16px">
@@ -28,16 +28,12 @@ export const WCPayBannerFooter: React.VFC< {
 				) }
 			</Text>
 		</div>
-		<WooPaymentsMethodsLogos
-			isWooPayEligible={ isWooPayEligible }
-			maxElements={ 10 }
-		/>
+		<WooPaymentsMethodsLogos country={ country } maxElements={ 10 } />
 	</CardFooter>
 );
 
 export const WCPayBannerText: React.VFC< {
 	actionButton: React.ReactNode;
-	isWooPayEligible: boolean;
 } > = ( { actionButton } ) => {
 	return (
 		<div className="woocommerce-recommended-payments-banner__text_container">
@@ -68,21 +64,16 @@ export const WCPayBannerBody: React.VFC< {
 	textPosition: 'left' | 'right';
 	actionButton: React.ReactNode;
 	bannerImage?: React.ReactNode;
-	isWooPayEligible: boolean;
 } > = ( {
 	actionButton,
 	textPosition,
 	bannerImage = <WCPayBannerImage />,
-	isWooPayEligible,
 } ) => {
 	return (
 		<CardBody className="woocommerce-recommended-payments-banner__body">
 			{ textPosition === 'left' ? (
 				<>
-					<WCPayBannerText
-						actionButton={ actionButton }
-						isWooPayEligible={ isWooPayEligible }
-					/>
+					<WCPayBannerText actionButton={ actionButton } />
 					<div className="woocommerce-recommended-payments-banner__image_container">
 						{ bannerImage }
 					</div>
@@ -92,10 +83,7 @@ export const WCPayBannerBody: React.VFC< {
 					<div className="woocommerce-recommended-payments-banner__image_container">
 						{ bannerImage }
 					</div>
-					<WCPayBannerText
-						actionButton={ actionButton }
-						isWooPayEligible={ isWooPayEligible }
-					/>
+					<WCPayBannerText actionButton={ actionButton } />
 				</>
 			) }
 		</CardBody>

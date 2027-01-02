@@ -16,6 +16,7 @@ import {
 	getStoreAddressValidator,
 	FormValues,
 } from '~/dashboard/components/settings/general/store-address';
+import { getCountryCode } from '~/dashboard/utils';
 import type { NoticeOptions, NoticeStatus } from '~/lib/notices/types';
 
 type StoreLocationProps = {
@@ -86,6 +87,18 @@ const StoreLocation = ( {
 					woocommerce_store_postcode: values.postCode,
 				},
 			} );
+
+			// The Payments business location follows the store country until the merchant picks another one.
+			const noxProfile =
+				window.wcSettings?.admin?.woocommerce_payments_nox_profile;
+			const newCountry = getCountryCode( values.countryState );
+			if (
+				newCountry &&
+				noxProfile?.business_country_code ===
+					getCountryCode( settings?.woocommerce_default_country )
+			) {
+				noxProfile.business_country_code = newCountry;
+			}
 
 			setSubmitting( false );
 			onComplete( values );
