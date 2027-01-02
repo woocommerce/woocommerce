@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix fulfillment emails so guests are not sent to My Account when they cannot access it.
