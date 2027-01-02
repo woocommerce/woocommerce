@@ -74,7 +74,8 @@ class ShippingZoneMethodService {
 		$result            = update_option( $method->get_instance_option_key(), $filtered_settings );
 
 		if ( $result ) {
-			$method->instance_settings = $instance_settings;
+			// Keep the saved values, as the filter may have changed what was submitted.
+			$method->instance_settings = is_array( $filtered_settings ) ? $filtered_settings : $instance_settings;
 		}
 
 		return $method;

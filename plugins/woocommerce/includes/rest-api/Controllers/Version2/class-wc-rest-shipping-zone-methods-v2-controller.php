@@ -386,12 +386,17 @@ class WC_REST_Shipping_Zone_Methods_V2_Controller extends WC_REST_Shipping_Zones
 		$item->init_instance_settings();
 		$settings = array();
 		foreach ( $item->get_instance_form_fields() as $id => $field ) {
+			$value = $item->instance_settings[ $id ] ?? null;
+			if ( $item instanceof WC_Shipping_Flat_Rate && ( 'no_class_cost_behavior' === $id || 0 === strpos( $id, 'class_cost_behavior_' ) ) ) {
+				$value = $item->get_option( $id );
+			}
+
 			$data = array(
 				'id'          => $id,
 				'label'       => $field['title'],
 				'description' => empty( $field['description'] ) ? '' : $field['description'],
 				'type'        => $field['type'],
-				'value'       => $item->instance_settings[ $id ],
+				'value'       => $value,
 				'default'     => empty( $field['default'] ) ? '' : $field['default'],
 				'tip'         => empty( $field['description'] ) ? '' : $field['description'],
 				'placeholder' => empty( $field['placeholder'] ) ? '' : $field['placeholder'],

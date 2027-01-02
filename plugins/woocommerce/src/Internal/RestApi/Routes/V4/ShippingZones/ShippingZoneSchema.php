@@ -162,7 +162,8 @@ class ShippingZoneSchema extends AbstractSchema {
 	 * @return array
 	 */
 	protected function get_formatted_zone_methods( $zone ) {
-		$methods           = $zone->get_shipping_methods( false, 'json' );
+		// Method instances rather than their JSON copies, so a method can report the settings in effect.
+		$methods           = $zone->get_shipping_methods( false );
 		$formatted_methods = array();
 
 		foreach ( $methods as $method ) {
@@ -201,6 +202,11 @@ class ShippingZoneSchema extends AbstractSchema {
 		// Return all available settings for maximum flexibility.
 		if ( isset( $method->instance_settings ) && is_array( $method->instance_settings ) ) {
 			$settings = array_merge( $settings, $method->instance_settings );
+		}
+
+		// Flat rates derive unset shipping class choices from their costs, so report the choice in effect.
+		if ( $method instanceof \WC_Shipping_Flat_Rate ) {
+			$settings = array_merge( $settings, $method->get_class_cost_behaviors() );
 		}
 
 		return $settings;
