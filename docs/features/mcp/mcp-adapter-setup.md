@@ -57,10 +57,10 @@ Add the following server to your MCP client configuration. Replace the WordPress
 
 Claude Desktop, Claude Code, and Cursor use the `mcpServers` property shown above. For VS Code, use `servers` instead.
 
-You can verify the server directly with WP-CLI:
+You can verify the server directly with WP-CLI. The `_meta` values select a protocol version that accepts a single request without an `initialize` handshake:
 
 ```bash
-echo '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | \
+echo '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}' | \
   wp --path=/path/to/your/wordpress/site \
   mcp-adapter serve \
   --server=mcp-adapter-default-server \
@@ -161,7 +161,7 @@ The default MCP server exposes three tools: `mcp-adapter-discover-abilities`, `m
 For a local site, you can check discovery with WP-CLI:
 
 ```bash
-echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mcp-adapter-discover-abilities","arguments":{}}}' | \
+echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mcp-adapter-discover-abilities","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}' | \
   wp --path=/path/to/your/wordpress/site \
   mcp-adapter serve \
   --server=mcp-adapter-default-server \
