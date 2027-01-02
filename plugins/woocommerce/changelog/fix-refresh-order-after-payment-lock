@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Prevent repeat payment attempts when an order changes while its payment request is waiting.

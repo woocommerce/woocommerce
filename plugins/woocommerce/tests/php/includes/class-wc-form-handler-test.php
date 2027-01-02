@@ -9,9 +9,14 @@ declare( strict_types = 1 );
 
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
+use Automattic\WooCommerce\Caches\OrderCache;
+use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStatus;
+use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 
 /**
  * WC_Form_Handler tests.
@@ -187,6 +192,44 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		$this->post_pay_form( $order );
 
 		$this->assertSame( $expect_processed, $processed, 'pay_action() must take on a pending order and leave a draft alone.' );
+	}
+
+	/**
+	 * @testdox pay_action() refreshes an order cached before its payment lock was acquired.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_refreshes_order_after_acquiring_lock(): void {
+		global $wpdb;
+
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			update_option( CustomOrdersTableController::HPOS_DATASTORE_CACHING_ENABLED_OPTION, 'yes' );
+		}
+
+		$order    = $this->create_payable_order();
+		$gateway  = $this->register_stub_gateway();
+		$order_id = $order->get_id();
+
+		wc_get_container()->get( OrderCache::class )->remove( $order_id );
+		clean_post_cache( $order_id );
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			wc_get_container()->get( OrdersTableDataStore::class )->clear_cached_data( array( $order_id ) );
+		}
+		$stale_order = wc_get_order( $order_id );
+
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$updated = $wpdb->update( OrdersTableDataStore::get_orders_table_name(), array( 'status' => OrderInternalStatus::PROCESSING ), array( 'id' => $order_id ) );
+		} else {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$updated = $wpdb->update( $wpdb->posts, array( 'post_status' => OrderInternalStatus::PROCESSING ), array( 'ID' => $order_id ) );
+		}
+		$this->assertSame( 1, $updated, 'The simulated overlapping request must update the stored order.' );
+
+		$this->post_pay_form( $stale_order, array( 'payment_method' => $gateway->id ) );
+
+		$this->assertFalse( $gateway->was_called, 'Payment must not start from the stale pending order.' );
+		$this->assertTrue( wc_get_order( $order_id )->has_status( OrderStatus::PROCESSING ), 'The current paid status must be preserved.' );
 	}
 
 	/**
