@@ -297,7 +297,12 @@ class Renderer {
 
 		ob_start();
 		?>
-		<div data-wp-interactive="woocommerce/store-notices" class="wc-block-components-notices alignwide">
+		<div
+			data-wp-interactive="woocommerce/store-notices"
+			class="wc-block-components-notices alignwide"
+			data-wp-bind--hidden="!state.notices.length"
+			hidden
+		>
 			<template data-wp-each--notice="state.notices" data-wp-each-key="context.notice.id">
 				<div
 					class="wc-block-components-notice-banner"

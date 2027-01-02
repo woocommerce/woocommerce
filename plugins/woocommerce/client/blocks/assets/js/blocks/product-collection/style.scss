@@ -5,9 +5,10 @@
 		text-align: center;
 	}
 
-	// Gutenberg adds margin between elements but notices are often empty
-	// resulting in an unnecessary margin on product template.
-	.wc-block-components-notices:not(:has(*)) + .wc-block-product-template {
+	// Gutenberg adds margin between elements but the notices wrapper is
+	// usually empty (and hidden), so the first inner block would get an
+	// unnecessary top margin. Reset it on whatever block comes next.
+	.wc-block-components-notices:is([hidden], :not(:has(*))) + * {
 		margin-block-start: 0;
 	}
 
