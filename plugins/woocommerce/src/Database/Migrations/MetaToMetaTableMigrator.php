@@ -5,6 +5,8 @@
 
 namespace Automattic\WooCommerce\Database\Migrations;
 
+use Automattic\WooCommerce\Internal\Utilities\DatabaseUtil;
+
 /**
  * Base class for implementing migrations from the standard WordPress meta table
  * to custom meta (key-value pairs) tables.
@@ -228,9 +230,11 @@ abstract class MetaToMetaTableMigrator extends TableMigrator {
 		}
 		$value_sql = implode( ',', $values );
 
-		$on_duplicate_key_clause = MigrationHelper::generate_on_duplicate_statement_clause( $columns );
+		$db_util                 = wc_get_container()->get( DatabaseUtil::class );
+		$row_alias_clause        = $db_util->get_insert_row_alias_clause();
+		$on_duplicate_key_clause = $db_util->generate_on_duplicate_statement_clause( $columns, true );
 
-		return "INSERT INTO $table ( `$columns_sql` ) VALUES $value_sql $on_duplicate_key_clause";
+		return "INSERT INTO $table ( `$columns_sql` ) VALUES $value_sql$row_alias_clause $on_duplicate_key_clause";
 	}
 
 	/**

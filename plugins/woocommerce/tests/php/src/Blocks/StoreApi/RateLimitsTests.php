@@ -397,4 +397,27 @@ class RateLimitsTests extends \WC_Unit_Test_Case {
 			)
 		);
 	}
+
+	/**
+	 * @testdox update_rate_limit() counts down within the window and starts a new window once it expires.
+	 */
+	public function test_update_rate_limit_counts_down_and_resets_after_expiry(): void {
+		global $wpdb;
+
+		$action_id = 'test_update_rate_limit';
+		$limit     = (int) RateLimits::get_options()->limit;
+
+		$first  = RateLimits::update_rate_limit( $action_id );
+		$second = RateLimits::update_rate_limit( $action_id );
+
+		$this->assertSame( $limit - 1, (int) $first->remaining );
+		$this->assertSame( $limit - 2, (int) $second->remaining );
+		$this->assertSame( (int) $first->reset, (int) $second->reset, 'The window should not move within its lifetime.' );
+
+		$wpdb->update( $wpdb->prefix . 'wc_rate_limits', array( 'rate_limit_expiry' => time() - 1 ), array( 'rate_limit_key' => $action_id ) );
+		$reset = RateLimits::update_rate_limit( $action_id );
+
+		$this->assertSame( $limit - 1, (int) $reset->remaining, 'An expired window should start again from the limit.' );
+		$this->assertGreaterThan( time(), (int) $reset->reset, 'An expired window should get a new expiry.' );
+	}
 }

@@ -304,10 +304,12 @@ final class ReserveStock {
 			INSERT INTO {$wpdb->wc_reserved_stock} ( `order_id`, `product_id`, `stock_quantity`, `timestamp`, `expires` )
 			SELECT %d, %d, %d, NOW(), ( NOW() + INTERVAL %d MINUTE ) FROM DUAL
 			WHERE ( $query_for_stock FOR UPDATE ) - ( $query_for_reserved_stock LOCK IN SHARE MODE ) >= %d
-			ON DUPLICATE KEY UPDATE `expires` = VALUES( `expires` ), `stock_quantity` = VALUES( `stock_quantity` )
+			ON DUPLICATE KEY UPDATE `expires` = ( NOW() + INTERVAL %d MINUTE ), `stock_quantity` = %d
 			",
 			$order->get_id(),
 			$product_id,
+			$stock_quantity,
+			$minutes,
 			$stock_quantity,
 			$minutes,
 			$stock_quantity
