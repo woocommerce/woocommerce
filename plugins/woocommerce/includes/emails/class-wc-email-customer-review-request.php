@@ -125,6 +125,11 @@ if ( ! class_exists( 'WC_Email_Customer_Review_Request', false ) ) :
 				return false;
 			}
 
+			// The Review Order page needs a billing email, even when a filter supplies the recipient.
+			if ( ! is_email( $this->object->get_billing_email() ) ) {
+				return false;
+			}
+
 			/**
 			 * Filter the order statuses that are eligible to receive the review-request email.
 			 *

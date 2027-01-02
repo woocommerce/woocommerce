@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Only ask customers to review products that are open for reviews, on the Review Order page and in the review request email.

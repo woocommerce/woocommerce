@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Save the reviewer's own IP address and browser with reviews sent from the Review Order page, instead of the ones used to place the order.

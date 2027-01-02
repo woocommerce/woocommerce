@@ -280,6 +280,37 @@ class WC_Email_Customer_Review_Request_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox trigger() skips an order without a billing email, even when a filter supplies the recipient.
+	 * @testWith ["", 0]
+	 *           ["customer@example.com", 1]
+	 *
+	 * @param string $billing_email Billing email of the order.
+	 * @param int    $expected      Expected number of emails.
+	 */
+	public function test_trigger_requires_a_billing_email( string $billing_email, int $expected ): void {
+		$this->sut->update_option( 'enabled', 'yes' );
+		$this->sut->enabled = 'yes';
+		add_filter(
+			'woocommerce_email_recipient_customer_review_request',
+			function () {
+				return 'someone@example.com';
+			}
+		);
+
+		// A guest order, since saving fills an empty billing email from the customer's account.
+		$order = \Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper::create_order( 0 );
+		$order->set_billing_email( $billing_email );
+		$order->set_status( 'completed' );
+		$order->save();
+
+		$mailer = tests_retrieve_phpmailer_instance();
+		$before = count( $mailer->mock_sent );
+		$this->sut->trigger( $order->get_id() );
+
+		$this->assertSame( $expected, count( $mailer->mock_sent ) - $before );
+	}
+
+	/**
 	 * @testdox The woocommerce_review_order_eligible_statuses filter widens the eligible set for trigger().
 	 */
 	public function test_trigger_eligible_statuses_filter_can_widen(): void {

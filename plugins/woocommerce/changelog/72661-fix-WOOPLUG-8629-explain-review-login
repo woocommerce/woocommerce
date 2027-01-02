@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Tell customers why they need to log in when they open a link to review their order, and return them to it after they create an account.
