@@ -217,6 +217,36 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Billing and shipping addresses should include the full country and state names, falling back to the raw value when a state has no matching code.
+	 *
+	 * @testWith ["GR", "I", "Greece", "Attica"]
+	 *           ["ES", "S", "Spain", "Cantabria"]
+	 *           ["DE", "Bavaria", "Germany", "Bavaria"]
+	 *
+	 * @param string $billing_country       Billing country code to set on the order.
+	 * @param string $billing_state         Billing state code to set on the order.
+	 * @param string $expected_country_name Expected billing country_name in the response.
+	 * @param string $expected_state_name   Expected billing state_name in the response.
+	 */
+	public function test_orders_billing_and_shipping_include_country_and_state_names( string $billing_country, string $billing_state, string $expected_country_name, string $expected_state_name ): void {
+		$order = new WC_Order();
+		$order->set_billing_country( $billing_country );
+		$order->set_billing_state( $billing_state );
+		$order->set_shipping_country( 'ES' );
+		$order->set_shipping_state( 'S' );
+		$order->save();
+
+		$request  = new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() );
+		$response = $this->server->dispatch( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( $expected_country_name, $data['billing']['country_name'] );
+		$this->assertSame( $expected_state_name, $data['billing']['state_name'] );
+		$this->assertSame( 'Spain', $data['shipping']['country_name'] );
+		$this->assertSame( 'Cantabria', $data['shipping']['state_name'] );
+	}
+
+	/**
 	 * Tests filtering with the 'before' and 'after' params.
 	 *
 	 * @return void

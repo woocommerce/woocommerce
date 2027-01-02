@@ -1,0 +1,4 @@
+Significance: patch
+Type: add
+
+Add full country and state names to REST API billing and shipping addresses.

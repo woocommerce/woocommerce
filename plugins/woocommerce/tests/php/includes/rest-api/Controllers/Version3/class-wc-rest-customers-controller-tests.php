@@ -380,6 +380,37 @@ class WC_REST_Customers_Controller_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Billing and shipping addresses should include the full country and state names alongside their codes.
+	 */
+	public function test_customer_addresses_include_country_and_state_names(): void {
+		wp_set_current_user( $this->admin_id );
+
+		$create = new WP_REST_Request( 'POST', '/wc/v3/customers' );
+		$create->set_body_params(
+			array(
+				'email'    => 'address-names-customer@example.test',
+				'billing'  => array(
+					'country' => 'GR',
+					'state'   => 'I',
+				),
+				'shipping' => array(
+					'country' => 'ES',
+					'state'   => 'S',
+				),
+			)
+		);
+
+		$created = $this->sut->create_item( $create );
+		$this->assertNotWPError( $created );
+
+		$data = $created->get_data();
+		$this->assertSame( 'Greece', $data['billing']['country_name'] );
+		$this->assertSame( 'Attica', $data['billing']['state_name'] );
+		$this->assertSame( 'Spain', $data['shipping']['country_name'] );
+		$this->assertSame( 'Cantabria', $data['shipping']['state_name'] );
+	}
+
+	/**
 	 * @testdox Creating a customer, and updating billing_state through meta_data, stores address fields with HTML removed.
 	 */
 	public function test_billing_address_html_is_stripped_on_create_and_meta_update(): void {
