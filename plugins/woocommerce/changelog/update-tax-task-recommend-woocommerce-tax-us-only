@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Recommend WooCommerce Tax in the "Collect sales tax" task, the tax settings and the help panel to stores based in the United States only, since WooCommerce Tax is designed for US stores.

@@ -10,43 +10,12 @@ import { TaskType } from '@woocommerce/data';
 export const AUTOMATION_PLUGINS = [ 'woocommerce-services' ];
 
 /**
- * Countries where WooCommerce Tax automated taxes are supported.
+ * Countries where WooCommerce Tax is recommended for automated taxes.
  *
- * Mirrors the support gate used for automated taxes in core.
+ * WooCommerce Tax is designed for stores based in the United States.
+ * Mirrors `get_automated_support_countries()` of the tax task in core.
  */
-export const WOOCOMMERCE_TAX_SUPPORTED_COUNTRIES = [
-	'US',
-	'CA',
-	'AU',
-	'GB',
-	'AT',
-	'BE',
-	'BG',
-	'HR',
-	'CY',
-	'CZ',
-	'DK',
-	'EE',
-	'FI',
-	'FR',
-	'DE',
-	'GR',
-	'HU',
-	'IE',
-	'IT',
-	'LV',
-	'LT',
-	'LU',
-	'MT',
-	'NL',
-	'PL',
-	'PT',
-	'RO',
-	'SK',
-	'SI',
-	'ES',
-	'SE',
-];
+export const WOOCOMMERCE_TAX_SUPPORTED_COUNTRIES = [ 'US' ];
 
 /**
  * Check if a store has a complete address given general settings.
