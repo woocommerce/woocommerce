@@ -8,7 +8,6 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities;
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
-use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -22,11 +21,6 @@ defined( 'ABSPATH' ) || exit;
  * @since 11.5.0
  */
 class ExtensibleAbilitiesRuntime {
-
-	/**
-	 * ID of the experimental feature.
-	 */
-	public const FEATURE_ID = 'extensible_abilities';
 
 	/**
 	 * Fields keyed by resource, then namespace, then field name.
@@ -77,17 +71,6 @@ class ExtensibleAbilitiesRuntime {
 	 * @var array<string, \SplObjectStorage<object, array<string, mixed>>>
 	 */
 	private static array $primed = array();
-
-	/**
-	 * Whether the store turned on the experimental `extensible_abilities` feature.
-	 *
-	 * @since 11.5.0
-	 *
-	 * @return bool
-	 */
-	public static function is_enabled(): bool {
-		return FeaturesUtil::feature_is_enabled( self::FEATURE_ID );
-	}
 
 	/**
 	 * Query filters keyed by resource, then namespace, then filter name.
@@ -408,7 +391,7 @@ class ExtensibleAbilitiesRuntime {
 	 * @return array<string, mixed>
 	 */
 	public static function add_query_filters_schema( array $schema, string $resource_name ): array {
-		if ( empty( self::$filters[ $resource_name ] ) || ! self::is_enabled() ) {
+		if ( empty( self::$filters[ $resource_name ] ) ) {
 			return $schema;
 		}
 
@@ -452,9 +435,6 @@ class ExtensibleAbilitiesRuntime {
 		$query_args = array();
 		$include    = null;
 		$exclude    = array();
-		if ( ! self::is_enabled() ) {
-			return $query_args;
-		}
 
 		foreach ( self::$filters[ $resource_name ] ?? array() as $namespace => $filters ) {
 			foreach ( $filters as $filter => $args ) {
@@ -656,7 +636,7 @@ class ExtensibleAbilitiesRuntime {
 	 */
 	public static function prime( string $resource_name, array $objects ): void {
 		unset( self::$primed[ $resource_name ] );
-		if ( empty( self::$primes[ $resource_name ] ) || empty( $objects ) || ! self::is_enabled() ) {
+		if ( empty( self::$primes[ $resource_name ] ) || empty( $objects ) ) {
 			return;
 		}
 
@@ -753,7 +733,7 @@ class ExtensibleAbilitiesRuntime {
 	 * @return array<string, mixed>|\WP_Error
 	 */
 	public static function add_fields_to_object( array $output, string $resource_name, $subject ) {
-		if ( empty( self::$fields[ $resource_name ] ) || ! self::is_enabled() ) {
+		if ( empty( self::$fields[ $resource_name ] ) ) {
 			return $output;
 		}
 
@@ -944,10 +924,6 @@ class ExtensibleAbilitiesRuntime {
 	 * @return array<string, mixed>
 	 */
 	public static function add_fields_schema( array $schema, string $resource_name, ?callable $field_filter = null ): array {
-		if ( ! self::is_enabled() ) {
-			return $schema;
-		}
-
 		$extensions = array(
 			'type'                 => 'object',
 			'description'          => __( 'Values that extensions add, keyed by extension namespace, then field.', 'woocommerce' ),

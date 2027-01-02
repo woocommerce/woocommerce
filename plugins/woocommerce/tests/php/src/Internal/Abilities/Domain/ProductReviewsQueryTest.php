@@ -394,7 +394,7 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should expose valid extension fields and propagate extension failures only while the feature is enabled.
+	 * @testdox Should expose valid extension fields and propagate extension failures.
 	 * @testWith ["valid", ""]
 	 *           ["invalid", "woocommerce_ability_field_output_invalid"]
 	 *           ["throws", "woocommerce_ability_extension_failed"]
@@ -402,16 +402,9 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 	 * @param string $error_code Expected error for a failing callback.
 	 */
 	public function test_extension_fields( string $behavior, string $error_code ): void {
-		$this->isolate_extensible_abilities();
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
-		$product  = \WC_Helper_Product::create_simple_product()->get_id();
-		$ids      = array( $this->review( $product, 1 ), $this->review( $product, 5 ) );
-		$input    = array( 'include' => $ids );
-		$baseline = ProductReviewsQuery::execute( $input );
-		$schema   = ProductReviewsQuery::get_registration_args()['output_schema'];
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'yes' );
-		$this->assertSame( $baseline, ProductReviewsQuery::execute( $input ) );
-		$this->assertSame( $schema, ProductReviewsQuery::get_registration_args()['output_schema'] );
+		$product = \WC_Helper_Product::create_simple_product()->get_id();
+		$ids     = array( $this->review( $product, 1 ), $this->review( $product, 5 ) );
+		$input   = array( 'include' => $ids );
 		$this->enable_extensible_abilities(
 			static function () use ( $behavior ) {
 				ExtensibleAbilities::register_field(
@@ -450,9 +443,6 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 			$this->assertArrayNotHasKey( 'reviewer_email', $review );
 		}
 		$this->assertSame( 'integer', $ability->get_output_schema()['properties']['reviews']['items']['properties']['extensions']['properties']['test-ext']['properties']['review_id']['type'] );
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
-		$this->assertSame( $baseline, ProductReviewsQuery::execute( $input ) );
-		$this->assertSame( $schema, ProductReviewsQuery::get_registration_args()['output_schema'] );
 	}
 	/**
 	 * @testdox Should include spam and trash only when requested and preserve totals beyond the last page.
@@ -581,7 +571,7 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should apply the filters of extensions, with the other filters and the page, and refuse the filters while the feature is off.
+	 * @testdox Should apply the filters of extensions, with the other filters and the page.
 	 */
 	public function test_applies_extension_filters(): void {
 		$product  = \WC_Helper_Product::create_simple_product()->get_id();
@@ -641,7 +631,5 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertSame( array( $featured ), array_column( $rated_and_featured['reviews'], 'id' ) );
 		$this->assertEqualsCanonicalizing( array( $listed, $other ), array_column( $skipping['reviews'], 'id' ) );
 		$this->assertSame( array(), $no_match['reviews'] );
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
-		$this->assertArrayNotHasKey( 'filters', ProductReviewsQuery::get_registration_args()['input_schema']['properties'] );
 	}
 }

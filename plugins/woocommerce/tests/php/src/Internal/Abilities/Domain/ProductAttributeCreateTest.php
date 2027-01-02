@@ -60,7 +60,6 @@ class ProductAttributeCreateTest extends WC_Unit_Test_Case {
 		parent::setUp();
 		$this->taxonomies_before = get_taxonomies();
 		$this->isolate_extensible_abilities();
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
 		$this->sut = new ProductAttributeCreate( ProductAttributeCreate::ABILITY_NAME, ProductAttributeCreate::get_registration_args() );
 		wp_set_current_user( self::$administrator_id );
 	}

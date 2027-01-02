@@ -4554,3 +4554,14 @@ function wc_update_1150_set_stock_notification_defaults(): void {
 	add_option( 'woocommerce_customer_stock_notifications_allow_signups', $enabled ? 'no' : 'yes' );
 	add_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', $enabled ? 'no' : 'yes' );
 }
+
+/**
+ * Delete the stored option of the retired extensible abilities feature flag.
+ *
+ * @since 11.6.0
+ *
+ * @return void
+ */
+function wc_update_1160_remove_deprecated_extensible_abilities_option(): void {
+	delete_option( 'woocommerce_feature_extensible_abilities_enabled' );
+}

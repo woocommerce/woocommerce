@@ -14,8 +14,6 @@ defined( 'ABSPATH' ) || exit;
  * saved objects of its own resource and the ability call they belong to. It runs
  * after every object of the call is saved, before the change is final.
  *
- * The API is experimental while the `extensible_abilities` feature exists.
- *
  * @since 11.5.0
  */
 final class AfterSaveContext {

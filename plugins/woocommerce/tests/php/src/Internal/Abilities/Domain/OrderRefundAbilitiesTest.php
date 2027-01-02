@@ -850,9 +850,9 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should report an incomplete refund, and say not to refund again, when the save after woocommerce_create_refund fails, as wc_create_refund() goes on to the gateway.
+	 * @testdox Should record no refund and not call the gateway when the save after woocommerce_create_refund fails.
 	 */
-	public function test_reports_incomplete_when_the_save_after_the_create_hook_fails(): void {
+	public function test_moves_no_money_when_the_save_after_the_create_hook_fails(): void {
 		$order    = $this->create_order_without_lines();
 		$hook_ran = false;
 		add_action(
@@ -879,11 +879,9 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_order_refund_incomplete', $result->get_error_code() );
-		$this->assertStringContainsString( 'Refund table is read-only.', $result->get_error_message() );
-		$this->assertStringContainsString( 'Do not refund again.', $result->get_error_message() );
-		$this->assertTrue( $result->get_error_data()['refunded_payment'] );
-		$this->assertSame( array( '10' ), $this->gateway->refunded );
+		$this->assertSame( 'woocommerce_ability_save_failed', $result->get_error_code() );
+		$this->assertSame( array(), $this->gateway->refunded );
+		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
 	}
 
 	/**

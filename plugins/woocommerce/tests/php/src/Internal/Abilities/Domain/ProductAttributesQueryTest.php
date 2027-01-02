@@ -51,7 +51,6 @@ class ProductAttributesQueryTest extends WC_Unit_Test_Case {
 	public function setUp(): void {
 		parent::setUp();
 		$this->isolate_extensible_abilities();
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
 		$this->sut = new Ability( ProductAttributesQuery::get_name(), ProductAttributesQuery::get_registration_args() );
 		wp_set_current_user( self::$administrator_id );
 	}
@@ -242,8 +241,6 @@ class ProductAttributesQueryTest extends WC_Unit_Test_Case {
 			$this->assertSame( 'hex-' . $term['slug'], $term['extensions']['test-ext']['color'] );
 		}
 		$this->assertSame( 'string', $ability->get_output_schema()['properties']['attributes']['items']['properties']['terms']['items']['properties']['extensions']['properties']['test-ext']['properties']['color']['type'] );
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
-		$this->assertArrayNotHasKey( 'extensions', $this->sut->execute( $input )['attributes'][0]['terms'][0] );
 	}
 
 	/**

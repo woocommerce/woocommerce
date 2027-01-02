@@ -112,14 +112,14 @@ class ExtensibleAbilitiesLoader {
 	public static function init_extensions(): void {
 		self::register_core_resources();
 
-		if ( did_action( 'woocommerce_extensible_abilities_init' ) || ! ExtensibleAbilitiesRuntime::is_enabled() ) {
+		if ( did_action( 'woocommerce_extensible_abilities_init' ) ) {
 			return;
 		}
 
 		/**
 		 * Fires when extensions can register with ExtensibleAbilities.
 		 *
-		 * Fires one time, only when the experimental `extensible_abilities` feature is on.
+		 * Fires one time, before the abilities build their schemas.
 		 *
 		 * @since 11.3.0
 		 */

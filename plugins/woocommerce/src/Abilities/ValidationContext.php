@@ -15,8 +15,6 @@ defined( 'ABSPATH' ) || exit;
  * yet, so loading an object from storage, as with wc_get_product(), returns it
  * as it was before the call.
  *
- * The API is experimental while the `extensible_abilities` feature exists.
- *
  * @since 11.5.0
  */
 final class ValidationContext {

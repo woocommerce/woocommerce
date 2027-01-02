@@ -263,8 +263,7 @@ abstract class ActionableAbility extends Ability {
 		}
 		$this->staged = new \SplObjectStorage();
 
-		$enabled = ExtensibleAbilitiesRuntime::is_enabled();
-		$writes  = $enabled && $this->writes_extension_fields();
+		$writes  = $this->writes_extension_fields();
 		$updates = $writes ? $this->prepare_fields( $input['extensions'] ?? array(), $this->get_resource() ) : array();
 		if ( is_wp_error( $updates ) ) {
 			return $updates;
@@ -342,7 +341,7 @@ abstract class ActionableAbility extends Ability {
 				$to_check[] = array( $object, array(), $resource_name, $label );
 			}
 		}
-		foreach ( $enabled ? $to_check : array() as list( $object, , $resource_name, $label ) ) {
+		foreach ( $to_check as list( $object, , $resource_name, $label ) ) {
 			$this->validate( $object, $resource_name, $subject, $saving, $removing, $sent, $refused, $label );
 		}
 		$this->after_validators( $subject );
@@ -362,8 +361,8 @@ abstract class ActionableAbility extends Ability {
 					$this->apply_fields( $replacement, $objects[0][1], $sent, $failed, '' );
 					return $failed->has_errors() ? self::join_refusals( $failed ) : null;
 				},
-				function () use ( &$objects, &$sent, $enabled ): ?\WP_Error {
-					return $enabled ? $this->write_fields_after_save( $objects, $this->get_saved_keys( $objects ) ) ?? $this->after_save( $objects, $sent ) : null;
+				function () use ( &$objects, &$sent ): ?\WP_Error {
+					return $this->write_fields_after_save( $objects, $this->get_saved_keys( $objects ) ) ?? $this->after_save( $objects, $sent );
 				}
 			);
 		} catch ( \Throwable $e ) {
@@ -380,16 +379,15 @@ abstract class ActionableAbility extends Ability {
 			$this->log_failure( 'after_commit', $e );
 		}
 		$id = max( ExtensibleAbilitiesRuntime::get_object_id( $subject, $this->get_resource() ), $id_before );
-		if ( $enabled ) {
-			list( $own, $call ) = $this->get_save_context( $objects );
-			$failed             = self::after_complete( $own, $call, $sent );
-			if ( ! empty( $failed ) ) {
-				return ExtensibleAbilitiesRuntime::saved_write_error(
-					new \WP_Error( 'woocommerce_ability_after_complete_failed', implode( ' ', $failed ) ),
-					$this->get_resource(),
-					$id
-				);
-			}
+
+		list( $own, $call ) = $this->get_save_context( $objects );
+		$failed             = self::after_complete( $own, $call, $sent );
+		if ( ! empty( $failed ) ) {
+			return ExtensibleAbilitiesRuntime::saved_write_error(
+				new \WP_Error( 'woocommerce_ability_after_complete_failed', implode( ' ', $failed ) ),
+				$this->get_resource(),
+				$id
+			);
 		}
 
 		try {
@@ -411,7 +409,7 @@ abstract class ActionableAbility extends Ability {
 
 	/**
 	 * Refuse a call whose primary or secondary object has a resource that is not registered,
-	 * before anything is saved. Core reads the ID of each object from its resource, also with the feature off.
+	 * before anything is saved. Core reads the ID of each object from its resource.
 	 *
 	 * @param string $resource_name Resource that is not registered.
 	 * @param string $method        Method of the ability that names the resource.
@@ -736,14 +734,14 @@ abstract class ActionableAbility extends Ability {
 
 	/**
 	 * Use the change as the execute callback, and add the `extensions` input
-	 * when the feature is on.
+	 * when the ability writes extension fields.
 	 *
 	 * @param array $args Ability arguments.
 	 * @return array
 	 */
 	protected function prepare_properties( array $args ): array {
 		$args['execute_callback'] = array( $this, 'execute_change' );
-		if ( is_array( $args['input_schema'] ?? null ) && ExtensibleAbilitiesRuntime::is_enabled() && $this->writes_extension_fields() ) {
+		if ( is_array( $args['input_schema'] ?? null ) && $this->writes_extension_fields() ) {
 			$args['input_schema'] = $this->add_extensions_input_schema( $args['input_schema'] );
 		}
 		return parent::prepare_properties( $args );

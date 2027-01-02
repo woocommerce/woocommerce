@@ -7,7 +7,6 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
@@ -211,14 +210,10 @@ class OrderDelete extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		$callbacks_run = ExtensibleAbilitiesRuntime::is_enabled();
-
 		if ( ! $this->force ) {
 			$this->trashed = array( clone $subject );
-		} elseif ( $callbacks_run ) {
-			$this->deleted = array_map( static fn( \WC_Abstract_Order $order ) => self::copy_with_items( $order ), $this->deleting );
 		} else {
-			$this->deleted = array_map( static fn( \WC_Abstract_Order $order ) => clone $order, $this->deleting );
+			$this->deleted = array_map( static fn( \WC_Abstract_Order $order ) => self::copy_with_items( $order ), $this->deleting );
 		}
 
 		// Loading items runs a filter, which can add a child order.
@@ -230,12 +225,8 @@ class OrderDelete extends ActionableAbility {
 			);
 		}
 
-		if ( ! $this->force ) {
-			$deleted = $subject->delete( false );
-		} else {
-			$deleted = $callbacks_run ? $this->delete_recording_other_orders( $subject ) : $subject->delete( true );
-		}
-		$stored = wc_get_order( $this->order_id );
+		$deleted = $this->force ? $this->delete_recording_other_orders( $subject ) : $subject->delete( false );
+		$stored  = wc_get_order( $this->order_id );
 
 		if (
 			! $deleted

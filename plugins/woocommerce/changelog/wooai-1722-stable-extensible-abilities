@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Let extensions add their own fields, filters and checks to the WooCommerce abilities on every store, with no setting to turn on.

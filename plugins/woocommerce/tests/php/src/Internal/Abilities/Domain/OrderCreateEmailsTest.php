@@ -4,7 +4,6 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
-use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderCreate;
@@ -117,29 +116,14 @@ class OrderCreateEmailsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Delivery modes, order storages and feature states.
-	 *
-	 * @return array<string, array{0: bool, 1: bool, 2: bool}>
-	 */
-	public function delivery_storage_and_feature(): array {
-		$cases = array();
-		foreach ( $this->delivery_and_storage() as $name => $case ) {
-			$cases[ "$name, feature on" ]  = array( $case[0], $case[1], true );
-			$cases[ "$name, feature off" ] = array( $case[0], $case[1], false );
-		}
-		return $cases;
-	}
-
-	/**
 	 * @testdox Should send no email and queue no email job when a lock wait timeout rolls back a processing order.
 	 *
-	 * @dataProvider delivery_storage_and_feature
+	 * @dataProvider delivery_and_storage
 	 * @param bool $deferred Whether transactional emails are deferred.
 	 * @param bool $hpos     Whether orders are stored in the custom orders table.
-	 * @param bool $enabled  Whether the extensible abilities feature is on.
 	 */
-	public function test_sends_nothing_when_the_order_rolls_back( bool $deferred, bool $hpos, bool $enabled ): void {
-		$this->arrange( $deferred, $hpos, $enabled );
+	public function test_sends_nothing_when_the_order_rolls_back( bool $deferred, bool $hpos ): void {
+		$this->arrange( $deferred, $hpos );
 		$before = $this->get_order_ids();
 		add_action(
 			'woocommerce_order_status_changed',
@@ -167,7 +151,7 @@ class OrderCreateEmailsTest extends WC_Unit_Test_Case {
 	 * @param bool $hpos     Whether orders are stored in the custom orders table.
 	 */
 	public function test_delivers_the_email_once_when_the_order_is_saved( bool $deferred, bool $hpos ): void {
-		$this->arrange( $deferred, $hpos, false );
+		$this->arrange( $deferred, $hpos );
 
 		$result = wp_get_ability( OrderCreate::ABILITY_NAME )->execute( $this->get_input() );
 
@@ -185,7 +169,7 @@ class OrderCreateEmailsTest extends WC_Unit_Test_Case {
 	 * @testdox Should send the customer email when the response fails after the order is saved.
 	 */
 	public function test_sends_the_email_when_the_response_fails_after_the_save(): void {
-		$this->arrange( false, OrderUtil::custom_orders_table_usage_is_enabled(), false );
+		$this->arrange( false, OrderUtil::custom_orders_table_usage_is_enabled() );
 		add_filter(
 			'woocommerce_get_order_address',
 			static function ( $address ) {
@@ -213,7 +197,7 @@ class OrderCreateEmailsTest extends WC_Unit_Test_Case {
 	 * @testdox Should send the customer email of a saved order when an after-complete callback fails.
 	 */
 	public function test_sends_the_email_when_an_after_complete_callback_fails(): void {
-		$this->arrange( false, OrderUtil::custom_orders_table_usage_is_enabled(), true );
+		$this->arrange( false, OrderUtil::custom_orders_table_usage_is_enabled() );
 		$this->enable_extensible_abilities(
 			static function (): void {
 				ExtensibleAbilities::register_after_complete(
@@ -242,7 +226,7 @@ class OrderCreateEmailsTest extends WC_Unit_Test_Case {
 	 */
 	public function test_sends_at_once_when_transactions_are_off(): void {
 		Constants::set_constant( 'WC_USE_TRANSACTIONS', false );
-		$this->arrange( false, OrderUtil::custom_orders_table_usage_is_enabled(), false );
+		$this->arrange( false, OrderUtil::custom_orders_table_usage_is_enabled() );
 		add_action(
 			'woocommerce_order_status_changed',
 			static function (): void {
@@ -264,22 +248,15 @@ class OrderCreateEmailsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Set the delivery mode, order storage and feature state, and turn the transactional emails on.
+	 * Set the delivery mode and the order storage, and turn the transactional emails on.
 	 *
 	 * @param bool $deferred Whether transactional emails are deferred.
 	 * @param bool $hpos     Whether orders are stored in the custom orders table.
-	 * @param bool $enabled  Whether the extensible abilities feature is on.
 	 */
-	private function arrange( bool $deferred, bool $hpos, bool $enabled ): void {
+	private function arrange( bool $deferred, bool $hpos ): void {
 		$this->original_hpos = OrderUtil::custom_orders_table_usage_is_enabled();
 		add_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
 		$this->toggle_cot_feature_and_usage( $hpos );
-
-		if ( $enabled ) {
-			$this->enable_extensible_abilities();
-		} else {
-			update_option( 'woocommerce_feature_' . ExtensibleAbilitiesRuntime::FEATURE_ID . '_enabled', 'no' );
-		}
 
 		add_filter( 'woocommerce_defer_transactional_emails', $deferred ? '__return_true' : '__return_false' );
 		$this->enable_transactional_emails();

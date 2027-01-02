@@ -461,7 +461,7 @@ class OrderRefundCreate extends ActionableAbility {
 		};
 		// Last, so the callbacks see what the other listeners of the hook changed. An exception makes wc_create_refund() delete the refund.
 		$check      = static function ( $refund ) use ( &$tagged, &$refused, &$paid, $replace, $after_save ): void {
-			if ( null === $tagged || $refund !== $tagged || ! ExtensibleAbilitiesRuntime::is_enabled() ) {
+			if ( null === $tagged || $refund !== $tagged ) {
 				return;
 			}
 			// A listener may have refunded the payment and marked the refund. A field write can fail before a save shows it.
@@ -525,9 +525,6 @@ class OrderRefundCreate extends ActionableAbility {
 
 		$this->paid = $paid;
 		if ( $result instanceof \WC_Order_Refund ) {
-			if ( ! ExtensibleAbilitiesRuntime::is_enabled() ) {
-				$replace( $result );
-			}
 			// An order save stores its exception instead of throwing, so wc_create_refund() goes on after a failed save.
 			$save_error = $result->get_last_save_error();
 			if ( null !== $save_error ) {

@@ -738,7 +738,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should read, write, validate, save and filter extension fields on coupons while the extensible abilities feature is on.
+	 * @testdox Should read, write, validate, save and filter extension fields on coupons.
 	 */
 	public function test_extension_fields_and_filters(): void {
 		wp_set_current_user( self::$acting_user_id );

@@ -188,8 +188,8 @@ trait ProductAbilityTrait {
 
 	/**
 	 * Get the schema of the `variations` input of a variable product. Each
-	 * item takes the fields of a variation and, when the feature is on, the
-	 * `extensions` input of the product resource. On an update an item with an
+	 * item takes the fields of a variation and the `extensions` input of the
+	 * product resource. On an update an item with an
 	 * `id` changes that variation, an item without one creates a variation,
 	 * and `delete` removes one. Variations that the input does not name stay
 	 * as they are.
@@ -212,9 +212,7 @@ trait ProductAbilityTrait {
 		}
 		$properties = array_merge( $properties, self::get_product_mutation_field_schemas_for_fields( self::get_variation_config()['fields'], true ) );
 
-		if ( ExtensibleAbilitiesRuntime::is_enabled() ) {
-			$properties['extensions'] = ExtensibleAbilitiesRuntime::get_input_schema( 'product', array( self::class, 'field_applies_to_variations' ) );
-		}
+		$properties['extensions'] = ExtensibleAbilitiesRuntime::get_input_schema( 'product', array( self::class, 'field_applies_to_variations' ) );
 
 		return array(
 			'type'        => 'array',

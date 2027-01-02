@@ -8,7 +8,7 @@ use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesLoader;
 
 /**
- * Turns the extensible abilities feature on for one test, and puts the registries back after it.
+ * Registers extension fields and callbacks for one test, and puts the registries back after it.
  * The WordPress test case restores the hooks and the action counts.
  */
 trait ExtensibleAbilitiesTestTrait {
@@ -29,7 +29,7 @@ trait ExtensibleAbilitiesTestTrait {
 
 	/**
 	 * Empty the registries of ExtensibleAbilities, so the test starts with Core's resources and without fields.
-	 * The resources are also registered with the feature off, because a write reads the ID of an object from its resource.
+	 * The resources stay registered, because a write reads the ID of an object from its resource.
 	 */
 	private function isolate_extensible_abilities(): void {
 		$registries = array();
@@ -45,13 +45,12 @@ trait ExtensibleAbilitiesTestTrait {
 	}
 
 	/**
-	 * Turn the feature on with Core's resources registered, as a request does that starts with the feature on.
+	 * Start with Core's resources and without fields, then let the test register its own, as an extension does.
 	 *
 	 * @param callable|null $register Registers fields, validators, save callbacks or filters inside woocommerce_extensible_abilities_init.
 	 */
 	private function enable_extensible_abilities( ?callable $register = null ): void {
 		$this->isolate_extensible_abilities();
-		update_option( 'woocommerce_feature_' . ExtensibleAbilitiesRuntime::FEATURE_ID . '_enabled', 'yes' );
 
 		if ( $register ) {
 			add_action( 'woocommerce_extensible_abilities_init', $register );
@@ -81,7 +80,7 @@ trait ExtensibleAbilitiesTestTrait {
 
 	/**
 	 * Put the registries back, then register again the abilities that the test registered again, so their
-	 * input schemas lose the test's fields. The test transaction rolls the feature option back.
+	 * input schemas lose the test's fields.
 	 *
 	 * @after
 	 */

@@ -241,7 +241,7 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return an extension field only on the channel it applies to, and only while the feature is on.
+	 * @testdox Should return an extension field only on the channel it applies to.
 	 */
 	public function test_returns_extension_field_of_its_channel(): void {
 		$this->register_issues_field( static fn( MarketingChannelInterface $channel ) => array( $channel->get_slug() . ' is disconnected.' ) );
@@ -249,13 +249,10 @@ class MarketingChannelsQueryTest extends \WC_Unit_Test_Case {
 		$this->registry->register( $this->create_channel( 'tiktok' ) );
 
 		$result = $this->sut->execute();
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
-		$without_feature = $this->sut->execute();
 
 		$this->assertNotWPError( $result );
 		$this->assertSame( array( 'google is disconnected.' ), $result['channels'][0]['extensions']['my_extension']['issues'] );
 		$this->assertArrayNotHasKey( 'extensions', $result['channels'][1] );
-		$this->assertArrayNotHasKey( 'extensions', $without_feature['channels'][0] );
 	}
 
 	/**

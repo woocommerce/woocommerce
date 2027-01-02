@@ -56,7 +56,6 @@ class ProductAttributeUpdateTest extends WC_Unit_Test_Case {
 		parent::setUp();
 		$this->taxonomies_before = get_taxonomies();
 		$this->isolate_extensible_abilities();
-		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
 		$this->sut = new ProductAttributeUpdate( ProductAttributeUpdate::ABILITY_NAME, ProductAttributeUpdate::get_registration_args() );
 		wp_set_current_user( self::$administrator_id );
 	}
@@ -462,7 +461,7 @@ class ProductAttributeUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Turn the feature on with a writable `test-ext.swatch` field, kept in an option per attribute.
+	 * Register a writable `test-ext.swatch` field, kept in an option per attribute.
 	 *
 	 * @param bool $sets_order Whether the stage callback also sorts the terms by name.
 	 */
