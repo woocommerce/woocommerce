@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show the prices of variable products again after a restock when out of stock items are hidden.
