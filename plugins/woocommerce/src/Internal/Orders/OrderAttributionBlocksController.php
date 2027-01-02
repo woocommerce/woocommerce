@@ -105,6 +105,12 @@ class OrderAttributionBlocksController implements RegisterHooksInterface {
 					return;
 				}
 
+				// Recheck consent at checkout submission; it may have been withdrawn
+				// after the attribution data was collected.
+				if ( ! $this->order_attribution_controller->is_tracking_allowed() ) {
+					return;
+				}
+
 				// Check if this order already has any attribution data to prevent duplicates attribution data.
 				if ( $this->order_attribution_controller->has_attribution( $order ) ) {
 					return;

@@ -492,4 +492,187 @@ class OrderAttributionControllerTest extends WP_UnitTestCase {
 
 		return json_decode( $matches[1], true );
 	}
-}
+
+	/**
+	 * Test that is_tracking_allowed() normalizes string filter values.
+	 *
+	 * @since x.x.x
+	 */
+	public function test_is_tracking_allowed_normalizes_string_filter_values(): void {
+		foreach ( array( 'no', 'false', '0' ) as $value ) {
+			$callback = static function () use ( $value ) {
+				return $value;
+			};
+			add_filter( 'wc_order_attribution_allow_tracking', $callback );
+			$this->assertFalse( $this->attribution_class->is_tracking_allowed(), "String '{$value}' should not allow tracking." );
+			remove_filter( 'wc_order_attribution_allow_tracking', $callback );
+		}
+
+		$callback = static function () {
+			return 'yes';
+		};
+		add_filter( 'wc_order_attribution_allow_tracking', $callback );
+		$this->assertTrue( $this->attribution_class->is_tracking_allowed() );
+		remove_filter( 'wc_order_attribution_allow_tracking', $callback );
+	}
+
+	/**
+	 * Test that is_tracking_allowed() rechecks the allow-tracking filter.
+	 *
+	 * @since x.x.x
+	 */
+	public function test_is_tracking_allowed_rechecks_filter(): void {
+		$this->assertTrue( $this->attribution_class->is_tracking_allowed() );
+
+		add_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+		$this->assertFalse( $this->attribution_class->is_tracking_allowed() );
+
+		remove_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+		$this->assertTrue( $this->attribution_class->is_tracking_allowed() );
+	}
+			/**
+			 * Get a complete set of attribution values for save-time tests.
+			 *
+			 * @return array
+			 */
+			private function get_attribution_data(): array {
+				$data = array_fill_keys( $this->attribution_class->get_field_names(), '(none)' );
+				$data['source_type'] = 'utm';
+				$data['utm_source']  = 'google';
+				$data['utm_medium']  = 'cpc';
+				return $data;
+			}
+		
+			/**
+			 * Populate $_POST with prefixed attribution values.
+			 */
+			private function set_post_attribution_data(): void {
+				foreach ( $this->get_attribution_data() as $field => $value ) {
+					$_POST[ 'wc_order_attribution_' . $field ] = $value; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+				}
+			}
+		
+			/**
+			 * Remove prefixed attribution values from $_POST.
+			 */
+			private function unset_post_attribution_data(): void {
+				foreach ( $this->attribution_class->get_field_names() as $field ) {
+					unset( $_POST[ 'wc_order_attribution_' . $field ] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+				}
+			}
+		
+			/**
+			 * @testdox Should recheck consent before saving attribution on classic checkout.
+			 *
+			 * @since x.x.x
+			 */
+			public function test_classic_checkout_rechecks_consent_before_saving_attribution(): void {
+		$original_remote_addr = $_SERVER['REMOTE_ADDR'] ?? null;
+				$this->attribution_class->on_init();
+				$this->set_post_attribution_data();
+		
+				try {
+					add_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+					$denied_order = \WC_Helper_Order::create_order();
+					do_action( 'woocommerce_checkout_order_created', $denied_order );
+					$this->assertSame( '', wc_get_order( $denied_order->get_id() )->get_meta( '_wc_order_attribution_utm_source' ), 'Attribution should not be saved when consent is denied at save time.' );
+		
+					remove_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+					$allowed_order = \WC_Helper_Order::create_order();
+					do_action( 'woocommerce_checkout_order_created', $allowed_order );
+					$this->assertSame( 'google', wc_get_order( $allowed_order->get_id() )->get_meta( '_wc_order_attribution_utm_source' ), 'Attribution should be saved when consent is allowed at save time.' );
+		} finally {
+			remove_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+			$this->unset_post_attribution_data();
+			if ( null === $original_remote_addr ) {
+				unset( $_SERVER['REMOTE_ADDR'] );
+			} else {
+				$_SERVER['REMOTE_ADDR'] = $original_remote_addr;
+			}
+		}
+			}
+		
+			/**
+			 * @testdox Should recheck consent before saving attribution on Blocks checkout.
+			 *
+			 * @since x.x.x
+			 */
+			public function test_blocks_checkout_rechecks_consent_before_saving_attribution(): void {
+				$this->attribution_class->on_init();
+		
+				$extend_schema = $this->getMockBuilder( \Automattic\WooCommerce\StoreApi\Schemas\ExtendSchema::class )
+					->disableOriginalConstructor()
+					->onlyMethods( array( 'register_endpoint_data' ) )
+					->getMock();
+				$features_controller = $this->getMockBuilder( FeaturesController::class )
+					->disableOriginalConstructor()
+					->onlyMethods( array( 'feature_is_enabled' ) )
+					->getMock();
+				$features_controller->method( 'feature_is_enabled' )->willReturn( true );
+		
+				$blocks_controller = new \Automattic\WooCommerce\Internal\Orders\OrderAttributionBlocksController();
+				$blocks_controller->init( $extend_schema, $features_controller, $this->attribution_class );
+				$blocks_controller->on_init();
+		
+				$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
+				$request->set_param(
+					'extensions',
+					array( 'woocommerce/order-attribution' => $this->get_attribution_data() )
+				);
+		
+				try {
+					add_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+					$denied_order = \WC_Helper_Order::create_order();
+					do_action( 'woocommerce_store_api_checkout_update_order_from_request', $denied_order, $request );
+					$this->assertSame( '', wc_get_order( $denied_order->get_id() )->get_meta( '_wc_order_attribution_utm_source' ), 'Blocks attribution should not be saved when consent is denied at save time.' );
+		
+					remove_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+					$allowed_order = \WC_Helper_Order::create_order();
+					do_action( 'woocommerce_store_api_checkout_update_order_from_request', $allowed_order, $request );
+					$this->assertSame( 'google', wc_get_order( $allowed_order->get_id() )->get_meta( '_wc_order_attribution_utm_source' ), 'Blocks attribution should be saved when consent is allowed at save time.' );
+		} finally {
+			remove_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+			$this->unset_post_attribution_data();
+			if ( null === $original_remote_addr ) {
+				unset( $_SERVER['REMOTE_ADDR'] );
+			} else {
+				$_SERVER['REMOTE_ADDR'] = $original_remote_addr;
+			}
+		}
+				} finally {
+					remove_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+				}
+			}
+		
+			/**
+			 * @testdox Should recheck consent before saving attribution on customer registration.
+			 *
+			 * @since x.x.x
+			 */
+			public function test_customer_registration_rechecks_consent_before_saving_attribution(): void {
+				$this->attribution_class->on_init();
+				$this->set_post_attribution_data();
+		
+				try {
+					add_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+					$denied_user_id = $this->factory->user->create();
+					$this->assertSame( '', get_user_meta( $denied_user_id, '_wc_order_attribution_utm_source', true ), 'Customer attribution should not be saved when consent is denied at save time.' );
+		
+					remove_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+					$allowed_user_id = $this->factory->user->create();
+					$this->assertSame( 'google', get_user_meta( $allowed_user_id, '_wc_order_attribution_utm_source', true ), 'Customer attribution should be saved when consent is allowed at save time.' );
+		} finally {
+			remove_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+			$this->unset_post_attribution_data();
+			if ( null === $original_remote_addr ) {
+				unset( $_SERVER['REMOTE_ADDR'] );
+			} else {
+				$_SERVER['REMOTE_ADDR'] = $original_remote_addr;
+			}
+		}
+				} finally {
+					remove_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+					$this->unset_post_attribution_data();
+				}
+			}
+		}
