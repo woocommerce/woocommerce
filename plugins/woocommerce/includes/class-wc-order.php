@@ -247,6 +247,7 @@ class WC_Order extends WC_Abstract_Order {
 	 * @return string
 	 */
 	public function get_formatted_order_total( $tax_display = '', $display_refunded = true ) {
+		$tax_display     = $tax_display ? $tax_display : get_option( 'woocommerce_tax_display_cart' );
 		$formatted_total = wc_price( $this->get_total(), array( 'currency' => $this->get_currency() ) );
 		$order_total     = $this->get_total();
 		$total_refunded  = $this->get_total_refunded();
