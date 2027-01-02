@@ -77,7 +77,8 @@ class CheckoutStaleShippingRate extends ControllerTestCase {
 		);
 
 		// Throws on a rate the package does not offer; the offered rate must pass silently.
-		( new OrderController() )->validate_selected_shipping_methods( true, array( 'flat_rate:' . $this->instance ) );
+		WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate:' . $this->instance ) );
+		( new OrderController() )->validate_selected_shipping_methods( true );
 	}
 
 	/**
@@ -89,10 +90,11 @@ class CheckoutStaleShippingRate extends ControllerTestCase {
 		// A method the zone never offers, with a prefix that cannot be a substring of the real
 		// flat_rate id, so the refusal cannot hinge on the auto-increment instance id.
 		$stale_rate = 'local_pickup:' . ( $this->instance + 999 );
+		WC()->session->set( 'chosen_shipping_methods', array( $stale_rate ) );
 
 		$code = '';
 		try {
-			$controller->validate_selected_shipping_methods( true, array( $stale_rate ) );
+			$controller->validate_selected_shipping_methods( true );
 		} catch ( RouteException $e ) {
 			$code = $e->getErrorCode();
 		}
