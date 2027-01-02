@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop permission errors on order and product screens for staff who can't manage WooCommerce settings.

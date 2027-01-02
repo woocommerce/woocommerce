@@ -104,19 +104,6 @@ export function homeWCAdmin( includeTests = {} ) {
 			check( response, {
 				'is status 200': ( r ) => r.status === 200,
 			} );
-
-			response = http.get(
-				`${ base_url }/wp-json/wc-admin/options?options=woocommerce_ces_tracks_queue&_locale=user`,
-				{
-					headers: requestHeaders,
-					tags: {
-						name: 'Merchant - wc-admin/options?options=woocommerce_ces_tracks_queue',
-					},
-				}
-			);
-			check( response, {
-				'is status 200': ( r ) => r.status === 200,
-			} );
 		} );
 	}
 

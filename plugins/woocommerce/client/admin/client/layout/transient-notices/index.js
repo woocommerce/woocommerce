@@ -13,9 +13,9 @@ import { useEffect } from '@wordpress/element';
  * Internal dependencies
  */
 import SnackbarList from './snackbar/list';
+import { QUEUE_OPTION } from './constants';
 import './style.scss';
 
-const QUEUE_OPTION = 'woocommerce_admin_transient_notices_queue';
 const QUEUED_NOTICE_FILTER = 'woocommerce_admin_queued_notice_filter';
 
 export function TransientNotices( props ) {

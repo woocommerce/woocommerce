@@ -7,6 +7,7 @@ import { recordEvent } from '@woocommerce/tracks';
 /**
  * Internal dependencies
  */
+import { hydratePreloadedOptions } from '~/utils/hydrate-preloaded-options';
 import {
 	attachEventListenerToParentForChildren,
 	waitUntilElementIsPresent,
@@ -797,6 +798,9 @@ export function addExitPageListener( pageId: string ) {
 		}
 	} );
 
+	// The listener reads woocommerce_allow_tracking straight away. Without the WooCommerce header
+	// nothing else hydrates options on this page. With it, whichever call runs first does the work.
+	hydratePreloadedOptions();
 	addCustomerEffortScoreExitPageListener( pageId, () => {
 		return productChanged;
 	} );

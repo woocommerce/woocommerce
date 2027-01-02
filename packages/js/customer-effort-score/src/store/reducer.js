@@ -11,14 +11,30 @@ const DEFAULT_STATE = {
 	showProductMVPFeedbackModal: false,
 };
 
+// A survey queued for another page isn't a duplicate: each is shown only on its own page.
+const isQueued = ( queue, { action, pagenow, adminpage } ) =>
+	queue.some(
+		( track ) =>
+			track.action === action &&
+			track.pagenow === pagenow &&
+			track.adminpage === adminpage
+	);
+
 const reducer = ( state = DEFAULT_STATE, action ) => {
 	switch ( action.type ) {
 		case TYPES.SET_CES_SURVEY_QUEUE:
+			// The queue can arrive twice, preloaded and fetched, if it was read before the preload landed.
+			const newSurveys = action.queue.filter(
+				( item ) => ! isQueued( state.queue, item )
+			);
+			if ( ! newSurveys.length ) {
+				return state;
+			}
 			return {
 				...state,
 				queue: [
 					...state.queue,
-					...action.queue.map( ( item ) => ( {
+					...newSurveys.map( ( item ) => ( {
 						...item,
 						onSubmitLabel: getOnSubmitLabel( item ),
 					} ) ),
@@ -52,11 +68,13 @@ const reducer = ( state = DEFAULT_STATE, action ) => {
 				cesModalData,
 			};
 		case TYPES.ADD_CES_SURVEY:
-			// Prevent duplicate
-			const hasDuplicate = state.queue.filter(
-				( track ) => track.action === action.action
-			);
-			if ( hasDuplicate.length ) {
+			if (
+				isQueued( state.queue, {
+					action: action.action,
+					pagenow: action.pageNow,
+					adminpage: action.adminPage,
+				} )
+			) {
 				return state;
 			}
 			const newTrack = {

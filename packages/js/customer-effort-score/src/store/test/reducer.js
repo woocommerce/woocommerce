@@ -104,7 +104,12 @@ describe( 'customer effort score reducer', () => {
 	it( 'leaves the queue unchanged for a duplicate survey', () => {
 		const initialState = {
 			queue: [
-				{ action: 'save_product', onSubmitLabel: 'Save label' },
+				{
+					action: 'save_product',
+					pagenow: 'product',
+					adminpage: 'post-php',
+					onSubmitLabel: 'Save label',
+				},
 				{
 					action: 'publish_product',
 					onSubmitLabel: 'Publish label',
@@ -123,6 +128,30 @@ describe( 'customer effort score reducer', () => {
 
 		expect( state ).toBe( initialState );
 	} );
+
+	it.each( [
+		[ 'pagenow', { pagenow: 'shop_order', adminpage: 'post-php' } ],
+		[ 'adminpage', { pagenow: 'product', adminpage: 'post-new-php' } ],
+	] )(
+		'queues a survey whose action is already queued for a page with another %s',
+		( _, page ) => {
+			const queuedForOtherPage = { action: 'save_product', ...page };
+
+			const state = reducer(
+				{ queue: [ queuedForOtherPage ] },
+				{ type: TYPES.ADD_CES_SURVEY, ...surveyAction }
+			);
+
+			expect( state.queue ).toEqual( [
+				queuedForOtherPage,
+				expect.objectContaining( {
+					action: 'save_product',
+					pagenow: 'product',
+					adminpage: 'post-php',
+				} ),
+			] );
+		}
+	);
 
 	it( 'normalizes persisted queue labels without changing legacy data or order', () => {
 		const existingItem = Object.freeze( {
@@ -199,5 +228,38 @@ describe( 'customer effort score reducer', () => {
 		expect( state.queue[ 2 ] ).not.toBe( queue[ 1 ] );
 		expect( state.queue[ 3 ] ).not.toBe( queue[ 2 ] );
 		expect( state.queue[ 4 ] ).not.toBe( queue[ 3 ] );
+	} );
+
+	it( 'skips queued surveys it already has for the same page when the queue arrives again', () => {
+		const queued = {
+			action: 'product_update',
+			pagenow: 'product',
+			adminpage: 'post-php',
+		};
+		const forAnotherPage = { ...queued, pagenow: 'edit-product' };
+
+		const state = reducer(
+			{ queue: [ queued ] },
+			{
+				type: TYPES.SET_CES_SURVEY_QUEUE,
+				queue: [ { ...queued }, forAnotherPage ],
+			}
+		);
+
+		expect( state.queue ).toEqual( [
+			queued,
+			expect.objectContaining( forAnotherPage ),
+		] );
+	} );
+
+	it( 'keeps the same state when the queue arrives again with nothing new', () => {
+		const state = { queue: [ { action: 'product_update' } ] };
+
+		expect(
+			reducer( state, {
+				type: TYPES.SET_CES_SURVEY_QUEUE,
+				queue: [ { action: 'product_update' } ],
+			} )
+		).toBe( state );
 	} );
 } );

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Dedupe queued surveys by action and page in the client store, so an exit-page survey is not dropped and a reloaded queue is not doubled.
