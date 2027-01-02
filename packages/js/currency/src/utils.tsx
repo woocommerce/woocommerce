@@ -153,9 +153,17 @@ const CurrencyFactoryBase = function ( currencySetting?: CurrencyConfig ) {
 
 		const { priceFormat, symbol, code } = currency;
 
-		// @ts-expect-error priceFormat is dynamic, but is expected to include placeholders for the currency and amount.
+		// Like wc_price(), put the minus sign in front of the whole formatted
+		// amount (-$10.00), not between the currency symbol and the number.
+		const isNegative = formattedNumber.charAt( 0 ) === '-';
+		const digits = isNegative
+			? formattedNumber.slice( 1 )
+			: formattedNumber;
 
-		return sprintf( priceFormat, useCode ? code : symbol, formattedNumber );
+		// @ts-expect-error priceFormat is dynamic, but is expected to include placeholders for the currency and amount.
+		const amount = sprintf( priceFormat, useCode ? code : symbol, digits );
+
+		return isNegative ? `-${ amount }` : amount;
 	}
 
 	/**

@@ -39,6 +39,26 @@ describe( 'formatAmount', () => {
 		expect( currency.formatAmount( 3.0002 ) ).toBe( '3,000¥' );
 	} );
 
+	it( 'should put the minus sign before the currency symbol, like wc_price()', () => {
+		const currency = Currency();
+		expect( currency.formatAmount( -10 ) ).toBe( '-$10.00' );
+		expect( currency.formatAmount( '-1234.5' ) ).toBe( '-$1,234.50' );
+		expect( currency.formatAmount( -10, true ) ).toBe( '-USD10.00' );
+
+		const leftSpace = Currency( { symbolPosition: 'left_space' } );
+		expect( leftSpace.formatAmount( -10 ) ).toBe( '-$ 10.00' );
+
+		const right = Currency( {
+			code: 'EUR',
+			symbol: '€',
+			symbolPosition: 'right_space',
+			thousandSeparator: '.',
+			decimalSeparator: ',',
+			precision: 2,
+		} );
+		expect( right.formatAmount( -1234.5 ) ).toBe( '-1.234,50 €' );
+	} );
+
 	it( "should return empty string when given an input that isn't a number", () => {
 		const currency = Currency();
 		expect( currency.formatAmount( 'abc' ) ).toBe( '' );
