@@ -324,7 +324,9 @@ class OrderAttributionController implements RegisterHooksInterface {
 		 *
 		 * @param bool $allow_tracking True to allow tracking, false to disable.
 		 */
-		$allow_tracking = wc_bool_to_string( apply_filters( 'wc_order_attribution_allow_tracking', true ) );
+		$allow_tracking = apply_filters( 'wc_order_attribution_allow_tracking', true );
+		// Disable tracking for values wc_bool_to_string() can't convert, such as an array.
+		$allow_tracking = is_scalar( $allow_tracking ) ? wc_bool_to_string( $allow_tracking ) : 'no';
 
 		$default_cookie_fields = array_values( $this->fields );
 
@@ -359,6 +361,14 @@ class OrderAttributionController implements RegisterHooksInterface {
 			),
 			'fields' => $this->fields,
 		);
+
+		// Don't print the visitor's consent: full-page caches serve this HTML to every visitor. Disable tracking
+		// here, and let wp-consent-api-integration.js enable it once it reads consent, if the site allows it.
+		if ( $this->consent->is_active() ) {
+			$namespace['params']['allowTracking']      = false;
+			$namespace['params']['siteAllowsTracking'] = 'yes' === $allow_tracking;
+			$namespace['params']['consentCategory']    = WPConsentAPI::$consent_category;
+		}
 
 		wp_localize_script( 'wc-order-attribution', 'wc_order_attribution', $namespace );
 	}
