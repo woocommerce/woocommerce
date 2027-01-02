@@ -308,6 +308,24 @@ final class WC_Data_Store_WP_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A date range without a start should add a query error, so callers match nothing instead of dropping the date filter.
+	 *
+	 * @testWith ["...2026-07-20", "post_date"]
+	 *           ["...2026-07-20", "_date_paid"]
+	 *           ["...1784595600", "post_date"]
+	 *           ["0...2026-07-20", "_sale_price_dates_from"]
+	 *
+	 * @param string $query_var The date query var.
+	 * @param string $key       The column or meta key.
+	 */
+	public function test_date_range_without_a_start_adds_an_error( string $query_var, string $key ): void {
+		$result = $this->sut->parse_date_for_wp_query( $query_var, $key );
+
+		$this->assertCount( 1, $result['errors'] ?? array(), "Expected one error for {$query_var}" );
+		$this->assertSame( 'woocommerce_query_invalid', $result['errors'][0]->get_error_code() );
+	}
+
+	/**
 	 * @testdox Day-precision meta date queries should anchor on local midnight on sites using a manual UTC offset.
 	 */
 	public function test_day_precision_meta_boundaries_use_manual_utc_offset(): void {

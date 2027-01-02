@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Return no orders or products for a date range without a start date, instead of returning all of them.
