@@ -105,6 +105,15 @@ describe( 'getSearchWords', () => {
 		expect( getSearchWords( query ) ).toEqual( searchWords );
 	} );
 
+	it( 'should parse every `%2C` of a search word', () => {
+		const query = {
+			search: 'Hoodie%2C Blue%2C Large,dolor sit',
+		};
+		const searchWords = [ 'Hoodie, Blue, Large', 'dolor sit' ];
+
+		expect( getSearchWords( query ) ).toEqual( searchWords );
+	} );
+
 	it( 'should return an empty array if the query has no `search` property', () => {
 		const query = {};
 		const searchWords = [];

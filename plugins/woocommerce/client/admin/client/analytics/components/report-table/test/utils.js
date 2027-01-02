@@ -1,7 +1,12 @@
 /**
+ * External dependencies
+ */
+import { getSearchWords } from '@woocommerce/navigation';
+
+/**
  * Internal dependencies
  */
-import { getExportQuery } from '../utils';
+import { getExportQuery, getSearchParam } from '../utils';
 
 describe( 'getExportQuery', () => {
 	it( 'preserves all reportQuery fields', () => {
@@ -168,5 +173,28 @@ describe( 'getExportQuery', () => {
 		const result = getExportQuery( null, null, null, null );
 
 		expect( result ).toEqual( {} );
+	} );
+} );
+
+describe( 'getSearchParam', () => {
+	it( 'keeps a term with several commas as one search word', () => {
+		const labels = [ 'Hoodie, Blue, Large', 'Cap' ];
+
+		const search = getSearchParam(
+			labels.map( ( label ) => ( { label } ) )
+		);
+
+		expect( search ).toBe( 'Hoodie%2C Blue%2C Large,Cap' );
+		expect( getSearchWords( { search } ) ).toEqual( labels );
+	} );
+
+	it( 'removes repeated terms', () => {
+		expect( getSearchParam( [ { label: 'Cap' }, { label: 'Cap' } ] ) ).toBe(
+			'Cap'
+		);
+	} );
+
+	it( 'returns an empty string when there are no terms', () => {
+		expect( getSearchParam( [] ) ).toBe( '' );
 	} );
 } );

@@ -204,7 +204,7 @@ export function getSearchWords( query = getQuery() ) {
 	}
 	return search
 		.split( ',' )
-		.map( ( searchWord ) => searchWord.replace( '%2C', ',' ) );
+		.map( ( searchWord ) => searchWord.replace( /%2C/g, ',' ) );
 }
 
 /**

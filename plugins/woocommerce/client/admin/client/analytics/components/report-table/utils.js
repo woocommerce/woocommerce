@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { first } from 'lodash';
+import { first, uniq } from 'lodash';
 
 /**
  * Recursively collects all `param` keys from a filters/subFilters config tree.
@@ -89,6 +89,20 @@ export function getExportQuery(
 	);
 
 	return { ...safeReportQuery, ...extraParams };
+}
+
+/**
+ * Builds the `search` URL param from the selected search terms. A comma is used
+ * as a separator between terms, so every comma they contain is escaped.
+ * `getSearchWords` reads the param back.
+ *
+ * @param {Array.<{label: string}>} values Selected search terms.
+ * @return {string} Value of the `search` param, empty when there are no terms.
+ */
+export function getSearchParam( values ) {
+	return uniq(
+		values.map( ( { label } ) => label.replace( /,/g, '%2C' ) )
+	).join( ',' );
 }
 
 export function extendTableData(

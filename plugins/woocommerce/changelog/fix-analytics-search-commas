@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep an Analytics table search for a name with more than one comma as a single search term.
