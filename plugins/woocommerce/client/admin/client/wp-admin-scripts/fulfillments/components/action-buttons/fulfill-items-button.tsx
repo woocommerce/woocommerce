@@ -26,7 +26,8 @@ export default function FulfillItemsButton( {
 	const { setIsEditing } = useFulfillmentDrawerContext();
 	const { order, fulfillment, notifyCustomer } = useFulfillmentContext();
 	const [ isExecuting, setIsExecuting ] = useState( false );
-	const { saveFulfillment } = useDispatch( FulfillmentStore );
+	const { saveFulfillment, updateFulfillment } =
+		useDispatch( FulfillmentStore );
 	const descriptionId = useInstanceId(
 		FulfillItemsButton,
 		'fulfill-items-description'
@@ -47,7 +48,16 @@ export default function FulfillItemsButton( {
 		// Mark fulfillment as fulfilled.
 		fulfillment.is_fulfilled = true;
 		fulfillment.status = 'fulfilled';
-		await saveFulfillment( order.id, fulfillment, notifyCustomer );
+		if ( fulfillment.id ) {
+			await updateFulfillment(
+				order.id,
+				fulfillment,
+				notifyCustomer,
+				''
+			);
+		} else {
+			await saveFulfillment( order.id, fulfillment, notifyCustomer );
+		}
 
 		const error = select( FulfillmentStore ).getError( order.id );
 		if ( error ) {

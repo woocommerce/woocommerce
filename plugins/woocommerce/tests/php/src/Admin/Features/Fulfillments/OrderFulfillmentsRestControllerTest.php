@@ -345,29 +345,29 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Create ignores an id in the body: it inserts a new fulfillment and applies metadata to it, not to the supplied id.
+	 * @testdox Create rejects a request with an id and leaves the existing fulfillment unchanged.
 	 */
-	public function test_create_fulfillment_ignores_body_id(): void {
+	public function test_create_fulfillment_rejects_body_id(): void {
 		wp_set_current_user( 1 );
 
-		$order_a           = WC_Helper_Order::create_order();
-		$order_b           = WC_Helper_Order::create_order();
-		$other_fulfillment = FulfillmentsHelper::create_fulfillment( array( 'entity_id' => (string) $order_b->get_id() ) );
+		$order    = WC_Helper_Order::create_order();
+		$existing = FulfillmentsHelper::create_fulfillment(
+			array(
+				'entity_id'    => (string) $order->get_id(),
+				'status'       => 'unfulfilled',
+				'is_fulfilled' => false,
+			)
+		);
 
-		$request = new WP_REST_Request( 'POST', '/wc/v3/orders/' . $order_a->get_id() . '/fulfillments' );
+		$request = new WP_REST_Request( 'POST', '/wc/v3/orders/' . $order->get_id() . '/fulfillments' );
 		$request->set_header( 'content-type', 'application/json' );
 		$request->set_body(
 			wp_json_encode(
 				array(
-					'id'           => $other_fulfillment->get_id(),
-					'status'       => 'unfulfilled',
-					'is_fulfilled' => false,
+					'id'           => $existing->get_id(),
+					'status'       => 'fulfilled',
+					'is_fulfilled' => true,
 					'meta_data'    => array(
-						array(
-							'id'    => 0,
-							'key'   => 'request_create_meta',
-							'value' => 'new_fulfillment',
-						),
 						array(
 							'id'    => 0,
 							'key'   => '_items',
@@ -384,22 +384,13 @@ class OrderFulfillmentsRestControllerTest extends WC_REST_Unit_Test_Case {
 		);
 
 		$response = $this->server->dispatch( $request );
-		$this->assertEquals( WP_Http::CREATED, $response->get_status() );
 
-		$created = $response->get_data();
-		$this->assertNotEquals( $other_fulfillment->get_id(), $created['id'], 'Create must insert a new fulfillment, not reuse the id from the body.' );
-		$this->assertEquals( (string) $order_a->get_id(), (string) $created['entity_id'], 'The new fulfillment must belong to the routed order.' );
+		$this->assertSame( WP_Http::BAD_REQUEST, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_fulfillment_exists', $response->get_data()['code'] );
 
-		$response_meta_keys = wp_list_pluck( $created['meta_data'], 'key' );
-		$this->assertContains( 'request_create_meta', $response_meta_keys, 'Request metadata must be applied to the new fulfillment.' );
-		$this->assertNotContains( 'test_meta_key', $response_meta_keys, 'The new fulfillment must not inherit metadata from the fulfillment whose id was supplied in the body.' );
-
-		// The metadata must persist on the saved row, not just appear in the response.
-		$created_reloaded = new Fulfillment( (int) $created['id'] );
-		$this->assertSame( 'new_fulfillment', $created_reloaded->get_meta( 'request_create_meta' ), 'Request metadata must be saved on the new fulfillment row.' );
-
-		$other_reloaded = new Fulfillment( $other_fulfillment->get_id() );
-		$this->assertSame( (string) $order_b->get_id(), $other_reloaded->get_entity_id(), 'The fulfillment whose id was supplied in the body must be untouched.' );
+		$list = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() . '/fulfillments' ) );
+		$this->assertSame( array( $existing->get_id() ), wp_list_pluck( $list->get_data(), 'id' ), 'No fulfillment should be added to the order.' );
+		$this->assertFalse( ( new Fulfillment( $existing->get_id() ) )->get_is_fulfilled(), 'The existing fulfillment should stay unfulfilled.' );
 	}
 
 	/**

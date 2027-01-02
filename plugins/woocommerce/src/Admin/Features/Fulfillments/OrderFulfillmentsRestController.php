@@ -283,6 +283,7 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 	 * @since 10.1.0
 	 * @since 10.8.0 Date fields in the response are returned as ISO 8601 UTC with 'Z' suffix.
 	 * @since 10.8.0 Meta data from the request is normalized via MetaDataUtil.
+	 * @since 11.6.0 Requests with an id are rejected.
 	 *
 	 * @param WP_REST_Request $request The request object.
 	 *
@@ -301,6 +302,15 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 				'woocommerce_rest_order_invalid_id',
 				esc_html__( 'Invalid order ID.', 'woocommerce' ),
 				WP_Http::NOT_FOUND
+			);
+		}
+
+		if ( ! empty( $request->get_param( 'id' ) ) ) {
+			FulfillmentsTracker::track_fulfillment_validation_error( 'create', 'woocommerce_rest_fulfillment_exists', $this->check_request_source( $request ) );
+			return $this->prepare_error_response(
+				'woocommerce_rest_fulfillment_exists',
+				esc_html__( 'Cannot create existing fulfillment.', 'woocommerce' ),
+				WP_Http::BAD_REQUEST
 			);
 		}
 

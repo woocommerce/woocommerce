@@ -178,6 +178,22 @@ class ControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Create rejects a request with an id.
+	 */
+	public function test_create_fulfillment_rejects_body_id(): void {
+		wp_set_current_user( self::$admin_user_id );
+
+		$request = new WP_REST_Request( 'POST', '/wc/v4/fulfillments' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body( wp_json_encode( array( 'id' => 123 ) + $this->get_test_fulfillment_data() ) );
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_fulfillment_exists', $response->get_data()['code'] );
+	}
+
+	/**
 	 * Test create_fulfillment without entity_id
 	 */
 	public function test_create_fulfillment_missing_entity_id() {
