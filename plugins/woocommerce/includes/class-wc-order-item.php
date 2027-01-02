@@ -10,9 +10,11 @@
  * @since   3.0.0
  */
 
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -91,6 +93,216 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	private $order;
 
 	/**
+	 * Parent used only to check the status while saving a filtered cost.
+	 *
+	 * @var WC_Abstract_Order|null
+	 */
+	private $editor_order;
+
+	/**
+	 * Calculations shared by copies of the same line during an editor save.
+	 *
+	 * @var ArrayObject<int, array>|null
+	 */
+	private $editor_item_costs;
+
+	/**
+	 * Order that supplied this separate item copy during an editor save.
+	 *
+	 * @var \WeakReference<WC_Abstract_Order>|null
+	 */
+	private $copy_source;
+
+	/**
+	 * Submitted fields to capture when pricing a separate copy.
+	 *
+	 * @var array
+	 */
+	private $editor_meta_fields = array();
+
+	/**
+	 * Inputs used by the last successful calculation, pending save.
+	 *
+	 * @var array|null
+	 */
+	private $calculated_cost_inputs;
+
+	/**
+	 * Discard a failed calculation without marking a previously unchanged cost for storage.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param float|null $previous Unsaved cost before calculation, or null when the recorded cost was unchanged.
+	 */
+	public function discard_failed_editor_cost( ?float $previous ): void {
+		$this->calculated_cost_inputs = null;
+		if ( null === $previous ) {
+			unset( $this->changes['cogs_value'] );
+		} elseif ( isset( $this->changes['cogs_value'] ) ) {
+			$this->changes['cogs_value'] = $previous;
+		}
+	}
+
+	/**
+	 * Remember explicit costs saved by order editor hooks.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param ArrayObject            $costs  Saved calculations for this edit.
+	 * @param WC_Abstract_Order|null $source Order that returned this separate copy.
+	 * @param array                  $fields Submitted metadata indexed by ID.
+	 * @phpstan-param ArrayObject<int, array> $costs
+	 */
+	public function track_editor_item_costs( ArrayObject $costs, ?WC_Abstract_Order $source = null, array $fields = array() ): void {
+		$this->editor_item_costs  = $costs;
+		$this->editor_meta_fields = $fields;
+		$this->copy_source        = $source ? \WeakReference::create( $source ) : null;
+		if ( null !== $this->calculated_cost_inputs && ! isset( $this->changes['cogs_value'] ) ) {
+			$this->record_saved_editor_cost();
+		}
+	}
+
+	/**
+	 * Share a saved calculation with other copies of the line in the same edit.
+	 */
+	private function record_saved_editor_cost(): void {
+		if ( null === $this->editor_item_costs || ! $this->get_id() ) {
+			return;
+		}
+		// REST can supply a cost before tracking begins. Keep its units without assuming which inputs were priced.
+		if ( null !== $this->calculated_cost_inputs || ( isset( $this->changes['cogs_value'] ) && OrderItemCostInputs::has_cost_conversion() ) ) {
+			$this->editor_item_costs[ $this->get_id() ] = array(
+				'inputs' => $this->calculated_cost_inputs ?? $this->editor_item_costs[ $this->get_id() ]['inputs'] ?? null,
+				'cost'   => (string) $this->get_cogs_value( 'edit' ),
+			);
+		}
+
+		$source = $this->copy_source ? $this->copy_source->get() : null;
+		if ( $source && $this->get_order_id( 'edit' ) === $source->get_id() ) {
+			$source->record_editor_item_cost( $this, $this->editor_item_costs, $this->calculated_cost_inputs );
+		}
+	}
+
+	/**
+	 * Snapshot only loaded metadata. A later write to the cached item must take precedence.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param WC_Order_Item $copy Separate copy just saved.
+	 */
+	public function get_saved_cost_metadata( WC_Order_Item $copy ): array {
+		if ( ! $this->meta_data || null === $copy->meta_data ) {
+			return array();
+		}
+
+		$cached = array();
+		$saved  = array();
+		foreach ( $this->meta_data as $meta ) {
+			if ( $meta->id && ! $meta->get_changes() ) {
+				$cached[ $meta->id ] = $meta->get_data();
+			}
+		}
+		foreach ( $copy->meta_data as $meta ) {
+			if ( $meta->id ) {
+				$saved[ $meta->id ] = $meta->get_data();
+			}
+		}
+		return $cached === $saved ? array() : array( $cached, $saved );
+	}
+
+	/**
+	 * Temporarily read saved values during cost calculation without marking sales fields for storage.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param array $fields   Product, fee or shipping fields saved by a separate copy.
+	 * @param array $metadata Cached and saved fields at the time the copy was written.
+	 * @param array $keys     Submitted metadata indexed by ID.
+	 * @return Closure Restore the original fields without running any more filters.
+	 */
+	public function use_saved_cost_fields( array $fields, array $metadata, array $keys ): Closure {
+		$inputs   = OrderItemCostInputs::capture( $this, array(), true );
+		$previous = array_intersect_key( $this->data, $inputs, $fields );
+		$original = array();
+		$added    = array();
+		if ( $keys && $metadata && $this->meta_data ) {
+			list( $cached, $saved ) = $metadata;
+			$replaced               = array();
+			foreach ( $this->meta_data as $key => $meta ) {
+				if ( ! isset( $keys[ $meta->id ] ) || $meta->get_changes() || ( $cached[ $meta->id ] ?? null ) !== $meta->get_data() || ( $saved[ $meta->id ] ?? null ) === $meta->get_data() ) {
+					continue;
+				}
+				$original[ $key ] = $meta;
+				if ( isset( $saved[ $meta->id ] ) ) {
+					$this->meta_data[ $key ] = new WC_Meta_Data( $saved[ $meta->id ] );
+				} else {
+					$replaced[ $meta->key ] = true;
+					unset( $this->meta_data[ $key ] );
+				}
+			}
+			// Replacing a unique field deletes its old ID and inserts a new row.
+			foreach ( array_diff_key( $saved, $cached ) as $row ) {
+				if ( isset( $replaced[ $row['key'] ] ) ) {
+					$this->meta_data[] = new WC_Meta_Data( $row );
+					$added[]           = array_key_last( $this->meta_data );
+				}
+			}
+		}
+		$this->data = array_intersect_key( $fields, $previous ) + $this->data;
+		return function () use ( $previous, $original, $added ) {
+			$this->data = $previous + $this->data;
+			foreach ( $added as $key ) {
+				unset( $this->meta_data[ $key ] );
+			}
+			foreach ( $original as $key => $meta ) {
+				$this->meta_data[ $key ] = $meta;
+			}
+		};
+	}
+
+	/**
+	 * Reuse the order or refund for cost checks without changing the parent returned to item callbacks.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @template TResult
+	 * @param WC_Abstract_Order $order Order or refund being saved.
+	 * @param callable          $save  Operation that saves this item.
+	 * @phpstan-param callable(): TResult $save
+	 * @return TResult Result of the operation.
+	 */
+	public function with_editor_order( WC_Abstract_Order $order, callable $save ) {
+		$previous           = $this->editor_order;
+		$this->editor_order = $order;
+		try {
+			return $save();
+		} finally {
+			$this->editor_order = $previous;
+		}
+	}
+
+	/**
+	 * Keep an unchanged cost when another copy saved it or a filter transformed it on read.
+	 *
+	 * @internal
+	 * @since 11.6.0
+	 * @param float $value Filtered cost before saving.
+	 */
+	public function should_preserve_stored_cost( float $value ): bool {
+		if ( isset( $this->editor_item_costs[ $this->get_id() ] ) && null === $this->calculated_cost_inputs ) {
+			return true;
+		}
+		if ( ! $this->get_order_id() || ( ! has_filter( 'woocommerce_load_order_item_cogs_value' ) && $this->get_cogs_value( 'edit' ) === $value ) ) {
+			return false;
+		}
+		$order = $this->editor_order ?? ( $this->copy_source ? $this->copy_source->get() : null );
+		if ( ! $order || $this->get_order_id( 'edit' ) !== $order->get_id() ) {
+			$order = $this->get_order();
+		}
+		return $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED );
+	}
+
+	/**
 	 * Constructor.
 	 *
 	 * @param int|object|array $item ID to load from the DB, or WC_Order_Item object.
@@ -131,6 +343,11 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	 * @since 3.2.0
 	 */
 	public function apply_changes() {
+		$this->record_saved_editor_cost();
+		// A standalone bundle child can be saved before add_item() attaches it to the order.
+		if ( $this->order || $this->editor_item_costs ) {
+			$this->calculated_cost_inputs = null;
+		}
 		$this->data    = array_replace( $this->data, $this->changes );
 		$this->changes = array();
 	}
@@ -244,6 +461,12 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 		// Don't inject the refund object: get_order() declares a WC_Order return type; WC_Order_Refund would violate that contract.
 		if ( $order instanceof \WC_Order ) {
 			$this->order = \WeakReference::create( $order );
+			if ( null !== $this->calculated_cost_inputs ) {
+				$order->record_editor_item_cost( $this, null, $this->calculated_cost_inputs );
+				if ( $this->get_id() && ! isset( $this->changes['cogs_value'] ) ) {
+					$this->calculated_cost_inputs = null;
+				}
+			}
 		}
 	}
 
@@ -527,7 +750,10 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 			return false;
 		}
 
-		$value = $this->calculate_cogs_value_core();
+		// A bundle can price a child before attaching it, even if it already has an ID.
+		$track  = null !== $this->editor_item_costs || ! $this->order;
+		$inputs = $track ? OrderItemCostInputs::capture( $this, $this->editor_meta_fields ) : null;
+		$value  = $this->calculate_cogs_value_core();
 
 		/**
 		 * Filter to modify the Cost of Goods Sold value that gets calculated for a given order item.
@@ -543,7 +769,16 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 			return false;
 		}
 
+		$order = $this->order ? $this->order->get() : null;
+		if ( $order ) {
+			$order->record_editor_item_cost( $this, null, $inputs );
+		}
+		$this->calculated_cost_inputs = $inputs;
 		$this->set_cogs_value( (float) $value );
+		// A recalculated raw amount can equal the previously stored, filtered amount.
+		if ( $this->get_object_read() && ( has_filter( 'woocommerce_order_item_get_cogs_value' ) || has_filter( 'woocommerce_load_order_item_cogs_value' ) ) ) {
+			$this->changes['cogs_value'] = $this->get_cogs_value( 'edit' );
+		}
 		return true;
 	}
 

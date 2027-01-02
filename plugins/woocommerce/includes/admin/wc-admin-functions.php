@@ -6,9 +6,13 @@
  * @version  2.4.0
  */
 
+use Automattic\WooCommerce\Enums\OrderInternalStatus;
+use Automattic\WooCommerce\Enums\OrderItemType;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 use Automattic\WooCommerce\Internal\Orders\OrderNoteGroup;
 use Automattic\WooCommerce\Internal\Utilities\OrderItemMetaUtil;
+use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -323,10 +327,52 @@ function wc_maybe_adjust_line_item_product_stock( $item, $item_quantity = -1 ) {
  * Save order items. Uses the CRUD.
  *
  * @since 2.2
- * @param int   $order_id Order ID.
- * @param array $items Order items to save.
+ * @param int   $order_id   Order ID.
+ * @param array $items      Order items to save.
+ * @param bool  $items_only Whether the order editor is saving items without submitting a status.
+ * @throws WC_Data_Exception When the items editor cannot read the order before saving.
+ * @return false|void False if the editor could not save the order totals.
  */
-function wc_save_order_items( $order_id, $items ) {
+function wc_save_order_items( $order_id, $items, $items_only = false ) {
+	// An extension can save changes to other lines before the editor processes the submitted rows.
+	$original_cost_inputs = null;
+	$submitted_inputs     = array();
+	$new_fields           = array();
+	if ( ( $items_only || OrderInternalStatus::COMPLETED === ( $items['order_status'] ?? null ) )
+		&& FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
+		$before    = wc_get_order( $order_id );
+		$completed = $before instanceof WC_Order && $before->has_status( OrderStatus::COMPLETED );
+		if ( $completed ) {
+			$original_cost_inputs = OrderItemCostInputs::capture_order( $before );
+		}
+		if ( ! $before || ( $completed && null === $original_cost_inputs ) ) {
+			$message = __( 'Order item changes were not saved. Reload the order and try again.', 'woocommerce' );
+			if ( $items_only ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Plain text for the editor's JSON error response.
+				throw new WC_Data_Exception( 'woocommerce_unreadable_order_items', $message );
+			}
+			if ( class_exists( 'WC_Admin_Meta_Boxes' ) ) {
+				WC_Admin_Meta_Boxes::add_error( $message );
+			}
+			return false;
+		}
+		if ( $completed && OrderItemCostInputs::has_cost_conversion() ) {
+			$original_cost_inputs['calculated'] = new ArrayObject();
+		}
+		if ( $completed && ! empty( $items['meta_key'] ) ) {
+			foreach ( $before->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING ) ) as $line ) {
+				$id = $line->get_id();
+				if ( ! empty( $items['meta_key'][ $id ] ) ) {
+					$keys                    = (array) $items['meta_key'][ $id ];
+					$submitted_inputs[ $id ] = OrderItemCostInputs::capture_form_fields( $line, $keys, $items_only );
+					// Removing a field blanks its submitted name. Match its original name by ID too.
+					$keys                                       = array_merge( $keys, array_column( OrderItemCostInputs::capture( $line, $keys )['meta'] ?? array(), 0 ) );
+					$original_cost_inputs['posted_meta'][ $id ] = array( $keys, OrderItemCostInputs::submitted_item_fields( $line, $keys ), $submitted_inputs[ $id ]['meta'] ?? array() );
+				}
+			}
+		}
+	}
+
 	// Allow other plugins to check change in order items before they are saved.
 	/* phpcs:disable WooCommerce.Commenting.CommentHooks.MissingHookComment */
 	do_action( 'woocommerce_before_save_order_items', $order_id, $items );
@@ -334,6 +380,16 @@ function wc_save_order_items( $order_id, $items ) {
 
 	$qty_change_order_notes = array();
 	$order                  = wc_get_order( $order_id );
+
+	$preserve_cogs = null !== $original_cost_inputs;
+	$filtered_cost = has_filter( 'woocommerce_load_order_item_cogs_value' ) || has_filter( 'woocommerce_order_item_get_cogs_value' );
+
+	$adjust_stock = static function ( $item, $quantity = -1 ) use ( $order, $filtered_cost ) {
+		if ( $filtered_cost && $order instanceof WC_Order && $item instanceof WC_Order_Item ) {
+			return $item->with_editor_order( $order, static fn() => wc_maybe_adjust_line_item_product_stock( $item, $quantity ) );
+		}
+		return wc_maybe_adjust_line_item_product_stock( $item, $quantity );
+	};
 
 	// Line items and fees.
 	if ( isset( $items['order_item_id'] ) ) {
@@ -353,6 +409,9 @@ function wc_save_order_items( $order_id, $items ) {
 				continue;
 			}
 
+			if ( isset( $original_cost_inputs['calculated'] ) ) {
+				$item->track_editor_item_costs( $original_cost_inputs['calculated'] );
+			}
 			$item_data = array();
 
 			foreach ( $data_keys as $key => $default ) {
@@ -360,12 +419,19 @@ function wc_save_order_items( $order_id, $items ) {
 			}
 
 			if ( '0' === $item_data['order_item_qty'] ) {
-				$changed_stock = wc_maybe_adjust_line_item_product_stock( $item, 0 );
-				if ( $changed_stock && ! is_wp_error( $changed_stock ) ) {
+				$preserve_cogs = false;
+				$changed_stock = $adjust_stock( $item, 0 );
+				if ( is_array( $changed_stock ) && isset( $changed_stock['from'], $changed_stock['to'] ) ) {
 					$qty_change_order_notes[] = $item->get_name() . ' &ndash; ' . $changed_stock['from'] . '&rarr;' . $changed_stock['to'];
 				}
 				$item->delete();
 				continue;
+			}
+
+			$line_changed = false;
+			if ( null !== $original_cost_inputs ) {
+				$meta_keys   = (array) ( $items['meta_key'][ $item_id ] ?? array() );
+				$cost_inputs = $submitted_inputs[ $item_id ] ?? $original_cost_inputs['items'][ $item_id ]['inputs'] ?? OrderItemCostInputs::capture( $item, $meta_keys );
 			}
 
 			$item->set_props(
@@ -400,13 +466,21 @@ function wc_save_order_items( $order_id, $items ) {
 
 					if ( '' === $meta_key && '' === $meta_value ) {
 						if ( ! strstr( $meta_id, 'new-' ) ) {
+							$line_changed = true;
 							$item->delete_meta_data_by_mid( $meta_id );
 						}
 					} elseif ( strstr( $meta_id, 'new-' ) ) {
+						$line_changed = true;
 						$item->add_meta_data( $meta_key, $meta_value, false );
 					} else {
+						if ( null !== $original_cost_inputs && ! isset( $cost_inputs['meta'][ $meta_id ] ) ) {
+							$line_changed = true;
+						}
 						$item->update_meta_data( $meta_key, $meta_value, $meta_id );
 					}
+				}
+				if ( null !== $original_cost_inputs && $line_changed ) {
+					$new_fields[ $item_id ] = array( $item, array_filter( $item->get_meta_data(), static fn( $field ) => ! $field->id ) );
 				}
 			}
 
@@ -415,11 +489,21 @@ function wc_save_order_items( $order_id, $items ) {
 			do_action( 'woocommerce_before_save_order_item', $item );
 			/* phpcs: enable */
 
-			$item->save();
+			if ( $filtered_cost && $order instanceof WC_Order && $item instanceof WC_Order_Item ) {
+				$item->with_editor_order( $order, array( $item, 'save' ) );
+			} else {
+				$item->save();
+			}
+
+			// Extensions can save early (clearing pending changes) or transform fields during save.
+			if ( null !== $original_cost_inputs && ( $line_changed || OrderItemCostInputs::capture( $item, $meta_keys ) !== $cost_inputs ) ) {
+				$preserve_cogs                               = false;
+				$original_cost_inputs['changed'][ $item_id ] = true;
+			}
 
 			if ( in_array( $order->get_status(), array( OrderStatus::PROCESSING, OrderStatus::COMPLETED, OrderStatus::ON_HOLD ), true ) ) {
-				$changed_stock = wc_maybe_adjust_line_item_product_stock( $item );
-				if ( $changed_stock && ! is_wp_error( $changed_stock ) ) {
+				$changed_stock = $adjust_stock( $item );
+				if ( is_array( $changed_stock ) && isset( $changed_stock['from'], $changed_stock['to'] ) ) {
 					$qty_change_order_notes[] = $item->get_name() . ' (' . $changed_stock['from'] . '&rarr;' . $changed_stock['to'] . ')';
 				}
 			}
@@ -443,6 +527,9 @@ function wc_save_order_items( $order_id, $items ) {
 				continue;
 			}
 
+			if ( isset( $original_cost_inputs['calculated'] ) ) {
+				$item->track_editor_item_costs( $original_cost_inputs['calculated'] );
+			}
 			$item_data = array();
 
 			foreach ( $data_keys as $key => $default ) {
@@ -468,6 +555,12 @@ function wc_save_order_items( $order_id, $items ) {
 				if ( isset( $shipping_methods[ $item_data['shipping_method'] ] ) ) {
 					$item_data['shipping_method_title'] = $shipping_methods[ $item_data['shipping_method'] ]->get_method_title();
 				}
+			}
+
+			$line_changed = false;
+			if ( null !== $original_cost_inputs ) {
+				$meta_keys   = (array) ( $items['meta_key'][ $item_id ] ?? array() );
+				$cost_inputs = $submitted_inputs[ $item_id ] ?? $original_cost_inputs['items'][ $item_id ]['inputs'] ?? OrderItemCostInputs::capture( $item, $meta_keys );
 			}
 
 			$item->set_props(
@@ -497,14 +590,29 @@ function wc_save_order_items( $order_id, $items ) {
 							$item->delete_meta_data_by_mid( $meta_id );
 						}
 					} elseif ( strstr( $meta_id, 'new-' ) ) {
+						$line_changed = true;
 						$item->add_meta_data( $meta_key, $meta_value, false );
 					} else {
+						if ( null !== $original_cost_inputs && ! isset( $cost_inputs['meta'][ $meta_id ] ) ) {
+							$line_changed = true;
+						}
 						$item->update_meta_data( $meta_key, $meta_value, $meta_id );
 					}
 				}
+				if ( null !== $original_cost_inputs && $line_changed ) {
+					$new_fields[ $item_id ] = array( $item, array_filter( $item->get_meta_data(), static fn( $field ) => ! $field->id ) );
+				}
 			}
 
-			$item->save();
+			if ( $filtered_cost && $order instanceof WC_Order && $item instanceof WC_Order_Item ) {
+				$item->with_editor_order( $order, array( $item, 'save' ) );
+			} else {
+				$item->save();
+			}
+			if ( null !== $original_cost_inputs && ( $line_changed || OrderItemCostInputs::capture( $item, $meta_keys ) !== $cost_inputs ) ) {
+				$preserve_cogs                               = false;
+				$original_cost_inputs['changed'][ $item_id ] = true;
+			}
 		}
 	}
 
@@ -515,13 +623,42 @@ function wc_save_order_items( $order_id, $items ) {
 		$order->add_order_note( sprintf( __( 'Adjusted stock: %s', 'woocommerce' ), implode( ', ', $qty_change_order_notes ) ), false, true, array( 'note_group' => OrderNoteGroup::PRODUCT_STOCK ) );
 	}
 
-	$order->update_taxes();
-	$order->calculate_totals( false );
+	// save_meta_data() assigns IDs directly to the new field objects.
+	foreach ( $new_fields as $id => list( $line, $fields ) ) {
+		if ( $fields ) {
+			$keys                    = ( $submitted_inputs[ $id ]['meta'] ?? array() ) + array_column( $fields, 'key', 'id' );
+			$submitted_inputs[ $id ] = OrderItemCostInputs::capture( $line, $keys );
+		}
+	}
+
+	$costs_calculated = true;
+
+	// The items meta box runs before the status change, so also check the stored status.
+	if ( null !== $original_cost_inputs && $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) ) {
+		$original_cost_inputs['submitted'] = $submitted_inputs;
+		$costs_calculated                  = $order->calculate_totals_for_editor( $original_cost_inputs, $preserve_cogs, true );
+		if ( ! $items_only && ( ! $costs_calculated || $order->get_last_save_error() ) ) {
+			wc_get_logger()->error( 'Could not save order costs.', array( 'order_id' => $order_id ) );
+			if ( class_exists( 'WC_Admin_Meta_Boxes' ) ) {
+				$message = $order->has_item_read_error()
+					? __( 'Could not load all order items. Check the order before making more changes.', 'woocommerce' )
+					: __( 'Some costs could not be saved. Check the order costs before making more changes.', 'woocommerce' );
+				WC_Admin_Meta_Boxes::add_error( $message );
+			}
+		}
+	} else {
+		$order->update_taxes();
+		$order->calculate_totals( false );
+	}
 
 	// Inform other plugins that the items have been saved.
 	/* phpcs:disable WooCommerce.Commenting.CommentHooks.MissingHookComment */
 	do_action( 'woocommerce_saved_order_items', $order_id, $items );
 	/* phpcs: enable */
+
+	if ( $items_only && ( ! $costs_calculated || ( $order instanceof WC_Order && $order->get_last_save_error() ) ) ) {
+		return false;
+	}
 }
 
 /**

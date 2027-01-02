@@ -698,6 +698,7 @@ if ( ! class_exists( 'WC_Admin_Assets', false ) ) :
 					'no_customer_selected'                            => __( 'No customer selected', 'woocommerce' ),
 					'plugin_url'                                      => WC()->plugin_url(),
 					'ajax_url'                                        => admin_url( 'admin-ajax.php' ),
+					'i18n_reload_order_items'                         => __( 'Reload order items', 'woocommerce' ),
 					'order_item_nonce'                                => wp_create_nonce( 'order-item' ),
 					'add_attribute_nonce'                             => wp_create_nonce( 'add-attribute' ),
 					'save_attributes_nonce'                           => wp_create_nonce( 'save-attributes' ),

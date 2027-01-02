@@ -27,6 +27,44 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 	private $registered_order_statuses = array();
 
 	/**
+	 * @testdox A cost load filter does not reload the refund for each unchanged item.
+	 */
+	public function test_filtered_refund_parent_reads(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$lines   = array();
+		for ( $i = 0; $i < 5; ++$i ) {
+			$lines[ $order->add_product( $product ) ] = array(
+				'qty'          => 1,
+				'refund_total' => 1,
+			);
+		}
+		$order->calculate_totals();
+		$refund = wc_create_refund(
+			array(
+				'order_id'   => $order->get_id(),
+				'amount'     => 5,
+				'line_items' => $lines,
+			)
+		);
+		$this->assertInstanceOf( WC_Order_Refund::class, $refund );
+		$reads = array();
+		foreach ( array( false, true ) as $filtered ) {
+			if ( $filtered ) {
+				add_filter( 'woocommerce_load_order_item_cogs_value', 'floatval' );
+			}
+			$current = new WC_Order_Refund( $refund->get_id() );
+			$this->assertCount( 5, $current->get_items() );
+			$before = did_filter( 'woocommerce_order_class' );
+			$current->save();
+			$this->assertNull( $current->get_last_save_error() );
+			$reads[] = did_filter( 'woocommerce_order_class' ) - $before;
+		}
+		$this->assertSame( $reads[0], $reads[1] );
+	}
+
+	/**
 	 * @testdox Order coupon amounts and totals respect the filtered VAT exemption when applied and recalculated.
 	 * @testWith ["yes", "yes", null, true]
 	 *           ["no", "yes", null, true]
@@ -1694,6 +1732,96 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 		$calculated_value = $order->calculate_cogs_total_value();
 		$this->assertEquals( 12.34 * 2 + 56.78 * 3, $calculated_value );
 		$this->assertEquals( $calculated_value, $order->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Nested totals calculations preserve costs only on the original order and only until the calculation ends.
+	 */
+	public function test_preserving_costs_is_scoped_to_the_order_and_calculation(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->add_product( $product, 5 );
+		$order->calculate_totals();
+
+		$product->set_cogs_value( 10 );
+		$product->save();
+
+		$copy_cost = null;
+		add_action(
+			'woocommerce_order_before_calculate_totals',
+			function ( $and_taxes, $current_order ) use ( $order, &$copy_cost ) {
+				if ( $current_order === $order && null === $copy_cost ) {
+					$copy = clone $order;
+					$copy->calculate_totals( false );
+					$copy_cost = $copy->get_cogs_total_value();
+					$order->calculate_totals_for_editor();
+				}
+			},
+			10,
+			2
+		);
+
+		$order->calculate_totals_for_editor();
+		$this->assertSame( 40.0, $order->get_cogs_total_value() );
+		$this->assertSame( 50.0, $copy_cost );
+
+		$order->calculate_totals( false );
+		$this->assertSame( 50.0, $order->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox An explicit calculation inside a totals hook still uses current product costs.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *           [false, true]
+	 *
+	 * @param bool $totals Whether the extension also recalculates totals.
+	 * @param bool $adjust Whether the line cost depends on the final total.
+	 */
+	public function test_explicit_cost_calculation_during_preservation( bool $totals, bool $adjust = false ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		if ( $adjust ) {
+			$order->get_item( $item_id, false )->set_total( 40 );
+			add_filter(
+				'woocommerce_calculated_order_item_cogs_value',
+				static function ( $value, $item ) {
+					return 0.1 * $item->get_order()->get_total();
+				},
+				10,
+				2
+			);
+		}
+
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_action(
+			'woocommerce_order_before_calculate_totals',
+			static function ( $and_taxes, $current_order ) use ( $totals ) {
+				static $called = false;
+				if ( $called ) {
+					return;
+				}
+				$called = true;
+				if ( $totals ) {
+					$current_order->calculate_totals( false );
+				} else {
+					$current_order->calculate_cogs_total_value();
+				}
+			},
+			10,
+			2
+		);
+
+		$order->calculate_totals_for_editor();
+		$this->assertEquals( $adjust ? 40 : 50, $order->get_total() );
+		$this->assertSame( $adjust ? 4.0 : 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
 	}
 
 	/**

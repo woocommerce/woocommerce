@@ -7,10 +7,13 @@
  */
 
 use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Enums\OrderItemType;
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 use Automattic\WooCommerce\Internal\ProductAttributes\VisualAttributeTermMeta;
 use Automattic\WooCommerce\Internal\Orders\CouponsController;
 use Automattic\WooCommerce\Internal\Orders\TaxesController;
@@ -22,6 +25,7 @@ use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\StoreApi\Utilities\ValidationUtils;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
+use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Automattic\WooCommerce\Utilities\ShippingUtil;
@@ -1267,10 +1271,15 @@ class WC_AJAX {
 			$tax_location[ $key ] = isset( $_POST[ $key ] ) && is_string( $_POST[ $key ] ) ? wc_strtoupper( sanitize_text_field( wp_unslash( $_POST[ $key ] ) ) ) : '';
 		}
 
+		$reload_items = false;
 		try {
-			$response = self::maybe_add_order_item( $order_id, $items, $items_to_add, $tax_location );
+			$response = self::maybe_add_order_item( $order_id, $items, $items_to_add, $tax_location, $reload_items );
 		} catch ( Exception $e ) {
-			wp_send_json_error( array( 'error' => $e->getMessage() ) );
+			$error = array( 'error' => $e->getMessage() );
+			if ( $reload_items ) {
+				$error['reload_items'] = true;
+			}
+			wp_send_json_error( $error );
 		}
 		wp_send_json_success( $response );
 	}
@@ -1282,11 +1291,14 @@ class WC_AJAX {
 	 * @param string|array $items        Existing items in order. Empty string if no items to add.
 	 * @param array        $items_to_add Array of items to add.
 	 * @param array        $tax_location Tax location entered in the order editor, if available.
+	 * @param bool         $reload_items Whether a failed request left changes to display.
 	 *
 	 * @return array     Fragments to render and notes HTML.
 	 * @throws Exception When unable to add item.
+	 * @throws Throwable When a callback fails outside a cost update.
 	 */
-	private static function maybe_add_order_item( $order_id, $items, $items_to_add, $tax_location = array() ) {
+	private static function maybe_add_order_item( $order_id, $items, $items_to_add, $tax_location = array(), &$reload_items = false ) {
+		$adding_items = true;
 		try {
 			$order = wc_get_order( $order_id );
 
@@ -1301,12 +1313,31 @@ class WC_AJAX {
 				$save_items = array();
 				parse_str( $items, $save_items );
 				wc_get_container()->get( ItemQuantityLimits::class )->validate_posted_item_quantities( $order, $save_items );
-				wc_save_order_items( $order->get_id(), $save_items );
+				$saved = wc_save_order_items( $order->get_id(), $save_items, true );
+				// Saved fields have real metadata IDs even if a later calculation fails.
+				$reload_items = true;
+				if ( false === $saved ) {
+					throw new Exception( __( 'Reload the order and check costs and totals before adding products.', 'woocommerce' ) );
+				}
+				$order = wc_get_order( $order_id );
+				if ( ! $order instanceof WC_Order ) {
+					throw new Exception( __( 'Invalid order', 'woocommerce' ) );
+				}
 			}
 
 			// Add items to order.
-			$order_notes = array();
-			$added_items = array();
+			$order_notes    = array();
+			$added_items    = array();
+			$original_costs = null;
+			if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
+				// Creation hooks must still be able to load the just-saved line before add_product() attaches it.
+				$original_costs = OrderItemCostInputs::capture_order( clone $order );
+				if ( null === $original_costs ) {
+					throw new Exception( __( 'Could not load all order items. Check the order before adding products.', 'woocommerce' ) );
+				}
+				$original_costs['calculated'] = new ArrayObject();
+				$order->start_tracking_added_item_costs( $original_costs );
+			}
 
 			foreach ( $items_to_add as $item ) {
 				if ( ! isset( $item['id'], $item['qty'] ) || empty( $item['id'] ) ) {
@@ -1339,7 +1370,7 @@ class WC_AJAX {
 					// The message is shown in a JS alert, not rendered as HTML.
 					throw new Exception( wp_strip_all_tags( html_entity_decode( $message, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401 ) ) );
 				}
-				$item_id                 = $order->add_product(
+				$item_id  = $order->add_product(
 					$product,
 					$qty,
 					array(
@@ -1347,7 +1378,12 @@ class WC_AJAX {
 						'tax_location' => $tax_location,
 					)
 				);
-				$item                    = apply_filters( 'woocommerce_ajax_order_item', $order->get_item( $item_id ), $item_id, $order, $product );
+				$item     = $order->get_item( $item_id );
+				$filtered = apply_filters( 'woocommerce_ajax_order_item', $item, $item_id, $order, $product );
+				if ( null !== $original_costs && $filtered !== $item && $filtered instanceof WC_Order_Item_Product && $item_id === $filtered->get_id() ) {
+					$filtered->track_editor_item_costs( $original_costs['calculated'] );
+				}
+				$item                    = $filtered;
 				$added_items[ $item_id ] = $item;
 				$order_notes[ $item_id ] = $product->get_formatted_name();
 
@@ -1363,30 +1399,18 @@ class WC_AJAX {
 
 			$data = get_post_meta( $order_id );
 
-			$order = wc_get_order( $order_id );
-
-			// Coupons already on the order were applied before these items existed, so apply them again to include the new items.
-			if ( ! empty( $added_items ) && $order instanceof WC_Order && $order->get_items( 'coupon' ) ) {
-				// recalculate_coupons() uses the saved address for discounts and taxes, so give it the address typed in the editor without saving it.
-				$use_editor_tax_location = null;
-				if ( ! empty( $tax_location['country'] ) ) {
-					$editor_tax_location     = $order->get_taxable_location( $tax_location );
-					$use_editor_tax_location = function ( $location, $location_order ) use ( $order, $editor_tax_location ) {
-						return $location_order->get_id() === $order->get_id() ? $editor_tax_location : $location;
-					};
-					add_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX, 2 );
-				}
-
-				// When prices include tax, the discount is taken from the price with tax, so the new items need their tax first.
-				if ( $order->get_prices_include_tax() ) {
-					$order->calculate_taxes();
-				}
-
-				$order->recalculate_coupons();
-
-				if ( $use_editor_tax_location ) {
-					remove_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX );
-				}
+			$reload_items = $reload_items || ( $added_items && null !== $original_costs );
+			$saved_order  = wc_get_order( $order_id );
+			if ( ! $saved_order instanceof WC_Order ) {
+				throw new Exception( __( 'Reload the order and check costs and totals before adding products.', 'woocommerce' ) );
+			}
+			if ( null !== $original_costs ) {
+				$original_costs['explicit'] = $order->finish_tracking_added_item_costs();
+			}
+			$order        = $saved_order;
+			$adding_items = false;
+			if ( $added_items ) {
+				self::update_added_item_costs_and_coupons( $order, $order->has_status( OrderStatus::COMPLETED ) ? $original_costs : null, $tax_location );
 			}
 
 			// Get HTML to return.
@@ -1408,10 +1432,101 @@ class WC_AJAX {
 				'html'       => $items_html,
 				'notes_html' => $notes_html,
 			);
-		} catch ( Exception $e ) {
+		} catch ( Throwable $e ) {
+			// Each product is saved immediately, even if a later product fails validation.
+			if ( isset( $original_costs ) && $adding_items ) {
+				// A save callback can interrupt creation between the database insert and cache invalidation.
+				wp_cache_delete( 'order-items-' . $order_id, 'orders' );
+				if ( isset( $order ) && $order instanceof WC_Order ) {
+					$order->finish_tracking_added_item_costs();
+				}
+				$order = wc_get_order( $order_id );
+				if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && OrderItemCostInputs::capture_items( $order, null, ! empty( $original_costs['use_getter'] ) ) !== $original_costs['items'] ) {
+					$reload_items = true;
+				}
+				if ( ! $e instanceof Exception ) {
+					wc_get_logger()->error( 'Could not finish adding order items.', array( 'exception' => $e ) );
+					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Sent as JSON for a plain text alert.
+					throw new Exception( __( 'Adding products was interrupted. Reload the order and check the items before making more changes.', 'woocommerce' ) );
+				}
+			}
 			throw $e;
-			// Forward exception to caller.
 		}
+	}
+
+	/**
+	 * Update costs and reapply existing coupons after a successful addition.
+	 *
+	 * @param WC_Order   $order          Order with the added products.
+	 * @param array|null $original_costs Recorded costs to preserve on completed orders.
+	 * @param array      $tax_location   Address entered in the editor.
+	 * @throws Throwable When coupon processing fails outside cost preservation.
+	 * @throws Exception When the editor cannot save the totals.
+	 */
+	private static function update_added_item_costs_and_coupons( WC_Order $order, ?array $original_costs, array $tax_location ): void {
+		$has_coupons = (bool) $order->get_items( OrderItemType::COUPON );
+		if ( null === $original_costs && ! $has_coupons ) {
+			return;
+		}
+
+		// A product hook can save an adjustment that only applies during its own calculation.
+		$explicit = $original_costs['explicit'] ?? null;
+		if ( ! $has_coupons && null !== $explicit && OrderItemCostInputs::matches_calculation( $order, $explicit ) ) {
+			return;
+		}
+
+		if ( null !== $original_costs ) {
+			$original_costs['reapply_coupons'] = $has_coupons;
+			// Coupon callbacks can change prices before totals first load fees.
+			$check = $has_coupons ? clone $order : $order;
+			$lines = $check->get_items( array( OrderItemType::LINE_ITEM, OrderItemType::FEE, OrderItemType::SHIPPING, OrderItemType::TAX, OrderItemType::COUPON ) );
+			if ( ! $has_coupons ) {
+				foreach ( $lines as $line ) {
+					if ( $line instanceof WC_Order_Item && $line->has_cogs() ) {
+						$line->track_editor_item_costs( $original_costs['calculated'] );
+					}
+				}
+			}
+			if ( $check->has_item_read_error() ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Sent as JSON for a plain text alert.
+				throw new Exception( __( 'Products were added. Reload the order and check totals, discounts and costs before adding more products.', 'woocommerce' ) );
+			}
+		}
+
+		// recalculate_coupons() uses the saved address for discounts and taxes, so give it the address typed in the editor without saving it.
+		$use_editor_tax_location = null;
+		if ( $has_coupons && ! empty( $tax_location['country'] ) ) {
+			$editor_tax_location     = $order->get_taxable_location( $tax_location );
+			$use_editor_tax_location = function ( $location, $location_order ) use ( $order, $editor_tax_location ) {
+				return $location_order->get_id() === $order->get_id() ? $editor_tax_location : $location;
+			};
+			add_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX, 2 );
+		}
+
+		try {
+			if ( null === $original_costs ) {
+				if ( $order->get_prices_include_tax() ) {
+					$order->calculate_taxes();
+				}
+				$order->recalculate_coupons();
+				return;
+			}
+			if ( $order->recalculate_costs_after_item_edit( $original_costs, $has_coupons ) ) {
+				return;
+			}
+		} catch ( Throwable $e ) {
+			if ( null === $original_costs ) {
+				throw $e;
+			}
+			wc_get_logger()->error( 'Could not finish calculating order totals.', array( 'exception' => $e ) );
+		} finally {
+			if ( $use_editor_tax_location ) {
+				remove_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX );
+			}
+		}
+
+		// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Sent as JSON for a plain text alert.
+		throw new Exception( __( 'Products were added. Reload the order and check totals, discounts and costs before adding more products.', 'woocommerce' ) );
 	}
 
 	/**
@@ -1723,7 +1838,9 @@ class WC_AJAX {
 
 					// Before deleting the item, adjust any stock values already reduced.
 					if ( $item->is_type( 'line_item' ) ) {
-						$changed_stock = wc_maybe_adjust_line_item_product_stock( $item, 0 );
+						$changed_stock = $item instanceof WC_Order_Item && ( has_filter( 'woocommerce_load_order_item_cogs_value' ) || has_filter( 'woocommerce_order_item_get_cogs_value' ) )
+							? $item->with_editor_order( $order, static fn() => wc_maybe_adjust_line_item_product_stock( $item, 0 ) )
+							: wc_maybe_adjust_line_item_product_stock( $item, 0 );
 
 						if ( $changed_stock && ! is_wp_error( $changed_stock ) ) {
 							/* translators: %1$s: item name %2$s: stock change */
@@ -1804,14 +1921,21 @@ class WC_AJAX {
 			$rate_id  = absint( $_POST['rate_id'] );
 
 			$order = wc_get_order( $order_id );
-			if ( ! $order->is_editable() ) {
+			if ( ! $order instanceof WC_Order || ! $order->is_editable() ) {
 				throw new Exception( __( 'Order not editable', 'woocommerce' ) );
 			}
 
+			$tax = $order->get_item( $rate_id );
+			if ( ! $tax instanceof WC_Order_Item_Tax || $tax->get_order_id() !== $order_id ) {
+				throw new Exception( __( 'Invalid tax rate.', 'woocommerce' ) );
+			}
 			wc_delete_order_item( $rate_id );
 
 			// Need to load order again after deleting to have latest items before calculating.
 			$order = wc_get_order( $order_id );
+			if ( ! $order instanceof WC_Order ) {
+				throw new Exception( __( 'Invalid order', 'woocommerce' ) );
+			}
 			$order->calculate_totals( false );
 
 			ob_start();
@@ -1837,6 +1961,7 @@ class WC_AJAX {
 	/**
 	 * Save order items via ajax.
 	 *
+	 * @throws WC_Data_Exception When a save callback raises an unrelated error.
 	 * @return void
 	 */
 	public static function save_order_items() {
@@ -1863,8 +1988,22 @@ class WC_AJAX {
 				wp_send_json_error( array( 'error' => $e->getMessage() ) );
 			}
 
-			// Save order items.
-			wc_save_order_items( $order_id, $items );
+			try {
+				$saved = wc_save_order_items( $order_id, $items, true );
+			} catch ( WC_Data_Exception $e ) {
+				if ( 'woocommerce_unreadable_order_items' !== $e->getErrorCode() ) {
+					throw $e;
+				}
+				wp_send_json_error( array( 'error' => $e->getMessage() ) );
+			}
+			if ( false === $saved ) {
+				wp_send_json_error(
+					array(
+						'error'        => __( 'Reload the order and check costs and totals before making more changes.', 'woocommerce' ),
+						'reload_items' => true,
+					)
+				);
+			}
 
 			// Return HTML items.
 			$order = wc_get_order( $order_id );
@@ -3104,6 +3243,7 @@ class WC_AJAX {
 	/**
 	 * Delete a refund.
 	 *
+	 * @throws Throwable When a callback fails outside a cost update.
 	 * @return void
 	 */
 	public static function delete_refund() {
@@ -3113,14 +3253,113 @@ class WC_AJAX {
 			wp_die( -1 );
 		}
 
-		$refund_ids = array_map( 'absint', is_array( $_POST['refund_id'] ) ? wp_unslash( $_POST['refund_id'] ) : array( wp_unslash( $_POST['refund_id'] ) ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$refund_ids      = array_map( 'absint', is_array( $_POST['refund_id'] ) ? wp_unslash( $_POST['refund_id'] ) : array( wp_unslash( $_POST['refund_id'] ) ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$affected_orders = array();
+		$explicit_costs  = array();
+		$callback_failed = false;
 		foreach ( $refund_ids as $refund_id ) {
-			if ( $refund_id && 'shop_order_refund' === OrderUtil::get_order_type( $refund_id ) ) {
-				$refund   = wc_get_order( $refund_id );
+			$order_id  = 0;
+			$before    = null;
+			$capturing = false;
+			$remember  = null;
+			try {
+				if ( ! $refund_id || 'shop_order_refund' !== OrderUtil::get_order_type( $refund_id ) ) {
+					continue;
+				}
+				$refund = wc_get_order( $refund_id );
+				if ( ! $refund instanceof WC_Order_Refund ) {
+					$callback_failed = true;
+					break;
+				}
+
 				$order_id = $refund->get_parent_id();
+				if ( ! isset( $affected_orders[ $order_id ] ) && FeaturesUtil::feature_is_enabled( 'cost_of_goods_sold' ) ) {
+					$capturing = true;
+					// A failed parent lookup during refund hydration can also leave the parent ID unset.
+					$order = $order_id ? wc_get_order( $order_id ) : false;
+					if ( ! $order ) {
+						$callback_failed = true;
+						break;
+					}
+					if ( $order instanceof WC_Order && $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() ) {
+						// Load both sets of item metadata before inspecting the refund lines.
+						$store = $order->get_data_store();
+						if ( $store instanceof WC_Data_Store && $store->has_callable( 'prime_caches_for_orders' ) ) {
+							$store->prime_caches_for_orders( array( $order_id, $refund_id ), array() );
+						}
+						if ( $refund->get_items() || $refund->has_item_read_error() || OrderItemCostInputs::has_order_adjustment( $order ) ) {
+							$before = OrderItemCostInputs::capture_order( $order );
+							if ( null === $before || $refund->has_item_read_error() ) {
+								$callback_failed = true;
+								break;
+							}
+						}
+					}
+					$capturing = false;
+				}
+				// Refund callbacks receive IDs and can save a new calculation on another copy of this order.
+				if ( null !== $before || isset( $affected_orders[ $order_id ] ) ) {
+					OrderItemCostInputs::clear_refund_totals( $order_id );
+					$remember = static function ( $cost, $current ) use ( $order_id, &$explicit_costs ) {
+						if ( $current instanceof WC_Order && $order_id === $current->get_id() && is_numeric( $cost ) ) {
+							$calculation = OrderItemCostInputs::capture_calculation( $current );
+							if ( null !== $calculation ) {
+								$calculation['total']        = (string) (float) $cost;
+								$explicit_costs[ $order_id ] = $calculation;
+							}
+						}
+						return $cost;
+					};
+					add_filter( 'woocommerce_calculated_order_cogs_value', $remember, PHP_INT_MAX, 2 );
+				}
 				$refund->delete( true );
 				do_action( 'woocommerce_refund_deleted', $refund_id, $order_id );
+			} catch ( Throwable $e ) {
+				if ( ! $capturing && ! $affected_orders && null === $before ) {
+					throw $e;
+				}
+				// Finish saving costs for refunds already deleted in this batch.
+				wc_get_logger()->error( $e->getMessage(), array( 'source' => 'woocommerce-refund' ) );
+				// A deleted_post callback can interrupt WordPress before it clears the refund cache.
+				if ( null !== $before && ! OrderUtil::custom_orders_table_usage_is_enabled() ) {
+					clean_post_cache( $refund_id );
+				}
+				$callback_failed = true;
+				break;
+			} finally {
+				if ( null !== $remember ) {
+					remove_filter( 'woocommerce_calculated_order_cogs_value', $remember, PHP_INT_MAX );
+				}
+				// The posts data store clears the object's ID even when WordPress vetoes deletion.
+				if ( null !== $before && ! OrderUtil::is_order( $refund_id, array( 'shop_order_refund' ) ) ) {
+					$affected_orders[ $order_id ] = $before;
+				}
 			}
+		}
+		$save_failed = false;
+		foreach ( $affected_orders as $order_id => $original_costs ) {
+			try {
+				$order = wc_get_order( $order_id );
+				if ( ! $order instanceof WC_Order ) {
+					$save_failed = true;
+					continue;
+				}
+				if ( isset( $explicit_costs[ $order_id ] ) && OrderItemCostInputs::matches_calculation( $order, $explicit_costs[ $order_id ] ) ) {
+					continue;
+				}
+				if ( $order->has_status( OrderStatus::COMPLETED ) && $order->has_cogs() && ! $order->recalculate_costs_after_item_edit( $original_costs ) ) {
+					$save_failed = true;
+				}
+			} catch ( Throwable $e ) {
+				wc_get_logger()->error( $e->getMessage(), array( 'source' => 'woocommerce-refund' ) );
+				$save_failed = true;
+			}
+		}
+		if ( $save_failed ) {
+			wp_send_json_error( array( 'error' => __( 'The refund was deleted, but the order cost could not be saved. Check the order cost before making more changes.', 'woocommerce' ) ) );
+		}
+		if ( $callback_failed ) {
+			wp_send_json_error( array( 'error' => __( 'Refund processing was interrupted. Reload the order and check the remaining refunds.', 'woocommerce' ) ) );
 		}
 		wp_die();
 	}

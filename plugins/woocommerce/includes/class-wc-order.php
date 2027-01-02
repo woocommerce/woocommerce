@@ -13,6 +13,7 @@ use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Automattic\WooCommerce\StoreApi\Utilities\LocalPickupUtils;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 use Automattic\WooCommerce\Internal\Orders\OrderNoteGroup;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -2313,6 +2314,14 @@ class WC_Order extends WC_Abstract_Order {
 			}
 		}
 
+		// A deleted refund can still be in the cache while WordPress runs deletion callbacks.
+		if ( is_array( $refund_ids ) && count( $this->refunds ) < count( $refund_ids ) ) {
+			wp_cache_delete( $cache_key, $this->cache_group );
+			if ( ! OrderItemCostInputs::has_all_refunds( $this, $this->refunds ) ) {
+				$this->refund_read_failed = true;
+			}
+		}
+
 		return $this->refunds;
 	}
 
@@ -2718,19 +2727,109 @@ class WC_Order extends WC_Abstract_Order {
 	 * Calculate the Cost of Goods Sold value for this order
 	 * as the base cost minus the cost of the refunded items.
 	 *
+	 * @throws WC_Data_Exception If an editor calculation cannot load all refund items.
+	 * @throws Throwable If the refund query fails.
 	 * @return float The calculated value.
 	 */
 	protected function calculate_cogs_total_value_core(): float {
 		$value = parent::calculate_cogs_total_value_core();
 
-		$refunds = $this->get_refunds();
+		$original = $this->preserved_cost_inputs;
+		$before   = $this->get_original_cost_inputs();
+		try {
+			$refunds = $this->get_refunds();
+			if ( $before && ! OrderItemCostInputs::has_all_refunds( $this, $refunds ) ) {
+				throw new WC_Data_Exception( 'woocommerce_unreadable_order_refunds', 'Could not read all refunds while calculating order costs.' );
+			}
+		} catch ( Throwable $e ) {
+			// A later successful query cannot validate the items already loaded.
+			$this->refund_read_failed = true;
+			throw $e;
+		}
+		$history      = $before['refunds'] ?? array();
+		$current_cost = (float) $this->get_prop( 'cogs_total_value', 'edit' );
+		$inferred     = isset( $history['total'] ) && ( $before['before_discount'] ?? $history['total'] ) === $current_cost ? OrderItemCostInputs::custom_refund_costs( $history ) : array();
+		// Multiple allocations can explain the same net cost. Keep it when only known costs change.
+		$net_cost = null === $inferred ? $history['total'] : ( $original['cost_total'] ?? null );
+		// Existing refunds are already included in the recorded total. Recheck the sale after new item callbacks.
+		if ( ! empty( $original['added_costs'] ) && null !== $net_cost && ( $before['before_discount'] ?? $net_cost ) === $current_cost && ! OrderItemCostInputs::has_order_adjustment( $this ) ) {
+			$current = OrderItemCostInputs::capture_items( $this, $refunds, ! empty( $original['use_getter'] ) );
+			if ( null !== $current && array_diff_key( $current, $original['added_costs'] ) === $original['items'] ) {
+				return $net_cost + array_sum( $original['added_costs'] );
+			}
+		}
+		if ( ! $refunds && empty( $this->preserved_cost_inputs['refunds'] ) ) {
+			return $value;
+		}
+
+		$recorded = $before['refund_costs'] ?? $this->get_meta( OrderItemCostInputs::REFUND_COSTS_META_KEY, true, 'edit' );
+		$recorded = is_array( $recorded ) ? $recorded : array();
+		$items    = array();
+		$custom   = array();
+		foreach ( $this->get_items() as $item ) {
+			$items[ $item->get_id() ] = $item;
+		}
 		foreach ( $refunds as $refund ) {
 			$refund_items = $refund->get_items();
-			foreach ( $refund_items as $refund_item ) {
-				if ( $refund_item->has_cogs() ) {
-					$refund_item->calculate_cogs_value();
-					$value -= abs( $refund_item->get_cogs_value() );
+			if ( $refund->has_item_read_error() ) {
+				// A deletion callback can calculate on a fresh order before the editor validates its result.
+				$this->refund_read_failed = true;
+				if ( $before ) {
+					throw new WC_Data_Exception( 'woocommerce_unreadable_order_refunds', 'Could not read all refund items while calculating order costs.' );
 				}
+			}
+			foreach ( $refund_items as $refund_item ) {
+				if ( ! $refund_item->has_cogs() ) {
+					continue;
+				}
+				$id         = $refund_item->get_id();
+				$standard   = OrderItemCostInputs::refund_cost( $refund_item, $items, ! empty( $before['use_getter'] ), $original['sale_costs'] ?? array() );
+				$calculated = null === $original && $this->calculate_order_item_cost( $refund_item );
+				$previous   = OrderItemCostInputs::recorded_refund_cost( $refund_item, $recorded );
+				$keep       = null !== $previous;
+				$saved      = $before['items'][ $id ]['cost'] ?? null;
+				$current    = null !== $this->preserved_cost_inputs && null !== $saved ? OrderItemCostInputs::recorded_item_cost( $refund_item, ! empty( $before['use_getter'] ) ) : null;
+				if ( $calculated || ( null !== $current && $current !== $saved ) ) {
+					// A callback can explicitly reprice only this refund line.
+					$cost = abs( $current ?? $refund_item->get_cogs_value() );
+					$keep = abs( $cost - $standard ) > 0.000001;
+				} elseif ( null === $previous && isset( $before['items'][ $id ]['inputs'] ) && OrderItemCostInputs::refund_inputs( $refund_item ) !== $before['items'][ $id ]['inputs'] ) {
+					// A prior deduction belongs to the original sale and quantity.
+					$cost = $standard;
+				} elseif ( null === $this->preserved_cost_inputs ) {
+					// Keep a known deduction across edits, but never turn a legacy estimate into a permanent override.
+					$cost = $previous ?? $inferred[ $id ] ?? $history['standard'][ $id ] ?? abs( $refund_item->get_cogs_value() );
+					$keep = $keep || ( ! isset( $inferred[ $id ] ) && isset( $history['standard'][ $id ] ) && abs( $cost - $standard ) > 0.000001 );
+				} else {
+					// A sale-only reprice invalidates the inferred deduction for that sale alone.
+					if ( isset( $history['repriced'][ $id ] ) || ( $history['standard'][ $id ] ?? null ) !== $standard ) {
+						unset( $inferred[ $id ] );
+					}
+					$cost = $previous ?? $inferred[ $id ] ?? $standard;
+				}
+				$value -= $cost;
+
+				if ( $id && $keep ) {
+					$custom[ $id ] = array(
+						'cost'   => $cost,
+						'inputs' => OrderItemCostInputs::refund_inputs( $refund_item ),
+					);
+				}
+			}
+		}
+		// A fresh order in a callback has no editor snapshot. Check before dropping a recorded deduction.
+		if ( ! $before && array_diff_key( $recorded, $custom ) && ! OrderItemCostInputs::has_all_refunds( $this, $refunds ) ) {
+			$this->refund_read_failed = true;
+		}
+		if ( ! $this->has_item_read_error() && ( null === $this->preserved_cost_inputs || $recorded || $custom ) ) {
+			$this->calculated_refund_costs = $custom;
+		}
+
+		if ( null === $inferred && $original && ! OrderItemCostInputs::has_order_adjustment( $this ) ) {
+			$current = OrderItemCostInputs::capture_items( $this, $refunds, ! empty( $original['use_getter'] ) );
+			if ( null !== $current ) {
+				$original['refunds'] = $history;
+				return OrderItemCostInputs::cost_after_refund_removal( $original, $current ) ?? $value;
 			}
 		}
 

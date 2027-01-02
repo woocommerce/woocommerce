@@ -8,7 +8,11 @@
 declare( strict_types = 1 );
 
 use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentsController;
+use Automattic\WooCommerce\Enums\OrderInternalStatus;
+use Automattic\WooCommerce\Enums\OrderItemType;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareUnitTestSuiteTrait;
+use Automattic\WooCommerce\Internal\CostOfGoodsSold\OrderItemCostInputs;
 use Automattic\WooCommerce\Internal\Orders\CouponsController;
 use Automattic\WooCommerce\Internal\Orders\TaxesController;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
@@ -17,6 +21,4159 @@ use Automattic\WooCommerce\Proxies\LegacyProxy;
  * Class WC_AJAX_Test file.
  */
 class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
+	use CogsAwareUnitTestSuiteTrait;
+
+	/**
+	 * Refund units of a product in the order editor tests.
+	 *
+	 * @param WC_Order $order   Original sale.
+	 * @param int      $item_id Sale item ID.
+	 * @param int      $qty     Units to refund.
+	 */
+	private function refund_units( WC_Order $order, int $item_id, int $qty = 1 ): WC_Order_Refund {
+		$refund = wc_create_refund(
+			array(
+				'order_id'   => $order->get_id(),
+				'amount'     => 10,
+				'line_items' => array(
+					$item_id => array(
+						'qty'          => $qty,
+						'refund_total' => 10,
+					),
+				),
+			)
+		);
+		$this->assertInstanceOf( WC_Order_Refund::class, $refund );
+		return $refund;
+	}
+
+	/**
+	 * @testdox A completed order keeps the correct cost on Update after adding a product or deleting an item refund.
+	 *
+	 * @testWith ["add", 50]
+	 *           ["add_adjusted", 55]
+	 *           ["add_explicit", 66]
+	 *           ["add_nested", 60]
+	 *           ["add_nested_pass", 60]
+	 *           ["add_nested_string", 60]
+	 *           ["add_nested_item", 60]
+	 *           ["add_price_in_filter", 60]
+	 *           ["add_explicit_refund", 63]
+	 *           ["add_serialized", 50]
+	 *           ["add_with_coupon", 50]
+	 *           ["add_changes_status", 60]
+	 *           ["add_totals_status", 60]
+	 *           ["add_coupon_status", 60]
+	 *           ["add_with_edits", 50]
+	 *           ["add_bundle", 60]
+	 *           ["add_service", 53]
+	 *           ["add_recorded", 53]
+	 *           ["add_partial_batch", 40]
+	 *           ["add_partial_coupon", 40]
+	 *           ["add_hook_error", 40]
+	 *           ["add_store_error", 40]
+	 *           ["add_coupon_error", 40]
+	 *           ["delete_hook_error", 40]
+	 *           ["delete_store_error", 40]
+	 *           ["delete_vetoed", 32]
+	 *           ["delete_post_vetoed", 32]
+	 *           ["delete_post_error", 40]
+	 *           ["delete_replacement", 52]
+	 *           ["delete_refund", 40]
+	 *           ["delete_explicit", 60]
+	 *           ["delete_on_update", 40]
+	 *           ["delete_amount_only", 40]
+	 *           ["delete_amount_callback", 60]
+	 *           ["delete_amount_on_update", 40]
+	 *           ["delete_one_refund", 40]
+	 *
+	 * @param string $action   Order editor action.
+	 * @param float  $expected Expected order cost.
+	 */
+	public function test_completed_order_cost_after_item_edit( string $action, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+
+		if ( 0 === strpos( $action, 'add' ) ) {
+			if ( in_array( $action, array( 'add_with_coupon', 'add_changes_status', 'add_totals_status', 'add_coupon_status', 'add_coupon_error' ), true ) ) {
+				WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
+				$order->apply_coupon( 'discount' );
+			} elseif ( 'add_partial_coupon' === $action ) {
+				WC_Helper_Coupon::create_coupon(
+					'discount',
+					array(
+						'discount_type' => 'percent',
+						'coupon_amount' => '10',
+					)
+				);
+				$order->apply_coupon( 'discount' );
+			} elseif ( 'add_explicit_refund' === $action ) {
+				$this->refund_units( $order, $item_id );
+				add_filter(
+					'woocommerce_calculated_order_item_cogs_value',
+					static function ( $cost, $item ) {
+						return $item->get_quantity() < 0 ? -3 : $cost;
+					},
+					10,
+					2
+				);
+			}
+			$product->set_cogs_value( 10 );
+			$product->save();
+			add_filter( 'wc_order_is_editable', '__return_true' );
+			$_POST['security'] = wp_create_nonce( 'order-item' );
+			$_POST['order_id'] = $order->get_id();
+			$_POST['data']     = array(
+				array(
+					'id'  => $product->get_id(),
+					'qty' => 1,
+				),
+			);
+			if ( in_array( $action, array( 'add_nested', 'add_nested_pass', 'add_nested_string', 'add_nested_item' ), true ) ) {
+				add_filter(
+					'add_nested_item' === $action ? 'woocommerce_calculated_order_item_cogs_value' : 'woocommerce_calculated_order_cogs_value',
+					static function ( $value, $current ) use ( $action ) {
+						static $called = false;
+						if ( $called ) {
+							return $value;
+						}
+						$called = true;
+						if ( $current instanceof WC_Order_Item ) {
+							$current->get_order()->calculate_cogs_total_value();
+							return $value;
+						}
+						$result = $current->calculate_cogs_total_value();
+						return 'add_nested_string' === $action ? wc_format_decimal( $value ) : ( 'add_nested_pass' === $action ? $value : $result );
+					},
+					10,
+					2
+				);
+			}
+			if ( 'add_price_in_filter' === $action ) {
+				add_filter(
+					'woocommerce_calculated_order_cogs_value',
+					static function ( $value, $current ) use ( $item_id ) {
+						$current->get_items()[ $item_id ]->calculate_cogs_value();
+						return $value;
+					},
+					10,
+					2
+				);
+			}
+			if ( 'add_adjusted' === $action ) {
+				$empty_tax = new WC_Order_Item_Tax();
+				$empty_tax->set_rate_id( WC_Tax::_insert_tax_rate( array( 'tax_rate' => '5.0000' ) ) );
+				$order->add_item( $empty_tax );
+				$order->save();
+				$rate         = WC_Tax::_insert_tax_rate( array( 'tax_rate' => '10.0000' ) );
+				$historic_tax = new WC_Order_Item_Tax();
+				$historic_tax->set_rate_id( $rate );
+				$historic_tax->set_rate_percent( 7 );
+				$historic_tax->set_label( 'Original rate' );
+				$order->add_item( $historic_tax );
+				$order->save();
+				add_action(
+					'woocommerce_ajax_add_order_item_meta',
+					static function ( $id, $item ) use ( $rate ) {
+						$item->set_taxes(
+							array(
+								'total'    => array( $rate => '1' ),
+								'subtotal' => array( $rate => '1' ),
+							)
+						);
+						$item->save();
+					},
+					10,
+					2
+				);
+			}
+			if ( 'add_explicit' === $action || 'add_explicit_refund' === $action ) {
+				add_action(
+					'woocommerce_ajax_order_items_added',
+					static function ( $items, $current ) {
+						$current->calculate_totals( false );
+					},
+					10,
+					2
+				);
+			}
+			if ( in_array( $action, array( 'add_adjusted', 'add_explicit', 'add_explicit_refund', 'add_partial_batch', 'add_partial_coupon' ), true ) ) {
+				add_filter(
+					'woocommerce_calculated_order_cogs_value',
+					static function ( $value, $current ) {
+						return $value + 0.1 * $current->get_total();
+					},
+					10,
+					2
+				);
+			} elseif ( 'add_serialized' === $action ) {
+				$meta_id = wc_add_order_item_meta( $item_id, 'Acme\\Pickup', 'A\\B' );
+				// phpcs:disable WordPress.DB.SlowDBQuery -- Serialized order editor fields.
+				$_POST['items'] = http_build_query(
+					array(
+						'order_item_id' => array( $item_id ),
+						'meta_key'      => array( $item_id => array( $meta_id => 'Acme\\Pickup' ) ),
+						'meta_value'    => array( $item_id => array( $meta_id => 'A\\B' ) ),
+					)
+				);
+				// phpcs:enable WordPress.DB.SlowDBQuery
+			} elseif ( 'add_with_coupon' === $action ) {
+				add_filter( 'woocommerce_calculated_order_item_cogs_value', 'floatval' );
+			} elseif ( 'add_coupon_status' === $action ) {
+				add_filter(
+					'woocommerce_order_recalculate_coupons_coupon_object',
+					static function ( $coupon, $code, $item, $current ) {
+						$current->set_status( OrderStatus::PROCESSING );
+						return $coupon;
+					},
+					10,
+					4
+				);
+			} elseif ( 'add_changes_status' === $action || 'add_totals_status' === $action ) {
+				add_action(
+					'add_totals_status' === $action ? 'woocommerce_order_before_calculate_totals' : 'woocommerce_ajax_order_items_added',
+					static function ( $items, $current_order ) {
+						$current_order->update_status( OrderStatus::PROCESSING );
+					},
+					10,
+					2
+				);
+			} elseif ( 'add_with_edits' === $action ) {
+				$_POST['items'] = http_build_query( array( 'order_item_id' => array( $item_id ) ) );
+			} elseif ( 'add_service' === $action || 'add_recorded' === $action ) {
+				add_action(
+					'woocommerce_ajax_order_items_added',
+					static function ( $items, $current_order ) use ( $action, $product ) {
+						$service = new WC_Order_Item_Product();
+						if ( 'add_recorded' === $action ) {
+							$service->set_product( $product );
+						}
+						$service->set_name( 'Service' );
+						$service->set_cogs_value( 3 );
+						$current_order->add_item( $service );
+						$current_order->save();
+					},
+					10,
+					2
+				);
+				add_filter(
+					'woocommerce_calculated_order_item_cogs_value',
+					static function ( $value, $item ) {
+						return 'Service' === $item->get_name() ? null : $value;
+					},
+					10,
+					2
+				);
+			} elseif ( 'add_bundle' === $action ) {
+				add_action(
+					'woocommerce_ajax_add_order_item_meta',
+					static function ( $placeholder_id, $item, $current_order ) use ( $product ) {
+						$current_order->add_product( $product, 2 );
+						$current_order->remove_item( $placeholder_id );
+						$current_order->save();
+					},
+					10,
+					3
+				);
+			} elseif ( 'add_coupon_error' === $action ) {
+				add_filter(
+					'woocommerce_order_recalculate_coupons_coupon_object',
+					static function ( $coupon, $code ) {
+						if ( 'discount' === $code ) {
+							throw new Exception( 'Cannot reapply coupon.' );
+						}
+						return $coupon;
+					},
+					10,
+					2
+				);
+			} elseif ( 'add_store_error' === $action ) {
+				add_filter(
+					'woocommerce_save_order_item_cogs_value',
+					static function ( $value ) {
+						static $first = true;
+						if ( $first ) {
+							$first = false;
+							throw new Exception( 'Interrupted while saving the new product.' );
+						}
+						return $value;
+					}
+				);
+			} elseif ( 'add_hook_error' === $action ) {
+				add_filter(
+					'woocommerce_ajax_order_item',
+					static function ( $item ) use ( $product ) {
+						if ( $item->get_product_id() === $product->get_id() ) {
+							throw new TypeError( 'Failed to configure the saved product.' );
+						}
+						return $item;
+					}
+				);
+			}
+			if ( 'add_partial_batch' === $action || 'add_partial_coupon' === $action ) {
+				$_POST['data'][] = array(
+					'id'  => PHP_INT_MAX,
+					'qty' => 1,
+				);
+			}
+			$this->do_ajax( 'woocommerce_add_order_item' );
+			if ( 'add_adjusted' === $action ) {
+				$taxes = ( new WC_Order( $order->get_id() ) )->get_taxes();
+				$this->assertArrayHasKey( $empty_tax->get_id(), $taxes );
+				$this->assertEquals( 0, $taxes[ $historic_tax->get_id() ]->get_tax_total() );
+				$this->assertEquals( 7, $taxes[ $historic_tax->get_id() ]->get_rate_percent() );
+				$this->assertSame( 'Original rate', $taxes[ $historic_tax->get_id() ]->get_label() );
+			} elseif ( 'add_partial_coupon' === $action ) {
+				$this->assertEquals( 45, ( new WC_Order( $order->get_id() ) )->get_total() );
+			}
+		} else {
+			if ( 0 === strpos( $action, 'delete_amount_' ) ) {
+				if ( 'delete_amount_only' === $action ) {
+					$order->add_item( new WC_Order_Item_Shipping() );
+					$order->save();
+				}
+				$calls = 0;
+				add_filter(
+					'woocommerce_calculated_order_cogs_value',
+					static function ( $value, $current ) use ( &$calls ) {
+						++$calls;
+						return $current instanceof WC_Order ? $value - 0.8 * $current->get_total_refunded() : $value;
+					},
+					10,
+					2
+				);
+				$refund = wc_create_refund(
+					array(
+						'order_id' => $order->get_id(),
+						'amount'   => 10,
+					)
+				);
+			} else {
+				$refund = $this->refund_units( $order, $item_id );
+			}
+			if ( 'delete_one_refund' === $action ) {
+				$product->set_cogs_value( 10 );
+				$product->save();
+				$refund = $this->refund_units( $order, $item_id );
+			}
+			$this->assertSame( 'delete_one_refund' === $action ? 30.0 : 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			$product->set_cogs_value( 12 );
+			$product->save();
+			if ( in_array( $action, array( 'delete_post_vetoed', 'delete_post_error' ), true ) && Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ) {
+				$this->markTestSkipped( 'Only the posts data store delegates refund deletion to WordPress.' );
+			}
+			$error_hooks = array(
+				'delete_hook_error'  => 'woocommerce_refund_deleted',
+				'delete_store_error' => 'woocommerce_delete_order_refund',
+				'delete_post_error'  => 'deleted_post',
+			);
+			if ( 'delete_vetoed' === $action || 'delete_post_vetoed' === $action ) {
+				add_filter( 'delete_vetoed' === $action ? 'woocommerce_pre_delete_order_refund' : 'pre_delete_post', '__return_false' );
+				add_filter( 'woocommerce_calculated_order_cogs_value', '__return_zero' );
+			} elseif ( isset( $error_hooks[ $action ] ) ) {
+				add_action(
+					$error_hooks[ $action ],
+					static function () {
+						throw new Exception( 'Refund callback failed.' );
+					}
+				);
+			} elseif ( 'delete_explicit' === $action ) {
+				$recalculate = static function ( $parent_order ) use ( &$recalculate ) {
+					remove_action( 'woocommerce_before_order_object_save', $recalculate );
+					$parent_order->calculate_totals( false );
+				};
+				add_action( 'woocommerce_before_order_object_save', $recalculate );
+			} elseif ( 'delete_replacement' === $action ) {
+				$this->assertEquals( 10, $order->get_total_refunded() );
+				add_filter(
+					'woocommerce_calculated_order_item_cogs_value',
+					static function ( $cost, $line ) {
+						return $cost + $line->get_order()->get_total_refunded();
+					},
+					10,
+					2
+				);
+				add_action(
+					'woocommerce_refund_deleted',
+					static function ( $refund_id, $order_id ) use ( $product ) {
+						( new WC_Order( $order_id ) )->add_product( $product, 1 );
+					},
+					10,
+					2
+				);
+			}
+			if ( 0 === strpos( $action, 'delete_amount_' ) ) {
+				$this->assertEquals( 10, $order->get_total_refunded() );
+				$calls = 0;
+			}
+			if ( 'delete_amount_callback' === $action ) {
+				add_action(
+					'woocommerce_refund_deleted',
+					static function ( $refund_id, $order_id ) {
+						$current = wc_get_order( $order_id );
+						$current->calculate_cogs_total_value();
+						$current->save();
+					},
+					10,
+					2
+				);
+			}
+			if ( 'delete_on_update' === $action || 'delete_amount_on_update' === $action ) {
+				add_action(
+					'woocommerce_before_save_order_items',
+					static function () use ( $refund ) {
+						$refund->delete( true );
+					}
+				);
+				wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+			} else {
+				$_POST['security']  = wp_create_nonce( 'order-item' );
+				$_POST['refund_id'] = $refund->get_id();
+				$response           = $this->do_ajax( 'woocommerce_delete_refund' );
+				if ( 'delete_amount_only' === $action ) {
+					$this->assertSame( 1, $calls );
+				}
+				if ( isset( $error_hooks[ $action ] ) ) {
+					$this->assertFalse( $response['success'] ?? null );
+				}
+			}
+		}
+
+		$order = new WC_Order( $order->get_id() );
+		$this->assertSame( $expected, $order->get_cogs_total_value() );
+		$repriced = in_array( $action, array( 'delete_one_refund', 'add_changes_status', 'add_totals_status', 'add_coupon_status', 'add_nested', 'add_nested_pass', 'add_nested_string', 'add_nested_item', 'add_price_in_filter', 'add_explicit', 'add_explicit_refund' ), true );
+		$this->assertSame( in_array( $action, array( 'delete_explicit', 'delete_amount_callback' ), true ) ? 60.0 : ( $repriced ? 50.0 : 40.0 ), ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		if ( 'add' === $action ) {
+			$_POST['items'] = http_build_query( array( 'order_item_id' => array_keys( $order->get_items() ) ) );
+			$this->do_ajax( 'woocommerce_save_order_items' );
+			$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'  => OrderInternalStatus::COMPLETED,
+				'order_item_id' => array_keys( $order->get_items() ),
+			)
+		);
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A sale-only handling cost does not increase the cost of a remaining refund.
+	 */
+	public function test_refund_cost_excludes_sale_handling_cost(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $value, $item ) {
+				return $item->get_quantity() > 0 ? $value + 1 : $value;
+			},
+			10,
+			2
+		);
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 6 );
+		$order->calculate_totals();
+		$this->refund_units( $order, $item_id );
+		$this->refund_units( $order, $item_id );
+		$refund             = $this->refund_units( $order, $item_id );
+		$_POST['security']  = wp_create_nonce( 'order-item' );
+		$_POST['refund_id'] = $refund->get_id();
+		$this->do_ajax( 'woocommerce_delete_refund' );
+		$this->assertSame( 33.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox The editor stops adding products when a pending edit fails to calculate or save costs.
+	 *
+	 * @testWith ["save"]
+	 *           ["added"]
+	 *           ["changed"]
+	 *
+	 * @param string $failure Fail the save or the calculation of an added or changed line.
+	 */
+	public function test_pending_edit_save_failure_stops_add( string $failure ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+
+		if ( 'save' === $failure ) {
+			add_action(
+				'woocommerce_before_order_object_save',
+				static function ( $current ) {
+					if ( 24.0 === $current->get_cogs_total_value() ) {
+						throw new Exception( 'Cannot save totals.' );
+					}
+				}
+			);
+		} else {
+			add_action(
+				'woocommerce_before_save_order_items',
+				static function ( $id ) use ( $product, $failure, $item_id ) {
+					if ( 'added' === $failure ) {
+						( new WC_Order( $id ) )->add_product( $product, 1 );
+					} else {
+						$item = new WC_Order_Item_Product( $item_id );
+						$item->set_quantity( 3 );
+						$item->save();
+					}
+				}
+			);
+			add_filter( 'woocommerce_calculated_order_item_cogs_value', '__return_null' );
+		}
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		$_POST['items']    = http_build_query(
+			array(
+				'order_item_id'  => array( $item_id ),
+				'order_item_qty' => array( $item_id => 'added' === $failure ? '5' : '3' ),
+			)
+		);
+		$_POST['data']     = array(
+			array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			),
+		);
+		$response          = $this->do_ajax( 'woocommerce_add_order_item' );
+		$this->assertFalse( $response['success'] );
+		$this->assertCount( 'added' === $failure ? 2 : 1, ( new WC_Order( $order->get_id() ) )->get_items() );
+		if ( 'changed' === $failure ) {
+			$this->assertEquals( 3, ( new WC_Order_Item_Product( $item_id ) )->get_quantity() );
+			$this->assertStringContainsString( 'costs', $response['data']['error'] );
+		}
+	}
+
+	/**
+	 * @testdox An unrelated sale edit keeps the deduction of an unchanged refund.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *           [true, true]
+	 *
+	 * @param bool $legacy  Whether the custom refund predates the parent record.
+	 * @param bool $display Whether the order cost has a display conversion.
+	 */
+	public function test_unrelated_edit_preserves_refund( bool $legacy, bool $display = false ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$other   = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$first   = $order->add_product( $product, 5 );
+		$second  = $order->add_product( $other, 1 );
+		$order->calculate_totals();
+		$half_cost = static function ( $cost, $item ) {
+			return $item->get_quantity() < 0 ? $cost / 2 : $cost;
+		};
+		add_filter( 'woocommerce_calculated_order_item_cogs_value', $half_cost, 10, 2 );
+		$this->refund_units( $order, $first );
+		remove_filter( 'woocommerce_calculated_order_item_cogs_value', $half_cost );
+		$order = new WC_Order( $order->get_id() );
+		$this->assertSame( 46.0, $order->get_cogs_total_value() );
+		if ( $legacy ) {
+			$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+			$order->save();
+			if ( $display ) {
+				$this->_setRole( 'administrator' );
+				$convert = static fn( $value ) => 2 * $value;
+				add_filter( 'woocommerce_order_get_cogs_total_value', $convert );
+				add_filter( 'woocommerce_save_order_cogs_value', static fn( $value ) => $value / 2 );
+				$addition = array(
+					'id'  => $other->get_id(),
+					'qty' => 1,
+				);
+				$this->add_items_to_order( $order->get_id(), array( $addition ) );
+				remove_filter( 'woocommerce_order_get_cogs_total_value', $convert );
+				$this->assertSame( 56.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+				return;
+			}
+			$inputs = OrderItemCostInputs::capture_order( $order );
+			$order->get_items()[ $second ]->set_cogs_value( 12 );
+			$this->assertTrue( $order->calculate_totals_for_editor( $inputs ) );
+		} else {
+			add_filter(
+				'woocommerce_calculated_order_item_cogs_value',
+				static function ( $cost, $item ) {
+					return $item->get_quantity() < 0 ? null : $cost;
+				},
+				10,
+				2
+			);
+			$inputs = OrderItemCostInputs::capture_order( $order );
+			$order->get_items()[ $second ]->set_quantity( 2 );
+			$this->assertTrue( $order->calculate_totals_for_editor( $inputs, false ) );
+		}
+		$this->assertSame( $legacy ? 48.0 : 56.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A custom refund remains fixed when a sale-only reprice briefly matches its deduction.
+	 */
+	public function test_sale_only_repricing_keeps_custom_refund(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $cost, $item ) {
+				return $item->get_quantity() < 0 ? -10 : $cost;
+			},
+			10,
+			2
+		);
+		$this->refund_units( $order, $item_id );
+		$this->assertSame( 30.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		foreach ( array( 50, 60 ) as $cost ) {
+			$current = new WC_Order( $order->get_id() );
+			$inputs  = OrderItemCostInputs::capture_order( $current );
+			$current->get_items()[ $item_id ]->set_cogs_value( $cost );
+			$this->assertTrue( $current->calculate_totals_for_editor( $inputs ) );
+			$this->assertSame( $cost - 10.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
+	}
+
+	/**
+	 * An unsuccessful edit must not replace the refund deduction behind the recorded cost.
+	 */
+	public function test_late_failure_keeps_refund_deduction(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$deduction = 4;
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $cost, $item ) use ( &$deduction ) {
+				return $item->get_quantity() < 0 ? -$deduction : $cost;
+			},
+			10,
+			2
+		);
+		$this->refund_units( $order, $item_id );
+		$order  = new WC_Order( $order->get_id() );
+		$before = $order->get_meta( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+		$this->assertSame( 36.0, $order->get_cogs_total_value() );
+		$this->assertNotEmpty( $before );
+
+		$deduction = 6;
+		add_action(
+			'woocommerce_order_after_calculate_totals',
+			static function ( $taxes, $current ) use ( $product ) {
+				$line = new WC_Order_Item_Product();
+				$line->set_product( $product );
+				$current->add_item( $line );
+				add_filter( 'woocommerce_calculated_order_cogs_value', '__return_null' );
+			},
+			10,
+			2
+		);
+		$this->assertFalse( $order->calculate_totals_for_editor( null, false ) );
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( 36.0, $saved->get_cogs_total_value() );
+		$this->assertSame( $before, $saved->get_meta( OrderItemCostInputs::REFUND_COSTS_META_KEY ) );
+	}
+
+	/**
+	 * @testdox A pending quantity edit keeps the recalculated refund deduction across separate additions.
+	 */
+	public function test_completed_order_pending_edit_with_refund(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$half_cost = static function ( $cost, $item ) {
+			return $item->get_quantity() < 0 ? $cost / 2 : $cost;
+		};
+		add_filter( 'woocommerce_calculated_order_item_cogs_value', $half_cost, 10, 2 );
+		$this->refund_units( $order, $item_id );
+		$this->assertSame( 36.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$product->set_cogs_value( 10 );
+		$product->save();
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		$_POST['items']    = http_build_query(
+			array(
+				'order_item_id'  => array( $item_id ),
+				'order_item_qty' => array( $item_id => '4' ),
+			)
+		);
+		$additions         = array(
+			array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			),
+		);
+		$_POST['data']     = $additions;
+		$response          = $this->do_ajax( 'woocommerce_add_order_item' );
+		$this->assertTrue( $response['success'] );
+		$this->assertSame( 45.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$refunds = ( new WC_Order( $order->get_id() ) )->get_refunds();
+		$lines   = reset( $refunds )->get_items();
+		$this->assertSame( 4.0, abs( reset( $lines )->get_cogs_value( 'edit' ) ) );
+		remove_filter( 'woocommerce_calculated_order_item_cogs_value', $half_cost );
+		unset( $_POST['items'] );
+		$this->add_items_to_order( $order->get_id(), $additions );
+		$this->assertSame( 55.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+
+		$product->set_cogs_value( 12 );
+		$product->save();
+		add_filter( 'woocommerce_calculated_order_cogs_value', 'floatval' );
+		$this->add_items_to_order( $order->get_id(), $additions );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( 67.0, $updated->get_cogs_total_value() );
+
+		// Explicitly returning to standard costs must retire the custom deduction.
+		$updated->calculate_totals();
+		$this->assertSame( 72.0, $updated->get_cogs_total_value() );
+		$this->assertFalse( $updated->meta_exists( OrderItemCostInputs::REFUND_COSTS_META_KEY ) );
+		$this->add_items_to_order( $order->get_id(), $additions );
+		$this->assertSame( 84.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox An added product uses the latest deduction even when an extension changes the order.
+	 *
+	 * @testWith ["deleted", 46]
+	 *           ["json", 46]
+	 *           ["hook", 55]
+	 *           ["partial", 46]
+	 *           ["legacy", 50]
+	 *           ["failed_refund", 55]
+	 *           ["failed_standard", 50]
+	 *           ["failed_filtered", 50]
+	 *           ["failed_legacy", 46]
+	 *           ["offset", 36]
+	 *           ["replacement", 45]
+	 *
+	 * @param string $scenario Change before the editor finishes adding a product.
+	 * @param float  $expected Expected cost after adding the product.
+	 */
+	public function test_completed_order_latest_deduction( string $scenario, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$other   = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$half_cost = static function ( $cost, $item ) {
+			return $item->get_quantity() < 0 ? $cost / 2 : $cost;
+		};
+		if ( ! in_array( $scenario, array( 'failed_standard', 'failed_filtered' ), true ) ) {
+			add_filter( 'woocommerce_calculated_order_item_cogs_value', $half_cost, 10, 2 );
+		}
+		$refund = $this->refund_units( $order, $item_id );
+		$product->set_cogs_value( 'offset' === $scenario ? 6.5 : 10 );
+		$product->save();
+		$order = new WC_Order( $order->get_id() );
+		if ( 'replacement' === $scenario ) {
+			$lines = $refund->get_items();
+			$line  = reset( $lines );
+			$line->set_product( $other );
+			$line->calculate_cogs_value();
+			$line->save();
+		} elseif ( 'deleted' === $scenario ) {
+			$product->delete( true );
+		} elseif ( 'json' === $scenario ) {
+			$key = OrderItemCostInputs::REFUND_COSTS_META_KEY;
+			$order->update_meta_data( $key, json_decode( wp_json_encode( $order->get_meta( $key ) ), true ) );
+			$order->save();
+		} elseif ( 0 === strpos( $scenario, 'failed_' ) ) {
+			if ( 'failed_legacy' === $scenario ) {
+				$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+				$order->save();
+			} else {
+				$order->calculate_totals( false );
+				$this->assertSame( $expected - 10, $order->get_cogs_total_value() );
+			}
+			if ( 'failed_filtered' === $scenario ) {
+				add_filter( 'woocommerce_calculated_order_cogs_value', 'floatval' );
+			}
+			add_filter(
+				'woocommerce_calculated_order_item_cogs_value',
+				static function ( $cost, $item ) {
+					if ( $item->get_quantity() < 0 ) {
+						throw new Exception( 'Cannot cost this refund.' );
+					}
+					return $cost;
+				},
+				20,
+				2
+			);
+			$order = new WC_Order( $order->get_id() );
+			$this->assertFalse( $order->calculate_totals_for_editor( null, false ) );
+			$updated = new WC_Order( $order->get_id() );
+			$this->assertSame( $expected - 10, $updated->get_cogs_total_value() );
+			if ( 'failed_legacy' === $scenario ) {
+				$this->assertFalse( $updated->meta_exists( OrderItemCostInputs::REFUND_COSTS_META_KEY ) );
+			}
+		} elseif ( in_array( $scenario, array( 'hook', 'legacy', 'offset' ), true ) ) {
+			if ( 'hook' !== $scenario ) {
+				$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+				$order->save();
+				remove_filter( 'woocommerce_calculated_order_item_cogs_value', $half_cost );
+			}
+			add_action(
+				'woocommerce_ajax_order_items_added',
+				static function ( $items, $current ) {
+					$current->calculate_totals( false );
+				},
+				10,
+				2
+			);
+		} else {
+			$failed = $order->add_product( $other, 1 );
+			add_filter(
+				'woocommerce_calculated_order_item_cogs_value',
+				static function ( $cost, $item ) use ( $failed ) {
+					if ( $failed === $item->get_id() ) {
+						throw new Exception( 'Cannot cost this item.' );
+					}
+					return $cost;
+				},
+				10,
+				2
+			);
+			$this->assertFalse( $order->calculate_totals_for_editor( null, false ) );
+			$this->assertSame( 36.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
+		$this->add_items_to_order(
+			$order->get_id(),
+			array(
+				array(
+					'id'  => $other->get_id(),
+					'qty' => 1,
+				),
+			)
+		);
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A product without its own cost still affects order-level cost adjustments.
+	 */
+	public function test_completed_order_add_product_without_cost_support(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$uncosted = new class() extends WC_Order_Item_Product {
+			/**
+			 * This product does not contribute an item cost.
+			 */
+			public function has_cogs(): bool {
+				return false;
+			}
+		};
+		add_filter(
+			'woocommerce_get_order_item_classname',
+			static function ( $classname ) use ( $uncosted ) {
+				return WC_Order_Item_Product::class === $classname ? get_class( $uncosted ) : $classname;
+			}
+		);
+		add_filter(
+			'woocommerce_calculated_order_cogs_value',
+			static function ( $value, $current ) {
+				return $value + count( $current->get_items() );
+			},
+			10,
+			2
+		);
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$product = WC_Helper_Product::create_simple_product();
+		$this->add_items_to_order(
+			$order->get_id(),
+			array(
+				array(
+					'id'  => $product->get_id(),
+					'qty' => 1,
+				),
+			)
+		);
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertEquals( 0, $updated->get_total() );
+		$this->assertSame( 1.0, $updated->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox An extension can supply a saved cost without using the core cost metadata.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $load Whether a load filter remains registered for older rows.
+	 */
+	public function test_external_line_cost_storage( bool $load ): void {
+		$this->_setRole( 'administrator' );
+		if ( $load ) {
+			add_filter( 'woocommerce_load_order_item_cogs_value', 'floatval' );
+		}
+		$this->enable_cogs_feature();
+		$costs = array();
+		add_filter(
+			'woocommerce_save_order_item_cogs_value',
+			static function ( $cost, $item ) use ( &$costs ) {
+				$costs[ $item->get_id() ] = $cost;
+				return null;
+			},
+			10,
+			2
+		);
+		add_filter(
+			'woocommerce_order_item_get_cogs_value',
+			static function ( $cost, $item ) use ( &$costs ) {
+				return isset( $item->get_changes()['cogs_value'] ) ? $cost : ( $costs[ $item->get_id() ] ?? $cost );
+			},
+			10,
+			2
+		);
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$refund = $this->refund_units( $order, $item_id );
+		$this->assertSame( 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$product->set_cogs_value( 10 );
+		$product->save();
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( 42.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$_POST['security']  = wp_create_nonce( 'order-item' );
+		$_POST['refund_id'] = $refund->get_id();
+		$this->do_ajax( 'woocommerce_delete_refund' );
+		$this->assertSame( 50.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox An editor calculation counts converted carrier costs in order units even if no product uses the conversion.
+	 *
+	 * @testWith ["delete", 16]
+	 *           ["add", 26]
+	 *           ["coupon", 26]
+	 *           ["reprice", 26]
+	 *           ["reprice_method", 26]
+	 *           ["coupon_reprice", 26]
+	 *
+	 * @param string $edit     Editor action.
+	 * @param float  $expected Expected saved order cost.
+	 */
+	public function test_editor_converted_shipping_cost( string $edit, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$shipping = new class() extends WC_Order_Item_Shipping {
+			/**
+			 * The carrier has its own cost.
+			 */
+			public function has_cogs(): bool {
+				return true;
+			}
+
+			/**
+			 * Return the current carrier cost.
+			 */
+			protected function calculate_cogs_value_core(): ?float {
+				return 8;
+			}
+		};
+		add_filter( 'woocommerce_get_order_item_classname', static fn( $classname ) => WC_Order_Item_Shipping::class === $classname ? get_class( $shipping ) : $classname );
+		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $cost, $line ) => $line instanceof WC_Order_Item_Shipping ? 2 * $cost : $cost, 10, 2 );
+		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $cost, $line ) => $line instanceof WC_Order_Item_Shipping ? $cost / 2 : $cost, 10, 2 );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 0 ) );
+		$item_id = $order->add_product( $product, 2 );
+		$order->add_item( $shipping );
+		$order->calculate_totals();
+		$this->assertSame( 16.0, $order->get_cogs_total_value() );
+		if ( 'delete' === $edit ) {
+			$refund             = $this->refund_units( $order, $item_id );
+			$_POST['security']  = wp_create_nonce( 'order-item' );
+			$_POST['refund_id'] = $refund->get_id();
+			$this->do_ajax( 'woocommerce_delete_refund' );
+		} else {
+			$coupon = 0 === strpos( $edit, 'coupon' );
+			if ( $coupon ) {
+				WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '1' ) );
+				$this->assertTrue( $order->apply_coupon( 'discount' ) );
+			}
+			if ( false !== strpos( $edit, 'reprice' ) ) {
+				$product->set_cogs_value( 10 );
+				$product->save();
+				$shipping->set_cogs_value( 0 );
+				$shipping->save();
+				$order->set_cogs_total_value( 0 );
+				$order->save();
+				add_action(
+					$coupon ? 'woocommerce_order_before_calculate_totals' : 'woocommerce_ajax_order_items_added',
+					static function ( $unused, $current ) use ( $shipping, $edit ) {
+						$line = $current->get_shipping_methods()[ $shipping->get_id() ];
+						if ( 'reprice_method' === $edit ) {
+							$line->set_method_id( 'local_pickup' );
+						}
+						$line->calculate_cogs_value();
+						$line->save();
+					},
+					10,
+					2
+				);
+			}
+			$addition = array(
+				'id'  => WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) )->get_id(),
+				'qty' => 1,
+			);
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		}
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A failed refund read cannot make a callback calculation look complete on retry.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *           [false, true]
+	 *           [false, true, false]
+	 *           [true, true, false]
+	 *
+	 * @param bool $custom Whether the remaining refund has a custom deduction.
+	 * @param bool $query  Whether the refund query fails instead of a line read.
+	 * @param bool $cached Whether the remaining refund IDs were loaded before the query.
+	 */
+	public function test_refund_callback_missing_line( bool $custom, bool $query = false, bool $cached = true ): void {
+		if ( $query && ! Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$this->markTestSkipped( 'Only HPOS uses the orders table query filter.' );
+		}
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$first   = $this->refund_units( $order, $item_id );
+		$partial = $custom && $query ? array( $this->refund_units( $order, $item_id )->get_id() ) : array();
+		$half    = static fn( $cost, $item ) => $item->get_quantity() < 0 && ! in_array( $item->get_order_id(), $partial, true ) ? $cost / 2 : $cost;
+		if ( $custom ) {
+			add_filter( 'woocommerce_calculated_order_item_cogs_value', $half, 10, 2 );
+		}
+		$lines = $this->refund_units( $order, $item_id )->get_items();
+		remove_filter( 'woocommerce_calculated_order_item_cogs_value', $half );
+		if ( $partial ) {
+			$this->assertSame( 24.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
+		$id   = reset( $lines )->get_id();
+		$read = false;
+		add_action(
+			'woocommerce_refund_deleted',
+			static function ( $refund_id, $order_id ) use ( $id, &$read, $query, $cached, $partial ) {
+				$current = wc_get_order( $order_id );
+				if ( $query ) {
+					if ( $cached ) {
+						$current->get_refunds();
+					}
+					add_filter(
+						'woocommerce_hpos_pre_query',
+						static function ( $result, $orders ) use ( &$read, $partial ) {
+							if ( ! $read && in_array( 'shop_order_refund', (array) $orders->get( 'type' ), true ) ) {
+								$read = true;
+								return array( $partial, count( $partial ), 1 );
+							}
+							return $result;
+						},
+						10,
+						2
+					);
+				} else {
+					add_filter(
+						'woocommerce_load_order_item_cogs_value',
+						static function ( $cost, $line ) use ( $id, &$read ) {
+							if ( ! $read && $line->get_id() === $id ) {
+								$read = true;
+								throw new Exception( 'Unreadable refund.' );
+							}
+							return $cost;
+						},
+						10,
+						2
+					);
+				}
+				$current->calculate_cogs_total_value();
+				$current->save();
+			},
+			10,
+			2
+		);
+		$_POST['security']  = wp_create_nonce( 'order-item' );
+		$_POST['refund_id'] = $first->get_id();
+		$this->do_ajax( 'woocommerce_delete_refund' );
+		$this->assertTrue( $read );
+		$this->assertSame( $partial ? 28.0 : ( $custom ? 36.0 : 32.0 ), ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A refund loaded before a concurrent deletion cannot be deducted after deletion.
+	 */
+	public function test_completed_order_detects_removed_refund(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$refund  = $this->refund_units( $order, $item_id );
+		$earlier = ( new WC_Order( $order->get_id() ) )->get_refunds();
+		$this->assertCount( 1, $earlier );
+		$refund->delete( true );
+		$this->assertFalse( OrderItemCostInputs::has_all_refunds( $order, $earlier ) );
+	}
+
+	/**
+	 * @testdox Reloading an order with a stale refund ID allows a completed order edit.
+	 */
+	public function test_reload_with_stale_refund_ids(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$refund = $this->refund_units( $order, $item_id );
+		$id     = $refund->get_id();
+		$refund->delete( true );
+		wp_cache_set( WC_Cache_Helper::get_cache_prefix( 'orders' ) . 'refund_ids' . $order->get_id(), array( $id ), 'orders' );
+		$fields = array(
+			'order_item_id'  => array( $item_id ),
+			'order_item_qty' => array( $item_id => '3' ),
+		);
+		try {
+			wc_save_order_items( $order->get_id(), $fields, true );
+		} catch ( WC_Data_Exception $e ) {
+			$this->assertSame( 'woocommerce_unreadable_order_items', $e->getErrorCode() );
+		}
+		wc_save_order_items( $order->get_id(), $fields, true );
+		$this->assertSame( 24.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A refund deletion callback can explicitly adjust the remaining order cost.
+	 *
+	 * @testWith [false, 43]
+	 *           [true, 40]
+	 *           [false, 24, true]
+	 *           [false, 43, false, true]
+	 *
+	 * @param bool  $batch    Whether a second deletion follows the adjustment.
+	 * @param float $expected Final order cost.
+	 * @param bool  $change   Whether the quantity changes between calculation and save.
+	 * @param bool  $early    Whether WordPress triggers the callback before the refund ID cache clears.
+	 */
+	public function test_refund_deleted_callback_cost( bool $batch, float $expected, bool $change = false, bool $early = false ): void {
+		if ( $early && Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$this->markTestSkipped( 'Only the posts data store delegates refund deletion to WordPress.' );
+		}
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$refund = $this->refund_units( $order, $item_id );
+		$ids    = $batch ? array( $refund->get_id(), $this->refund_units( $order, $item_id )->get_id() ) : $refund->get_id();
+		add_action(
+			$early ? 'after_delete_post' : 'woocommerce_refund_deleted',
+			static function ( $refund_id ) use ( $refund, $item_id, $change ) {
+				if ( $refund_id !== $refund->get_id() ) {
+					return;
+				}
+				$current = wc_get_order( $refund->get_parent_id() );
+				$adjust  = static fn( $cost ) => $cost + 3;
+				add_filter( 'woocommerce_calculated_order_cogs_value', $adjust );
+				$current->calculate_cogs_total_value();
+				remove_filter( 'woocommerce_calculated_order_cogs_value', $adjust );
+				if ( $change ) {
+					$current->get_items()[ $item_id ]->set_quantity( 3 );
+				}
+				$current->save();
+			}
+		);
+		$_POST['security']  = wp_create_nonce( 'order-item' );
+		$_POST['refund_id'] = $ids;
+		$this->do_ajax( 'woocommerce_delete_refund' );
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * A load filter alone does not establish the units of a recorded refund.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $inverse Whether saving converts the cost back to storage units.
+	 */
+	public function test_delete_refund_with_load_filter( bool $inverse ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => $inverse ? $value / 2 : $value );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$refund = $this->refund_units( $order, $item_id );
+		$this->assertSame( 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+
+		add_filter( 'woocommerce_load_order_item_cogs_value', static fn( $value ) => 2 * $value );
+		$_POST['security']  = wp_create_nonce( 'order-item' );
+		$_POST['refund_id'] = $refund->get_id();
+		$this->do_ajax( 'woocommerce_delete_refund' );
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Deleting a refund restores the sale cost in order units with a paired getter and save filter.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *           [true, true]
+	 *
+	 * @param bool $inverse Whether the save filter reverses the getter.
+	 * @param bool $hook    Whether a hook removes the last refund during Update.
+	 */
+	public function test_delete_refund_with_item_getter( bool $inverse, bool $hook = false ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
+		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => $inverse ? $value / 2 : $value );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$this->assertSame( 80.0, $order->get_cogs_total_value() );
+		$refund = $this->refund_units( $order, $item_id );
+		$this->assertSame( 64.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$other = $this->refund_units( $order, $item_id );
+		$this->assertSame( 48.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$product->set_cogs_value( 10 );
+		$product->save();
+
+		$_POST['security']  = wp_create_nonce( 'order-item' );
+		$_POST['refund_id'] = $refund->get_id();
+		$this->do_ajax( 'woocommerce_delete_refund' );
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( 64.0, $saved->get_cogs_total_value() );
+		if ( $hook ) {
+			add_action( 'woocommerce_before_save_order_items', static fn() => $other->delete( true ) );
+			wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		} else {
+			$_POST['security']  = wp_create_nonce( 'order-item' );
+			$_POST['refund_id'] = $other->get_id();
+			$this->do_ajax( 'woocommerce_delete_refund' );
+		}
+		$this->assertSame( 80.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Removing a refund loads item metadata in batches for the sale and the refund.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $cold_refund Whether to clear the refund item caches too.
+	 */
+	public function test_refund_deletion_zero_cost_queries( bool $cold_refund ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$free    = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 0 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( $product, 5 );
+		for ( $i = 0; $i < 5; ++$i ) {
+			$order->add_product( $free );
+		}
+		$order->calculate_totals();
+		$refund = wc_create_refund(
+			array(
+				'order_id'   => $order->get_id(),
+				'amount'     => 10,
+				'line_items' => array_fill_keys( array_keys( $order->get_items() ), array( 'qty' => 1 ) ),
+			)
+		);
+		$this->assertInstanceOf( WC_Order_Refund::class, $refund );
+		foreach ( $cold_refund ? array( $order, $refund ) : array( $order ) as $parent ) {
+			wp_cache_delete( 'order-items-' . $parent->get_id(), 'orders' );
+			foreach ( $parent->get_items() as $item ) {
+				wp_cache_delete( $item->get_id(), 'order_item_meta' );
+				wp_cache_delete( WC_Data::generate_meta_cache_key( $item->get_id(), 'order-items' ), 'order-items' );
+			}
+		}
+		$queries = array();
+		$count   = static function ( $query ) use ( &$queries ) {
+			if ( false !== strpos( $query, 'woocommerce_order_itemmeta' ) && 0 === strpos( $query, 'SELECT' ) ) {
+				$queries[] = $query;
+			}
+			return $query;
+		};
+
+		$_POST['security']  = wp_create_nonce( 'order-item' );
+		$_POST['refund_id'] = $refund->get_id();
+		add_filter( 'query', $count );
+		$this->do_ajax( 'woocommerce_delete_refund' );
+		remove_filter( 'query', $count );
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		// Posts storage primes the sale and refund in separate batches and reads the refund tax aggregate.
+		$limit = Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ? 2 : ( $cold_refund ? 5 : 3 );
+		$this->assertLessThanOrEqual( $limit, count( $queries ), implode( "\n", $queries ) );
+	}
+
+	/**
+	 * @testdox A getter paired with an inverse save filter keeps costs in the same units across additions.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $batch Whether to add both products in the same request.
+	 */
+	public function test_editor_add_with_inverse_item_getter( bool $batch ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
+		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => $value / 2 );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 1 );
+		$order->calculate_totals();
+		$this->assertSame( 8.0, (float) wc_get_order_item_meta( $item_id, '_cogs_value', true ) );
+		$this->assertSame( 16.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		if ( $batch ) {
+			$this->add_items_to_order( $order->get_id(), array( $addition, $addition ) );
+		} else {
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+			$this->assertSame( 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		}
+		$this->assertSame( 48.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox An order cost filter makes an item conversion indistinguishable from an order adjustment.
+	 *
+	 * @testWith ["adjustment", 48]
+	 *           ["conversion", 24]
+	 *           ["refund", 32]
+	 *
+	 * @param string $scenario Extension behavior and editor action.
+	 * @param float  $expected Cost using the stored amount for unchanged items.
+	 */
+	public function test_editor_ambiguous_order_adjustment( string $scenario, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$double = static fn( $value ) => 2 * $value;
+		if ( 'adjustment' === $scenario ) {
+			add_filter( 'woocommerce_calculated_order_cogs_value', $double );
+		} else {
+			add_filter( 'woocommerce_order_item_get_cogs_value', $double );
+			add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => $value / 2 );
+		}
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 'refund' === $scenario ? 5 : 1 );
+		$order->calculate_totals();
+
+		if ( 'adjustment' === $scenario ) {
+			// The getter was added after the order adjustment was recorded.
+			add_filter( 'woocommerce_order_item_get_cogs_value', $double );
+			add_filter( 'woocommerce_save_order_item_cogs_value', 'floatval' );
+		} else {
+			add_filter( 'woocommerce_calculated_order_cogs_value', 'floatval' );
+		}
+		if ( 'refund' === $scenario ) {
+			$refund = $this->refund_units( $order, $item_id );
+			$this->refund_units( $order, $item_id );
+			$_POST['security']  = wp_create_nonce( 'order-item' );
+			$_POST['refund_id'] = $refund->get_id();
+			$this->do_ajax( 'woocommerce_delete_refund' );
+		} else {
+			$this->assertSame( 16.0, $order->get_cogs_total_value() );
+			$this->assertSame( 8.0, (float) wc_get_order_item_meta( $item_id, '_cogs_value', true ) );
+			$addition = array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			);
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		}
+
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( $expected, $updated->get_cogs_total_value() );
+		if ( 'adjustment' !== $scenario ) {
+			$updated->calculate_cogs_total_value();
+			$updated->save();
+			$this->assertSame( 'refund' === $scenario ? 64.0 : 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
+	}
+
+	/**
+	 * @testdox Editor additions honor explicit prices during coupon callbacks and the final save.
+	 *
+	 * @testWith ["coupon"]
+	 *           ["converted"]
+	 *           ["converted_save"]
+	 *           ["save"]
+	 *           ["override"]
+	 *           ["nested"]
+	 *
+	 * @param string $when When the extension requests a price.
+	 */
+	public function test_editor_addition_price_hooks( string $when ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$converted = in_array( $when, array( 'converted', 'converted_save' ), true );
+		if ( $converted ) {
+			add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $cost ) => 2 * $cost );
+			add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $cost ) => $cost / 2 );
+		}
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => $converted ? 0 : 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product );
+		$order->calculate_totals();
+		if ( in_array( $when, array( 'coupon', 'nested', 'converted' ), true ) ) {
+			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '1' ) );
+			$this->assertTrue( $order->apply_coupon( 'discount' ) );
+		}
+		$product->set_cogs_value( 10 );
+		$product->save();
+		if ( $converted ) {
+			add_action(
+				'converted_save' === $when ? 'woocommerce_before_order_object_save' : 'woocommerce_order_after_calculate_totals',
+				static function ( $first, $second ) {
+					$current = $first instanceof WC_Order ? $first : $second;
+					$lines   = $current->get_items();
+					$added   = end( $lines );
+					$added->calculate_cogs_value();
+					$added->save();
+				},
+				10,
+				2
+			);
+		} elseif ( 'nested' === $when ) {
+			add_action(
+				'woocommerce_order_after_calculate_totals',
+				static function ( $taxes, $current ) use ( $item_id ) {
+					$current->save();
+					$current->get_items()[ $item_id ]->calculate_cogs_value();
+				},
+				10,
+				2
+			);
+		} elseif ( 'coupon' === $when ) {
+			$seen = null;
+			add_filter(
+				'woocommerce_order_recalculate_coupons_coupon_object',
+				static function ( $coupon, $code, $item, $current ) use ( &$seen ) {
+					$current->calculate_totals( false );
+					$seen = $current->get_cogs_total_value();
+					return $coupon;
+				},
+				10,
+				4
+			);
+		} else {
+			add_action(
+				'woocommerce_before_order_object_save',
+				static function ( $current ) use ( $when, $item_id ) {
+					if ( 18.0 === $current->get_cogs_total_value() ) {
+						$current->get_items()[ $item_id ]->calculate_cogs_value();
+						if ( 'override' === $when ) {
+							$current->set_cogs_total_value( 17 );
+						}
+					}
+				}
+			);
+		}
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		if ( 'coupon' === $when ) {
+			$this->assertSame( 20.0, $seen );
+		}
+		$this->assertSame( 'override' === $when ? 17.0 : 20.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Pricing a new product can change the quantity of an earlier product.
+	 */
+	public function test_editor_quantity_change_during_calculation(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product );
+		$order->calculate_totals();
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $cost, $line ) use ( $id ) {
+				if ( $line->get_id() !== $id ) {
+					$other = $line->get_order()->get_item( $id );
+					$other->set_quantity( 2 );
+					$other->save();
+				}
+				return $cost;
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( 20.0, $updated->get_items()[ $id ]->get_cogs_value() );
+		$this->assertSame( 30.0, $updated->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A final save callback can change a product quantity with or without calculating its cost.
+	 *
+	 * @testWith ["new", 30]
+	 *           ["existing", 30]
+	 *           ["priced", 33]
+	 *           ["copy", 33]
+	 *           ["copy_unpriced", 30]
+	 *           ["copy_again", 40]
+	 *           ["copy_conflict", 40]
+	 *           ["changed", 40]
+	 *
+	 * @param string $edit     Change made by the extension.
+	 * @param float  $expected Expected order cost.
+	 */
+	public function test_editor_final_quantity_change( string $edit, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product );
+		$order->calculate_totals();
+		add_action(
+			'woocommerce_before_order_object_save',
+			static function ( $current ) use ( $id, $edit ) {
+				if ( 20.0 !== $current->get_cogs_total_value() ) {
+					return;
+				}
+				$items = $current->get_items();
+				$item  = 'new' === $edit ? end( $items ) : $items[ $id ];
+				$copy  = 0 === strpos( $edit, 'copy' );
+				if ( 'copy_conflict' === $edit ) {
+					$item->set_quantity( 3 );
+				}
+				if ( $copy ) {
+					$item = $current->get_item( $id );
+				}
+				$item->set_quantity( 2 );
+				if ( 'priced' === $edit || 'changed' === $edit || ( $copy && 'copy_unpriced' !== $edit ) ) {
+					$adjust = static fn( $value ) => $value + 3;
+					add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+					$item->calculate_cogs_value();
+					remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+					if ( 'changed' === $edit ) {
+						$item->set_quantity( 3 );
+					}
+				}
+				if ( $copy ) {
+					$item->save();
+				}
+				if ( 'copy_again' === $edit ) {
+					$second = $current->get_item( $id );
+					$second->set_quantity( 3 );
+					$second->save();
+				}
+			}
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$lines   = $updated->get_items();
+		$edited  = 'new' === $edit ? end( $lines ) : $lines[ $id ];
+		$this->assertEquals( 40.0 === $expected ? 3 : 2, $edited->get_quantity() );
+		$this->assertSame( $expected - 10, $edited->get_cogs_value() );
+		$this->assertSame( $expected, $updated->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A product added during Update contributes the saved calculation in order units.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $copy Whether to price a separate copy of a child still under a temporary key.
+	 */
+	public function test_editor_added_line_units( bool $copy ): void {
+		$this->enable_cogs_feature();
+		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $cost ) => 2 * $cost );
+		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $cost ) => $cost / 2 );
+		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 0 ) ) );
+		$order->calculate_totals();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		add_action(
+			'woocommerce_order_before_calculate_totals',
+			static function ( $taxes, $current ) use ( $product, $copy ) {
+				if ( $copy ) {
+					$child = new WC_Order_Item_Product();
+					$child->set_product( $product );
+					$current->add_item( $child );
+					$child->save();
+					$item = $current->get_item( $child->get_id() );
+				} else {
+					$id   = $current->add_product( $product );
+					$item = $current->get_items()[ $id ];
+				}
+				$item->calculate_cogs_value();
+				$item->save();
+			},
+			10,
+			2
+		);
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$updated = new WC_Order( $order->get_id() );
+		$lines   = $updated->get_items();
+		$this->assertSame( 20.0, $updated->get_cogs_total_value() );
+		$this->assertSame( 20.0, end( $lines )->get_cogs_value() );
+	}
+
+	/**
+	 * @testdox A coupon-free addition retains the extension price only for the quantity it priced.
+	 *
+	 * @testWith [false, 23]
+	 *           [true, 30]
+	 *           [false, 23, true]
+	 *
+	 * @param bool  $changed  Whether the quantity changed again after the calculation.
+	 * @param float $expected Expected cost of the edited line.
+	 * @param bool  $another  Whether a second line also needs repricing.
+	 */
+	public function test_editor_changed_quantity_during_addition( bool $changed, float $expected, bool $another = false ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product );
+		$second  = $another ? $order->add_product( $product ) : 0;
+		$order->calculate_totals();
+		add_action(
+			'woocommerce_ajax_order_items_added',
+			static function ( $items, $current ) use ( $id, $changed, $second ) {
+				$line = $current->get_items()[ $id ];
+				$line->set_quantity( 2 );
+				$adjust = static fn( $cost ) => $cost + 3;
+				add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+				$line->calculate_cogs_value();
+				remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+				if ( $changed ) {
+					$line->set_quantity( 3 );
+				}
+				$line->save();
+				if ( $second ) {
+					$other = $current->get_items()[ $second ];
+					$other->set_quantity( 3 );
+					$other->save();
+				}
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( $expected, $updated->get_items()[ $id ]->get_cogs_value() );
+		if ( $second ) {
+			$this->assertSame( 30.0, $updated->get_items()[ $second ]->get_cogs_value() );
+		}
+		$total = $expected + 10 + ( $another ? 30 : 0 );
+		$this->assertSame( $total, $updated->get_cogs_total_value() );
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( $total, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A bundle can price children before or after attachment without losing their adjustments.
+	 *
+	 * @testWith ["pending"]
+	 *           ["product"]
+	 *           ["copy"]
+	 *           ["saved"]
+	 *           ["assigned"]
+	 *
+	 * @param string $mode How the extension attaches and prices the bundle children.
+	 */
+	public function test_editor_late_bundle_cost( string $mode ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( $product );
+		$order->calculate_totals();
+		if ( 'copy' === $mode ) {
+			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '1' ) );
+			$this->assertTrue( $order->apply_coupon( 'discount' ) );
+		}
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_action(
+			'woocommerce_before_order_object_save',
+			static function ( $current ) use ( $product, $mode ) {
+				if ( 18.0 !== $current->get_cogs_total_value() ) {
+					return;
+				}
+				foreach ( array( 4, 6 ) as $price ) {
+					if ( 'product' === $mode || 'copy' === $mode ) {
+						$id    = $current->add_product( $product );
+						$child = 'copy' === $mode ? $current->get_item( $id ) : $current->get_items()[ $id ];
+					} else {
+						$child = new WC_Order_Item_Product();
+						$child->set_product( $product );
+						if ( 'assigned' === $mode ) {
+							$current->add_item( $child );
+							$child->save();
+						} elseif ( 'pending' === $mode && 4 === $price ) {
+							$current->add_item( $child );
+						}
+					}
+					$adjust = static fn() => $price;
+					add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+					$child->calculate_cogs_value();
+					remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+					if ( 'saved' === $mode ) {
+						$child->set_order_id( $current->get_id() );
+						$child->save();
+						$current->add_item( $child );
+					} elseif ( 'pending' === $mode && 6 === $price ) {
+						$current->add_item( $child );
+					} elseif ( 'copy' === $mode || ( 'product' === $mode && 6 === $price ) ) {
+						$child->save();
+					}
+				}
+			}
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( array( 8.0, 10.0, 4.0, 6.0 ), array_values( array_map( static fn( $line ) => $line->get_cogs_value(), $updated->get_items() ) ) );
+		$this->assertSame( 28.0, $updated->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Saved product costs follow the last calculation on the edited order.
+	 *
+	 * @testWith ["after", 10, 10]
+	 *           ["override", 10, 17]
+	 *           ["cached", 10, 10]
+	 *           ["latest", 13, 13]
+	 *           ["inclusive", 10, 20]
+	 *           ["addition", 10, 20]
+	 *           ["late", 10, 20]
+	 *           ["late_override", 10, 17]
+	 *           ["late_adjusted", 10, 23]
+	 *
+	 * @param string $when     When the extension prices the line.
+	 * @param float  $expected Expected saved line cost.
+	 * @param float  $total    Expected order cost.
+	 */
+	public function test_editor_saved_cost_sequence( string $when, float $expected, float $total ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$adding = in_array( $when, array( 'inclusive', 'addition', 'late', 'late_override', 'late_adjusted' ), true );
+		if ( 'inclusive' === $when ) {
+			update_option( 'woocommerce_calc_taxes', 'yes' );
+			update_option( 'woocommerce_prices_include_tax', 'yes' );
+		}
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product );
+		$order->calculate_totals();
+		if ( $adding ) {
+			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '1' ) );
+			$this->assertTrue( $order->apply_coupon( 'discount' ) );
+		}
+		$product->set_cogs_value( 10 );
+		$product->save();
+
+		if ( 'late_adjusted' === $when ) {
+			// Only the first calculation receives the temporary adjustment on the new product.
+			$adjust = static function ( $cost, $item ) use ( $item_id, &$adjust ) {
+				if ( $item_id !== $item->get_id() ) {
+					remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+					return $cost + 3;
+				}
+				return $cost;
+			};
+			add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust, 10, 2 );
+		}
+		$price = static function ( $current ) use ( $item_id, $when ) {
+			$item = 'cached' === $when ? $current->get_items()[ $item_id ] : $current->get_item( $item_id );
+			$item->calculate_cogs_value();
+			$item->save();
+		};
+		if ( 'inclusive' === $when ) {
+			add_action(
+				'woocommerce_after_order_object_save',
+				static function ( $current ) use ( $price ) {
+					static $called = false;
+					if ( ! $called ) {
+						$called = true;
+						$price( $current );
+					}
+				}
+			);
+		} elseif ( 'addition' === $when ) {
+			add_filter(
+				'woocommerce_calculated_order_item_cogs_value',
+				static function ( $value, $line ) use ( $price, $item_id ) {
+					if ( $line->get_id() !== $item_id ) {
+						$price( $line->get_order() );
+					}
+					return $value;
+				},
+				10,
+				2
+			);
+		} else {
+			add_action(
+				'latest' === $when ? 'woocommerce_order_before_calculate_totals' : 'woocommerce_order_after_calculate_totals',
+				static function ( $taxes, $current ) use ( $price, $item_id, $when ) {
+					$price( $current );
+					if ( 'latest' === $when ) {
+						$adjust = static fn( $cost ) => $cost + 3;
+						add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+						$item   = $current->get_items()[ $item_id ];
+						$item->calculate_cogs_value();
+						$item->save();
+						remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+					} elseif ( in_array( $when, array( 'override', 'late_override' ), true ) ) {
+						$current->set_cogs_total_value( 17 );
+					}
+				},
+				10,
+				2
+			);
+		}
+
+		if ( $adding ) {
+			$addition = array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			);
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		} else {
+			wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		}
+		$this->assertSame( $total, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( $expected, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+	}
+
+	/**
+	 * @testdox A late calculation on another line keeps the refund deduction chosen during the quantity edit.
+	 *
+	 * @testWith [true, 52]
+	 *           [false, 56]
+	 *           [true, 52, true]
+	 *
+	 * @param bool  $available Whether the refund can be repriced.
+	 * @param float $expected  Expected cost with a recalculated or retained deduction.
+	 * @param bool  $recorded  Whether the original deduction was recorded on the order.
+	 */
+	public function test_editor_late_cost_with_refund( bool $available, float $expected, bool $recorded = false ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$order = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$sale  = $order->add_product( WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) ), 5 );
+		$other = $order->add_product( WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) ) );
+		$order->calculate_totals();
+		$custom = static fn( $value, $item ) => $item->get_quantity() < 0 ? -4 : $value;
+		add_filter( 'woocommerce_calculated_order_item_cogs_value', $custom, 10, 2 );
+		$this->refund_units( $order, $sale );
+		remove_filter( 'woocommerce_calculated_order_item_cogs_value', $custom );
+		$order = new WC_Order( $order->get_id() );
+		if ( ! $recorded ) {
+			$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+			$order->save();
+		}
+		$this->assertSame( 46.0, $order->get_cogs_total_value() );
+		if ( ! $available ) {
+			add_filter( 'woocommerce_calculated_order_item_cogs_value', static fn( $value, $item ) => $item->get_quantity() < 0 ? null : $value, 10, 2 );
+		}
+		add_action(
+			'woocommerce_order_after_calculate_totals',
+			static function ( $taxes, $current ) use ( $other ) {
+				$current->get_items()[ $other ]->calculate_cogs_value();
+			},
+			10,
+			2
+		);
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'   => OrderInternalStatus::COMPLETED,
+				'order_item_id'  => array( $other ),
+				'order_item_qty' => array( $other => '2' ),
+			)
+		);
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A quantity edit includes a late line adjustment unless the callback sets an explicit order cost.
+	 *
+	 * @testWith [false, 19]
+	 *           [true, 17]
+	 *           [false, 19, true]
+	 *
+	 * @param bool  $override Whether the callback also sets the order cost.
+	 * @param float $expected Expected saved order cost.
+	 * @param bool  $early    Whether the editor replaced an earlier override during repricing.
+	 */
+	public function test_editor_late_quantity_cost( bool $override, float $expected, bool $early = false ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product );
+		$order->calculate_totals();
+		if ( $early ) {
+			add_action( 'woocommerce_order_before_calculate_totals', static fn( $taxes, $current ) => $current->set_cogs_total_value( 5 ), 10, 2 );
+		}
+		add_action(
+			'woocommerce_order_after_calculate_totals',
+			static function ( $taxes, $current ) use ( $item_id, $override ) {
+				$adjust = static fn( $cost ) => $cost + 3;
+				add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+				$item   = $current->get_item( $item_id );
+				$item->calculate_cogs_value();
+				$item->save();
+				remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+				if ( $override ) {
+					$current->set_cogs_total_value( 17 );
+				}
+			},
+			10,
+			2
+		);
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'   => OrderInternalStatus::COMPLETED,
+				'order_item_id'  => array( $item_id ),
+				'order_item_qty' => array( $item_id => '2' ),
+			)
+		);
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( 19.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+	}
+
+	/**
+	 * @testdox Reversing a temporary line price restores the recorded order cost, including a manual adjustment.
+	 *
+	 * @testWith [8]
+	 *           [7]
+	 *
+	 * @param float $recorded Order cost before the edit.
+	 */
+	public function test_editor_reversed_line_price( float $recorded ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product );
+		$order->calculate_totals();
+		$order->set_cogs_total_value( $recorded );
+		$order->save();
+
+		$price = static function ( $taxes, $current ) use ( $item_id ) {
+			$current->get_items()[ $item_id ]->calculate_cogs_value();
+		};
+		add_action(
+			'woocommerce_order_before_calculate_totals',
+			static function ( $taxes, $current ) use ( $price ) {
+				$adjust = static fn( $cost ) => $cost + 5;
+				add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+				$price( $taxes, $current );
+				remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+			},
+			10,
+			2
+		);
+		add_action( 'woocommerce_order_after_calculate_totals', $price, 10, 2 );
+
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( 8.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( $recorded, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A product addition retains a historical deduction that matches neither the saved nor prorated refund.
+	 */
+	public function test_ambiguous_refund_addition_with_unmatched_cost(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$this->refund_units( $order, $id );
+		$order = new WC_Order( $order->get_id() );
+		$order->set_cogs_total_value( 37 );
+		$order->save();
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( 45.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Adding a product or deleting a known deduction preserves the net cost when legacy deductions cannot be assigned.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *           [false, true]
+	 *           [true, true]
+	 *
+	 * @param bool $over_limit Whether the refund combinations exceed the inference limit.
+	 * @param bool $delete     Delete a separate refund instead of adding a product.
+	 */
+	public function test_ambiguous_refund_addition( bool $over_limit, bool $delete = false ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product, $over_limit ? 600 : 10 );
+		if ( $delete ) {
+			$second_id = $order->add_product( WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 5 ) ) );
+		}
+		$order->calculate_totals();
+		if ( $delete ) {
+			$remove = $this->refund_units( $order, $second_id );
+		}
+		// Nine distinct powers of two produce 512 possible deductions.
+		$quantities = $over_limit ? array( 1, 2, 4, 8, 16, 32, 64, 128, 256 ) : array( 1, 1, 2 );
+		foreach ( $quantities as $quantity ) {
+			$this->refund_units( $order, $id, $quantity );
+		}
+
+		// A later sale cost of 100 leaves two ways to deduct 36 (8 + 8 + 20 or 10 + 10 + 16).
+		$product->set_cogs_value( 10 );
+		$product->save();
+		$order = new WC_Order( $order->get_id() );
+		$order->get_items()[ $id ]->set_cogs_value( $over_limit ? 6000 : 100 );
+		// For 511 refunded units, only the first unit retained its original cost of 8.
+		$order->set_cogs_total_value( $over_limit ? 892 : 64 );
+		$order->save();
+		if ( $delete ) {
+			$_POST['security']  = wp_create_nonce( 'order-item' );
+			$_POST['refund_id'] = $remove->get_id();
+			$this->do_ajax( 'woocommerce_delete_refund' );
+			$this->assertSame( $over_limit ? 897.0 : 69.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+			return;
+		}
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( $over_limit ? 902.0 : 74.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A second calculation on a new line uses the same historical net cost as the first.
+	 *
+	 * @testWith [true, 46]
+	 *           [false, 18]
+	 *           [true, 46, true]
+	 *           [true, 45, true]
+	 *
+	 * @param bool  $refund   Whether the order has a legacy custom refund or an ambiguous loaded cost.
+	 * @param float $expected Net cost after adding the new product.
+	 * @param bool  $rest     Whether REST reapplies the coupon.
+	 */
+	public function test_editor_late_addition_cost( bool $refund, float $expected, bool $rest = false ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, $refund ? 5 : 1 );
+		$order->calculate_totals();
+		WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '1' ) );
+		$this->assertTrue( $order->apply_coupon( 'discount' ) );
+		if ( $refund ) {
+			$custom = static fn( $value, $item ) => $item->get_quantity() < 0 ? -4 : $value;
+			add_filter( 'woocommerce_calculated_order_item_cogs_value', $custom, 10, 2 );
+			$this->refund_units( $order, $item_id );
+			remove_filter( 'woocommerce_calculated_order_item_cogs_value', $custom );
+			$order = new WC_Order( $order->get_id() );
+			$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+			$order->save();
+			$this->assertSame( 36.0, $order->get_cogs_total_value() );
+		} else {
+			add_filter( 'woocommerce_load_order_item_cogs_value', static fn( $value ) => 2 * $value );
+			add_filter( 'woocommerce_save_order_item_cogs_value', 'floatval' );
+		}
+		$product->set_cogs_value( 10 );
+		$product->save();
+		if ( $rest ) {
+			if ( 45.0 === $expected ) {
+				add_filter( 'woocommerce_calculated_order_item_cogs_value', static fn( $cost, $item ) => (float) $item->get_total() < 10 ? 9 : $cost, 10, 2 );
+			}
+			$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
+			$request->set_param( 'line_items', array( array( 'product_id' => $product->get_id() ) ) );
+			$request->set_param( 'coupon_lines', array( array( 'code' => 'discount' ) ) );
+			$this->assertSame( 200, rest_do_request( $request )->get_status() );
+			$saved = new WC_Order( $order->get_id() );
+			$this->assertEquals( 59, $saved->get_total() );
+			$this->assertSame( $expected, $saved->get_cogs_total_value() );
+			return;
+		}
+		add_action(
+			'woocommerce_order_after_calculate_totals',
+			static function ( $taxes, $current ) {
+				$lines = $current->get_items();
+				end( $lines )->calculate_cogs_value();
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox An editor callback can reprice a single product through get_item() without repricing other lines.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *           [true, true]
+	 *
+	 * @param bool $save  Whether the callback saves the cost.
+	 * @param bool $taxes Whether the calculation happens when saving taxes.
+	 */
+	public function test_editor_reprice_separate_line( bool $save, bool $taxes = false ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product );
+		$other   = $order->add_product( $product );
+		$order->calculate_totals();
+		$product->set_cogs_value( 10 );
+		$product->save();
+
+		add_action(
+			$taxes ? 'woocommerce_after_order_object_save' : 'woocommerce_order_before_calculate_totals',
+			static function ( $first, $second ) use ( $item_id, $save, $taxes ) {
+				static $called = false;
+				if ( $called ) {
+					return;
+				}
+				$called  = true;
+				$current = $taxes ? $first : $second;
+				$item    = $current->get_item( $item_id );
+				$item->calculate_cogs_value();
+				if ( $save ) {
+					$item->save();
+				}
+			},
+			10,
+			2
+		);
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( $save ? 10.0 : 8.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( 8.0, ( new WC_Order_Item_Product( $other ) )->get_cogs_value() );
+		$this->assertSame( $save ? 18.0 : 16.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Repricing an existing line during an addition counts both products in the same units.
+	 *
+	 * @testWith [true, false]
+	 *           [false, false]
+	 *           [true, true]
+	 *           [false, true]
+	 *           [true, true, true]
+	 *           [false, true, true]
+	 *           [true, true, true, true]
+	 *           [false, true, true, true]
+	 *
+	 * @param bool $inverse    Whether storage reverses the getter.
+	 * @param bool $coupon     Whether to reprice while reapplying a coupon.
+	 * @param bool $separate   Whether to save a separate copy before the coupon calculation.
+	 * @param bool $save_order Whether the hook also saves the order with an older nonzero cost.
+	 */
+	public function test_reprice_existing_line_during_addition( bool $inverse, bool $coupon, bool $separate = false, bool $save_order = false ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
+		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => $inverse ? $value / 2 : $value );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => $save_order ? 8 : 0 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product );
+		$order->calculate_totals();
+		if ( $coupon ) {
+			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '1' ) );
+			$this->assertTrue( $order->apply_coupon( 'discount' ) );
+		}
+		$product->set_cogs_value( 10 );
+		$product->save();
+
+		$hook    = $coupon && ! $separate ? 'woocommerce_order_before_calculate_totals' : 'woocommerce_ajax_order_items_added';
+		$reprice = static function ( $unused, $current ) use ( $item_id, $separate, $save_order ) {
+			$item = $separate ? $current->get_item( $item_id ) : $current->get_items()[ $item_id ];
+			$item->calculate_cogs_value();
+			$item->save();
+			if ( $save_order ) {
+				$current->update_meta_data( 'bundle_label', 'Gift' );
+				$current->save();
+			}
+		};
+		add_action( $hook, $reprice, 10, 2 );
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		remove_action( $hook, $reprice );
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox An explicit calculation on a previously free line uses order units even after an early save.
+	 *
+	 * @testWith [true, true]
+	 *           [false, true]
+	 *           [true, false]
+	 *           [false, false]
+	 *           [true, true, true]
+	 *           [false, true, true]
+	 *           [true, false, true]
+	 *           [false, false, true]
+	 *
+	 * @param bool $inverse Whether storage reverses the getter.
+	 * @param bool $early   Whether the extension saves the line before the order is reloaded.
+	 * @param bool $refund  Whether one of two units was refunded.
+	 */
+	public function test_reprice_zero_cost_line( bool $inverse, bool $early, bool $refund = false ): void {
+		$this->enable_cogs_feature();
+		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
+		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => $inverse ? $value / 2 : $value );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 0 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, $refund ? 2 : 1 );
+		$order->calculate_totals();
+		if ( $refund ) {
+			$this->refund_units( $order, $item_id );
+		}
+		$this->assertSame( 0.0, $order->get_cogs_total_value() );
+		$product->set_cogs_value( 10 );
+		$product->save();
+
+		$reprice = static function ( $item, $current = null ) use ( $item_id ) {
+			if ( $current ) {
+				$item = $current->get_items()[ $item_id ];
+			}
+			$item->calculate_cogs_value();
+			$item->save();
+		};
+		$hook    = $early ? 'woocommerce_before_save_order_item' : 'woocommerce_order_before_calculate_totals';
+		$fields  = array(
+			'order_status'  => OrderInternalStatus::COMPLETED,
+			'order_item_id' => array( $item_id ),
+		);
+		add_action( $hook, $reprice, 10, 2 );
+		wc_save_order_items( $order->get_id(), $fields );
+		remove_action( $hook, $reprice );
+		$this->assertSame( 20.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		wc_save_order_items( $order->get_id(), $fields );
+		$this->assertSame( 20.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox The first paid lines use the same cost units whether an extension or the editor prices them.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $inverse Whether storage reverses the getter.
+	 */
+	public function test_mixed_cost_calculations_after_free_product( bool $inverse ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
+		add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => $inverse ? $value / 2 : $value );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 0 ) ) );
+		$order->calculate_totals();
+		$this->assertSame( 0.0, $order->get_cogs_total_value() );
+
+		add_action(
+			'woocommerce_ajax_add_order_item_meta',
+			static function ( $id, $item ) {
+				static $first = true;
+				if ( $first ) {
+					$first = false;
+					$item->calculate_cogs_value();
+					$item->save();
+				}
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition, $addition ) );
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox An unchanged sale keeps its recorded contribution across separate and batched additions.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *           [false, true]
+	 *           [true, true]
+	 *           [true, false, true]
+	 *
+	 * @param bool $paired       Whether the storage filter encodes the cost on save.
+	 * @param bool $ambiguous   Whether both filters are active on a line stored as 8 and loaded as 16.
+	 * @param bool $order_value Whether the order getter converts the value for display.
+	 */
+	public function test_completed_order_loaded_line_cost( bool $paired, bool $ambiguous = false, bool $order_value = false ): void {
+		if ( $ambiguous && ! $paired ) {
+			add_filter( 'woocommerce_save_order_item_cogs_value', 'floatval' );
+		}
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		if ( $paired ) {
+			add_filter(
+				'woocommerce_save_order_item_cogs_value',
+				static function ( $value ) {
+					return $value / 2;
+				}
+			);
+		}
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 1 );
+		$order->calculate_totals();
+		$batch = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$batch->add_product( $product, 1 );
+		$batch->calculate_totals();
+		if ( $paired && $ambiguous ) {
+			// The same stored amount can also represent a converted cost with an outdated order total.
+			foreach ( array( $batch, $order ) as $sale ) {
+				$lines = $sale->get_items();
+				$line  = reset( $lines );
+				$line->set_cogs_value( 16 );
+				$line->save();
+			}
+		}
+		add_filter(
+			'woocommerce_load_order_item_cogs_value',
+			static function ( $value ) {
+				return 2 * $value;
+			}
+		);
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'  => OrderInternalStatus::COMPLETED,
+				'order_item_id' => array( $item_id ),
+			)
+		);
+		$this->assertSame( $paired && ! $ambiguous ? 4.0 : 8.0, (float) wc_get_order_item_meta( $item_id, '_cogs_value', true ) );
+		$this->assertSame( $paired && ! $ambiguous ? 8.0 : 16.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( 8.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		if ( $order_value ) {
+			$display = static fn( $value ) => 2 * $value;
+			add_filter( 'woocommerce_order_get_cogs_total_value', $display );
+			add_filter( 'woocommerce_save_order_cogs_value', static fn( $value ) => $value / 2 );
+		}
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $batch->get_id(), array( $addition, $addition ) );
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		if ( $order_value ) {
+			remove_filter( 'woocommerce_order_get_cogs_total_value', $display );
+		}
+		$this->assertSame(
+			array( 24.0, 24.0 ),
+			array( ( new WC_Order( $batch->get_id() ) )->get_cogs_total_value(), ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() )
+		);
+	}
+
+	/**
+	 * @testdox A real cost change during an addition still updates the order when storage filters are registered.
+	 *
+	 * @testWith ["line", 28]
+	 *           ["adjustment", 27]
+	 *           ["unchanged_storage", 16]
+	 *           ["unsaved", 32]
+	 *           ["refund", 16]
+	 *
+	 * @param string $scenario Change made by the extension.
+	 * @param float  $expected Final order cost.
+	 */
+	public function test_product_addition_with_cost_filters( string $scenario, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 'refund' === $scenario ? 2 : 1 );
+		$order->calculate_totals();
+		if ( 'refund' === $scenario ) {
+			$this->refund_units( $order, $item_id );
+			$this->assertSame( 8.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
+		if ( in_array( $scenario, array( 'line', 'unsaved' ), true ) ) {
+			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '1' ) );
+			$order->apply_coupon( 'discount' );
+		}
+		add_filter( 'woocommerce_save_order_item_cogs_value', 'floatval' );
+		add_filter(
+			'woocommerce_load_order_item_cogs_value',
+			static function ( $value ) use ( $scenario ) {
+				return 'unchanged_storage' === $scenario ? $value : 2 * $value;
+			}
+		);
+		if ( 'line' === $scenario ) {
+			add_action(
+				'woocommerce_order_before_calculate_totals',
+				static function ( $taxes, $current ) use ( $item_id ) {
+					$current->get_items()[ $item_id ]->set_cogs_value( 20 );
+				},
+				10,
+				2
+			);
+		} elseif ( 'unsaved' === $scenario ) {
+			add_action(
+				'woocommerce_order_before_calculate_totals',
+				static function ( $taxes, $current ) use ( $product ) {
+					for ( $i = 0; $i < 2; ++$i ) {
+						$line = new WC_Order_Item_Product();
+						$line->set_product( $product );
+						$current->add_item( $line );
+					}
+				},
+				10,
+				2
+			);
+		} elseif ( 'adjustment' === $scenario ) {
+			add_filter(
+				'woocommerce_calculated_order_cogs_value',
+				static function ( $cost ) {
+					return $cost + 3;
+				}
+			);
+		} elseif ( 'unchanged_storage' === $scenario ) {
+			$order->set_cogs_total_value( 5 );
+			$order->save();
+		}
+		$this->add_items_to_order(
+			$order->get_id(),
+			array(
+				array(
+					'id'  => $product->get_id(),
+					'qty' => 1,
+				),
+			)
+		);
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Repeated completed order updates do not compound filtered line costs.
+	 *
+	 * @testWith ["unchanged", 16]
+	 *           ["quantity", 32]
+	 *           ["early", 20]
+	 *           ["late", 32]
+	 *           ["late_saved", 20]
+	 *           ["pass_through", 20]
+	 *           ["zero", 0]
+	 *
+	 * @param string $edit     Change before the second save.
+	 * @param float  $expected Stored cost of the original line.
+	 */
+	public function test_completed_order_filtered_line_cost( string $edit, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		add_filter(
+			'woocommerce_order_item_get_cogs_value',
+			static function ( $value ) {
+				return 2 * $value;
+			}
+		);
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 1 );
+		$order->calculate_totals();
+		$this->assertSame( 16.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value( 'edit' ) );
+		$form = array(
+			'order_status'  => OrderInternalStatus::COMPLETED,
+			'order_item_id' => array( $item_id ),
+		);
+		if ( 'quantity' === $edit ) {
+			$form['order_item_qty'] = array( $item_id => '2' );
+		} elseif ( 'early' === $edit ) {
+			$product->set_cogs_value( 10 );
+			$product->save();
+			add_action(
+				'woocommerce_before_save_order_item',
+				static function ( $line ) {
+					$line->calculate_cogs_value();
+				}
+			);
+		} elseif ( in_array( $edit, array( 'late', 'late_saved', 'pass_through', 'zero' ), true ) ) {
+			if ( 'zero' === $edit ) {
+				add_filter(
+					'woocommerce_order_item_get_cogs_value',
+					static function ( $value, $item ) use ( $item_id ) {
+						return $item_id === $item->get_id() ? 0 : $value;
+					},
+					20,
+					2
+				);
+			}
+			if ( 'pass_through' === $edit ) {
+				add_filter( 'woocommerce_save_order_item_cogs_value', 'floatval' );
+			}
+			$product->set_cogs_value( 'late' === $edit ? 16 : 10 );
+			$product->save();
+			add_action(
+				'woocommerce_order_before_calculate_totals',
+				static function ( $taxes, $current ) use ( $item_id, $edit ) {
+					$line = $current->get_items()[ $item_id ];
+					$line->calculate_cogs_value();
+					if ( 'late' !== $edit ) {
+						$line->save();
+					}
+				},
+				10,
+				2
+			);
+		}
+		for ( $i = 0; $i < 2; ++$i ) {
+			wc_save_order_items( $order->get_id(), $form );
+			$this->assertSame( $expected, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value( 'edit' ) );
+			$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( $expected + 2 * $product->get_cogs_value(), ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( $expected, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value( 'edit' ) );
+
+		// An explicit storage adjustment must still run when the line itself is unchanged.
+		add_filter(
+			'woocommerce_save_order_item_cogs_value',
+			static function () {
+				return 17;
+			}
+		);
+		( new WC_Order_Item_Product( $item_id ) )->save();
+		$this->assertSame( 17.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value( 'edit' ) );
+	}
+
+	/**
+	 * @testdox A proportional refund follows a repriced sale when a filter adjusts both costs.
+	 */
+	public function test_filtered_refund_tracks_sale_cost(): void {
+		$this->enable_cogs_feature();
+		add_filter(
+			'woocommerce_order_item_get_cogs_value',
+			static function ( $value ) {
+				return 2 * $value;
+			}
+		);
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$this->refund_units( $order, $item_id );
+		$this->assertSame( 64.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_action(
+			'woocommerce_before_save_order_item',
+			static function ( $line ) {
+				$line->calculate_cogs_value();
+			}
+		);
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'  => OrderInternalStatus::COMPLETED,
+				'order_item_id' => array( $item_id ),
+			)
+		);
+		$this->assertSame( 100.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value( 'edit' ) );
+		$this->assertSame( 80.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox The last successful refund deduction survives another product addition after a failed calculation.
+	 */
+	public function test_retained_refund_cost_on_next_addition(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$this->refund_units( $order, $item_id );
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_filter( 'woocommerce_calculated_order_cogs_value', 'floatval' );
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $value, $item ) {
+				return $item->get_meta( '_refunded_item_id' ) ? null : $value;
+			},
+			10,
+			2
+		);
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_status'   => OrderInternalStatus::COMPLETED,
+				'order_item_id'  => array( $item_id ),
+				'order_item_qty' => array( $item_id => '4' ),
+			)
+		);
+		$this->assertSame( 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( 42.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox An explicit refund line calculation updates its parent without repricing the sale.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $legacy Whether a previous refund predates stored deductions.
+	 */
+	public function test_explicit_refund_line_cost_on_update( bool $legacy ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		if ( $legacy ) {
+			$custom = static function ( $value, $item ) {
+				return $item->get_quantity() < 0 ? -4 : $value;
+			};
+			add_filter( 'woocommerce_calculated_order_item_cogs_value', $custom, 10, 2 );
+			$this->refund_units( $order, $item_id );
+			remove_filter( 'woocommerce_calculated_order_item_cogs_value', $custom );
+		}
+		$refund = $this->refund_units( $order, $item_id );
+		if ( $legacy ) {
+			$order = new WC_Order( $order->get_id() );
+			$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+			$order->set_cogs_total_value( 28 );
+			$order->save();
+		}
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $value, $item ) {
+				return $item->get_quantity() < 0 ? -3 : $value;
+			},
+			10,
+			2
+		);
+		add_action(
+			'woocommerce_before_save_order_items',
+			static function () use ( $refund ) {
+				$items = $refund->get_items();
+				$line  = reset( $items );
+				$line->calculate_cogs_value();
+				$line->save();
+			}
+		);
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( $legacy ? 33.0 : 37.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( $legacy ? 43.0 : 47.0, $updated->get_cogs_total_value() );
+		$this->assertCount( 1, $updated->get_meta( OrderItemCostInputs::REFUND_COSTS_META_KEY ) );
+	}
+
+	/**
+	 * @testdox Relinking a refund to a different sale of the same product recalculates its deduction.
+	 */
+	public function test_refund_relinked_on_update(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$first   = $order->add_product( $product, 2 );
+		$second  = $order->add_product( $product, 2 );
+		$order->calculate_totals();
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $cost, $item ) use ( $second ) {
+				return $second === (int) $item->get_meta( '_refunded_item_id' ) ? -4 : $cost;
+			},
+			10,
+			2
+		);
+		$refund = $this->refund_units( $order, $first );
+		$this->assertSame( 24.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		add_action(
+			'woocommerce_before_save_order_items',
+			static function () use ( $refund, $second ) {
+				$items = $refund->get_items();
+				$line  = reset( $items );
+				$line->update_meta_data( '_refunded_item_id', $second );
+				$line->save();
+			}
+		);
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( 28.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A changed refund quantity recalculates its custom deduction on Update or product addition.
+	 *
+	 * @testWith [8]
+	 *           [14]
+	 *           [8, true]
+	 *           [8, false, true]
+	 *
+	 * @param float $cost Current unit cost.
+	 * @param bool  $fail Whether the new refund calculation fails.
+	 * @param bool  $add  Whether the change happens while adding a product.
+	 */
+	public function test_completed_order_edited_refund_quantity( float $cost, bool $fail = false, bool $add = false ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $value, $item ) {
+				return $item->get_quantity() < 0 ? $value / 2 : $value;
+			},
+			10,
+			2
+		);
+		$refund = $this->refund_units( $order, $item_id );
+		$this->assertSame( 36.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		if ( $fail ) {
+			add_filter(
+				'woocommerce_calculated_order_item_cogs_value',
+				static function ( $value, $item ) {
+					return $item->get_quantity() < 0 ? null : $value;
+				},
+				20,
+				2
+			);
+		}
+		$product->set_cogs_value( $cost );
+		$product->save();
+		add_action(
+			$add ? 'woocommerce_ajax_order_items_added' : 'woocommerce_before_save_order_items',
+			static function () use ( $refund ) {
+				$items = $refund->get_items();
+				$line  = reset( $items );
+				$line->set_quantity( -2 );
+				$line->save();
+			}
+		);
+		for ( $i = 0; $i < 2; ++$i ) {
+			if ( $add && 0 === $i ) {
+				$addition = array(
+					'id'  => $product->get_id(),
+					'qty' => 1,
+				);
+				$this->add_items_to_order( $order->get_id(), array( $addition ) );
+			} else {
+				wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+			}
+			$updated = new WC_Order( $order->get_id() );
+			$this->assertSame( $fail ? 36.0 : ( $add ? 5 : 4 ) * $cost, $updated->get_cogs_total_value() );
+			if ( $fail ) {
+				$this->assertTrue( $updated->meta_exists( OrderItemCostInputs::REFUND_COSTS_META_KEY ) );
+			}
+			$this->assertSame( 5 * $cost, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		}
+	}
+
+	/**
+	 * @testdox Order subclasses use the recorded total until an extension explicitly recalculates it.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $discount Whether the order subclass applies a fixed discount.
+	 */
+	public function test_completed_order_subclass_totals( bool $discount ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = new class() extends WC_Order {
+			/**
+			 * Apply a fixed discount.
+			 */
+			protected function get_cart_total_for_order() {
+				return parent::get_cart_total_for_order() - (float) $this->get_meta( '_fixed_discount' );
+			}
+
+			/**
+			 * Add ten percent of the sale total to costs.
+			 */
+			protected function calculate_cogs_total_value_core(): float {
+				return parent::calculate_cogs_total_value_core() + 0.1 * $this->get_total();
+			}
+		};
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->update_meta_data( '_fixed_discount', $discount ? 5 : 0 );
+		$order->save();
+		$order->add_product( $product, 5 );
+		$order->calculate_totals( false );
+		add_filter(
+			'woocommerce_order_class',
+			static function ( $order_class, $type, $id ) use ( $order ) {
+				return $id === $order->get_id() ? get_class( $order ) : $order_class;
+			},
+			20,
+			3
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertEquals( $discount ? 45 : 50, $updated->get_total() );
+		$this->assertSame( $discount ? 64.5 : 65.0, $updated->get_cogs_total_value() );
+		$updated = wc_get_order( $order->get_id() );
+		$updated->calculate_totals( false );
+		$this->assertEquals( $discount ? 55 : 60, $updated->get_total() );
+		$this->assertSame( $discount ? 65.5 : 66.0, $updated->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Order subclasses can adjust costs for refunds without product lines.
+	 */
+	public function test_completed_order_subclass_amount_refund(): void {
+		$this->enable_cogs_feature();
+		$order = new class() extends WC_Order {
+			/**
+			 * Deduct the amount reimbursed by the merchant.
+			 */
+			protected function calculate_cogs_total_value_core(): float {
+				$refunded = $this->get_total_refunded();
+				return parent::calculate_cogs_total_value_core() - $refunded;
+			}
+		};
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) ), 5 );
+		$order->calculate_totals();
+		$refund = wc_create_refund(
+			array(
+				'order_id' => $order->get_id(),
+				'amount'   => 10,
+			)
+		);
+		$order->calculate_totals( false );
+		$this->assertSame( 30.0, $order->get_cogs_total_value() );
+		$this->assertEquals( 10, $order->get_total_refunded() );
+		$inputs = OrderItemCostInputs::capture_order( $order );
+		$refund->delete( true );
+		$order->calculate_totals_for_editor( $inputs );
+		$this->assertSame( 40.0, $order->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A tax filter that omits subtotals does not interrupt a product addition.
+	 */
+	public function test_completed_order_partial_tax_filter(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( $product, 1 );
+		$order->calculate_totals( false );
+		add_filter(
+			'woocommerce_order_item_get_taxes',
+			static function ( $taxes ) {
+				unset( $taxes['subtotal'] );
+				return $taxes;
+			}
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( 16.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Adding a product without coupons updates costs without changing the recorded order amounts.
+	 *
+	 * @testWith ["import"]
+	 *           ["replace"]
+	 *           ["fees"]
+	 *           ["adjustment"]
+	 *
+	 * @param string $scenario Extension behavior during the addition.
+	 */
+	public function test_coupon_free_addition_only_updates_costs( string $scenario ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		if ( 'replace' === $scenario ) {
+			$items = $order->get_items();
+			$items[ $item_id ]->set_taxes(
+				array(
+					'total'    => array( 1 => '5' ),
+					'subtotal' => array( 1 => '5' ),
+				)
+			);
+			$order->update_taxes();
+		}
+		$order->calculate_totals( false );
+		if ( 'import' === $scenario ) {
+			$order->set_cart_tax( '5' );
+			$order->set_shipping_total( '15' );
+			$order->set_shipping_tax( '2' );
+			$order->set_discount_total( '10' );
+			$order->set_total( '62' );
+			$order->save();
+		}
+		$product->set_cogs_value( 10 );
+		$product->save();
+		if ( 'adjustment' === $scenario ) {
+			add_filter(
+				'woocommerce_calculated_order_cogs_value',
+				static fn( $cost, $current ) => $cost + 0.1 * $current->get_total(),
+				10,
+				2
+			);
+		} elseif ( 'replace' === $scenario || 'fees' === $scenario ) {
+			add_action(
+				'woocommerce_ajax_order_items_added',
+				static function ( $items, $current ) use ( $item_id, $scenario ) {
+					if ( 'replace' === $scenario ) {
+						$current->remove_item( $item_id );
+						$lines = $current->get_items();
+						end( $lines )->set_taxes(
+							array(
+								'total'    => array( 2 => '1' ),
+								'subtotal' => array( 2 => '1' ),
+							)
+						);
+					} else {
+						foreach ( array( '-5.06', '-5.06', '-60' ) as $amount ) {
+							$fee = new WC_Order_Item_Fee();
+							$fee->set_total( $amount );
+							$current->add_item( $fee );
+						}
+					}
+					$current->save();
+				},
+				10,
+				2
+			);
+		}
+		$before = did_action( 'woocommerce_order_before_calculate_totals' );
+		$after  = did_action( 'woocommerce_order_after_calculate_totals' );
+		$item   = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $item ) );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( $before, did_action( 'woocommerce_order_before_calculate_totals' ) );
+		$this->assertSame( $after, did_action( 'woocommerce_order_after_calculate_totals' ) );
+		$this->assertEquals( $order->get_total(), $updated->get_total() );
+		$this->assertEquals( $order->get_cart_tax(), $updated->get_cart_tax() );
+		$this->assertEquals( $order->get_shipping_total(), $updated->get_shipping_total() );
+		$this->assertEquals( $order->get_shipping_tax(), $updated->get_shipping_tax() );
+		$this->assertEquals( $order->get_discount_total(), $updated->get_discount_total() );
+		if ( 'fees' === $scenario ) {
+			$this->assertEquals( -70.12, $updated->get_total_fees() );
+		}
+		if ( 'replace' === $scenario ) {
+			$this->assertSame( 10.0, $updated->get_cogs_total_value() );
+			$this->assertSame( array_keys( $order->get_taxes() ), array_keys( $updated->get_taxes() ) );
+			return;
+		}
+		$this->assertSame( 40.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( 'adjustment' === $scenario ? 55.0 : 50.0, $updated->get_cogs_total_value() );
+		if ( 'adjustment' === $scenario ) {
+			wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+			$updated = new WC_Order( $order->get_id() );
+			$this->assertEquals( 60, $updated->get_total() );
+			$this->assertSame( 55.0, $updated->get_cogs_total_value() );
+			// Explicit recalculation uses the current sale total and current product costs.
+			$this->assertSame( 66.0, $updated->calculate_cogs_total_value() );
+		}
+	}
+
+	/**
+	 * @testdox A refund missing from the first read prevents a partial edit and is visible again after recovery.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $delete Whether to delete another refund instead of adding a product.
+	 */
+	public function test_missing_refund_before_edit( bool $delete ): void {
+		// Keep admin_init from switching order storage after the test creates refunds.
+		delete_option( WC_Install::NEWLY_INSTALLED_OPTION );
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$refund = $this->refund_units( $order, $item_id );
+		$other  = $delete ? $this->refund_units( $order, $item_id ) : null;
+		$added  = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		wp_cache_delete( WC_Cache_Helper::get_cache_prefix( 'orders' ) . 'refund_ids' . $order->get_id(), 'orders' );
+		wc_get_container()->get( \Automattic\WooCommerce\Caches\OrderCache::class )->remove( $refund->get_id() );
+
+		$fail = static fn( $order_class, $type, $id ) => $refund->get_id() === (int) $id ? 'MissingOrderClass' : $order_class;
+		add_filter( 'woocommerce_order_class', $fail, 10, 3 );
+
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		if ( $other ) {
+			$_POST['refund_id'] = $other->get_id();
+			$response           = $this->do_ajax( 'woocommerce_delete_refund' );
+		} else {
+			$_POST['order_id'] = $order->get_id();
+			$_POST['data']     = array(
+				array(
+					'id'  => $added->get_id(),
+					'qty' => 1,
+				),
+			);
+			$response          = $this->do_ajax( 'woocommerce_add_order_item' );
+		}
+		remove_filter( 'woocommerce_order_class', $fail );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( $delete ? 24.0 : 32.0, $updated->get_cogs_total_value() );
+		$this->assertFalse( $response['success'] ?? null );
+		$this->assertCount( $delete ? 2 : 1, $updated->get_refunds() );
+		$this->assertCount( 1, $updated->get_items() );
+	}
+
+	/**
+	 * @testdox A failed refund lookup reports an error and keeps the recorded cost if the remaining refunds cannot be read.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *           [false, false]
+	 *           [false, false, true]
+	 *
+	 * @param bool $throws Whether a callback throws while reading the second refund.
+	 * @param bool $batch  Whether the second refund is also requested for deletion.
+	 * @param bool $query  Whether the HPOS refund query fails before loading the objects.
+	 */
+	public function test_interrupted_refund_lookup( bool $throws, bool $batch = true, bool $query = false ): void {
+		if ( $query && ! Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$this->markTestSkipped( 'Only HPOS uses the orders table query filter.' );
+		}
+		delete_option( WC_Install::NEWLY_INSTALLED_OPTION );
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$first  = $this->refund_units( $order, $item_id );
+		$second = $this->refund_units( $order, $item_id );
+		add_action(
+			'woocommerce_refund_deleted',
+			static function () use ( $second, $throws, $query ) {
+				if ( $query ) {
+					$fail_query = static function ( $result, $orders ) use ( &$fail_query ) {
+						if ( in_array( 'shop_order_refund', (array) $orders->get( 'type' ), true ) ) {
+							remove_filter( 'woocommerce_hpos_pre_query', $fail_query );
+							throw new Exception( 'Cannot query refunds.' );
+						}
+						return $result;
+					};
+					add_filter( 'woocommerce_hpos_pre_query', $fail_query, 10, 2 );
+					return;
+				}
+				wc_get_container()->get( \Automattic\WooCommerce\Caches\OrderCache::class )->remove( $second->get_id() );
+				$fail_once = static function ( $order_class, $type, $id ) use ( $second, $throws, &$fail_once ) {
+					if ( $second->get_id() !== (int) $id ) {
+						return $order_class;
+					}
+					remove_filter( 'woocommerce_order_class', $fail_once );
+					if ( $throws ) {
+						throw new TypeError( 'Cannot load refund.' );
+					}
+					return 'MissingOrderClass';
+				};
+				add_filter( 'woocommerce_order_class', $fail_once, 10, 3 );
+			}
+		);
+		$_POST['security']  = wp_create_nonce( 'order-item' );
+		$_POST['refund_id'] = $batch ? array( $first->get_id(), $second->get_id() ) : $first->get_id();
+		$response           = $this->do_ajax( 'woocommerce_delete_refund' );
+		$this->assertFalse( $response['success'] ?? null );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( $batch ? 32.0 : 24.0, $updated->get_cogs_total_value() );
+		$this->assertCount( 1, $updated->get_refunds() );
+	}
+
+	/**
+	 * @testdox A temporary adjustment saved by the product addition hook survives the automatic cost update.
+	 *
+	 * @testWith ["saved", 53]
+	 *           ["partial", 53]
+	 *           ["unsaved", 50]
+	 *           ["additional", 60]
+	 *           ["decimal", 46.3]
+	 *           ["refund", 43]
+	 *           ["inverse", 103]
+	 *           ["passthrough", 103]
+	 *           ["retry", 53]
+	 *           ["service", 53]
+	 *           ["bundle", 73]
+	 *           ["float_bundle", 73]
+	 *
+	 * @param string $scenario Changes made by the extension.
+	 * @param float  $expected Expected order cost.
+	 */
+	public function test_saved_cost_during_addition( string $scenario, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		if ( in_array( $scenario, array( 'inverse', 'passthrough' ), true ) ) {
+			add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
+			add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => 'inverse' === $scenario ? $value / 2 : $value );
+		}
+		if ( 'float_bundle' === $scenario ) {
+			remove_filter( 'woocommerce_stock_amount', 'intval' );
+			add_filter( 'woocommerce_stock_amount', 'floatval' );
+		}
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 4 );
+		$order->calculate_totals();
+		if ( 'refund' === $scenario ) {
+			$this->refund_units( $order, $item_id );
+		}
+		if ( 'decimal' === $scenario ) {
+			$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 1.1 ) );
+		}
+		add_action(
+			'woocommerce_ajax_order_items_added',
+			static function ( $items, $current ) use ( $scenario, $product ) {
+				if ( 'retry' === $scenario ) {
+					add_filter( 'woocommerce_calculated_order_item_cogs_value', '__return_null' );
+					$current->calculate_totals( false );
+					remove_filter( 'woocommerce_calculated_order_item_cogs_value', '__return_null' );
+				} elseif ( 'bundle' === $scenario || 'float_bundle' === $scenario ) {
+					for ( $i = 0; $i < 2; $i++ ) {
+						$line = new WC_Order_Item_Product();
+						$line->set_product( $product );
+						$current->add_item( $line );
+					}
+				} elseif ( 'service' === $scenario ) {
+					$current->add_item( new WC_Order_Item_Product() );
+					$current->save();
+				}
+				$adjust = static fn( $value ) => $value + 3;
+				add_filter( 'woocommerce_calculated_order_cogs_value', $adjust );
+				if ( 'unsaved' === $scenario ) {
+					$current->calculate_cogs_total_value();
+				} else {
+					$current->calculate_totals( false );
+				}
+				if ( 'additional' === $scenario ) {
+					$current->add_product( $product );
+				}
+				remove_filter( 'woocommerce_calculated_order_cogs_value', $adjust );
+				if ( 'partial' === $scenario ) {
+					throw new Exception( 'Interrupted after saving the cost.' );
+				}
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 'decimal' === $scenario ? 3 : 1,
+		);
+		if ( 'partial' === $scenario ) {
+			$_POST['security'] = wp_create_nonce( 'order-item' );
+			$_POST['order_id'] = $order->get_id();
+			$_POST['data']     = array( $addition );
+			$this->assertFalse( $this->do_ajax( 'woocommerce_add_order_item' )['success'] );
+		} else {
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		}
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		if ( in_array( $scenario, array( 'inverse', 'passthrough' ), true ) ) {
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+			$this->assertSame( 123.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		}
+	}
+
+	/**
+	 * @testdox A creation hook calculating totals can see the product that has just been saved.
+	 */
+	public function test_product_creation_hook_totals(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( $product, 5 );
+		$order->calculate_totals();
+		add_action(
+			'woocommerce_new_order_item',
+			static function ( $id, $item ) {
+				$item->get_order()->calculate_totals( false );
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertEquals( 60, $updated->get_total() );
+		$this->assertSame( 48.0, $updated->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox An explicit item calculation saved in the product addition hook survives the editor cost update.
+	 *
+	 * @testWith ["saved", 13]
+	 *           ["zero", 0]
+	 *           ["created", 13]
+	 *           ["created_zero", 0]
+	 *           ["before", 23]
+	 *           ["bundle", 13]
+	 *           ["bundle_saved", 13]
+	 *           ["bundle_attached", 13]
+	 *           ["bundle_id", 13]
+	 *           ["order_save", 13]
+	 *           ["order_save_zero", 0]
+	 *           ["unsaved", 10]
+	 *           ["changed", 20]
+	 *           ["inverse", 26]
+	 *           ["order_save_inverse", 26]
+	 *           ["passthrough", 26]
+	 *
+	 * @param string $scenario Changes made by the extension.
+	 * @param float  $expected Expected added item cost.
+	 */
+	public function test_saved_line_cost_during_addition( string $scenario, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		if ( in_array( $scenario, array( 'inverse', 'order_save_inverse', 'passthrough' ), true ) ) {
+			add_filter( 'woocommerce_order_item_get_cogs_value', static fn( $value ) => 2 * $value );
+			add_filter( 'woocommerce_save_order_item_cogs_value', static fn( $value ) => in_array( $scenario, array( 'inverse', 'order_save_inverse' ), true ) ? $value / 2 : $value );
+		}
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$order->add_product( $product, 4 );
+		$order->calculate_totals();
+		add_action(
+			0 === strpos( $scenario, 'created' ) ? 'woocommerce_new_order_item' : 'woocommerce_ajax_add_order_item_meta',
+			static function ( $id, $item, $current_order ) use ( $scenario, $product ) {
+				if ( 0 === strpos( $scenario, 'bundle' ) ) {
+					$item = new WC_Order_Item_Product();
+					$item->set_product( $product );
+					if ( 'bundle' !== $scenario ) {
+						$item->set_order_id( $current_order->get_id() );
+					}
+					if ( in_array( $scenario, array( 'bundle_attached', 'bundle_id' ), true ) ) {
+						$item->save();
+						if ( 'bundle_attached' === $scenario ) {
+							$current_order->add_item( $item );
+						}
+					}
+				}
+				if ( 'before' === $scenario ) {
+					$item->set_quantity( 2 );
+				}
+				$adjust = static fn( $value ) => in_array( $scenario, array( 'zero', 'created_zero', 'order_save_zero' ), true ) ? 0 : $value + 3;
+				add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+				$item->calculate_cogs_value();
+				remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust );
+				if ( 'changed' === $scenario ) {
+					$item->set_quantity( 2 );
+				}
+				if ( in_array( $scenario, array( 'bundle_saved', 'bundle_id' ), true ) ) {
+					$item->save();
+					$current_order->add_item( $item );
+				} elseif ( 'bundle' === $scenario ) {
+					$current_order->add_item( $item );
+					$current_order->save();
+				} elseif ( 'unsaved' !== $scenario ) {
+					$item->save();
+					if ( 0 === strpos( $scenario, 'order_save' ) ) {
+						$current_order->update_meta_data( 'bundle_label', 'Gift' );
+						$current_order->save();
+					}
+				}
+			},
+			10,
+			3
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$updated = new WC_Order( $order->get_id() );
+		$lines   = $updated->get_items();
+		$this->assertSame( in_array( $scenario, array( 'inverse', 'order_save_inverse' ), true ) ? 13.0 : $expected, end( $lines )->get_cogs_value( 'edit' ) );
+		$this->assertSame( $order->get_cogs_total_value() + $expected + ( 0 === strpos( $scenario, 'bundle' ) ? 10 : 0 ), $updated->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A second successful read cannot validate a calculation that omitted a refund.
+	 */
+	public function test_transient_refund_failure_in_explicit_addition(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$lines = $this->refund_units( $order, $item_id )->get_items();
+		$id    = reset( $lines )->get_id();
+		add_action(
+			'woocommerce_ajax_order_items_added',
+			static function ( $items, $current ) use ( $id ) {
+				$fail = static function ( $cost, $line ) use ( $id ) {
+					static $failed = false;
+					if ( ! $failed && $line->get_id() === $id ) {
+						$failed = true;
+						throw new Exception( 'Unreadable refund.' );
+					}
+					return $cost;
+				};
+				add_filter( 'woocommerce_load_order_item_cogs_value', $fail, 10, 2 );
+				$current->calculate_totals( false );
+				remove_filter( 'woocommerce_load_order_item_cogs_value', $fail );
+			},
+			10,
+			2
+		);
+		$addition = array(
+			'id'  => $product->get_id(),
+			'qty' => 1,
+		);
+		$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		$this->assertSame( 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A refund read failure during an explicit calculation reports an incomplete editor save.
+	 */
+	public function test_nested_cost_calculation_with_unreadable_refund(): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$lines = $this->refund_units( $order, $item_id )->get_items();
+		$id    = reset( $lines )->get_id();
+		add_action(
+			'woocommerce_order_before_calculate_totals',
+			static function ( $and_taxes, $current ) use ( $id ) {
+				add_filter(
+					'woocommerce_load_order_item_cogs_value',
+					static function ( $cost, $line ) use ( $id ) {
+						if ( $line->get_id() === $id ) {
+							throw new Exception( 'Unreadable refund.' );
+						}
+						return $cost;
+					},
+					10,
+					2
+				);
+				$current->calculate_cogs_total_value();
+			},
+			10,
+			2
+		);
+		$this->assertFalse( wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ), true ) );
+		$this->assertSame( 32.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox The editor reports a deleted new product or a refund that becomes unreadable during cost calculation.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $refund Whether a refund becomes unreadable instead of the added product.
+	 */
+	public function test_incomplete_cost_during_addition( bool $refund ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$other   = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		if ( $refund ) {
+			$lines = $this->refund_units( $order, $item_id )->get_items();
+			$id    = reset( $lines )->get_id();
+			$fail  = static function ( $cost, $line ) use ( $id ) {
+				if ( $line->get_id() === $id ) {
+					throw new Exception( 'Unreadable refund.' );
+				}
+				return $cost;
+			};
+			add_filter(
+				'woocommerce_calculated_order_item_cogs_value',
+				static function ( $cost ) use ( $fail ) {
+					add_filter( 'woocommerce_load_order_item_cogs_value', $fail, 10, 2 );
+					return $cost;
+				}
+			);
+		} else {
+			add_action( 'woocommerce_ajax_order_items_added', static fn() => $other->delete( true ) );
+		}
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		$_POST['data']     = array(
+			array(
+				'id'  => $other->get_id(),
+				'qty' => 1,
+			),
+		);
+
+		$response = $this->do_ajax( 'woocommerce_add_order_item' );
+		$updated  = new WC_Order( $order->get_id() );
+		$this->assertSame( $refund ? 32.0 : 40.0, $updated->get_cogs_total_value() );
+		$this->assertFalse( $response['success'] ?? null );
+		$this->assertTrue( $response['data']['reload_items'] ?? false );
+	}
+
+	/**
+	 * @testdox A failed read of an existing product cannot make the new product the entire order cost.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *           [true, true]
+	 *
+	 * @param bool $late   Whether the read starts failing after the new product is saved.
+	 * @param bool $coupon Whether tax-inclusive coupon processing would recalculate taxes.
+	 */
+	public function test_editor_unreadable_line_during_addition( bool $late, bool $coupon = false ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		if ( $coupon ) {
+			update_option( 'woocommerce_calc_taxes', 'yes' );
+			update_option( 'woocommerce_prices_include_tax', 'yes' );
+			WC_Tax::_insert_tax_rate( array( 'tax_rate' => '10.0000' ) );
+		}
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		if ( $coupon ) {
+			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
+			$order->apply_coupon( 'discount' );
+			$this->assertGreaterThan( 0, $order->get_cart_tax() );
+		}
+		$product->set_cogs_value( 10 );
+		$product->save();
+		$fail = static function ( $cost, $line ) use ( $item_id ) {
+			if ( $line->get_id() === $item_id ) {
+				throw new Exception( 'Unreadable cost.' );
+			}
+			return $cost;
+		};
+		if ( $late ) {
+			add_action( 'woocommerce_ajax_order_items_added', static fn() => add_filter( 'woocommerce_load_order_item_cogs_value', $fail, 10, 2 ) );
+		} else {
+			add_filter( 'woocommerce_load_order_item_cogs_value', $fail, 10, 2 );
+		}
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		$_POST['data']     = array(
+			array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			),
+		);
+
+		$response = $this->do_ajax( 'woocommerce_add_order_item' );
+		remove_filter( 'woocommerce_load_order_item_cogs_value', $fail );
+		$updated = new WC_Order( $order->get_id() );
+		$this->assertSame( $order->get_cart_tax(), $updated->get_cart_tax() );
+		$this->assertSame( 40.0, $updated->get_cogs_total_value() );
+		$this->assertFalse( $response['success'] ?? null );
+		$this->assertCount( $late ? 2 : 1, $updated->get_items() );
+	}
+
+	/**
+	 * @testdox An editor error after a new field is saved requires fresh metadata IDs before retrying.
+	 *
+	 * @testWith ["save_order_items"]
+	 *           ["add_order_item"]
+	 *           ["save_order_items", true]
+	 *           ["add_order_item", true]
+	 *
+	 * @param string $action     Editor operation.
+	 * @param bool   $unreadable Whether loading the line fails before saving anything.
+	 */
+	public function test_reload_after_saved_item_meta( string $action, bool $unreadable = false ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		if ( $unreadable ) {
+			add_filter(
+				'woocommerce_load_order_item_cogs_value',
+				static function () {
+					throw new Exception( 'Cannot load the item.' );
+				}
+			);
+		} else {
+			add_filter( 'woocommerce_calculated_order_item_cogs_value', '__return_null' );
+		}
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		// phpcs:disable WordPress.DB.SlowDBQuery -- The order editor submits these form fields.
+		$_POST['items'] = http_build_query(
+			array(
+				'order_item_id' => array( $item_id ),
+				'meta_key'      => array( $item_id => array( 'new-1' => 'Label' ) ),
+				'meta_value'    => array( $item_id => array( 'new-1' => 'Gift' ) ),
+			)
+		);
+		// phpcs:enable WordPress.DB.SlowDBQuery
+
+		$response = $this->do_ajax( 'woocommerce_' . $action );
+		$this->assertFalse( $response['success'] ?? null );
+		$this->assertSame( $unreadable ? array() : array( 'Gift' ), wc_get_order_item_meta( $item_id, 'Label', false ) );
+		$this->assertSame( ! $unreadable, $response['data']['reload_items'] ?? false );
+	}
+
+	/**
+	 * @testdox A failed addition updates costs for persisted products without redistributing coupons or changing the amount paid.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $partial Whether a product was added before validation failed.
+	 */
+	public function test_editor_partial_addition_reload( bool $partial ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'regular_price' => '20',
+				'cogs_value'    => 8,
+			)
+		);
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 1 );
+		$order->calculate_totals();
+		WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
+		$order->apply_coupon( 'discount' );
+		$this->assertEquals( 10, $order->get_total() );
+
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		$_POST['data']     = array();
+		if ( $partial ) {
+			$_POST['data'][] = array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			);
+		}
+		$_POST['data'][] = array(
+			'id'  => PHP_INT_MAX,
+			'qty' => 1,
+		);
+
+		$response = $this->do_ajax( 'woocommerce_add_order_item' );
+		$this->assertFalse( $response['success'] ?? null );
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertEquals( 10, ( new WC_Order_Item_Product( $item_id ) )->get_total() );
+		$this->assertEquals( 10, $saved->get_total() );
+		$this->assertEquals( 10, $saved->get_discount_total() );
+		$this->assertEquals( 8, $saved->get_cogs_total_value() );
+		$this->assertSame( $partial, $response['data']['reload_items'] ?? false );
+	}
+
+	/**
+	 * @testdox A failed order write cannot apply an old calculation to a new configuration on the next Update.
+	 */
+	public function test_editor_does_not_replay_failed_cost_write(): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$id      = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$fail = static function () use ( $id ) {
+			wc_update_order_item_meta( $id, 'Finish', 'Gloss' );
+			throw new Exception( 'Cannot write order.' );
+		};
+		add_action( 'woocommerce_before_order_object_save', $fail );
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['order_id'] = $order->get_id();
+		$_POST['data']     = array(
+			array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			),
+		);
+		try {
+			$response = $this->do_ajax( 'woocommerce_add_order_item' );
+		} finally {
+			remove_action( 'woocommerce_before_order_object_save', $fail );
+		}
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'Gloss', wc_get_order_item_meta( $id, 'Finish', true ) );
+		wc_save_order_items( $order->get_id(), array(), true );
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertCount( 2, $saved->get_items() );
+		$this->assertEquals( 60, $saved->get_total() );
+		$this->assertSame( 40.0, $saved->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox The editor reports a failed cost save after the underlying item change has persisted.
+	 *
+	 * @testWith ["add_order_item", "coupon_import"]
+	 *           ["add_order_item", "save"]
+	 *           ["delete_refund", "save"]
+	 *           ["delete_refund", "reload"]
+	 *           ["delete_refund", "load"]
+	 *           ["delete_refund", "parent"]
+	 *           ["delete_refund", "snapshot"]
+	 *           ["add_order_item", "throw"]
+	 *           ["add_order_item", "explicit"]
+	 *           ["add_order_item", "null"]
+	 *           ["add_order_item", "coupon"]
+	 *           ["add_order_item", "coupon_throw"]
+	 *           ["add_order_item", "coupon_order_throw"]
+	 *           ["add_order_item", "type_error"]
+	 *           ["add_order_item", "service_error"]
+	 *           ["add_order_item", "item_save"]
+	 *           ["add_order_item", "unavailable"]
+	 *           ["add_order_item", "explicit_unavailable"]
+	 *           ["add_order_item", "changed_quantity"]
+	 *           ["add_order_item", "coupon_quantity"]
+	 *
+	 * @param string $action Order editor action.
+	 * @param string $error  Failure during save or calculation.
+	 */
+	public function test_editor_reports_failed_cost_save( string $action, string $error ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		if ( 'delete_refund' === $action ) {
+			$_POST['refund_id'] = $this->refund_units( $order, $item_id )->get_id();
+		} else {
+			$_POST['order_id'] = $order->get_id();
+			$_POST['data']     = array(
+				array(
+					'id'  => $product->get_id(),
+					'qty' => 1,
+				),
+			);
+		}
+		if ( 'explicit' === $error ) {
+			$calculate = static function ( $taxes, $current ) {
+				$current->calculate_cogs_total_value();
+			};
+			add_action( 'woocommerce_order_before_calculate_totals', $calculate, 10, 2 );
+		}
+		if ( 'service_error' === $error ) {
+			add_action(
+				'woocommerce_ajax_order_items_added',
+				static function ( $items, $current_order ) {
+					$current_order->add_item( new WC_Order_Item_Product() );
+					$current_order->save();
+				},
+				10,
+				2
+			);
+		}
+		$with_coupon = 'explicit' === $error || 0 === strpos( $error, 'coupon' );
+		if ( $with_coupon ) {
+			if ( 'coupon_import' === $error ) {
+				update_option( 'woocommerce_calc_taxes', 'yes' );
+				update_option( 'woocommerce_prices_include_tax', 'no' );
+				WC_Tax::_insert_tax_rate( array( 'tax_rate' => '10.0000' ) );
+			}
+			WC_Helper_Coupon::create_coupon( 'discount', array( 'coupon_amount' => '10' ) );
+			$order->apply_coupon( 'discount' );
+			if ( 'coupon_import' === $error ) {
+				$this->assertEquals( 4, $order->get_cart_tax() );
+				$line = $order->get_item( $item_id );
+				$line->set_taxes( array() );
+				$line->save();
+			}
+		}
+		if ( 'null' === $error || 'item_save' === $error ) {
+			$_POST['data'][] = array(
+				'id'  => $product->get_id(),
+				'qty' => 2,
+			);
+		}
+		$hook = 'save' === $error ? 'woocommerce_before_order_object_save' : 'woocommerce_calculated_order_item_cogs_value';
+		if ( 'coupon_order_throw' === $error ) {
+			$hook = 'woocommerce_calculated_order_cogs_value';
+		} elseif ( 'item_save' === $error ) {
+			$hook = 'woocommerce_before_order_item_object_save';
+		}
+		$failure = static function ( $value, $item ) use ( $error ) {
+			if ( 'service_error' === $error && $item->get_product_id() ) {
+				return $value;
+			}
+			if ( 'item_save' === $error && 8.0 !== $value->get_cogs_value() ) {
+				return;
+			}
+			if ( 'null' === $error && 2 === $item->get_quantity() ) {
+				return $value;
+			}
+			if ( 'null' === $error || 'coupon' === $error || 'coupon_import' === $error ) {
+				return null;
+			}
+			if ( 'type_error' === $error ) {
+				throw new TypeError( 'Cannot save cost.' );
+			}
+			throw new Exception( 'Cannot save cost.' );
+		};
+		if ( in_array( $error, array( 'changed_quantity', 'coupon_quantity' ), true ) ) {
+			add_action(
+				'woocommerce_ajax_order_items_added',
+				static function ( $items ) {
+					$item = reset( $items );
+					$item->calculate_cogs_value();
+					$item->set_quantity( 2 );
+					$item->save();
+				}
+			);
+			$failure = static fn( $value, $line ) => 2 === $line->get_quantity() ? null : $value;
+			add_filter( $hook, $failure, 10, 2 );
+		} elseif ( 'unavailable' === $error || 'explicit_unavailable' === $error ) {
+			if ( 'explicit_unavailable' === $error ) {
+				add_action( 'woocommerce_ajax_order_items_added', static fn( $items, $current ) => $current->calculate_totals( false ), 10, 2 );
+			}
+			$hook    = 'woocommerce_order_item_product';
+			$failure = static fn( $value, $line ) => $line->get_id() === $item_id ? $value : false;
+			add_filter( $hook, $failure, 10, 2 );
+		} elseif ( 'snapshot' === $error ) {
+			$hook    = 'woocommerce_order_has_status';
+			$failure = static function () {
+				throw new TypeError( 'Cannot read order status.' );
+			};
+			add_filter( $hook, $failure );
+		} elseif ( in_array( $error, array( 'load', 'parent', 'reload' ), true ) ) {
+			$hook           = 'woocommerce_order_class';
+			$failure        = static function ( $order_class, $type, $id ) use ( $order ) {
+				return $order->get_id() === (int) $id ? 'MissingOrderClass' : $order_class;
+			};
+			$disable_parent = static function () use ( $hook, $failure, $order ) {
+				wc_get_container()->get( \Automattic\WooCommerce\Caches\OrderCache::class )->remove( $order->get_id() );
+				add_filter( $hook, $failure, 100, 3 );
+			};
+			if ( 'load' === $error ) {
+				add_action( 'wp_ajax_woocommerce_delete_refund', $disable_parent, 1 );
+			} elseif ( 'parent' === $error ) {
+				add_action(
+					'wp_ajax_woocommerce_delete_refund',
+					static function () use ( $disable_parent ) {
+						add_filter(
+							'woocommerce_order_refund_get_parent_id',
+							static function ( $id ) use ( $disable_parent ) {
+								$disable_parent();
+								return $id;
+							}
+						);
+					},
+					1
+				);
+			} else {
+				add_action( 'woocommerce_refund_deleted', $disable_parent );
+			}
+		} else {
+			add_action( $hook, $failure, 10, 2 );
+		}
+		$before   = did_action( 'woocommerce_order_before_calculate_totals' );
+		$response = $this->do_ajax( 'woocommerce_' . $action );
+		remove_action( $hook, $failure, isset( $disable_parent ) ? 100 : 10 );
+		if ( isset( $calculate ) ) {
+			remove_action( 'woocommerce_order_before_calculate_totals', $calculate );
+		}
+		if ( in_array( $error, array( 'load', 'parent', 'snapshot' ), true ) ) {
+			$this->assertFalse( $response['success'] ?? null );
+			$this->assertCount( 1, ( new WC_Order( $order->get_id() ) )->get_refunds() );
+			return;
+		}
+		$this->assertFalse( $response['success'] ?? null );
+		if ( 'add_order_item' === $action ) {
+			$this->assertTrue( $response['data']['reload_items'] ?? false );
+		}
+		if ( $with_coupon ) {
+			$this->assertSame( $before + 1, did_action( 'woocommerce_order_before_calculate_totals' ) );
+			$this->assertEquals( 'coupon_import' === $error ? 55 : 50, ( new WC_Order( $order->get_id() ) )->get_total() );
+		}
+		if ( 'null' === $error || 'item_save' === $error ) {
+			$lines = ( new WC_Order( $order->get_id() ) )->get_items();
+			$this->assertSame( 0.0, end( $lines )->get_cogs_value() );
+		}
+		if ( 'null' === $error ) {
+			$this->assertEquals( 50, ( new WC_Order( $order->get_id() ) )->get_total() );
+			$this->assertStringNotContainsString( 'totals could not be saved', $response['data']['error'] );
+		}
+		$this->assertStringContainsString( 'cost', $response['data']['error'] );
+		$this->assertStringNotContainsString( 'Cannot save cost.', $response['data']['error'] );
+
+		$product->set_cogs_value( 12 );
+		$product->save();
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		// The order can reach storage before a line save fails. An unchanged Update never replays either write.
+		$original = 'delete_refund' === $action ? 32.0 : 40.0;
+		$this->assertSame( 'item_save' === $error ? 64.0 : $original, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox A repriced standard refund and a custom refund retain their combined deduction on Update.
+	 *
+	 * @testWith [1]
+	 *           [2]
+	 *
+	 * @param int $standard_refunds Number of refunds at the old unit cost.
+	 */
+	public function test_update_with_mixed_refund_costs( int $standard_refunds ): void {
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		for ( $i = 0; $i < $standard_refunds; $i++ ) {
+			$this->refund_units( $order, $item_id );
+		}
+		$product->set_cogs_value( 10 );
+		$product->save();
+		$custom = static function ( $value, $item ) {
+			return -2 === $item->get_quantity() ? -6 : $value;
+		};
+		add_filter( 'woocommerce_calculated_order_item_cogs_value', $custom, 10, 2 );
+		$second = $this->refund_units( $order, $item_id, 2 );
+		remove_filter( 'woocommerce_calculated_order_item_cogs_value', $custom );
+
+		add_filter( 'woocommerce_calculated_order_cogs_value', 'floatval' );
+		wc_save_order_items( $order->get_id(), array( 'order_status' => OrderInternalStatus::COMPLETED ) );
+		$this->assertSame( 44.0 - 10 * $standard_refunds, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+
+		$this->_setRole( 'administrator' );
+		$_POST['security']  = wp_create_nonce( 'order-item' );
+		$_POST['refund_id'] = $second->get_id();
+		$this->do_ajax( 'woocommerce_delete_refund' );
+		$this->assertSame( 50.0 - 10 * $standard_refunds, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Deleting a repriced standard refund keeps two zero-cost refunds, including on older orders.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $legacy Whether the order predates stored refund deductions.
+	 */
+	public function test_delete_standard_refund_with_multiple_custom_refunds( bool $legacy ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$item_id = $order->add_product( $product, 10 );
+		$order->calculate_totals();
+		$this->refund_units( $order, $item_id );
+		$standard = $this->refund_units( $order, $item_id );
+		$product->set_cogs_value( 10 );
+		$product->save();
+		add_filter(
+			'woocommerce_calculated_order_item_cogs_value',
+			static function ( $value, $item ) {
+				return -2 === $item->get_quantity() ? 0 : $value;
+			},
+			10,
+			2
+		);
+		$first  = $this->refund_units( $order, $item_id, 2 );
+		$second = $this->refund_units( $order, $item_id, 2 );
+		$order  = new WC_Order( $order->get_id() );
+		$this->assertSame( 80.0, $order->get_cogs_total_value() );
+		$this->assertCount( 2, $order->get_meta( OrderItemCostInputs::REFUND_COSTS_META_KEY ) );
+		if ( $legacy ) {
+			$order->delete_meta_data( OrderItemCostInputs::REFUND_COSTS_META_KEY );
+			$order->save();
+		}
+
+		$_POST['security']  = wp_create_nonce( 'order-item' );
+		$_POST['refund_id'] = $standard->get_id();
+		$this->do_ajax( 'woocommerce_delete_refund' );
+		$this->assertSame( 90.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		foreach ( array( $first, $second ) as $refund ) {
+			$_POST['refund_id'] = $refund->get_id();
+			$this->do_ajax( 'woocommerce_delete_refund' );
+		}
+		$order = new WC_Order( $order->get_id() );
+		$this->assertSame( 90.0, $order->get_cogs_total_value() );
+		$this->assertFalse( $order->meta_exists( OrderItemCostInputs::REFUND_COSTS_META_KEY ) );
+	}
+
+	/**
+	 * @testdox Standard refunds follow the repriced sale when saving edits or a hook updates its cost.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $add Add a product while changing quantity.
+	 */
+	public function test_refund_follows_repriced_sale( bool $add ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$this->refund_units( $order, $item_id );
+		$product->set_cogs_value( 10 );
+		$product->save();
+		$form = array( 'order_item_id' => array( $item_id ) );
+		if ( $add ) {
+			$form['order_item_qty'] = array( $item_id => '3' );
+			$_POST['items']         = http_build_query( $form );
+			$_POST['order_id']      = $order->get_id();
+			$_POST['security']      = wp_create_nonce( 'order-item' );
+			$_POST['data']          = array(
+				array(
+					'id'  => $product->get_id(),
+					'qty' => 1,
+				),
+			);
+			$this->do_ajax( 'woocommerce_add_order_item' );
+		} else {
+			add_action(
+				'woocommerce_before_save_order_item',
+				static function ( $item ) {
+					$item->calculate_cogs_value();
+				}
+			);
+			$form['order_status'] = OrderInternalStatus::COMPLETED;
+			wc_save_order_items( $order->get_id(), $form );
+		}
+		$this->assertSame( $add ? 30.0 : 50.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+		$this->assertSame( $add ? 30.0 : 40.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Replacing a product on a sale does not transfer its new cost to the old product's refund.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $deleted Whether both products were removed from the catalog.
+	 */
+	public function test_refund_cost_after_replacing_product( bool $deleted ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product     = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$replacement = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 20 ) );
+		$order       = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$this->refund_units( $order, $item_id );
+		$item = new WC_Order_Item_Product( $item_id );
+		$item->set_product( $replacement );
+		$item->calculate_cogs_value();
+		$item->save();
+		if ( $deleted ) {
+			$product->delete( true );
+			$replacement->delete( true );
+			$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		}
+
+		$this->add_items_to_order(
+			$order->get_id(),
+			array(
+				array(
+					'id'  => $product->get_id(),
+					'qty' => 1,
+				),
+			)
+		);
+		$this->assertSame( 100.0, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+	}
+
+	/**
+	 * @testdox Rebuilding costs uses the sale's unit cost for standard refunds and keeps custom refund costs.
+	 *
+	 * @testWith ["add", null, 52]
+	 *           ["subclass", null, 52]
+	 *           ["subclass", -3, 59]
+	 *           ["adjusted", null, 54]
+	 *           ["delete", null, 40]
+	 *           ["add", 0, 62]
+	 *           ["delete", -3, 47]
+	 *
+	 * @param string     $action      Order editor action.
+	 * @param float|null $custom_cost An extension's cost for the remaining refund, or null for Core.
+	 * @param float      $expected    Expected cost of the order.
+	 */
+	public function test_editor_uses_recorded_costs_for_remaining_refund( string $action, ?float $custom_cost, float $expected ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		if ( 'subclass' === $action ) {
+			$extended = new class() extends WC_Order_Item_Product {};
+			add_filter(
+				'woocommerce_get_order_item_classname',
+				static function ( $classname ) use ( $extended ) {
+					return WC_Order_Item_Product::class === $classname ? get_class( $extended ) : $classname;
+				}
+			);
+		}
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$order   = new WC_Order();
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$item_id = $order->add_product( $product, 5 );
+		$order->calculate_totals();
+		if ( 'adjusted' === $action ) {
+			add_filter(
+				'woocommerce_calculated_order_cogs_value',
+				static function ( $value ) {
+					return $value + 2;
+				}
+			);
+		}
+		$adjust_cost = static function ( $value, $item ) use ( $custom_cost ) {
+			return null !== $custom_cost && $item->get_meta( '_refunded_item_id' ) ? $custom_cost : $value;
+		};
+		add_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust_cost, 10, 2 );
+		$this->refund_units( $order, $item_id );
+		$product->set_cogs_value( 10 );
+		$product->save();
+		$order = new WC_Order( $order->get_id() );
+		$order->calculate_totals();
+		$refund = 'delete' === $action ? $this->refund_units( $order, $item_id ) : null;
+		$product->set_cogs_value( 12 );
+		$product->save();
+
+		remove_filter( 'woocommerce_calculated_order_item_cogs_value', $adjust_cost );
+		if ( null === $custom_cost ) {
+			add_filter( 'woocommerce_order_get_items', 'array_values' );
+		}
+		if ( 'delete' === $action ) {
+			$this->assertInstanceOf( WC_Order_Refund::class, $refund );
+			$_POST['security']  = wp_create_nonce( 'order-item' );
+			$_POST['refund_id'] = $refund->get_id();
+			$this->do_ajax( 'woocommerce_delete_refund' );
+		} else {
+			$this->add_items_to_order(
+				$order->get_id(),
+				array(
+					array(
+						'id'  => $product->get_id(),
+						'qty' => 1,
+					),
+				)
+			);
+		}
+		$this->assertSame( $expected, ( new WC_Order( $order->get_id() ) )->get_cogs_total_value() );
+		$this->assertSame( 50.0, ( new WC_Order_Item_Product( $item_id ) )->get_cogs_value() );
+	}
 
 	/**
 	 * @testdox Refund errors expose the retained refund and warn that the gateway already returned the payment.
@@ -188,6 +4345,26 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 				break;
 		}
 
+		$response = $this->run_order_item_action( $action );
+
+		$this->assertTrue( $response['success'], 'The order item mutation should succeed.' );
+		$html = $response['data']['notes_html'];
+		$this->assertStringContainsString( 'Compatibility note 11</p>', $html, 'The newest fixture note should be included.' );
+		if ( $paginate ) {
+			$this->assertSame( 10, substr_count( $html, '<li rel=' ), 'An opted-in response should contain one page of notes.' );
+			$this->assertStringNotContainsString( 'Compatibility note 1</p>', $html, 'An opted-in response should omit the oldest note.' );
+		} else {
+			$this->assertStringContainsString( 'Compatibility note 1</p>', $html, 'Legacy requests should receive the oldest note too.' );
+		}
+	}
+
+	/**
+	 * Run an order item request without letting the endpoint catch the AJAX response.
+	 *
+	 * @param string $action Order item action without the WooCommerce prefix.
+	 * @return array Decoded response.
+	 */
+	private function run_order_item_action( string $action ): array {
 		// An Error bypasses endpoint catch blocks, matching wp_die() exiting a real request.
 		$stop_request = new Error( 'AJAX response sent.' );
 		$die_handler  = function () use ( $stop_request ) {
@@ -208,16 +4385,46 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		}
 		$response             = json_decode( $this->_last_response, true );
 		$this->_last_response = false;
+		return $response;
+	}
 
-		$this->assertTrue( $response['success'], 'The order item mutation should succeed.' );
-		$html = $response['data']['notes_html'];
-		$this->assertStringContainsString( 'Compatibility note 11</p>', $html, 'The newest fixture note should be included.' );
-		if ( $paginate ) {
-			$this->assertSame( 10, substr_count( $html, '<li rel=' ), 'An opted-in response should contain one page of notes.' );
-			$this->assertStringNotContainsString( 'Compatibility note 1</p>', $html, 'An opted-in response should omit the oldest note.' );
-		} else {
-			$this->assertStringContainsString( 'Compatibility note 1</p>', $html, 'Legacy requests should receive the oldest note too.' );
+	/**
+	 * @testdox Filtering costs does not add parent order reads when the editor restores stock for removed lines.
+	 *
+	 * @testWith ["woocommerce_load_order_item_cogs_value"]
+	 *           ["woocommerce_order_item_get_cogs_value"]
+	 *
+	 * @param string $hook Filter transforming line costs.
+	 */
+	public function test_ajax_stock_removal_filtered_cost_parent_reads( string $hook ): void {
+		$this->_setRole( 'administrator' );
+		$this->enable_cogs_feature();
+		$product = WC_Helper_Product::create_simple_product( true, array( 'cogs_value' => 8 ) );
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 20 );
+		$product->save();
+		$reads = array();
+		foreach ( array( false, true ) as $filtered ) {
+			$order = wc_create_order( array( 'status' => OrderStatus::PROCESSING ) );
+			for ( $i = 0; $i < 3; ++$i ) {
+				$order->add_product( $product );
+			}
+			$order->calculate_totals();
+			wc_reduce_stock_levels( $order );
+			$this->assertSame( 17, wc_get_product( $product->get_id() )->get_stock_quantity() );
+			if ( $filtered ) {
+				add_filter( $hook, static fn( $cost ) => $cost * 2 );
+			}
+			$_POST['order_id']       = $order->get_id();
+			$_POST['security']       = wp_create_nonce( 'order-item' );
+			$_POST['order_item_ids'] = array_keys( $order->get_items() );
+			$before                  = did_filter( 'woocommerce_order_class' );
+			$this->run_order_item_action( 'remove_order_item' );
+			$reads[] = did_filter( 'woocommerce_order_class' ) - $before;
+			$this->assertSame( 20, wc_get_product( $product->get_id() )->get_stock_quantity() );
+			$this->assertEmpty( wc_get_order( $order->get_id() )->get_items() );
 		}
+		$this->assertLessThanOrEqual( $reads[0], $reads[1] );
 	}
 
 	/**
@@ -307,6 +4514,54 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			return static::maybe_add_order_item( $order_id, '', $items_to_add, $tax_location );
 		};
 		$maybe_add_order_item_func->call( new WC_AJAX() );
+	}
+
+	/**
+	 * @testdox Adding products with a coupon leaves fee pricing to the totals callback.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $enabled Track costs.
+	 */
+	public function test_editor_coupon_fee_price( bool $enabled ): void {
+		$this->_setRole( 'administrator' );
+		if ( $enabled ) {
+			$this->enable_cogs_feature();
+		}
+		WC_Helper_Coupon::create_coupon(
+			'tenpercent',
+			array(
+				'discount_type' => 'percent',
+				'coupon_amount' => '10',
+			)
+		);
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 10 ) );
+		$order   = wc_create_order( array( 'status' => OrderStatus::COMPLETED ) );
+		$fee     = new WC_Order_Item_Fee();
+		$fee->set_total( 5 );
+		$order->add_item( $fee );
+		$order->add_product( $product, 5 );
+		$order->calculate_totals();
+		$this->assertTrue( $order->apply_coupon( 'tenpercent' ) );
+		$price = static function ( $taxes, $current ) use ( $fee ) {
+			$copy = $current->get_item( $fee->get_id() );
+			$copy->set_total( 10 );
+			$copy->save();
+		};
+		add_action( 'woocommerce_order_before_calculate_totals', $price, 10, 2 );
+		try {
+			$addition = array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			);
+			$this->add_items_to_order( $order->get_id(), array( $addition ) );
+		} finally {
+			remove_action( 'woocommerce_order_before_calculate_totals', $price );
+		}
+		$saved = new WC_Order( $order->get_id() );
+		$this->assertSame( 10.0, (float) $saved->get_item( $fee->get_id() )->get_total() );
+		$this->assertSame( 64.0, (float) $saved->get_total() );
 	}
 
 	/**

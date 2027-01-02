@@ -763,12 +763,6 @@ parameters:
 			path: includes/abstracts/abstract-wc-order.php
 
 		-
-			message: '#^Parameter \#1 \$value of method WC_Abstract_Order\:\:set_shipping_total\(\) expects string, float\|int given\.$#'
-			identifier: argument.type
-			count: 2
-			path: includes/abstracts/abstract-wc-order.php
-
-		-
 			message: '#^Parameter \#1 \$value of method WC_Abstract_Order\:\:set_total\(\) expects string, float given\.$#'
 			identifier: argument.type
 			count: 1
@@ -7867,18 +7861,6 @@ parameters:
 			path: includes/admin/wc-admin-functions.php
 
 		-
-			message: '#^Cannot access offset ''from'' on non\-empty\-array\|true\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 2
-			path: includes/admin/wc-admin-functions.php
-
-		-
-			message: '#^Cannot access offset ''to'' on non\-empty\-array\|true\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 2
-			path: includes/admin/wc-admin-functions.php
-
-		-
 			message: '#^Cannot call method add_order_note\(\) on WC_Order\|WC_Order_Refund\|false\.$#'
 			identifier: method.nonObject
 			count: 1
@@ -7910,12 +7892,6 @@ parameters:
 
 		-
 			message: '#^Function wc_render_invalid_variation_notice\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: includes/admin/wc-admin-functions.php
-
-		-
-			message: '#^Function wc_save_order_items\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
 			path: includes/admin/wc-admin-functions.php
@@ -8157,17 +8133,11 @@ parameters:
 		-
 			message: '#^Cannot call method calculate_totals\(\) on WC_Order\|WC_Order_Refund\|false\.$#'
 			identifier: method.nonObject
-			count: 2
-			path: includes/class-wc-ajax.php
-
-		-
-			message: '#^Cannot call method create_all_product_variations\(\) on class\-string\|object\.$#'
-			identifier: method.nonObject
 			count: 1
 			path: includes/class-wc-ajax.php
 
 		-
-			message: '#^Cannot call method delete\(\) on WC_Order\|WC_Order_Refund\|false\.$#'
+			message: '#^Cannot call method create_all_product_variations\(\) on class\-string\|object\.$#'
 			identifier: method.nonObject
 			count: 1
 			path: includes/class-wc-ajax.php
@@ -8227,12 +8197,6 @@ parameters:
 			path: includes/class-wc-ajax.php
 
 		-
-			message: '#^Cannot call method get_parent_id\(\) on WC_Order\|WC_Order_Refund\|false\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: includes/class-wc-ajax.php
-
-		-
 			message: '#^Cannot call method get_shipping_methods\(\) on bool\|WC_Shipping_Zone\.$#'
 			identifier: method.nonObject
 			count: 1
@@ -8246,12 +8210,6 @@ parameters:
 
 		-
 			message: '#^Cannot call method get_zone_name\(\) on bool\|WC_Shipping_Zone\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: includes/class-wc-ajax.php
-
-		-
-			message: '#^Cannot call method is_editable\(\) on WC_Order\|WC_Order_Refund\|false\.$#'
 			identifier: method.nonObject
 			count: 1
 			path: includes/class-wc-ajax.php
@@ -10082,12 +10040,6 @@ parameters:
 
 		-
 			message: '#^Parameter \#1 \$value of method WC_Abstract_Order\:\:set_shipping_tax\(\) expects string, float given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/class-wc-checkout.php
-
-		-
-			message: '#^Parameter \#1 \$value of method WC_Abstract_Order\:\:set_shipping_total\(\) expects string, float given\.$#'
 			identifier: argument.type
 			count: 1
 			path: includes/class-wc-checkout.php
@@ -48881,12 +48833,6 @@ parameters:
 
 		-
 			message: '#^Parameter \#1 \$value of method WC_Abstract_Order\:\:set_discount_total\(\) expects string, int given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Internal/Admin/EmailPreview/EmailPreview.php
-
-		-
-			message: '#^Parameter \#1 \$value of method WC_Abstract_Order\:\:set_shipping_total\(\) expects string, int given\.$#'
 			identifier: argument.type
 			count: 1
 			path: src/Internal/Admin/EmailPreview/EmailPreview.php

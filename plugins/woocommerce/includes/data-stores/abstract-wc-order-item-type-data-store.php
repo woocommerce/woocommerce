@@ -119,7 +119,7 @@ abstract class Abstract_WC_Order_Item_Type_Data_Store extends WC_Data_Store_WP i
 		$this->save_item_data( $item );
 		$item->save_meta_data();
 		if ( $this->cogs_is_enabled && $item->has_cogs() ) {
-			$this->save_cogs_data( $item );
+			$this->save_cogs_data( $item, array_key_exists( 'cogs_value', $item->get_changes() ) );
 		}
 		$item->apply_changes();
 		$this->clear_cache( $item );
@@ -244,27 +244,41 @@ abstract class Abstract_WC_Order_Item_Type_Data_Store extends WC_Data_Store_WP i
 	/**
 	 * Persist the Cost of Goods Sold related data to the database.
 	 *
-	 * @param WC_Order_Item $item The order item for which the data will be persisted.
+	 * @param WC_Order_Item $item    The order item for which the data will be persisted.
+	 * @param bool          $changed Whether the item is new or its cost changed.
 	 */
-	private function save_cogs_data( WC_Order_Item $item ) {
-		$cogs_value = $item->get_cogs_value();
+	private function save_cogs_data( WC_Order_Item $item, bool $changed = true ) {
+		$original = $item->get_cogs_value();
 
 		/**
 		 * Filter to customize the Cost of Goods Sold value that gets saved for a given order item,
 		 * or to suppress the saving of the value (so that custom storage can be used).
+		 *
+		 * Saving an unchanged completed order can pass a previously saved cost back to this filter.
+		 * Return a stable value on repeated saves or reverse the conversion in `woocommerce_load_order_item_cogs_value`.
 		 *
 		 * @since 9.5.0
 		 *
 		 * @param float|null $cogs_value The value to be written to the database. If returned as null, nothing will be written.
 		 * @param WC_Order_Item $item The order item for which the value is being saved.
 		 */
-		$cogs_value = apply_filters( 'woocommerce_save_order_item_cogs_value', $cogs_value, $item );
+		$cogs_value = apply_filters( 'woocommerce_save_order_item_cogs_value', $original, $item );
 		if ( is_null( $cogs_value ) ) {
 			return;
 		}
 
 		$cogs_value = (float) $cogs_value;
+		if ( ! $changed && $original === $cogs_value && $item->should_preserve_stored_cost( $original ) ) {
+			return;
+		}
 		if ( 0.0 === $cogs_value ) {
+			// Avoid a lookup per free line when the item read already cached the absence of a cost.
+			if ( ! $changed && 0.0 === $original && WC_Order_Item_Data_Store::class === $this->order_item_data_store->get_current_class_name() && ! has_filter( 'delete_order_item_metadata' ) ) {
+				$meta = wp_cache_get( $item->get_id(), 'order_item_meta' );
+				if ( is_array( $meta ) && ! isset( $meta['_cogs_value'] ) ) {
+					return;
+				}
+			}
 			$this->order_item_data_store->delete_metadata( $item->get_id(), '_cogs_value', '' );
 		} else {
 			$this->order_item_data_store->update_metadata( $item->get_id(), '_cogs_value', $cogs_value );
