@@ -129,11 +129,6 @@ class Segmenter extends ReportsSegmenter {
 	protected function get_product_related_intervals_segments( $segmenting_selections, $segmenting_from, $segmenting_where, $segmenting_groupby, $segmenting_dimension_name, $table_name, $intervals_query, $unique_orders_table ) {
 		global $wpdb;
 
-		// LIMIT offset, rowcount needs to be updated to LIMIT offset, rowcount * max number of segments.
-		$limit_parts      = explode( ',', $intervals_query['limit'] );
-		$orig_rowcount    = intval( $limit_parts[1] );
-		$segmenting_limit = $limit_parts[0] . ',' . $orig_rowcount * count( $this->get_all_segments() );
-
 		// Product-level numbers and order-level numbers can be fetched by the same query.
 		$segments_products = $wpdb->get_results(
 			"SELECT
@@ -151,8 +146,7 @@ class Segmenter extends ReportsSegmenter {
 						{$intervals_query['where_clause']}
 						$segmenting_where
 					GROUP BY
-						time_interval, $segmenting_groupby
-					$segmenting_limit",
+						time_interval, $segmenting_groupby",
 			ARRAY_A
 		); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Report results are cached by the containing data store; direct aggregate SQL is intentional.
 
@@ -212,10 +206,6 @@ class Segmenter extends ReportsSegmenter {
 	 */
 	protected function get_order_related_intervals_segments( $segmenting_select, $segmenting_from, $segmenting_where, $segmenting_groupby, $table_name, $intervals_query ) {
 		global $wpdb;
-		$limit_parts      = explode( ',', $intervals_query['limit'] );
-		$orig_rowcount    = intval( $limit_parts[1] );
-		$segmenting_limit = $limit_parts[0] . ',' . $orig_rowcount * count( $this->get_all_segments() );
-
 		$intervals_segments = $wpdb->get_results(
 			"SELECT
 						MAX($table_name.date_created) AS datetime_anchor,
@@ -232,8 +222,7 @@ class Segmenter extends ReportsSegmenter {
 						{$intervals_query['where_clause']}
 						$segmenting_where
 					GROUP BY
-						time_interval, $segmenting_groupby
-					$segmenting_limit",
+						time_interval, $segmenting_groupby",
 			ARRAY_A
 		); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Report results are cached by the containing data store; direct aggregate SQL is intentional.
 

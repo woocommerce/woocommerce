@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Analytics: comparison charts no longer show zero for products, categories, coupons or tax rates on long date ranges.

@@ -1006,6 +1006,37 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	}
 
 	/**
+	 * Returns a condition that keeps only rows in the given intervals.
+	 *
+	 * Segment queries add it so they read the intervals on the requested page, not the whole report range.
+	 * It compares the same interval expression the queries group by, so it matches the page exactly.
+	 * A page with no intervals matches no rows.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array  $intervals     Intervals on the requested page.
+	 * @param string $select_clause SQL expression that gives a row's interval.
+	 * @return string
+	 */
+	protected function get_intervals_where_clause( $intervals, $select_clause ) {
+		global $wpdb;
+
+		if ( '' === $select_clause ) {
+			return '';
+		}
+		$ids = array_map( 'strval', array_column( $intervals, 'time_interval' ) );
+		if ( empty( $ids ) ) {
+			return ' AND 1=0';
+		}
+		$placeholders = implode( ', ', array_fill( 0, count( $ids ), '%s' ) );
+		// The expression holds DATE_FORMAT patterns such as %d, so only the list goes through prepare().
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- the placeholders are built from the ids count.
+		$list = $wpdb->prepare( $placeholders, $ids );
+
+		return " AND {$select_clause} IN ( $list )";
+	}
+
+	/**
 	 * Fills LIMIT clause of SQL request based on user supplied parameters.
 	 *
 	 * @param array $query_args Parameters supplied by the user.
