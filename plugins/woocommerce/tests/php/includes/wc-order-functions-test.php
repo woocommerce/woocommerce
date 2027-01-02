@@ -5,6 +5,8 @@
  * @package WooCommerce\Tests\Order.
  */
 
+declare( strict_types=1 );
+
 use Automattic\WooCommerce\Caches\OrderCache;
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
@@ -1592,5 +1594,301 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 		$this->assertContains( $customer_id . ':apply-billing@example.com', $records );
 		$this->assertEquals( 1, $coupon->get_usage_count(), 'The use is counted once.' );
 		$this->assertSame( array( (string) $customer_id ), array_values( $coupon->get_used_by() ) );
+	}
+
+	/**
+	 * Creates a completed order holding a downloadable product with granted download permissions.
+	 *
+	 * @param int[] $line_quantities Quantity of the downloadable product per line item.
+	 * @param int   $download_limit  Download limit of the product (-1 = unlimited).
+	 * @return array{order: WC_Order, product: WC_Product, items: list<WC_Order_Item_Product>}
+	 */
+	private function create_completed_order_with_downloadable_product( array $line_quantities, int $download_limit = -1 ): array {
+		$approved_directories = wc_get_container()->get( \Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Register::class );
+		if ( ! $approved_directories->approved_directory_exists( 'https://example.com/' ) ) {
+			$approved_directories->add_approved_directory( 'https://example.com/' );
+		}
+
+		$product = WC_Helper_Product::create_downloadable_product(
+			array(
+				array(
+					'name' => 'Test download',
+					'file' => 'https://example.com/file.zip',
+				),
+			)
+		);
+		$this->assertInstanceOf( WC_Product_Simple::class, $product, 'The downloadable product should be saved.' );
+		$product->set_download_limit( $download_limit );
+		$product->save();
+
+		$order = new WC_Order();
+		foreach ( $line_quantities as $quantity ) {
+			$order->add_product( $product, $quantity );
+		}
+		$order->set_billing_email( 'customer@example.com' );
+		$order->calculate_totals();
+		$order->save();
+		$order->update_status( OrderStatus::COMPLETED );
+
+		$items = array();
+		foreach ( $order->get_items( 'line_item' ) as $item ) {
+			$this->assertInstanceOf( WC_Order_Item_Product::class, $item );
+			$items[] = $item;
+		}
+		return array(
+			'order'   => $order,
+			'product' => $product,
+			'items'   => $items,
+		);
+	}
+
+	/**
+	 * Returns the download permissions stored for a given order/product pair.
+	 *
+	 * @param WC_Order   $order   The order.
+	 * @param WC_Product $product The product.
+	 * @return WC_Customer_Download[]
+	 */
+	private function get_download_permissions( WC_Order $order, WC_Product $product ): array {
+		return WC_Data_Store::load( 'customer-download' )->get_downloads(
+			array(
+				'order_id'   => $order->get_id(),
+				'product_id' => $product->get_id(),
+			)
+		);
+	}
+
+	/**
+	 * Creates a refund for one line item.
+	 *
+	 * @param WC_Order $order   The order.
+	 * @param int      $item_id The line item id.
+	 * @param int      $qty     Quantity to refund (0 = amount-only refund).
+	 * @param string   $amount  Refund amount.
+	 * @return WC_Order_Refund|WP_Error
+	 */
+	private function refund_line_item( WC_Order $order, int $item_id, int $qty, string $amount ) {
+		return wc_create_refund(
+			array(
+				'order_id'   => $order->get_id(),
+				'amount'     => $amount,
+				'line_items' => array(
+					$item_id => array(
+						'qty'          => $qty,
+						'refund_total' => $amount,
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * @testdox Only a quantity refund with units left preserves download access.
+	 *
+	 * @see https://github.com/woocommerce/woocommerce/issues/67008
+	 *
+	 * @testWith [3, 1, 1]
+	 *           [2, 1, 1]
+	 *           [2, 2, 0]
+	 *           [3, 0, 0]
+	 *
+	 * @param int $ordered_qty                  Ordered quantity of the downloadable product.
+	 * @param int $refund_qty                   Quantity being refunded (0 = amount-only refund).
+	 * @param int $expected_remaining_downloads Expected number of remaining download permissions.
+	 */
+	public function test_refund_download_permission_revocation( int $ordered_qty, int $refund_qty, int $expected_remaining_downloads ): void {
+		$env    = $this->create_completed_order_with_downloadable_product( array( $ordered_qty ) );
+		$order  = $env['order'];
+		$item   = $env['items'][0];
+		$amount = $refund_qty > 0 ? wc_format_decimal( (float) $item->get_total() / $ordered_qty * $refund_qty ) : '1';
+
+		$this->assertCount( 1, $this->get_download_permissions( $order, $env['product'] ), 'The completed order must have granted a download permission.' );
+
+		$refund = $this->refund_line_item( $order, $item->get_id(), $refund_qty, $amount );
+
+		$this->assertNotWPError( $refund, 'The refund should be created successfully.' );
+		$this->assertCount( $expected_remaining_downloads, $this->get_download_permissions( $order, $env['product'] ), 'The saved permissions should reflect the refund.' );
+	}
+
+	/**
+	 * @testdox Refunding the last unit or only an amount after a partial refund revokes download access.
+	 *
+	 * @testWith [1]
+	 *           [0]
+	 *
+	 * @param int $second_refund_qty Quantity of the second refund (0 = amount-only refund).
+	 */
+	public function test_second_refund_after_partial_refund_revokes_download_permission( int $second_refund_qty ): void {
+		$env   = $this->create_completed_order_with_downloadable_product( array( 2 ) );
+		$order = $env['order'];
+		$item  = $env['items'][0];
+		$half  = wc_format_decimal( (float) $item->get_total() / 2 );
+
+		$first = $this->refund_line_item( $order, $item->get_id(), 1, $half );
+		$this->assertNotWPError( $first, 'The first refund should be created successfully.' );
+		$this->assertCount( 1, $this->get_download_permissions( $order, $env['product'] ), 'The download permission must survive the first partial refund.' );
+
+		// A fresh order instance mirrors a later request handling the second refund.
+		$order  = new WC_Order( $order->get_id() );
+		$second = $this->refund_line_item( $order, $item->get_id(), $second_refund_qty, $half );
+		$this->assertNotWPError( $second, 'The second refund should be created successfully.' );
+		$this->assertCount( 0, $this->get_download_permissions( $order, $env['product'] ), 'The second refund must revoke the download permission.' );
+	}
+
+	/**
+	 * @testdox Refunding one line keeps every permission and its remaining downloads until the last unit is refunded.
+	 */
+	public function test_refunding_one_of_two_lines_of_same_product_keeps_download_permissions(): void {
+		$env       = $this->create_completed_order_with_downloadable_product( array( 1, 1 ), 2 );
+		$order     = $env['order'];
+		$downloads = $this->get_download_permissions( $order, $env['product'] );
+		$this->assertCount( 2, $downloads, 'Each order line must have its own permission.' );
+
+		// A merchant can change the remaining downloads independently of the product limit.
+		$downloads[0]->set_downloads_remaining( 7 );
+		$downloads[0]->save();
+		$before = array(
+			$downloads[0]->get_id() => 7,
+			$downloads[1]->get_id() => 2,
+		);
+
+		$first_item = $env['items'][0];
+		$refund     = $this->refund_line_item( $order, $first_item->get_id(), 1, (string) $first_item->get_total() );
+		$this->assertNotWPError( $refund, 'The first line should be refunded.' );
+
+		$after = array();
+		foreach ( $this->get_download_permissions( $order, $env['product'] ) as $download ) {
+			$after[ $download->get_id() ] = (int) $download->get_downloads_remaining();
+		}
+		ksort( $before );
+		ksort( $after );
+		$this->assertSame( $before, $after, 'Both original permission rows and their individual limits must be preserved.' );
+
+		$second_item = $env['items'][1];
+		$refund      = $this->refund_line_item( $order, $second_item->get_id(), 1, (string) $second_item->get_total() );
+		$this->assertNotWPError( $refund, 'The second line should be refunded.' );
+		$this->assertCount( 0, $this->get_download_permissions( $order, $env['product'] ), 'Refunding the last unit must revoke both permissions.' );
+	}
+
+	/**
+	 * @testdox A partial refund keeps access to a variation and a full refund revokes only that variation.
+	 */
+	public function test_partial_refund_keeps_variation_download_permissions(): void {
+		wc_get_container()->get( Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Register::class )->add_approved_directory( 'https://always.trusted' );
+		$variation_ids = array_slice( WC_Helper_Product::create_variation_product()->get_children(), 0, 2 );
+		$order         = new WC_Order();
+		foreach ( $variation_ids as $variation_id ) {
+			$variation = new WC_Product_Variation( $variation_id );
+			$variation->set_downloadable( true );
+			$variation->set_downloads(
+				array(
+					array(
+						'name' => 'File',
+						'file' => 'https://always.trusted/file.pdf',
+					),
+				)
+			);
+			$variation->save();
+			$order->add_product( $variation, 2 );
+		}
+		$order->set_billing_email( 'customer@example.com' );
+		$order->calculate_totals();
+		$order->save();
+		$order->update_status( OrderStatus::COMPLETED );
+		$this->assertEqualsCanonicalizing( $variation_ids, $this->get_download_permission_product_ids( $order ), 'Each variation should have a permission.' );
+
+		$item = array_values( $order->get_items( 'line_item' ) )[0];
+		$this->assertInstanceOf( WC_Order_Item_Product::class, $item );
+		$half = wc_format_decimal( (float) $item->get_total() / 2 );
+		$this->assertNotWPError( $this->refund_line_item( $order, $item->get_id(), 1, $half ) );
+		$this->assertEqualsCanonicalizing( $variation_ids, $this->get_download_permission_product_ids( $order ), 'Both variations still have units left.' );
+
+		$this->assertNotWPError( $this->refund_line_item( $order, $item->get_id(), 1, $half ) );
+		$this->assertSame( array( $variation_ids[1] ), $this->get_download_permission_product_ids( $order ), 'Only the other variation should remain accessible.' );
+	}
+
+	/**
+	 * @testdox Refunding a custom line with no product ID leaves other products' permissions untouched.
+	 */
+	public function test_refund_without_product_id_keeps_other_download_permissions(): void {
+		$env   = $this->create_completed_order_with_downloadable_product( array( 1 ) );
+		$order = $env['order'];
+		$item  = new WC_Order_Item_Product();
+		$item->set_name( 'Custom line' );
+		$item->set_quantity( 1 );
+		$item->set_total( '5' );
+		$item->set_subtotal( '5' );
+		$order->add_item( $item );
+		$order->calculate_totals();
+		$order->save();
+
+		$refund = $this->refund_line_item( $order, $item->get_id(), 1, '5' );
+		$this->assertNotWPError( $refund, 'The custom line should be refunded.' );
+		$this->assertSame( array( $env['product']->get_id() ), $this->get_download_permission_product_ids( $order ), 'The unrelated product must remain accessible.' );
+	}
+
+	/**
+	 * @testdox A refund hook that increases the refunded quantity to the full quantity revokes download access.
+	 */
+	public function test_create_refund_hook_changing_quantity_is_respected_for_download_permissions(): void {
+		$env   = $this->create_completed_order_with_downloadable_product( array( 2 ) );
+		$order = $env['order'];
+		$item  = $env['items'][0];
+
+		$raise_quantity = function ( $refund ) {
+			foreach ( $refund->get_items( 'line_item' ) as $refunded_item ) {
+				$refunded_item->set_quantity( -2 );
+			}
+		};
+		add_action( 'woocommerce_create_refund', $raise_quantity );
+		$refund = $this->refund_line_item( $order, $item->get_id(), 1, (string) $item->get_total() );
+
+		$this->assertNotWPError( $refund, 'The refund should be created successfully.' );
+		$this->assertCount( 0, $this->get_download_permissions( $order, $env['product'] ), 'A hook callback refunding the full quantity must lead to the permission being revoked.' );
+	}
+
+	/**
+	 * @testdox The revocation filter can override the default decision once per product across multiple refunded lines.
+	 *
+	 * @testWith [1, true]
+	 *           [2, false]
+	 *
+	 * @param int  $line_quantity Quantity ordered on each line.
+	 * @param bool $should_revoke Expected default revocation decision.
+	 */
+	public function test_refund_download_permission_revocation_filter( int $line_quantity, bool $should_revoke ): void {
+		$env   = $this->create_completed_order_with_downloadable_product( array( $line_quantity, $line_quantity ) );
+		$order = $env['order'];
+		$this->assertCount( 2, $this->get_download_permissions( $order, $env['product'] ), 'Each line should grant a permission.' );
+
+		$calls = array();
+		add_filter(
+			'woocommerce_refund_should_revoke_download_permissions',
+			static function ( $revoke, $product_id, $refunded_order, $refund ) use ( &$calls ) {
+				$calls[] = array( $revoke, $product_id, $refunded_order->get_id(), $refund->get_id() );
+				return ! $revoke;
+			},
+			10,
+			4
+		);
+
+		$refund = wc_create_refund(
+			array(
+				'order_id'   => $order->get_id(),
+				'amount'     => 20,
+				'line_items' => array_fill_keys(
+					array_keys( $order->get_items( 'line_item' ) ),
+					array(
+						'qty'          => 1,
+						'refund_total' => 10,
+					)
+				),
+			)
+		);
+
+		$this->assertNotWPError( $refund, 'Both lines should be refunded together.' );
+		$this->assertCount( 1, $calls, 'The filter should run once for both lines.' );
+		$this->assertSame( array( $should_revoke, $env['product']->get_id(), $order->get_id(), $refund->get_id() ), $calls[0], 'The filter must receive the default decision and refund context.' );
+		$this->assertCount( $should_revoke ? 2 : 0, $this->get_download_permissions( $order, $env['product'] ), 'The override must apply to all permission rows.' );
 	}
 }

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep download access when a quantity refund leaves customers with units of the product they purchased.

@@ -594,11 +594,11 @@ function wc_create_refund( $args = array() ) {
 			throw new Exception( __( 'Invalid order ID.', 'woocommerce' ) );
 		}
 
-		$remaining_refund_amount     = $order->get_remaining_refund_amount();
-		$remaining_refund_items      = $order->get_remaining_refund_items();
-		$refund_item_count           = 0;
-		$refund                      = new WC_Order_Refund( $args['refund_id'] );
-		$refunded_order_and_products = array();
+		$remaining_refund_amount = $order->get_remaining_refund_amount();
+		$remaining_refund_items  = $order->get_remaining_refund_items();
+		$refund_item_count       = 0;
+		$refund                  = new WC_Order_Refund( $args['refund_id'] );
+		$refunded_products       = array();
 
 		if ( 0 > $args['amount'] || $args['amount'] > $remaining_refund_amount ) {
 			throw new Exception( __( 'Invalid refund amount.', 'woocommerce' ) );
@@ -640,18 +640,15 @@ function wc_create_refund( $args = array() ) {
 					continue;
 				}
 
-				// array of order id and product id which were refunded.
-				// later to be used for revoking download permission.
-				// checking if the item is a product, as we only need to revoke download permission for products.
+				// Track whether this refund specifies a quantity for each product or variation.
 				if ( $item->is_type( 'line_item' ) ) {
 					$product_id = $item->get_product_id();
 					if ( $item instanceof WC_Order_Item_Product && $item->get_variation_id() ) {
 						$product_id = $item->get_variation_id();
 					}
-					$refunded_order_and_products[ $item_id ] = array(
-						'order_id'   => $order->get_id(),
-						'product_id' => $product_id,
-					);
+					if ( $product_id ) {
+						$refunded_products[ $product_id ] = ! empty( $refunded_products[ $product_id ] ) || (float) $qty > 0;
+					}
 				}
 
 				$class         = get_class( $item );
@@ -727,15 +724,56 @@ function wc_create_refund( $args = array() ) {
 				wc_restock_refunded_items( $order, $args['line_items'] );
 			}
 
-			// delete downloads that were refunded using order and product id, if present.
-			if ( ! empty( $refunded_order_and_products ) ) {
-				$download_data_store = WC_Data_Store::load( 'customer-download' );
-				foreach ( $refunded_order_and_products as $refunded_order_and_product ) {
-					$downloads = $download_data_store->get_downloads( $refunded_order_and_product );
-					if ( ! empty( $downloads ) ) {
-						foreach ( $downloads as $download ) {
-							$download_data_store->delete_by_id( $download->get_id() );
+			if ( ! empty( $refunded_products ) && $order instanceof WC_Order ) {
+				// Saved refund quantities are negative and include any changes made by woocommerce_create_refund.
+				$refunded_qty_by_item = array();
+				foreach ( $order->get_refunds() as $order_refund ) {
+					foreach ( $order_refund->get_items() as $refunded_item ) {
+						$original_item_id = absint( $refunded_item->get_meta( '_refunded_item_id' ) );
+						if ( $original_item_id ) {
+							$refunded_qty_by_item[ $original_item_id ] = ( $refunded_qty_by_item[ $original_item_id ] ?? 0 ) + $refunded_item->get_quantity();
 						}
+					}
+				}
+
+				// Permissions belong to a product or variation, which may span several order lines.
+				$remaining_qty = array();
+				foreach ( $order->get_items() as $order_item_id => $order_item ) {
+					if ( ! $order_item instanceof WC_Order_Item_Product ) {
+						continue;
+					}
+					$product_id                   = $order_item->get_variation_id() ? $order_item->get_variation_id() : $order_item->get_product_id();
+					$remaining_qty[ $product_id ] = ( $remaining_qty[ $product_id ] ?? 0 ) + $order_item->get_quantity() + ( $refunded_qty_by_item[ $order_item_id ] ?? 0 );
+				}
+
+				$download_data_store = WC_Data_Store::load( 'customer-download' );
+				foreach ( $refunded_products as $product_id => $has_quantity ) {
+					// Amount-only refunds retain the existing revocation behavior.
+					$should_revoke = ! $has_quantity || ( $remaining_qty[ $product_id ] ?? 0 ) <= 0;
+
+					/**
+					 * Filters whether a refund should revoke download permissions for a product on the order.
+					 *
+					 * @since 11.5.0
+					 *
+					 * @param bool            $should_revoke Whether to revoke the download permissions.
+					 * @param int             $product_id    The refunded product or variation ID.
+					 * @param WC_Order        $order         The order the refund belongs to.
+					 * @param WC_Order_Refund $refund        The newly created refund.
+					 */
+					$should_revoke = (bool) apply_filters( 'woocommerce_refund_should_revoke_download_permissions', $should_revoke, $product_id, $order, $refund );
+					if ( ! $should_revoke ) {
+						continue;
+					}
+
+					$downloads = $download_data_store->get_downloads(
+						array(
+							'order_id'   => $order->get_id(),
+							'product_id' => $product_id,
+						)
+					);
+					foreach ( $downloads as $download ) {
+						$download_data_store->delete_by_id( $download->get_id() );
 					}
 				}
 			}
