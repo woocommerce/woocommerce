@@ -460,6 +460,10 @@ class EndpointTest extends WC_Unit_Test_Case {
 		$wp_query->queried_object = get_post( $page_id );
 		$html                     = $this->endpoint->render_shortcode();
 		$this->assertStringContainsString( 'Order #' . $order->get_order_number(), $html, 'Correct key on the managed page.' );
+
+		wc_add_notice( 'Your account was created.' );
+		$this->assertStringContainsString( 'Your account was created.', $this->endpoint->render_shortcode(), 'Notices queued before the redirect are shown.' );
+		$this->assertSame( 0, wc_notice_count() );
 	}
 
 	/**
@@ -1285,6 +1289,7 @@ class EndpointTest extends WC_Unit_Test_Case {
 	 * @testdox A signed-out visitor is asked to log in, not shown the form, for a registered customer's order.
 	 */
 	public function test_signed_out_visitor_is_redirected_to_log_in_for_a_registered_customers_order(): void {
+		update_option( 'woocommerce_myaccount_page_id', self::factory()->post->create( array( 'post_type' => 'page' ) ) );
 		$order = OrderHelper::create_order( self::factory()->user->create() );
 		$order->set_status( OrderStatus::COMPLETED );
 		$order->save();
@@ -1293,13 +1298,12 @@ class EndpointTest extends WC_Unit_Test_Case {
 		$target = $this->capture_gate_redirect();
 
 		$this->assertNotNull( $target, 'A signed-out visitor is sent to the login page.' );
-		// No My Account page in the test install, so this is the wp-login
-		// fallback; either way the return journey has to be encoded in it.
 		$this->assertStringContainsString(
 			rawurlencode( Endpoint::get_url( $order ) ),
 			(string) $target,
 			'Signing in has to come back to this order, key and all.'
 		);
+		$this->assertStringNotContainsString( 'wc_review_register', (string) $target, 'A new account cannot review this order.' );
 	}
 
 	/**
@@ -1489,6 +1493,7 @@ class EndpointTest extends WC_Unit_Test_Case {
 			(string) $target,
 			'Signing in has to come back to this order.'
 		);
+		$this->assertStringContainsString( 'wc_review_register=1', (string) $target, 'A new account can review a guest order.' );
 	}
 
 	/**
@@ -1653,5 +1658,45 @@ class EndpointTest extends WC_Unit_Test_Case {
 		$this->assertNotNull( $target );
 		$this->assertFalse( has_filter( 'the_title', array( $this->endpoint, 'maybe_hide_page_title' ) ) );
 		$this->assertFalse( wp_script_is( 'wc-order-review', 'registered' ) );
+	}
+
+	/**
+	 * @testdox The login form says why the visitor is there, offering an account only when it would help.
+	 * @testWith [{"wc_review_return": "x", "wc_review_register": "1"}, "yes", "Log in or create an account to review your order."]
+	 *           [{"wc_review_return": "x", "wc_review_register": "1"}, "no", "Log in to review your order."]
+	 *           [{"wc_review_return": "x"}, "yes", "Log in to review your order."]
+	 *           [{}, "yes", ""]
+	 *
+	 * @param array  $query        Query args on the login page.
+	 * @param string $registration The My Account registration setting.
+	 * @param string $expected     Expected notice, or empty for none.
+	 */
+	public function test_login_notice( array $query, string $registration, string $expected ): void {
+		update_option( 'woocommerce_enable_myaccount_registration', $registration );
+		$_GET = $query;
+
+		remove_all_actions( 'woocommerce_before_customer_login_form' );
+		$this->endpoint->init();
+
+		ob_start();
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- documented in templates/myaccount/form-login.php.
+		do_action( 'woocommerce_before_customer_login_form' );
+
+		$this->assertSame( $expected, trim( wp_strip_all_tags( (string) ob_get_clean() ) ) );
+	}
+
+	/**
+	 * @testdox Registering returns to the review only when a new account can review the order.
+	 */
+	public function test_registration_returns_to_the_review(): void {
+		$this->endpoint->init();
+		$review_url  = home_url( '/review-order/12/?key=abc' );
+		$owned_order = add_query_arg( Endpoint::RETURN_QUERY_VAR, rawurlencode( $review_url ), home_url( '/my-account/' ) );
+		$guest_order = add_query_arg( 'wc_review_register', '1', $owned_order );
+
+		// phpcs:disable WooCommerce.Commenting.CommentHooks.MissingHookComment -- documented in includes/class-wc-form-handler.php.
+		$this->assertSame( $review_url, apply_filters( 'woocommerce_registration_redirect', $guest_order ) );
+		$this->assertSame( $owned_order, apply_filters( 'woocommerce_registration_redirect', $owned_order ) );
+		// phpcs:enable WooCommerce.Commenting.CommentHooks.MissingHookComment
 	}
 }

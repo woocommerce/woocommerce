@@ -65,6 +65,11 @@ class Endpoint {
 	public const RETURN_QUERY_VAR = 'wc_review_return';
 
 	/**
+	 * Query arg on the login page URL, set when a new account can review the order too.
+	 */
+	private const REGISTER_QUERY_VAR = 'wc_review_register';
+
+	/**
 	 * Wire the endpoint into WordPress.
 	 *
 	 * Auto-called by the WC dependency container after instantiation. The
@@ -89,6 +94,8 @@ class Endpoint {
 		add_filter( 'woocommerce_create_pages', array( $this, 'inject_review_order_page' ) );
 		add_shortcode( self::SHORTCODE, array( $this, 'render_shortcode' ) );
 		add_filter( 'woocommerce_login_redirect', array( $this, 'maybe_return_to_review' ) );
+		add_filter( 'woocommerce_registration_redirect', array( $this, 'maybe_return_after_registration' ) );
+		add_action( 'woocommerce_before_customer_login_form', array( $this, 'print_login_notice' ) );
 	}
 
 	/**
@@ -641,6 +648,8 @@ class Endpoint {
 		}
 
 		ob_start();
+		// Such as the account-created message when registering leads here.
+		woocommerce_output_all_notices();
 		wc_get_template( 'order/customer-review-order.php', array( 'order' => $order ) );
 		return (string) ob_get_clean();
 	}
@@ -875,6 +884,29 @@ class Endpoint {
 	}
 
 	/**
+	 * Tell a visitor sent here from a review link why they have to log in.
+	 *
+	 * @internal
+	 */
+	public function print_login_notice(): void {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only: only selects which fixed message to show.
+		if ( ! isset( $_GET[ self::RETURN_QUERY_VAR ] ) ) {
+			return;
+		}
+
+		// An order that belongs to an account cannot be reviewed from a new one.
+		$can_register = isset( $_GET[ self::REGISTER_QUERY_VAR ] ) && 'yes' === get_option( 'woocommerce_enable_myaccount_registration' );
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		wc_print_notice(
+			$can_register
+				? esc_html__( 'Log in or create an account to review your order.', 'woocommerce' )
+				: esc_html__( 'Log in to review your order.', 'woocommerce' ),
+			'notice'
+		);
+	}
+
+	/**
 	 * Send a customer back to the Review Order page after signing in.
 	 *
 	 * The My Account login form posts no `redirect` of its own, so
@@ -901,6 +933,23 @@ class Endpoint {
 
 		// Same-host only; `wp_validate_redirect()` falls back when it is not.
 		return $target ? wp_validate_redirect( $target, $redirect ) : $redirect;
+	}
+
+	/**
+	 * Send a new customer back to the Review Order page, unless the order belongs
+	 * to another account and they could not review it.
+	 *
+	 * @internal
+	 *
+	 * @param string $redirect Where WooCommerce intends to send the customer.
+	 * @return string
+	 */
+	public function maybe_return_after_registration( $redirect ): string {
+		$redirect = (string) $redirect;
+		$args     = array();
+		wp_parse_str( (string) wp_parse_url( $redirect, PHP_URL_QUERY ), $args );
+
+		return isset( $args[ self::REGISTER_QUERY_VAR ] ) ? $this->maybe_return_to_review( $redirect ) : $redirect;
 	}
 
 	/**
@@ -941,9 +990,16 @@ class Endpoint {
 	private static function login_url( WC_Order $order ): string {
 		$account_page = wc_get_page_permalink( 'myaccount', '' );
 
-		return $account_page
-			? add_query_arg( self::RETURN_QUERY_VAR, rawurlencode( self::get_url( $order ) ), $account_page )
-			: wp_login_url( self::get_url( $order ) );
+		if ( ! $account_page ) {
+			return wp_login_url( self::get_url( $order ) );
+		}
+
+		$args = array( self::RETURN_QUERY_VAR => rawurlencode( self::get_url( $order ) ) );
+		if ( ! $order->get_customer_id() ) {
+			$args[ self::REGISTER_QUERY_VAR ] = '1';
+		}
+
+		return add_query_arg( $args, $account_page );
 	}
 
 	/**
