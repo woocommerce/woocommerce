@@ -26,6 +26,13 @@ class WC_Admin_Attributes {
 	private static $edited_attribute_id;
 
 	/**
+	 * Submitted values of an attribute that could not be created, used to fill in the add form again.
+	 *
+	 * @var array<string, string>
+	 */
+	private static $rejected_attribute = array();
+
+	/**
 	 * Handles output of the attributes page in admin.
 	 *
 	 * Shows the created attributes and lets you add new ones or edit existing ones.
@@ -115,6 +122,15 @@ class WC_Admin_Attributes {
 		$id = wc_create_attribute( $args );
 
 		if ( is_wp_error( $id ) ) {
+			// Read the name and slug again, because get_posted_attribute() fills in an empty one from the other.
+			self::$rejected_attribute = array(
+				'attribute_label'   => sanitize_text_field( wp_unslash( $_POST['attribute_label'] ?? '' ) ),
+				'attribute_name'    => wc_sanitize_taxonomy_name( wp_unslash( $_POST['attribute_name'] ?? '' ) ), // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitized by wc_sanitize_taxonomy_name().
+				'attribute_type'    => $attribute['attribute_type'],
+				'attribute_orderby' => $attribute['attribute_orderby'],
+				'attribute_public'  => (string) $attribute['attribute_public'],
+			);
+
 			return $id;
 		}
 
@@ -406,6 +422,13 @@ class WC_Admin_Attributes {
 	 * Shows the interface for adding new attributes.
 	 */
 	public static function add_attribute() {
+		$att_label   = self::$rejected_attribute['attribute_label'] ?? '';
+		$att_name    = self::$rejected_attribute['attribute_name'] ?? '';
+		$att_type    = self::$rejected_attribute['attribute_type'] ?? '';
+		$att_orderby = self::$rejected_attribute['attribute_orderby'] ?? '';
+		$att_public  = self::$rejected_attribute['attribute_public'] ?? '';
+
+		self::$rejected_attribute = array();
 		?>
 		<div class="wrap woocommerce">
 			<h1><?php echo esc_html( get_admin_page_title() ); ?></h1>
@@ -559,18 +582,18 @@ class WC_Admin_Attributes {
 
 								<div class="form-field">
 									<label for="attribute_label"><?php esc_html_e( 'Name', 'woocommerce' ); ?></label>
-									<input name="attribute_label" id="attribute_label" type="text" value="" />
+									<input name="attribute_label" id="attribute_label" type="text" value="<?php echo esc_attr( $att_label ); ?>" />
 									<p class="description"><?php esc_html_e( 'Name for the attribute (shown on the front-end).', 'woocommerce' ); ?></p>
 								</div>
 
 								<div class="form-field">
 									<label for="attribute_name"><?php esc_html_e( 'Slug', 'woocommerce' ); ?></label>
-									<input name="attribute_name" id="attribute_name" type="text" value="" maxlength="29" />
+									<input name="attribute_name" id="attribute_name" type="text" value="<?php echo esc_attr( $att_name ); ?>" maxlength="29" />
 									<p class="description"><?php echo esc_html( self::slug_field_description() ); ?></p>
 								</div>
 
 								<div class="form-field">
-									<label for="attribute_public"><input name="attribute_public" id="attribute_public" type="checkbox" value="1" /> <?php esc_html_e( 'Enable Archives?', 'woocommerce' ); ?></label>
+									<label for="attribute_public"><input name="attribute_public" id="attribute_public" type="checkbox" value="1" <?php checked( $att_public, '1' ); ?> /> <?php esc_html_e( 'Enable Archives?', 'woocommerce' ); ?></label>
 
 									<p class="description"><?php esc_html_e( 'Enable this if you want this attribute to have product archives in your store.', 'woocommerce' ); ?></p>
 								</div>
@@ -589,7 +612,7 @@ class WC_Admin_Attributes {
 										<label for="attribute_type"><?php esc_html_e( 'Type', 'woocommerce' ); ?></label>
 										<select name="attribute_type" id="attribute_type">
 											<?php foreach ( wc_get_attribute_types() as $key => $value ) : ?>
-												<option value="<?php echo esc_attr( $key ); ?>"><?php echo esc_html( $value ); ?></option>
+												<option value="<?php echo esc_attr( $key ); ?>" <?php selected( $att_type, $key ); ?>><?php echo esc_html( $value ); ?></option>
 											<?php endforeach; ?>
 											<?php
 												/**
@@ -610,10 +633,10 @@ class WC_Admin_Attributes {
 								<div class="form-field">
 									<label for="attribute_orderby"><?php esc_html_e( 'Default sort order', 'woocommerce' ); ?></label>
 									<select name="attribute_orderby" id="attribute_orderby">
-										<option value="menu_order"><?php esc_html_e( 'Custom ordering', 'woocommerce' ); ?></option>
-										<option value="name"><?php esc_html_e( 'Name', 'woocommerce' ); ?></option>
-										<option value="name_num"><?php esc_html_e( 'Name (numeric)', 'woocommerce' ); ?></option>
-										<option value="id"><?php esc_html_e( 'Term ID', 'woocommerce' ); ?></option>
+										<option value="menu_order" <?php selected( $att_orderby, 'menu_order' ); ?>><?php esc_html_e( 'Custom ordering', 'woocommerce' ); ?></option>
+										<option value="name" <?php selected( $att_orderby, 'name' ); ?>><?php esc_html_e( 'Name', 'woocommerce' ); ?></option>
+										<option value="name_num" <?php selected( $att_orderby, 'name_num' ); ?>><?php esc_html_e( 'Name (numeric)', 'woocommerce' ); ?></option>
+										<option value="id" <?php selected( $att_orderby, 'id' ); ?>><?php esc_html_e( 'Term ID', 'woocommerce' ); ?></option>
 									</select>
 									<p class="description"><?php esc_html_e( 'Determines the sort order of the terms on the frontend shop product pages. If using custom ordering, you can drag and drop the terms in this attribute.', 'woocommerce' ); ?></p>
 								</div>

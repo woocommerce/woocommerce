@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep the entered values in the "Add new attribute" form when an attribute cannot be created.
