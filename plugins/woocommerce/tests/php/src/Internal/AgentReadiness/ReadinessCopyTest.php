@@ -179,6 +179,62 @@ class ReadinessCopyTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A store whose default category is no longer "Uncategorized" is asked to make it a regular category, with why and how.
+	 */
+	public function test_category_copy_for_repurposed_default_category(): void {
+		$default = get_option( 'default_product_cat' );
+		$term    = wp_insert_term( 'Hoodies & Tops', 'product_cat' );
+		try {
+			$this->assertSame( 'Uncategorized', get_term( (int) $default, 'product_cat' )->name, 'The test store starts with WooCommerce\'s default category' );
+			$copy = ReadinessCopy::product_check( 'uncategorised', 2 );
+			$this->assertSame( 'Choose a category for 2 products', $copy['action'], 'Uncategorized keeps the usual copy' );
+			$this->assertSame( 'AI shopping apps narrow searches by category, so products left in “Uncategorized” are harder to find.', $copy['why'] );
+			$this->assertSame( '', $copy['fix'] );
+
+			update_option( 'default_product_cat', $term['term_id'] );
+			$copy = ReadinessCopy::product_check( 'uncategorised', 2 );
+			$this->assertSame( 'Make “Hoodies & Tops” a regular category', $copy['action'] );
+			$this->assertSame( 'WooCommerce treats whichever category is set as the default as “no category” and doesn’t share it with AI shopping apps. “Hoodies & Tops” is your default, so 2 products reach them with no category.', $copy['why'] );
+			$this->assertSame( 'In Products › Categories, create an empty category, such as “Uncategorized”, and click Make default on it. “Hoodies & Tops” then counts like any other category. Or add another category to each product.', $copy['fix'] );
+			$this->assertStringEndsWith( 'so 1 product reaches them with no category.', ReadinessCopy::product_check( 'uncategorised', 1 )['why'] );
+			$this->assertStringEndsWith( 'Or add another category to the product.', ReadinessCopy::product_check( 'uncategorised', 1 )['fix'] );
+		} finally {
+			update_option( 'default_product_cat', $default );
+		}
+	}
+
+	/**
+	 * @testdox The default category still counts as "Uncategorized" in the site's language when the viewer's language differs.
+	 */
+	public function test_default_category_name_in_site_language(): void {
+		global $wp_locale_switcher;
+		$default   = get_option( 'default_product_cat' );
+		$term      = wp_insert_term( 'Non classé', 'product_cat' );
+		$languages = new \ReflectionProperty( \WP_Locale_Switcher::class, 'available_languages' );
+		$languages->setAccessible( true );
+		$available = $languages->getValue( $wp_locale_switcher );
+		// A French site, where WooCommerce named the category "Non classé", seen by someone using the admin in English.
+		$site      = static fn( string $locale ): string => is_locale_switched() ? $locale : 'fr_FR';
+		$viewer    = static fn( string $locale ): string => is_locale_switched() ? $locale : 'en_US';
+		$translate = static fn( string $translation, string $text, string $context ): string => 'Uncategorized' === $text && 'Default category slug' === $context && 'fr_FR' === determine_locale() ? 'Non classé' : $translation;
+		$languages->setValue( $wp_locale_switcher, array_merge( $available, array( 'fr_FR' ) ) );
+		add_filter( 'locale', $site );
+		add_filter( 'determine_locale', $viewer );
+		add_filter( 'gettext_with_context_woocommerce', $translate, 10, 3 );
+		update_option( 'default_product_cat', $term['term_id'] );
+		try {
+			$this->assertSame( 'Choose a category for 2 products', ReadinessCopy::product_check( 'uncategorised', 2 )['action'] );
+			$this->assertFalse( is_locale_switched(), 'The viewer\'s language is restored' );
+		} finally {
+			update_option( 'default_product_cat', $default );
+			remove_filter( 'gettext_with_context_woocommerce', $translate, 10 );
+			remove_filter( 'determine_locale', $viewer );
+			remove_filter( 'locale', $site );
+			$languages->setValue( $wp_locale_switcher, $available );
+		}
+	}
+
+	/**
 	 * @testdox The image size line names Google, the only AI app with the rule, and no date: rules.json moves it to can't be listed when the rule starts.
 	 */
 	public function test_image_size_line_names_google(): void {
