@@ -47,7 +47,7 @@ const getScreenReaderText = ( {
 	selectedAttribute,
 	selectedAttributeTerm,
 }: {
-	attributeTerms: AttributeOption[] | false;
+	attributeTerms: AttributeOption[] | false | null;
 	config: FilterConfig;
 	filter: ActiveFilter;
 	selectedAttribute: AttributeOption[];
@@ -107,49 +107,83 @@ const AttributeFilter = ( props: AttributeFilterProps ) => {
 		AttributeOption[]
 	>( [] );
 
-	// Set selected attribute from filter value (in query string). Only an ID or custom attribute slug,
-	// using the characters the attributes REST route accepts, may become part of the path.
+	const attributeId =
+		Array.isArray( value ) && value[ 0 ] ? String( value[ 0 ] ) : '';
+	// Only accept IDs or custom attribute slugs that match the REST route.
+	const isAttributeIdValid = /^[A-Za-z0-9_-]+$/.test( attributeId );
+	const selectedAttributeId = selectedAttribute[ 0 ]?.key;
+	const [ unavailableAttributeId, setUnavailableAttributeId ] =
+		useState< string >();
+
+	// Set selected attribute from filter value (in query string).
 	useEffect( () => {
-		if (
-			! selectedAttribute.length &&
-			Array.isArray( value ) &&
-			value[ 0 ] &&
-			/^[A-Za-z0-9_-]+$/.test( String( value[ 0 ] ) )
-		) {
-			void apiFetch< AttributeResponse >( {
-				path: `/wc-analytics/products/attributes/${ value[ 0 ] }`,
-			} )
-				.then( ( { id, name } ) => [
-					{
-						key: id.toString(),
-						label: name,
-					},
-				] )
-				.then( setSelectedAttribute );
+		if ( selectedAttributeId || ! isAttributeIdValid ) {
+			return;
 		}
-	}, [ value, selectedAttribute ] );
+
+		let isCurrent = true;
+		setUnavailableAttributeId( undefined );
+		void apiFetch< AttributeResponse >( {
+			path: `/wc-analytics/products/attributes/${ attributeId }`,
+		} )
+			.then( ( { id, name } ) => {
+				if ( isCurrent ) {
+					setSelectedAttribute( [
+						{ key: id.toString(), label: name },
+					] );
+				}
+			} )
+			.catch( () => {
+				if ( isCurrent ) {
+					setUnavailableAttributeId( attributeId );
+				}
+			} );
+
+		return () => {
+			isCurrent = false;
+		};
+	}, [ attributeId, isAttributeIdValid, selectedAttributeId ] );
 
 	const [ attributeTerms, setAttributeTerms ] = useState<
-		AttributeOption[] | false
-	>( [] );
+		AttributeOption[] | false | null
+	>( false );
 
-	// Fetch all product attributes on mount.
+	// Fetch terms for the selected product attribute.
 	useEffect( () => {
 		if ( ! selectedAttribute.length ) {
 			return;
 		}
+
+		let isCurrent = true;
 		setAttributeTerms( false );
 		void apiFetch< AttributeResponse[] >( {
 			path: `/wc-analytics/products/attributes/${ selectedAttribute[ 0 ].key }/terms?per_page=100`,
 		} )
-			.then( ( terms ) =>
-				terms.map( ( { id, name } ) => ( {
-					key: id.toString(),
-					label: name,
-				} ) )
-			)
-			.then( setAttributeTerms );
+			.then( ( terms ) => {
+				if ( isCurrent ) {
+					setAttributeTerms(
+						terms.map( ( { id, name } ) => ( {
+							key: id.toString(),
+							label: name,
+						} ) )
+					);
+				}
+			} )
+			.catch( () => {
+				if ( isCurrent ) {
+					setAttributeTerms( null );
+				}
+			} );
+
+		return () => {
+			isCurrent = false;
+		};
 	}, [ selectedAttribute ] );
+
+	const isAttributeUnavailable =
+		( ! selectedAttributeId && !! attributeId && ! isAttributeIdValid ) ||
+		( !! attributeId && unavailableAttributeId === attributeId ) ||
+		( !! selectedAttributeId && attributeTerms === null );
 
 	const [ selectedAttributeTerm, setSelectedAttributeTerm ] = useState(
 		Array.isArray( value ) ? String( value[ 1 ] || '' ) : ''
@@ -201,9 +235,9 @@ const AttributeFilter = ( props: AttributeFilterProps ) => {
 								'woocommerce-filters-advanced__attribute-fieldset'
 							) }
 						>
-							{ ! Array.isArray( value ) ||
-							! value.length ||
-							selectedAttribute.length ? (
+							{ ! attributeId ||
+							selectedAttribute.length ||
+							isAttributeUnavailable ? (
 								<Search
 									className="woocommerce-filters-advanced__input woocommerce-search"
 									onChange={ ( [
@@ -213,6 +247,8 @@ const AttributeFilter = ( props: AttributeFilterProps ) => {
 											attr ? [ attr ] : []
 										);
 										setSelectedAttributeTerm( '' );
+										setUnavailableAttributeId( undefined );
+										setAttributeTerms( false );
 										onFilterChange( {
 											property: 'value',
 											value: [ attr && attr.key ].filter(
@@ -275,13 +311,28 @@ const AttributeFilter = ( props: AttributeFilterProps ) => {
 											} }
 										/>
 									</Fragment>
-								) : (
+								) : attributeTerms === false ? (
 									<Spinner />
-								) ) }
+								) : null ) }
 						</div>
 					),
 				} ) }
 			</div>
+			{ isAttributeUnavailable && (
+				<p role="alert">
+					{ __(
+						'The selected product attribute is unavailable. Choose another attribute or remove this filter.',
+						'woocommerce'
+					) }
+				</p>
+			) }
+			{ selectedAttribute.length > 0 &&
+				Array.isArray( attributeTerms ) &&
+				attributeTerms.length === 0 && (
+					<p role="status">
+						{ __( 'This attribute has no values.', 'woocommerce' ) }
+					</p>
+				) }
 			{ screenReaderText && (
 				<span className="screen-reader-text">{ screenReaderText }</span>
 			) }
