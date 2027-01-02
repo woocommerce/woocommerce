@@ -50,6 +50,26 @@ class WC_Shortcode_My_Account {
 	}
 
 	/**
+	 * Determine whether My Account registration is enabled.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return bool Whether registration is enabled.
+	 */
+	public static function is_registration_enabled() {
+		$enabled = 'yes' === get_option( 'woocommerce_enable_myaccount_registration' );
+
+		/**
+		 * Filters whether My Account registration is enabled.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param bool $enabled Whether registration is enabled by the store setting.
+		 */
+		return (bool) apply_filters( 'woocommerce_my_account_registration_enabled', $enabled );
+	}
+
+	/**
 	 * Output the shortcode.
 	 *
 	 * @param array $atts Shortcode attributes.

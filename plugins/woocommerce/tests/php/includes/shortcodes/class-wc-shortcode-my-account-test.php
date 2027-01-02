@@ -85,4 +85,23 @@ class WC_Shortcode_My_Account_Test extends WC_Unit_Test_Case {
 		$this->assertEmpty( $this->auth_cookie_user_ids );
 		$this->assertSame( $current_user->ID, get_current_user_id() );
 	}
+
+	/**
+	 * @testdox My Account registration can be overridden by the registration filter.
+	 */
+	public function test_is_registration_enabled_honors_option_and_filter(): void {
+		update_option( 'woocommerce_enable_myaccount_registration', 'no' );
+		$this->assertFalse( WC_Shortcode_My_Account::is_registration_enabled(), 'Registration should be disabled by default.' );
+
+		add_filter( 'woocommerce_my_account_registration_enabled', '__return_true' );
+		$this->assertTrue( WC_Shortcode_My_Account::is_registration_enabled(), 'The filter should enable registration.' );
+		remove_filter( 'woocommerce_my_account_registration_enabled', '__return_true' );
+
+		update_option( 'woocommerce_enable_myaccount_registration', 'yes' );
+		$this->assertTrue( WC_Shortcode_My_Account::is_registration_enabled(), 'Registration should be enabled by the store setting.' );
+
+		add_filter( 'woocommerce_my_account_registration_enabled', '__return_false' );
+		$this->assertFalse( WC_Shortcode_My_Account::is_registration_enabled(), 'The filter should disable registration.' );
+		remove_filter( 'woocommerce_my_account_registration_enabled', '__return_false' );
+	}
 }
