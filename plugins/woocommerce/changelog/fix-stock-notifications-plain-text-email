@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show product details and a product link in plain-text back in stock emails, and product details in sign-up confirmation emails.

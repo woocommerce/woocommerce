@@ -12,7 +12,7 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates\Emails\Plain
- * @version 11.4.0
+ * @version 11.5.0
  */
 
 // Exit if accessed directly.
@@ -36,7 +36,11 @@ echo "\n\n----------------------------------------\n\n";
  */
 do_action( 'woocommerce_email_stock_notification_product', $product, $notification, true, $email );
 
+// translators: %1$s: Button text, %2$s: Product URL.
+printf( esc_html__( '%1$s: %2$s', 'woocommerce' ), esc_html( $button_text ), esc_url( $button_link ) );
+
 if ( $account_link ) {
+	echo "\n\n";
 	if ( $is_guest ) {
 		echo esc_html__( 'Create an account or log in with this email address to manage your notifications.', 'woocommerce' ) . "\n";
 	}
