@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix Analytics revenue stats when segmenting by coupon so orders with multiple coupons are counted once per coupon.

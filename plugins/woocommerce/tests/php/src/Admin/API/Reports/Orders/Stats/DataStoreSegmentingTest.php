@@ -8,6 +8,7 @@ use Automattic\WooCommerce\Admin\API\Reports\TimeInterval;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use DateTime;
+use WC_Helper_Coupon;
 use WC_Helper_Customer;
 use WC_Helper_Order;
 use WC_Helper_Queue;
@@ -412,6 +413,135 @@ class DataStoreSegmentingTest extends OrdersStatsTestCase {
 		$this->assertEquals( 4, $segments[ $sold_product->get_id() ]['num_items_sold'] );
 		$this->assertEquals( 0, $segments[ $unsold_product->get_id() ]['orders_count'] );
 		$this->assertEquals( 0, $segments[ $unsold_product->get_id() ]['num_items_sold'] );
+	}
+
+	/**
+	 * @testdox Segmenting by coupon counts an order with several coupons once in each coupon segment.
+	 */
+	public function test_segmenting_by_coupon_counts_multi_coupon_orders_once(): void {
+		WC_Helper_Reports::reset_stats_dbs();
+
+		$product = new WC_Product_Simple();
+		$product->set_name( 'Coupon Segmentation Product' );
+		$product->set_regular_price( '10' );
+		$product->save();
+
+		$coupon_a = WC_Helper_Coupon::create_coupon( 'coupon-a' );
+		$coupon_a->set_amount( 5 );
+		$coupon_a->save();
+
+		$coupon_b = WC_Helper_Coupon::create_coupon( 'coupon-b' );
+		$coupon_b->set_amount( 7 );
+		$coupon_b->save();
+
+		$customer = WC_Helper_Customer::create_customer( 'cust_coupon', 'pwd_coupon', 'coupon@mail.com' );
+
+		$order_time = time();
+		$hour_start = gmdate( 'Y-m-d H:00:00', $order_time );
+		$hour_end   = gmdate( 'Y-m-d H:59:59', $order_time );
+
+		foreach ( array( array( $coupon_a ), array( $coupon_b ), array( $coupon_a, $coupon_b ), array() ) as $coupons ) {
+			$order = WC_Helper_Order::create_order( $customer->get_id(), $product );
+			$order->set_date_created( $order_time );
+			$order->set_date_paid( $order_time );
+			$order->set_status( OrderStatus::COMPLETED );
+			foreach ( $coupons as $coupon ) {
+				$order->apply_coupon( $coupon );
+			}
+			$order->calculate_totals();
+			$order->save();
+		}
+
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$data_store = new OrdersStatsDataStore();
+		$report     = json_decode(
+			wp_json_encode(
+				$data_store->get_data(
+					array(
+						'after'     => $hour_start,
+						'before'    => $hour_end,
+						'interval'  => 'hour',
+						'segmentby' => 'coupon',
+					)
+				)
+			),
+			true
+		);
+
+		$expected_segments = array(
+			$coupon_a->get_id() => array(
+				'segment_label' => 'coupon-a',
+				'subtotals'     => array(
+					'orders_count'        => 2,
+					'num_items_sold'      => 8,
+					'total_sales'         => 83,
+					'coupons'             => 10,
+					'coupons_count'       => 2,
+					'refunds'             => 0,
+					'taxes'               => 0,
+					'shipping'            => 20,
+					'net_revenue'         => 63,
+					'avg_items_per_order' => 4,
+					'avg_order_value'     => 31.5,
+					'total_customers'     => 1,
+				),
+			),
+			$coupon_b->get_id() => array(
+				'segment_label' => 'coupon-b',
+				'subtotals'     => array(
+					'orders_count'        => 2,
+					'num_items_sold'      => 8,
+					'total_sales'         => 81,
+					'coupons'             => 14,
+					'coupons_count'       => 2,
+					'refunds'             => 0,
+					'taxes'               => 0,
+					'shipping'            => 20,
+					'net_revenue'         => 61,
+					'avg_items_per_order' => 4,
+					'avg_order_value'     => 30.5,
+					'total_customers'     => 1,
+				),
+			),
+		);
+
+		$this->assertArrayHasKey( 'segments', $report['totals'] );
+		$this->assertCount( 1, $report['intervals'] );
+		$this->assertArrayHasKey( 'segments', $report['intervals'][0]['subtotals'] );
+
+		$segment_sets = array(
+			'totals'   => $report['totals']['segments'],
+			'interval' => $report['intervals'][0]['subtotals']['segments'],
+		);
+
+		foreach ( $segment_sets as $location => $segments ) {
+			$this->assertCount( 2, $segments, "Unexpected coupon segment count in $location" );
+
+			$segments_by_id = array_column( $segments, null, 'segment_id' );
+			$this->assertSame(
+				array_keys( $expected_segments ),
+				array_keys( $segments_by_id ),
+				"Unexpected coupon segment ids in $location"
+			);
+
+			foreach ( $expected_segments as $coupon_id => $expected_segment ) {
+				$this->assertArrayHasKey( $coupon_id, $segments_by_id );
+				$this->assertSame(
+					$expected_segment['segment_label'],
+					$segments_by_id[ $coupon_id ]['segment_label'],
+					"Unexpected segment label for coupon $coupon_id in $location"
+				);
+
+				foreach ( $expected_segment['subtotals'] as $field => $expected_value ) {
+					$this->assertSame(
+						$expected_value,
+						$segments_by_id[ $coupon_id ]['subtotals'][ $field ],
+						"Unexpected $field for coupon $coupon_id in $location"
+					);
+				}
+			}
+		}
 	}
 
 	/**
