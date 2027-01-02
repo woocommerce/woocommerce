@@ -39,6 +39,14 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 	protected $namespace = 'wc/v3';
 
 	/**
+	 * Line items removed during the current request, keyed by item ID. Their stock is restored by save_object() once prepare_object_for_database()
+	 * and the customer check have passed, before calculate_totals() saves the order and deletes the removed lines.
+	 *
+	 * @var WC_Order_Item[]
+	 */
+	private $removed_line_items = array();
+
+	/**
 	 * Calculate coupons.
 	 *
 	 * @throws WC_REST_Exception When fails to set any item.
@@ -214,7 +222,7 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 	/**
 	 * Wrapper method to remove order items.
 	 * When updating, the item ID provided is checked to ensure it is associated
-	 * with the order.
+	 * with the order. It no longer restores stock for removed line items itself: save_object() does that.
 	 *
 	 * @param WC_Order $order     The order to remove the item from.
 	 * @param string   $item_type The item type (from the request, not from the item, e.g. 'line_items' rather than 'line_item').
@@ -235,8 +243,8 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 		}
 
 		if ( 'line_items' === $item_type ) {
-			require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
-			wc_maybe_adjust_line_item_product_stock( $item, 0 );
+			// Stock is restored by save_object() once prepare_object_for_database() and the customer check have passed, before calculate_totals() saves the order and deletes the removed lines.
+			$this->removed_line_items[ $item->get_id() ] = $item;
 		}
 
 		/**
@@ -262,7 +270,11 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 	 */
 	protected function save_object( $request, $creating = false ) {
 		$object = null;
+		// Keep the queue of an outer request, in case an extension makes a nested save through this controller.
+		$outer_removed_line_items = $this->removed_line_items;
 		try {
+			$this->removed_line_items = array();
+
 			$object = $this->prepare_object_for_database( $request, $creating );
 
 			if ( is_wp_error( $object ) ) {
@@ -282,6 +294,15 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 				if ( is_multisite() && ! is_user_member_of_blog( $request['customer_id'] ) ) {
 					add_user_to_blog( get_current_blog_id(), $request['customer_id'], 'customer' );
 				}
+			}
+
+			// This must run before calculate_totals() below, which saves the order and so deletes the removed lines.
+			if ( ! empty( $this->removed_line_items ) ) {
+				require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+				foreach ( $this->removed_line_items as $removed_item ) {
+					wc_maybe_adjust_line_item_product_stock( $removed_item, 0 );
+				}
+				$this->removed_line_items = array();
 			}
 
 			if ( $creating ) {
@@ -333,6 +354,8 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 			}
 
 			return new WP_Error( $e->getErrorCode(), $e->getMessage(), $data );
+		} finally {
+			$this->removed_line_items = $outer_removed_line_items;
 		}
 	}
 

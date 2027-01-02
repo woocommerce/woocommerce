@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep product stock unchanged when a REST API order update is rejected for an unknown line item or customer.
