@@ -129,8 +129,8 @@ export function getVariationName( { attributes, name } ) {
 
 export const getVariationLabels = getRequestByIdString(
 	( { products } ) => {
-		// If a product was specified, get just its variations.
-		if ( products ) {
+		// `products` comes from the URL: only a single numeric ID may become part of the path.
+		if ( /^\d+$/.test( products ) ) {
 			return NAMESPACE + `/products/${ products }/variations`;
 		}
 
