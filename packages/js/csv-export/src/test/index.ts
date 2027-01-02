@@ -138,6 +138,14 @@ describe( 'generateCSVFileName', () => {
 			'revenue-table_2024-12-23_orderby-revenue_order-desc.csv'
 		);
 	} );
+
+	it( 'should not throw when a param has a percent sign', () => {
+		const fileName = generateCSVFileName( 'Coupons', {
+			search: '50% off',
+		} );
+
+		expect( fileName ).toBe( 'coupons_2024-12-23_search-50--off.csv' );
+	} );
 } );
 
 describe( 'downloadCSVFile', () => {

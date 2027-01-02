@@ -99,6 +99,21 @@ function todayDateStr() {
 }
 
 /**
+ * Decodes a URI component, or returns it unchanged when it is not a valid one,
+ * for example a search for "50% off" that is already decoded.
+ *
+ * @param {string} value Value to decode
+ * @return {string} Decoded value.
+ */
+function safeDecodeURIComponent( value: string ) {
+	try {
+		return decodeURIComponent( value );
+	} catch {
+		return value;
+	}
+}
+
+/**
  * Generates a file name for CSV files based on the provided name, the current date
  * and the provided params, which are all appended with hyphens.
  *
@@ -118,7 +133,7 @@ export function generateCSVFileName(
 				( key ) =>
 					key.toLowerCase().replace( /[^a-z0-9]/g, '-' ) +
 					'-' +
-					decodeURIComponent( params[ key ] )
+					safeDecodeURIComponent( params[ key ] )
 						.toLowerCase()
 						.replace( /[^a-z0-9]/g, '-' )
 			)
