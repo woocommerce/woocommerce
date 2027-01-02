@@ -158,6 +158,36 @@ class WC_Tests_User_Functions extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The capability guard judges the user a check is for, not the logged-in user.
+	 */
+	public function test_wc_modify_map_meta_cap_judges_the_checked_user(): void {
+		$admin_id       = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$other_admin_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$manager_id     = self::factory()->user->create( array( 'role' => 'shop_manager' ) );
+		$editor_id      = self::factory()->user->create( array( 'role' => 'editor' ) );
+
+		wp_set_current_user( $admin_id );
+		$this->assertFalse( user_can( $manager_id, 'edit_user', $other_admin_id ), 'A shop manager should not edit administrators, whoever is logged in' );
+		$this->assertFalse( user_can( $manager_id, 'edit_user', $editor_id ), 'A shop manager should only edit customers, whoever is logged in' );
+
+		wp_set_current_user( $manager_id );
+		$this->assertTrue( user_can( $admin_id, 'edit_user', $other_admin_id ), 'An administrator should edit other administrators, whoever is logged in' );
+	}
+
+	/**
+	 * @testdox A shop manager can manage nobody and assign no role when the editable roles filter returns something that is not a list.
+	 */
+	public function test_shop_manager_manages_nobody_when_editable_roles_filter_returns_no_list(): void {
+		require_once ABSPATH . 'wp-admin/includes/user.php';
+		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+		add_filter( 'woocommerce_shop_manager_editable_roles', '__return_null' );
+
+		$this->assertFalse( current_user_can( 'edit_user', $customer_id ), 'A shop manager should not edit customers without a valid list of editable roles' );
+		$this->assertSame( array(), get_editable_roles(), 'A shop manager should assign no role without a valid list of editable roles' );
+	}
+
+	/**
 	 * Data provider for test_wc_modify_map_meta_cap_invalid_user_id.
 	 *
 	 * @return array[]

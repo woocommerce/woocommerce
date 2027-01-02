@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix user permission checks made for another user, and an error when the shop manager editable roles filter returns an invalid value.
