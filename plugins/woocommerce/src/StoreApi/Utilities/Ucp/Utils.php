@@ -22,13 +22,6 @@ class Utils {
 	const FEATURE_ID = 'ucp';
 
 	/**
-	 * Version the current request is served under.
-	 *
-	 * @var string
-	 */
-	private static $negotiated_version = self::VERSION;
-
-	/**
 	 * Order line meta holding the catalog id the line was bought under, which later catalog edits must not change.
 	 */
 	const ITEM_ID_META_KEY = '_ucp_item_id';
@@ -331,76 +324,23 @@ class Utils {
 	 * UCP requires `capabilities` to name only what is relevant to the operation being
 	 * answered: its own capability, and the extensions declared on it.
 	 *
+	 * Answers for VERSION; a route answering under the version of its request uses Envelope.
+	 *
 	 * @param string $capability One of the CAPABILITY_* constants.
 	 * @param string $status Response status, `success` or `error`.
 	 * @return array
 	 */
 	public static function response_metadata( string $capability, string $status ): array {
-		$declarations = self::capability_declarations( self::$negotiated_version );
-		$capabilities = array( $capability => array( $declarations[ $capability ] ?? array( 'version' => self::$negotiated_version ) ) );
-
-		foreach ( $declarations as $name => $declaration ) {
-			if ( in_array( $capability, $declaration['extends'] ?? array(), true ) ) {
-				$capabilities[ $name ] = array( $declaration );
-			}
-		}
-
-		return array(
-			'version'      => self::$negotiated_version,
-			'status'       => $status,
-			'capabilities' => $capabilities,
-		);
+		return ( new Envelope( $capability ) )->metadata( $status );
 	}
 
 	/**
-	 * Spec and schema references for every capability the store serves, keyed by capability name.
+	 * Spec and schema references for every capability the store serves under VERSION, keyed by capability name.
 	 *
-	 * @param string $version UCP version the references are for.
 	 * @return array
 	 */
-	public static function capability_declarations( string $version = self::VERSION ): array {
-		// From 2026-08-25 these pages are published under `shopping/`, and the extensions under `shopping/extensions/`.
-		$moved = strcmp( $version, '2026-08-25' ) >= 0;
-		$spec  = 'https://ucp.dev/' . $version . '/specification/' . ( $moved ? 'shopping/' : '' );
-
-		$declarations = array(
-			self::CAPABILITY_CATALOG_SEARCH => array(
-				'version' => $version,
-				'spec'    => $spec . 'catalog/search',
-				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/catalog_search.json',
-			),
-			self::CAPABILITY_CATALOG_LOOKUP => array(
-				'version' => $version,
-				'spec'    => $spec . 'catalog/lookup',
-				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/catalog_lookup.json',
-			),
-			self::CAPABILITY_CART           => array(
-				'version' => $version,
-				'spec'    => $spec . 'cart',
-				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/cart.json',
-			),
-			self::CAPABILITY_CHECKOUT       => array(
-				'version' => $version,
-				'spec'    => $spec . 'checkout',
-				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/checkout.json',
-			),
-		);
-
-		if ( ! self::is_checkout_enabled() ) {
-			unset( $declarations[ self::CAPABILITY_CHECKOUT ] );
-		}
-
-		// A store with coupons turned off has no code to apply.
-		if ( wc_coupons_enabled() ) {
-			$declarations[ self::CAPABILITY_DISCOUNT ] = array(
-				'version' => $version,
-				'extends' => array_values( array_intersect( array( self::CAPABILITY_CART, self::CAPABILITY_CHECKOUT ), array_keys( $declarations ) ) ),
-				'spec'    => $spec . ( $moved ? 'extensions/' : '' ) . 'discount',
-				'schema'  => 'https://ucp.dev/' . $version . '/schemas/shopping/discount.json',
-			);
-		}
-
-		return $declarations;
+	public static function capability_declarations(): array {
+		return Envelope::declarations( new ProtocolVersion() );
 	}
 
 	/**
@@ -409,6 +349,8 @@ class Utils {
 	 * The envelope shape every route shares. `$status` follows the UCP split: a malformed
 	 * request keeps a non-2xx status, a valid request that ends in a refusal is a business
 	 * outcome reported at 200 through `ucp.status` and `messages`.
+	 *
+	 * Answers for VERSION; a route answering under the version of its request uses Envelope.
 	 *
 	 * @param string $capability One of the CAPABILITY_* constants.
 	 * @param string $code Error code.
@@ -419,22 +361,7 @@ class Utils {
 	 * @return \WP_REST_Response
 	 */
 	public static function error_response( string $capability, string $code, string $message, string $severity, int $status, string $path = '$' ): \WP_REST_Response {
-		return new \WP_REST_Response(
-			array(
-				'ucp'      => self::response_metadata( $capability, 'error' ),
-				'messages' => array(
-					array(
-						'type'         => 'error',
-						'code'         => $code,
-						'content'      => $message,
-						'severity'     => $severity,
-						'path'         => $path,
-						'content_type' => 'plain',
-					),
-				),
-			),
-			$status
-		);
+		return ( new Envelope( $capability ) )->error( $code, $message, $severity, $status, $path );
 	}
 
 	/**
@@ -459,20 +386,9 @@ class Utils {
 			return null;
 		}
 
-		return self::error_response( $capability, 'VALIDATION_ERROR', __( 'UCP requests must be sent as application/json.', 'woocommerce' ), 'recoverable', 415 );
-	}
+		$envelope = new Envelope( $capability, ProtocolVersion::from_request( $request, $capability ) );
 
-	/**
-	 * Capabilities each version after VERSION is served for, by version.
-	 *
-	 * A capability joins a version's list as its routes learn that version; until then the version is refused.
-	 *
-	 * @return array<string, array<int, string>>
-	 */
-	private static function later_versions(): array {
-		return array(
-			'2026-08-25' => array( self::CAPABILITY_CATALOG_SEARCH, self::CAPABILITY_CATALOG_LOOKUP ),
-		);
+		return $envelope->error( 'VALIDATION_ERROR', __( 'UCP requests must be sent as application/json.', 'woocommerce' ), 'recoverable', 415 );
 	}
 
 	/**
@@ -484,36 +400,13 @@ class Utils {
 	 * @return array<int, string>
 	 */
 	public static function served_versions( string $capability ): array {
-		$versions = array( self::VERSION );
-
-		// Temporary: removed once they are served by default.
-		if ( FeaturesUtil::feature_is_enabled( 'ucp_multi_version' ) ) {
-			foreach ( self::later_versions() as $version => $capabilities ) {
-				if ( in_array( $capability, $capabilities, true ) ) {
-					$versions[] = $version;
-				}
-			}
-		}
-
-		return $versions;
+		return ProtocolVersion::served( $capability );
 	}
 
 	/**
-	 * Version the current request is served under, as settled by refuse_unsupported_version().
+	 * Refuse a request naming a version the capability's routes do not serve.
 	 *
-	 * @since 11.5.0
-	 *
-	 * @return string
-	 */
-	public static function negotiated_version(): string {
-		return self::$negotiated_version;
-	}
-
-	/**
-	 * Settle the version a request is served under, refusing one the capability's routes do not serve.
-	 *
-	 * The version is the one the `UCP-Agent` header names, and VERSION when it names none.
-	 * https://ucp.dev/2026-04-08/specification/overview/#request-time-validation
+	 * See https://ucp.dev/2026-04-08/specification/overview/#request-time-validation
 	 *
 	 * @param \WP_REST_Request $request Request object.
 	 * @param string           $capability One of the CAPABILITY_* constants.
@@ -523,16 +416,11 @@ class Utils {
 	 * @return \WP_REST_Response|null The 422 refusal, or null when the version is served.
 	 */
 	public static function refuse_unsupported_version( \WP_REST_Request $request, string $capability ): ?\WP_REST_Response {
-		// Reset first: the slot is per-process, and the refusal below must not carry an earlier request's version.
-		self::$negotiated_version = self::VERSION;
-
-		$version = self::quoted_header_parameter( (string) $request->get_header( 'UCP-Agent' ), 'version' );
-		$served  = self::served_versions( $capability );
-
-		if ( '' === $version || in_array( $version, $served, true ) ) {
-			self::$negotiated_version = '' === $version ? self::VERSION : $version;
+		if ( null !== ProtocolVersion::from_request( $request, $capability ) ) {
 			return null;
 		}
+
+		$served = ProtocolVersion::served( $capability );
 
 		return self::error_response(
 			$capability,
@@ -545,7 +433,7 @@ class Utils {
 					count( $served ),
 					'woocommerce'
 				),
-				$version,
+				self::quoted_header_parameter( (string) $request->get_header( 'UCP-Agent' ), 'version' ),
 				implode( ', ', $served )
 			),
 			'unrecoverable',

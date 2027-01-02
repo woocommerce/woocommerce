@@ -8,6 +8,8 @@ use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Internal\ProductFeed\Mapping\UcpProductMapper;
 use Automattic\WooCommerce\StoreApi\Routes\V1\AbstractRoute;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\Ucp\UcpProductSchema;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Envelope;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\ProtocolVersion;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
@@ -29,6 +31,22 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	private $mapper;
 
 	/**
+	 * Version the request being answered is served under, settled in get_response().
+	 *
+	 * @var ProtocolVersion|null
+	 */
+	private $version;
+
+	/**
+	 * Version the request being answered is served under.
+	 *
+	 * @return ProtocolVersion
+	 */
+	private function version(): ProtocolVersion {
+		return $this->version ?? new ProtocolVersion();
+	}
+
+	/**
 	 * The UCP capability this route serves, one of the Utils::CAPABILITY_* constants.
 	 *
 	 * @return string
@@ -42,7 +60,7 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	 * @return array
 	 */
 	protected function ucp_metadata( string $status ): array {
-		return Utils::response_metadata( $this->get_capability(), $status );
+		return ( new Envelope( $this->get_capability(), $this->version() ) )->metadata( $status );
 	}
 
 	/**
@@ -73,6 +91,8 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	 * @return \WP_REST_Response
 	 */
 	public function get_response( \WP_REST_Request $request ) {
+		$this->version = ProtocolVersion::from_request( $request, $this->get_capability() );
+
 		$refusal = Utils::refuse_unsupported_version( $request, $this->get_capability() ) ?? Utils::refuse_non_json_payload( $request, $this->get_capability() );
 		if ( null !== $refusal ) {
 			return $refusal;
@@ -117,11 +137,7 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 
 		$bounds = array();
 
-		// The limit is what the integer cast below can hold; from 2026-08-25 an amount is also capped at 2^53 - 1.
-		$limit = (float) PHP_INT_MAX;
-		if ( strcmp( Utils::negotiated_version(), '2026-08-25' ) >= 0 ) {
-			$limit = min( $limit, 9007199254740992.0 );
-		}
+		$limit = $this->version()->integer_limit();
 
 		foreach ( array( 'min', 'max' ) as $bound ) {
 			if ( ! isset( $filters['price'][ $bound ] ) ) {
@@ -242,7 +258,7 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function ucp_error( string $code, string $message, string $severity, int $status ): \WP_REST_Response {
-		return Utils::error_response( $this->get_capability(), $code, $message, $severity, $status );
+		return ( new Envelope( $this->get_capability(), $this->version() ) )->error( $code, $message, $severity, $status );
 	}
 
 	/**
