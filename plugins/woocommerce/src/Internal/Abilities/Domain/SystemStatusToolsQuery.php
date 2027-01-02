@@ -113,7 +113,7 @@ class SystemStatusToolsQuery extends AbstractDomainAbility implements AbilityDef
 				'id'          => $id,
 				'name'        => wp_strip_all_tags( (string) ( $tool['name'] ?? '' ) ),
 				'description' => wp_strip_all_tags( (string) ( $tool['desc'] ?? '' ) ),
-				'runnable'    => in_array( $id, SystemStatusToolRun::RUNNABLE_TOOLS, true ),
+				'runnable'    => SystemStatusToolRun::is_runnable( $tool ),
 			);
 		}
 

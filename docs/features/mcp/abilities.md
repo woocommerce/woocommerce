@@ -122,6 +122,24 @@ The product term abilities accept categories, tags, brands, shipping classes and
 | `woocommerce/scheduled-action-run` | Runs a pending background job, or retries a failed one. Core allows analytics imports and product lookup table jobs. | Write |
 | `woocommerce/scheduled-action-cancel` | Cancels a pending background job. Core allows analytics report exports. | Write |
 
+An extension makes its own maintenance tool available by setting `abilities.run` to `true` where it adds the tool with the `woocommerce_debug_tools` filter:
+
+```php
+add_filter( 'woocommerce_debug_tools', function ( $tools ) {
+    $tools['your_plugin_clear_cache'] = array(
+        'name'      => __( 'Your Plugin cache', 'your-plugin' ),
+        'button'    => __( 'Clear cache', 'your-plugin' ),
+        'desc'      => __( 'This tool will clear the cache of Your Plugin.', 'your-plugin' ),
+        'callback'  => 'your_plugin_clear_cache',
+        'abilities' => array( 'run' => true ),
+    );
+
+    return $tools;
+} );
+```
+
+Set it only on a tool that clears caches or rebuilds derived data and is safe to repeat. `woocommerce/system-status-tool-run` tells clients that the tools it runs are not destructive and can be repeated, so a client may run them without asking. For any other tool, [register your own ability](./register-and-extend-abilities.md) with annotations that fit it.
+
 An extension makes its own background jobs available with the `woocommerce_ability_scheduled_action_run_hooks` and `woocommerce_ability_scheduled_action_cancel_hooks` filters, which take the hook names of the jobs. Add a job to the first one only when it can run early and more than once without harm, and to the second one only when the store keeps working without it.
 
 ## Agent readiness
