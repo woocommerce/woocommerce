@@ -40,6 +40,6 @@ class InPostShippingProvider extends AbstractShippingProvider {
 	 * @return string The tracking URL.
 	 */
 	public function get_tracking_url( string $tracking_number ): string {
-		return 'https://inpost.pl/sledzenie-przesylek/' . $tracking_number;
+		return 'https://inpost.pl/sledzenie-przesylek?number=' . rawurlencode( $tracking_number );
 	}
 }
