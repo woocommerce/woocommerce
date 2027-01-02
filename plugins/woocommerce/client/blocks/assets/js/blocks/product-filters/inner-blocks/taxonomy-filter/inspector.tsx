@@ -8,6 +8,7 @@ import { getSetting } from '@woocommerce/settings';
 import {
 	DisplayStyleSwitcher,
 	resetDisplayStyleBlock,
+	useCurrentDisplayStyle,
 } from '@woocommerce/editor-components/display-style-switcher';
 import {
 	SelectControl,
@@ -24,6 +25,8 @@ import {
 import type { EditProps } from './types';
 import metadata from './block.json';
 
+const DEFAULT_DISPLAY_STYLE = 'woocommerce/product-filter-checkbox-list';
+
 // Get the list of taxonomies that support custom ordering (drag & drop in admin).
 const sortableTaxonomies = getSetting< string[] >( 'sortableTaxonomies', [
 	'product_cat',
@@ -34,8 +37,8 @@ export const TaxonomyFilterInspectorControls = ( {
 	setAttributes,
 	clientId,
 }: EditProps ) => {
-	const { showCounts, sortOrder, hideEmpty, displayStyle, taxonomy } =
-		attributes;
+	const { showCounts, sortOrder, hideEmpty, taxonomy } = attributes;
+	const currentStyle = useCurrentDisplayStyle( clientId );
 
 	// Only show "Menu order" option for taxonomies that support custom ordering.
 	const sortOrderOptions = useMemo( () => {
@@ -79,14 +82,10 @@ export const TaxonomyFilterInspectorControls = ( {
 				resetAll={ () => {
 					setAttributes( {
 						sortOrder: metadata.attributes.sortOrder.default,
-						displayStyle: metadata.attributes.displayStyle.default,
 						showCounts: metadata.attributes.showCounts.default,
 						hideEmpty: metadata.attributes.hideEmpty.default,
 					} );
-					resetDisplayStyleBlock(
-						clientId,
-						metadata.attributes.displayStyle.default
-					);
+					resetDisplayStyleBlock( clientId, DEFAULT_DISPLAY_STYLE );
 				} }
 			>
 				<ToolsPanelItem
@@ -109,29 +108,16 @@ export const TaxonomyFilterInspectorControls = ( {
 				</ToolsPanelItem>
 				<ToolsPanelItem
 					label={ __( 'Display Style', 'woocommerce' ) }
-					hasValue={ () =>
-						displayStyle !==
-						'woocommerce/product-filter-checkbox-list'
-					}
+					hasValue={ () => currentStyle !== DEFAULT_DISPLAY_STYLE }
 					isShownByDefault={ true }
 					onDeselect={ () => {
-						setAttributes( {
-							displayStyle:
-								metadata.attributes.displayStyle.default,
-						} );
 						resetDisplayStyleBlock(
 							clientId,
-							metadata.attributes.displayStyle.default
+							DEFAULT_DISPLAY_STYLE
 						);
 					} }
 				>
-					<DisplayStyleSwitcher
-						clientId={ clientId }
-						currentStyle={ displayStyle }
-						onChange={ ( value ) =>
-							setAttributes( { displayStyle: value } )
-						}
-					/>
+					<DisplayStyleSwitcher clientId={ clientId } />
 				</ToolsPanelItem>
 				<ToolsPanelItem
 					label={ __( 'Show product counts', 'woocommerce' ) }

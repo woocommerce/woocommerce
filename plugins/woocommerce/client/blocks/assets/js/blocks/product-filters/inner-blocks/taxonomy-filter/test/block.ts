@@ -16,6 +16,8 @@ import {
 import '../';
 import '../../checkbox-list';
 import '../../chips';
+import '../../status-filter';
+import '../../../../dropdown';
 
 // Mock getSetting to return the taxonomy data we need
 jest.mock( '@woocommerce/settings', () => {
@@ -256,7 +258,6 @@ describe( 'Taxonomy Filter block', () => {
 			await setup( {
 				taxonomy: 'product_cat',
 				showCounts: true,
-				displayStyle: 'woocommerce/product-filter-chips',
 				sortOrder: 'name-asc',
 				hideEmpty: false,
 			} );
@@ -303,6 +304,52 @@ describe( 'Taxonomy Filter block', () => {
 			expect( block.queryAllByText( /\(\d+\)/ ).length ).toBeGreaterThan(
 				0
 			);
+		} );
+	} );
+
+	describe( 'Display style', () => {
+		async function setupWithInnerBlocks( innerBlocks: unknown[] ) {
+			await initializeEditor(
+				{
+					name: 'woocommerce/product-filter-taxonomy',
+					attributes: { taxonomy: 'product_cat' },
+					innerBlocks,
+				},
+				{},
+				// The style switcher reads the editor's main block store.
+				{ useSubRegistry: false }
+			);
+			await selectBlock( /Block: Category Filter/i );
+		}
+
+		test( 'selects the style of the block inside, even inside a Group', async () => {
+			await setupWithInnerBlocks( [
+				[ 'core/group', {}, [ [ 'woocommerce/dropdown' ] ] ],
+			] );
+
+			expect(
+				screen.getByRole( 'radio', { name: 'Dropdown' } )
+			).toBeChecked();
+			expect(
+				screen.getByRole( 'radio', { name: 'List' } )
+			).not.toBeChecked();
+		} );
+
+		test( 'ignores the style of a filter nested inside', async () => {
+			await setupWithInnerBlocks( [
+				[
+					'woocommerce/product-filter-status',
+					{},
+					[ [ 'woocommerce/dropdown' ] ],
+				],
+			] );
+
+			expect(
+				screen.getByRole( 'radio', { name: 'Dropdown' } )
+			).not.toBeChecked();
+			expect(
+				screen.getByRole( 'radio', { name: 'List' } )
+			).not.toBeChecked();
 		} );
 	} );
 

@@ -53,6 +53,7 @@ const DISPLAY_STYLE_CONTEXT_KEYS = [
 ];
 
 type InspectorProps = EditProps & {
+	isRangeStyle: boolean;
 	catalogMin: number;
 	catalogMax: number;
 };
@@ -86,7 +87,7 @@ export const PriceRangesControl = ( {
 	const { prefix, suffix } = getCurrency();
 	// How many times each price box was reset, so a box left with a price below 1 shows the saved price again.
 	const [ resetCounts, setResetCounts ] = useState< number[] >( [] );
-	// A box reset by Enter or an arrow key still had focus, so it gets focus back after the reset.
+	// After a change, focus goes back to the price that had it: the typed one after Enter or an arrow key, or the one the merchant clicked.
 	const inputs = useRef< ( HTMLInputElement | null )[] >( [] );
 	const refocusIndex = useRef< number | null >( null );
 	useEffect( () => {
@@ -94,7 +95,7 @@ export const PriceRangesControl = ( {
 			inputs.current[ refocusIndex.current ]?.focus();
 			refocusIndex.current = null;
 		}
-	}, [ resetCounts ] );
+	} );
 
 	const addRange = () =>
 		onChange( [ ...points, nextSplitPoint( lastPoint ) ] );
@@ -160,7 +161,8 @@ export const PriceRangesControl = ( {
 									) }
 						</Text>
 						<NumberControl
-							key={ resetCounts[ index ] ?? 0 }
+							// A new price draws a new box, so a box never keeps a number typed before the ranges were sorted again.
+							key={ `${ resetCounts[ index ] ?? 0 }-${ point }` }
 							ref={ ( input: HTMLInputElement | null ) => {
 								inputs.current[ index ] = input;
 							} }
@@ -175,6 +177,8 @@ export const PriceRangesControl = ( {
 							value={ point }
 							step={ 1 }
 							spinControls="none"
+							// Dragging would change the price on every step and sort the boxes under the pointer.
+							isDragEnabled={ false }
 							isPressEnterToChange
 							prefix={
 								prefix ? (
@@ -193,7 +197,14 @@ export const PriceRangesControl = ( {
 							// Runs when the merchant leaves the box, presses Enter or uses the arrow keys.
 							onChange={ (
 								value: string | undefined,
-								{ event }: { event?: { type: string } } = {}
+								{
+									event,
+								}: {
+									event?: {
+										type: string;
+										relatedTarget?: EventTarget | null;
+									};
+								} = {}
 							) => {
 								if ( ! ( Number( value ) >= 1 ) ) {
 									const next = [ ...resetCounts ];
@@ -207,7 +218,18 @@ export const PriceRangesControl = ( {
 								}
 								const next = [ ...priceRanges ];
 								next[ index ] = Number( value );
-								onChange( cleanSplitPoints( next ) );
+								const sorted = cleanSplitPoints( next );
+								const focusedPrice =
+									event?.type === 'keydown'
+										? Math.trunc( Number( value ) )
+										: priceRanges[
+												inputs.current.indexOf(
+													event?.relatedTarget as HTMLInputElement
+												)
+											];
+								refocusIndex.current =
+									sorted.indexOf( focusedPrice );
+								onChange( sorted );
 							} }
 						/>
 						<Button
@@ -252,16 +274,14 @@ export const Inspector = ( {
 	attributes,
 	setAttributes,
 	clientId,
+	isRangeStyle,
 	catalogMin,
 	catalogMax,
 }: InspectorProps ) => {
-	const { displayStyle, priceRanges, showCounts } = attributes;
-	const currentStyle = displayStyle || SLIDER_DISPLAY_STYLE;
-	const isRangeStyle = currentStyle !== SLIDER_DISPLAY_STYLE;
+	const { priceRanges, showCounts } = attributes;
 	const suggest = () => suggestSplitPoints( catalogMin, catalogMax );
 
 	const resetDisplayStyle = () => {
-		setAttributes( { displayStyle: undefined } );
 		resetDisplayStyleBlock(
 			clientId,
 			SLIDER_DISPLAY_STYLE,
@@ -290,17 +310,7 @@ export const Inspector = ( {
 				>
 					<DisplayStyleSwitcher
 						clientId={ clientId }
-						currentStyle={ currentStyle }
 						contextKey={ DISPLAY_STYLE_CONTEXT_KEYS }
-						onChange={ ( value ) =>
-							setAttributes( {
-								displayStyle: value,
-								...( value !== SLIDER_DISPLAY_STYLE &&
-									! priceRanges?.length && {
-										priceRanges: suggest(),
-									} ),
-							} )
-						}
 					/>
 				</ToolsPanelItem>
 				{ isRangeStyle && (

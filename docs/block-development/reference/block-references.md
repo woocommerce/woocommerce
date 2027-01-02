@@ -137,7 +137,7 @@ A template for attribute name and options that will be applied to all variable p
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/add-to-cart-with-options-variation-selector
 - **Supports:** interactivity, ~~inserter~~
-- **Attributes:** autoselect, disabledAttributesAction, displayStyle
+- **Attributes:** autoselect, disabledAttributesAction
 
 ## Variation Selector: Attribute Name (Beta) - woocommerce/add-to-cart-with-options-variation-selector-attribute-name
 
@@ -1268,7 +1268,7 @@ Let shoppers filter products by attribute.
 - **Category:** woocommerce
 - **Ancestor:** woocommerce/product-filters
 - **Supports:** color (text, ~~background~~), interactivity, spacing (blockGap, margin, padding), typography (fontSize, lineHeight)
-- **Attributes:** attributeId, displayStyle, hideEmpty, queryType, selectType, showCounts, sortOrder
+- **Attributes:** attributeId, hideEmpty, queryType, selectType, showCounts, sortOrder
 
 ## List - woocommerce/product-filter-checkbox-list
 
@@ -1307,7 +1307,7 @@ Let shoppers filter products by price.
 - **Category:** woocommerce
 - **Ancestor:** woocommerce/product-filters
 - **Supports:** interactivity, ~~html~~
-- **Attributes:** displayStyle, priceRanges, showCounts
+- **Attributes:** priceRanges, showCounts
 
 ## Slider - woocommerce/product-filter-price-slider
 
@@ -1347,7 +1347,7 @@ Let shoppers filter products by availability.
 - **Category:** woocommerce
 - **Ancestor:** woocommerce/product-filters
 - **Supports:** color (text, ~~background~~), interactivity, spacing (blockGap, margin, padding), typography (fontSize, lineHeight), ~~html~~
-- **Attributes:** displayStyle, hideEmpty, showCounts
+- **Attributes:** hideEmpty, showCounts
 
 ## Taxonomy Filter - woocommerce/product-filter-taxonomy
 
@@ -1357,7 +1357,7 @@ Let shoppers filter products by category, brand, or tag.
 - **Category:** woocommerce
 - **Ancestor:** woocommerce/product-filters
 - **Supports:** color (text, ~~background~~), interactivity, spacing (blockGap, margin, padding), typography (fontSize, lineHeight)
-- **Attributes:** displayStyle, hideEmpty, showCounts, sortOrder, taxonomy
+- **Attributes:** hideEmpty, showCounts, sortOrder, taxonomy
 
 ## Product Gallery - woocommerce/product-gallery
 

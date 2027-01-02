@@ -29,6 +29,7 @@ import { __ } from '@wordpress/i18n';
 import {
 	DisplayStyleSwitcher,
 	resetDisplayStyleBlock,
+	useCurrentDisplayStyle,
 } from '@woocommerce/editor-components/display-style-switcher';
 import {
 	ToggleControl,
@@ -69,7 +70,6 @@ const getFallbackDisplayStyleInsertionPoint = (
 
 interface Attributes {
 	className?: string;
-	displayStyle: string;
 	autoselect: boolean;
 	disabledAttributesAction: 'disable' | 'hide';
 }
@@ -191,8 +191,8 @@ export default function AttributeItemTemplateEdit(
 	props: BlockEditProps< Attributes >
 ) {
 	const { attributes, setAttributes, clientId } = props;
-	const { className, displayStyle, autoselect, disabledAttributesAction } =
-		attributes;
+	const { className, autoselect, disabledAttributesAction } = attributes;
+	const currentStyle = useCurrentDisplayStyle( clientId );
 
 	const blockProps = useBlockProps( {
 		className,
@@ -224,7 +224,6 @@ export default function AttributeItemTemplateEdit(
 				<ToolsPanel
 					label={ __( 'Style', 'woocommerce' ) }
 					resetAll={ () => {
-						setAttributes( { displayStyle: INNER_CHIPS } );
 						resetDisplayStyleBlock(
 							clientId,
 							INNER_CHIPS,
@@ -233,10 +232,9 @@ export default function AttributeItemTemplateEdit(
 					} }
 				>
 					<ToolsPanelItem
-						hasValue={ () => displayStyle !== INNER_CHIPS }
+						hasValue={ () => currentStyle !== INNER_CHIPS }
 						label={ __( 'Style', 'woocommerce' ) }
 						onDeselect={ () => {
-							setAttributes( { displayStyle: INNER_CHIPS } );
 							resetDisplayStyleBlock(
 								clientId,
 								INNER_CHIPS,
@@ -251,15 +249,9 @@ export default function AttributeItemTemplateEdit(
 							</span>
 							<DisplayStyleSwitcher
 								clientId={ clientId }
-								currentStyle={ displayStyle }
 								getFallbackDisplayStyleInsertionPoint={
 									getFallbackDisplayStyleInsertionPoint
 								}
-								onChange={ ( value ) => {
-									setAttributes( {
-										displayStyle: value,
-									} );
-								} }
 							/>
 						</div>
 					</ToolsPanelItem>

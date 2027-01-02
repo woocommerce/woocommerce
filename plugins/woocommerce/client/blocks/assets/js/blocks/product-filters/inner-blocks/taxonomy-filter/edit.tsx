@@ -104,8 +104,7 @@ function createHierarchicalList(
 const Edit = ( props: EditProps ) => {
 	const { attributes: blockAttributes } = props;
 
-	const { taxonomy, displayStyle, showCounts, sortOrder, hideEmpty } =
-		blockAttributes;
+	const { taxonomy, showCounts, sortOrder, hideEmpty } = blockAttributes;
 
 	const isPreviewMode = usePreviewMode();
 
@@ -256,7 +255,7 @@ const Edit = ( props: EditProps ) => {
 						},
 					},
 				],
-				[ displayStyle ],
+				[ 'woocommerce/product-filter-checkbox-list' ],
 			],
 		}
 	);
