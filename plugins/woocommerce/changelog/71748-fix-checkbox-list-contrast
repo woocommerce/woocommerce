@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Give unchecked boxes in the Product Filters list a visible border so shoppers can recognize them as checkboxes.
