@@ -32,6 +32,14 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 		array( 'woocommerce_refund_returns_page_id', 'woocommerce_checkout_page_id' ),
 		array( 'woocommerce_refund_returns_page_id', 'woocommerce_shop_page_id' ),
 		array( 'woocommerce_refund_returns_page_id', 'woocommerce_myaccount_page_id' ),
+		array( 'woocommerce_shipping_policy_page_id', 'woocommerce_cart_page_id' ),
+		array( 'woocommerce_shipping_policy_page_id', 'woocommerce_checkout_page_id' ),
+		array( 'woocommerce_shipping_policy_page_id', 'woocommerce_shop_page_id' ),
+		array( 'woocommerce_shipping_policy_page_id', 'woocommerce_myaccount_page_id' ),
+		array( 'woocommerce_faq_page_id', 'woocommerce_cart_page_id' ),
+		array( 'woocommerce_faq_page_id', 'woocommerce_checkout_page_id' ),
+		array( 'woocommerce_faq_page_id', 'woocommerce_shop_page_id' ),
+		array( 'woocommerce_faq_page_id', 'woocommerce_myaccount_page_id' ),
 	);
 
 	/**
