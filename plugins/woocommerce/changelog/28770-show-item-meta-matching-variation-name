@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show order item meta, such as product add-on fields, in order emails, on the order pages and in the REST API even when its value also appears in the variation name. Only variation attributes are hidden there now.

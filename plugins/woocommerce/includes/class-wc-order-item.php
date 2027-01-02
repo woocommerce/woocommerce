@@ -348,6 +348,17 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 		// in display values (e.g. "&" to "&amp;") while the item name stores them raw.
 		$decoded_item_name = ! $include_all && $product && $product->is_type( ProductType::VARIATION ) ? wp_specialchars_decode( $order_item_name, ENT_QUOTES ) : null;
 
+		// Only the variation's attributes can be part of its name. Other meta, such as product add-on
+		// fields, is always shown, even when its value also appears in the name. Each attribute is matched
+		// by the key WC_Order_Item_Product::set_variation() stores for it, or by its plain name.
+		$variation_attribute_keys = array();
+		if ( null !== $decoded_item_name ) {
+			foreach ( array_keys( (array) $product->get_attributes() ) as $attribute_name ) {
+				$variation_attribute_keys[] = rawurldecode( str_replace( 'attribute_', '', 'attribute_' . $attribute_name ) );
+				$variation_attribute_keys[] = rawurldecode( (string) $attribute_name );
+			}
+		}
+
 		foreach ( $meta_data as $meta ) {
 			if ( empty( $meta->id ) || '' === $meta->value || ! is_scalar( $meta->value ) || ( $hideprefix_length && substr( $meta->key, 0, $hideprefix_length ) === $hideprefix ) ) {
 				continue;
@@ -368,8 +379,11 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 				}
 			}
 
-			// Skip items with values already in the product details area of the product name.
-			if ( null !== $decoded_item_name && wc_is_attribute_in_product_name( wp_specialchars_decode( $display_value, ENT_QUOTES ), $decoded_item_name, $product ) ) {
+			// Skip variation attributes with values already in the product details area of the product name.
+			// Keys saved with the "attribute_" prefix still on them are matched without that prefix.
+			$meta_key_without_prefix = str_starts_with( $meta->key, 'attribute_' ) ? substr( $meta->key, strlen( 'attribute_' ) ) : $meta->key;
+			$is_variation_attribute  = in_array( $meta->key, $variation_attribute_keys, true ) || in_array( $meta_key_without_prefix, $variation_attribute_keys, true );
+			if ( null !== $decoded_item_name && $is_variation_attribute && wc_is_attribute_in_product_name( wp_specialchars_decode( $display_value, ENT_QUOTES ), $decoded_item_name, $product ) ) {
 				continue;
 			}
 
