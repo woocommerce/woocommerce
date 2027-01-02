@@ -1270,6 +1270,11 @@ function wc_cancel_unpaid_orders() {
 				continue;
 			}
 
+			// The order may have been paid or otherwise changed since the list was read.
+			if ( ! $order->has_status( OrderStatus::PENDING ) ) {
+				continue;
+			}
+
 			/**
 			 * Filters whether an unpaid order should be automatically cancelled.
 			 *

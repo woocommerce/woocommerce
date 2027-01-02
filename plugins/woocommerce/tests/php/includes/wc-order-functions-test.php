@@ -1256,6 +1256,67 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox wc_cancel_unpaid_orders() leaves an order alone when it is paid after the unpaid list was read.
+	 */
+	public function test_wc_cancel_unpaid_orders_skips_order_paid_while_job_runs(): void {
+		global $wpdb;
+
+		update_option( 'woocommerce_manage_stock', 'yes' );
+		update_option( 'woocommerce_hold_stock_minutes', '60' );
+
+		$order_cache = wc_get_container()->get( OrderCache::class );
+		$expired     = time() - 3 * HOUR_IN_SECONDS;
+		$order_ids   = array();
+		for ( $i = 0; $i < 2; $i++ ) {
+			$order = WC_Helper_Order::create_order();
+			$order->set_created_via( 'checkout' );
+			$order->save();
+			$order_ids[] = $order->get_id();
+
+			if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+				$wpdb->update( OrdersTableDataStore::get_orders_table_name(), array( 'date_updated_gmt' => gmdate( 'Y-m-d H:i:s', $expired ) ), array( 'id' => $order->get_id() ) );
+			} else {
+				$wpdb->update(
+					$wpdb->posts,
+					array(
+						'post_modified'     => get_date_from_gmt( gmdate( 'Y-m-d H:i:s', $expired ) ),
+						'post_modified_gmt' => gmdate( 'Y-m-d H:i:s', $expired ),
+					),
+					array( 'ID' => $order->get_id() )
+				);
+				clean_post_cache( $order->get_id() );
+			}
+			$order_cache->remove( $order->get_id() );
+		}
+
+		// Pay whichever order the job reaches second while it is cancelling the first one.
+		$paid_order_id = null;
+		add_action(
+			'woocommerce_order_status_pending_to_cancelled',
+			function ( $order_id ) use ( $order_ids, &$paid_order_id ) {
+				if ( null !== $paid_order_id ) {
+					return;
+				}
+				$paid_order_id = (int) current( array_diff( $order_ids, array( (int) $order_id ) ) );
+				wc_get_order( $paid_order_id )->update_status( OrderStatus::PROCESSING );
+			}
+		);
+
+		wc_cancel_unpaid_orders();
+
+		$this->assertNotNull( $paid_order_id, 'The job should have cancelled one of the expired orders.' );
+		$cancelled_order_id = (int) current( array_diff( $order_ids, array( $paid_order_id ) ) );
+		$order_cache->remove( $paid_order_id );
+		$order_cache->remove( $cancelled_order_id );
+		$paid_order      = wc_get_order( $paid_order_id );
+		$cancelled_order = wc_get_order( $cancelled_order_id );
+
+		$this->assertSame( OrderStatus::CANCELLED, $cancelled_order->get_status(), 'An order still unpaid should be cancelled.' );
+		$this->assertSame( OrderStatus::PROCESSING, $paid_order->get_status(), 'An order paid while the job runs should not be cancelled.' );
+		$this->assertFalse( UnpaidOrderTimeoutMarker::is_marked( $paid_order ), 'An order paid while the job runs should not be marked as cancelled by the timer.' );
+	}
+
+	/**
 	 * Create a pending guest order with the given coupons applied and counted.
 	 *
 	 * @param string   $email        Billing email.
