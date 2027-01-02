@@ -1,0 +1,4 @@
+Significance: patch
+Type: add
+
+Let extensions load the bundled jQuery UI stylesheet on the storefront with the "wc-jquery-ui-style" handle.

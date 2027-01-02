@@ -219,4 +219,17 @@ class WC_Frontend_Scripts_Test extends WC_Unit_Test_Case {
 		$this->assertNotContains( 'cod', $data['gateways_with_custom_place_order_button'] );
 		$this->assertNotContains( 'cheque', $data['gateways_with_custom_place_order_button'] );
 	}
+
+	/**
+	 * @testdox The bundled jQuery UI stylesheet is registered on the front end, but not enqueued.
+	 */
+	public function test_jquery_ui_style_is_registered_but_not_enqueued(): void {
+		wp_deregister_style( 'wc-jquery-ui-style' );
+
+		WC_Frontend_Scripts::load_scripts();
+
+		$this->assertTrue( wp_style_is( 'wc-jquery-ui-style', 'registered' ), 'Extensions should be able to enqueue the bundled jQuery UI stylesheet by handle.' );
+		$this->assertStringEndsWith( '/assets/css/jquery-ui/jquery-ui.min.css', wp_styles()->registered['wc-jquery-ui-style']->src );
+		$this->assertFalse( wp_style_is( 'wc-jquery-ui-style', 'enqueued' ), 'WooCommerce should not load the stylesheet unless an extension asks for it.' );
+	}
 }
