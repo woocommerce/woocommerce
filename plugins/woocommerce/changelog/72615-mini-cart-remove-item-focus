@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Mini-Cart: keep focus in the drawer after removing a product, announce the removal, and let Escape always close it.

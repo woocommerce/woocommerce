@@ -13,7 +13,10 @@ import {
 /**
  * Internal dependencies
  */
-import { REGULAR_PRICED_PRODUCT_NAME } from '../checkout/constants';
+import {
+	REGULAR_PRICED_PRODUCT_NAME,
+	SIMPLE_PHYSICAL_PRODUCT_NAME,
+} from '../checkout/constants';
 
 const blockData: BlockData = {
 	name: 'Mini-Cart',
@@ -338,6 +341,42 @@ test.describe( `${ blockData.name } Block`, () => {
 			.click();
 
 		await expect( page.getByText( 'Your cart is empty' ) ).toBeVisible();
+	} );
+
+	test( 'should keep focus in the drawer when a product is removed with the keyboard', async ( {
+		page,
+		frontendUtils,
+		miniCartUtils,
+	} ) => {
+		await frontendUtils.goToShop();
+		await frontendUtils.addToCart( REGULAR_PRICED_PRODUCT_NAME );
+		await frontendUtils.addToCart( SIMPLE_PHYSICAL_PRODUCT_NAME );
+		await miniCartUtils.openMiniCart();
+
+		const dialog = page.getByRole( 'dialog' );
+		// The drawer moves focus to its close button once it opens.
+		await expect(
+			dialog.getByRole( 'button', { name: 'Close' } )
+		).toBeFocused();
+		await dialog
+			.getByRole( 'button', {
+				name: `Remove ${ REGULAR_PRICED_PRODUCT_NAME } from cart`,
+			} )
+			.focus();
+		await page.keyboard.press( 'Enter' );
+
+		await expect(
+			dialog
+				.locator( '.wc-block-cart-items__row' )
+				.filter( { hasText: SIMPLE_PHYSICAL_PRODUCT_NAME } )
+		).toBeFocused();
+
+		await page.keyboard.press( 'Escape' );
+
+		await expect( dialog ).toBeHidden();
+		await expect(
+			page.locator( '.wc-block-mini-cart__button' ).first()
+		).toBeFocused();
 	} );
 
 	test( 'should allow to proceed to the cart page', async ( {

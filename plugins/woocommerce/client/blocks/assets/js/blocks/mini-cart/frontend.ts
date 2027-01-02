@@ -35,6 +35,7 @@ import {
 	resolveCartItemDataEntry,
 } from './utils/item-data';
 import type { ItemData, CartItemDataAttr } from './utils/item-data';
+import { getFocusTargetAfterRemoval } from './utils/focus';
 
 const universalLock =
 	'I acknowledge that using a private store means my plugin will inevitably break on the next store release.';
@@ -55,6 +56,7 @@ const {
 	increaseQuantityLabel,
 	quantityDescriptionLabel,
 	removeFromCartLabel,
+	removedFromCartText,
 } = getConfig( 'woocommerce/mini-cart-products-table-block' );
 const { itemsInCartTextTemplate } = getConfig(
 	'woocommerce/mini-cart-title-items-counter-block'
@@ -325,8 +327,15 @@ store< MiniCart >(
 
 			handleOverlayKeydown: withSyncEvent( ( e: KeyboardEvent ) => {
 				if ( state.isOpen ) {
-					if ( e.key === 'Escape' ) {
-						miniCartActions.closeDrawer();
+					if ( e.key === 'Escape' && ! e.defaultPrevented ) {
+						const { ref } = getElement();
+						// Leave Escape to another dialog open over the drawer.
+						const dialog = (
+							e.target as Element | null
+						 )?.closest?.( '[role="dialog"], dialog[open]' );
+						if ( ! dialog || ref?.contains( dialog ) ) {
+							miniCartActions.closeDrawer();
+						}
 					}
 
 					// Trap focus if it is an overlay (main menu).
@@ -898,7 +907,42 @@ const { state: cartItemState } = store(
 			},
 
 			*removeItemFromCart(): Generator< unknown, void > {
-				yield actions.removeCartItem( cartItemState.cartItem.key );
+				const { ref } = getElement();
+				const { key } = cartItemState.cartItem;
+				const name = cartItemState.cartItemName;
+				const drawer = ref?.closest< HTMLElement >(
+					'.wc-block-mini-cart__drawer'
+				);
+				// The removed row takes the focused button with it, so keep focus in the drawer.
+				getFocusTargetAfterRemoval( ref )?.focus( {
+					preventScroll: true,
+				} );
+				yield actions.removeCartItem( key );
+				// The server response can also drop the focused row, e.g. a bundle's child items.
+				if (
+					miniCartState.isOpen &&
+					drawer &&
+					! drawer.contains( drawer.ownerDocument.activeElement )
+				) {
+					getFocusableElements( drawer )[ 0 ]?.focus( {
+						preventScroll: true,
+					} );
+				}
+				// A failed removal is rolled back and shows an error notice instead.
+				const isRemoved = ! woocommerceState.cart.items.some(
+					( item ) => item.key === key
+				);
+				if ( removedFromCartText && isRemoved ) {
+					const text = removedFromCartText.replace(
+						'%s',
+						() => name
+					);
+					import( '@wordpress/a11y' )
+						.then( ( { speak } ) => speak( text, 'polite' ) )
+						.catch( () => {
+							// A failed a11y chunk load only skips the announcement.
+						} );
+				}
 			},
 
 			*incrementQuantity(): Generator< unknown, void > {
