@@ -3,12 +3,14 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Admin\Schedulers;
 
+use Automattic\WooCommerce\Admin\ReportsSync;
 use Automattic\WooCommerce\Internal\Admin\Schedulers\OrdersScheduler;
 use Automattic\WooCommerce\Admin\API\Reports\Orders\Stats\DataStore as OrdersStatsDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\Taxes\DataStore as TaxesDataStore;
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Admin\Analytics;
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\RestApi\UnitTests\LoggerSpyTrait;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Unit_Test_Case;
@@ -20,6 +22,11 @@ use WC_Unit_Test_Case;
  */
 class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	use LoggerSpyTrait;
+
+	/**
+	 * Option holding the position a skip-existing import has claimed up to.
+	 */
+	private const CURSOR_OPTION = 'woocommerce_admin_import_orders_cursor';
 
 	/**
 	 * Set up the test environment.
@@ -176,8 +183,7 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		$this->create_refund( $child_id );
 		$this->exclude_child_orders_from_import();
 
-		// ImportScheduler::import_batch() always reads page 1 while skipping existing records, so a
-		// counted record that never lands would be served again and again.
+		// Read page 1 every round, so a counted record that never lands would come back every round.
 		$rounds = 0;
 		do {
 			$items = OrdersScheduler::get_items( 1, 1, false, true );
@@ -2019,9 +2025,13 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox import keeps the failed record of an order whose tax lookup rows could not be written.
+	 * @testdox import keeps the failed record of an order whose $table rows could not be written.
+	 * @testWith ["stats"]
+	 *           ["taxes"]
+	 *
+	 * @param string $table Lookup table whose write fails.
 	 */
-	public function test_import_keeps_failed_order_when_the_tax_sync_does_not_land(): void {
+	public function test_import_keeps_failed_order_when_a_sync_does_not_land( string $table ): void {
 		global $wpdb;
 
 		$tax_item = new \WC_Order_Item_Tax();
@@ -2039,26 +2049,198 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		OrdersScheduler::record_failed_order_import( $order->get_id() );
 
 		$suppress = $wpdb->suppress_errors( true );
-		$restore  = $this->break_next_lookup_write();
+		$restore  = $this->break_next_write( 'stats' === $table ? OrdersStatsDataStore::get_db_table_name() : TaxesDataStore::get_db_table_name() );
 		OrdersScheduler::import( $order->get_id() );
 		$restore();
 		$wpdb->suppress_errors( $suppress );
 
 		$failed = OrdersScheduler::get_failed_order_imports();
-		$this->assertContains( $order->get_id(), $failed['ids'], 'A retry whose tax sync failed again should stay on the failed imports list.' );
+		$this->assertContains( $order->get_id(), $failed['ids'], 'A retry whose sync failed again should stay on the failed imports list.' );
 	}
 
 	/**
-	 * Make the next write to the tax lookup table fail, the way a database error would.
+	 * @testdox A skip-existing historical import imports every real order, past older test orders and an earlier run's claims.
+	 * @testWith [3, false]
+	 *           [1, true]
 	 *
+	 * @param int  $test_order_count Number of test orders created before the three real ones.
+	 * @param bool $earlier_run      Whether an earlier run claimed every order before Analytics data was deleted.
+	 */
+	public function test_skip_existing_import_imports_every_real_order( int $test_order_count, bool $earlier_run ): void {
+		global $wpdb;
+
+		$timestamp = strtotime( '2000-01-01 00:00:00' );
+		for ( $i = 0; $i < $test_order_count; $i++ ) {
+			$this->create_dated_order( $timestamp++, true );
+		}
+		$real_order_ids = array();
+		for ( $i = 0; $i < 3; $i++ ) {
+			$real_order_ids[] = $this->create_dated_order( $timestamp++, false );
+		}
+		$this->set_import_batch_size( 2 );
+		add_filter( 'woocommerce_analytics_disable_action_scheduling', '__return_true' );
+		if ( $earlier_run ) {
+			ReportsSync::regenerate_report_data( false, true );
+			$wpdb->query( 'DELETE FROM ' . OrdersStatsDataStore::get_db_table_name() ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Trusted table name.
+		}
+
+		$this->assertNotWPError( ReportsSync::regenerate_report_data( false, true ), 'The import should start.' );
+
+		$this->assertSame( array(), array_values( array_diff( $real_order_ids, $this->get_imported_order_ids() ) ), 'Every real order should have an order stats row after the import.' );
+	}
+
+	/**
+	 * @testdox A skip-existing batch continues after the last claimed order, even when this process cached an older position.
+	 */
+	public function test_skip_existing_batch_reads_claim_position_from_database(): void {
+		global $wpdb;
+
+		$timestamp = strtotime( '2000-01-01 00:00:00' );
+		$this->create_dated_order( $timestamp++, false );
+		$this->create_dated_order( $timestamp++, true );
+		$last_id = $this->create_dated_order( $timestamp, false );
+		$this->set_import_batch_size( 1 );
+		ReportsSync::reset_import_stats( false, true );
+		$select = $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::CURSOR_OPTION );
+
+		OrdersScheduler::import_batch( 1, false, true );
+		$first_claim = $wpdb->get_var( $select ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+		OrdersScheduler::import_batch( 2, false, true );
+		// As a runner that last saw the first claim would, while another runner claimed the test order.
+		wp_cache_set( self::CURSOR_OPTION, $first_claim, 'options' );
+		OrdersScheduler::import_batch( 3, false, true );
+
+		$this->assertContains( $last_id, $this->get_imported_order_ids(), 'The third batch should claim the order after the test order.' );
+	}
+
+	/**
+	 * @testdox A batch does not claim orders that other batches claimed between its read and its claim ($with_earlier_claim).
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $with_earlier_claim Whether a batch claimed orders before, so the claims update the stored position rather than add it.
+	 */
+	public function test_concurrent_skip_existing_batches_claim_different_orders( bool $with_earlier_claim ): void {
+		$timestamp = strtotime( '2000-01-01 00:00:00' );
+		$order_ids = array();
+		for ( $i = 0; $i < ( $with_earlier_claim ? 8 : 6 ); $i++ ) {
+			$order_ids[] = $this->create_dated_order( $timestamp++, false );
+		}
+		$this->set_import_batch_size( 2 );
+		ReportsSync::reset_import_stats( false, true );
+		if ( $with_earlier_claim ) {
+			OrdersScheduler::import_batch( 1, false, true );
+		}
+
+		// Two other batches claim and import four orders, including the two this batch read.
+		$other_ran = false;
+		add_filter(
+			'query',
+			function ( $query ) use ( &$other_ran ) {
+				if ( ! $other_ran && preg_match( '/^\s*(INSERT|UPDATE)\b/i', $query ) && false !== strpos( $query, self::CURSOR_OPTION ) ) {
+					$other_ran = true;
+					OrdersScheduler::import_batch( 2, false, true );
+					OrdersScheduler::import_batch( 3, false, true );
+				}
+				return $query;
+			}
+		);
+		OrdersScheduler::import_batch( 4, false, true );
+
+		$this->assertTrue( $other_ran, 'The other batches should run during this one.' );
+		$this->assertSame( array(), array_values( array_diff( $order_ids, $this->get_imported_order_ids() ) ), 'Together, the batches should import every order.' );
+	}
+
+	/**
+	 * @testdox A skip-existing import continues past an order whose creation date is missing.
+	 */
+	public function test_skip_existing_import_continues_past_order_without_creation_date(): void {
+		global $wpdb;
+
+		if ( ! OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$this->markTestSkipped( 'Only the HPOS orders table allows a missing creation date.' );
+		}
+
+		$timestamp      = strtotime( '2000-01-01 00:00:00' );
+		$real_order_ids = array( $this->create_dated_order( $timestamp++, false ), $this->create_dated_order( $timestamp, false ) );
+		$undated_id     = $this->create_dated_order( $timestamp, false );
+		$wpdb->update( OrdersTableDataStore::get_orders_table_name(), array( 'date_created_gmt' => null ), array( 'id' => $undated_id ) );
+		$this->set_import_batch_size( 1 );
+		add_filter( 'woocommerce_analytics_disable_action_scheduling', '__return_true' );
+
+		$this->assertNotWPError( ReportsSync::regenerate_report_data( false, true ), 'The import should start.' );
+
+		$this->assertSame( array(), array_values( array_diff( $real_order_ids, $this->get_imported_order_ids() ) ), 'The orders with an earlier ID and a creation date should be imported.' );
+	}
+
+	/**
+	 * @testdox A skip-existing batch logs a warning and imports nothing when other batches keep claiming first.
+	 */
+	public function test_skip_existing_batch_logs_when_every_claim_is_lost(): void {
+		global $wpdb;
+
+		$order_id = $this->create_dated_order( strtotime( '2000-01-01 00:00:00' ), false );
+		ReportsSync::reset_import_stats( false, true );
+		$lost_claim = "UPDATE {$wpdb->options} SET option_value = option_value WHERE 1 = 0";
+		add_filter(
+			'query',
+			function ( $query ) use ( $lost_claim ) {
+				// Every claim matches no row, as when another batch moved the position first.
+				return preg_match( '/^\s*(INSERT|UPDATE)\b/i', $query ) && false !== strpos( $query, self::CURSOR_OPTION ) ? $lost_claim : $query;
+			}
+		);
+
+		OrdersScheduler::import_batch( 1, false, true );
+
+		$this->assertNotContains( $order_id, $this->get_imported_order_ids(), 'A batch that claimed nothing should import nothing.' );
+		$this->assertLogged( 'warning', 'Could not claim the next orders to import' );
+	}
+
+	/**
+	 * Set the batch size of analytics imports.
+	 *
+	 * @param int $size Batch size.
+	 */
+	private function set_import_batch_size( int $size ): void {
+		add_filter(
+			'woocommerce_analytics_regenerate_batch_size',
+			function ( $batch_size, $name, $action ) use ( $size ) {
+				unset( $name ); // Avoid parameter not used PHPCS errors.
+				return 'import' === $action ? $size : $batch_size;
+			},
+			10,
+			3
+		);
+	}
+
+	/**
+	 * Create an order with a set creation date.
+	 *
+	 * @param int  $timestamp Creation date.
+	 * @param bool $is_test   Whether to mark it as a WooPayments test order.
+	 * @return int Order ID.
+	 */
+	private function create_dated_order( int $timestamp, bool $is_test ): int {
+		$order = \WC_Helper_Order::create_order();
+		$order->set_date_created( $timestamp );
+		if ( $is_test ) {
+			$order->update_meta_data( '_wcpay_mode', 'test' );
+		}
+		$order->save();
+		return $order->get_id();
+	}
+
+	/**
+	 * Make the next write to a lookup table fail, the way a database error would.
+	 *
+	 * @param string $table_name Lookup table name.
 	 * @return callable Restores normal writes.
 	 */
-	private function break_next_lookup_write(): callable {
-		$table_name = TaxesDataStore::get_db_table_name();
-		$broken     = false;
+	private function break_next_write( string $table_name ): callable {
+		$broken = false;
 
 		$filter = function ( $query ) use ( &$broken, $table_name ) {
-			if ( $broken || 0 !== strpos( $query, "REPLACE INTO {$table_name}" ) ) {
+			if ( $broken || ! preg_match( '/^REPLACE INTO `?' . preg_quote( $table_name, '/' ) . '`? /', $query ) ) {
 				return $query;
 			}
 
