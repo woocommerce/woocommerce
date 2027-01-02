@@ -219,6 +219,23 @@ install_woocommerce() {
 	ln -s "$TESTS_DIR/wc-tmp-monorepo/plugins/woocommerce" "$TESTS_DIR/wc-tmp"
 	cd wc-tmp-monorepo/plugins/woocommerce
 
+	# Warm the CI cache without running installers or plugins twice on a transient HTTP error.
+	if [[ ${GITHUB_ACTIONS:-} == true && -f composer.lock ]]; then
+		local attempt status log="$downloads/composer.log"
+		for attempt in 1 2 3; do
+			if composer install --download-only --no-plugins --no-scripts --no-dev --no-progress --no-ansi --no-interaction > "$log" 2>&1; then
+				break
+			else
+				status=$?
+			fi
+			cat "$log" >&2
+			if (( status != 100 || attempt == 3 )) || ! grep -Eq 'HTTP/[0-9.]+ (502|503|504)\b' "$log"; then
+				exit "$status"
+			fi
+			echo "Retrying WooCommerce $latestTag dependency downloads (attempt $(( attempt + 1 ))/3)." >&2
+			sleep "$(( attempt * 2 ))"
+		done
+	fi
 	composer install --no-dev --no-scripts --optimize-autoloader
 
 	# Load WooCommerce test helpers without installing its development dependencies.

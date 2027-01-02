@@ -22,6 +22,22 @@ class StoreSettingsGetTest extends \WC_Unit_Test_Case {
 	private $sut;
 
 	/**
+	 * A shop manager, who may read the store settings.
+	 *
+	 * @var int
+	 */
+	private static $acting_user_id;
+
+	/**
+	 * The user outlives each test's rollback; WordPress deletes it after the class.
+	 *
+	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
+	 */
+	public static function wpSetUpBeforeClass( $factory ): void {
+		self::$acting_user_id = $factory->user->create( array( 'role' => 'shop_manager' ) );
+	}
+
+	/**
 	 * Register abilities and authenticate a store manager.
 	 */
 	public function setUp(): void {
@@ -29,7 +45,7 @@ class StoreSettingsGetTest extends \WC_Unit_Test_Case {
 		add_action( 'wp_abilities_api_init', array( AbilitiesLoader::class, 'register_abilities' ) );
 		do_action( 'wp_abilities_api_init' );
 		$this->sut = wp_get_ability( 'woocommerce/store-settings-get' );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 	}
 
 	/**

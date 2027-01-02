@@ -2,7 +2,7 @@
  * External dependencies
  */
 import { render } from '@testing-library/react';
-import { Provider as SlotFillProvider } from 'wordpress-components-slotfill/build-module/slot-fill';
+import { SlotFillProvider } from 'wc-bundled-wordpress-components';
 
 type SlotFillComponent = {
 	( props: { children: React.ReactNode } ): JSX.Element;

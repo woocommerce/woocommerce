@@ -60,6 +60,13 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		public $saves = 0;
 
 		/**
+		 * Hash of the cart the order was made from.
+		 *
+		 * @var string
+		 */
+		private $cart_hash = '';
+
+		/**
 		 * Set order ID for testing.
 		 *
 		 * @param int $id Order ID.
@@ -120,10 +127,27 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		}
 
 		/**
-		 * Count full saves.
+		 * Whether set_date_modified() was called. Before WooCommerce 11.4, saving that change rewrites the whole post.
+		 *
+		 * @var bool
+		 */
+		public $date_modified_set = false;
+
+		/**
+		 * Set the modified date.
+		 *
+		 * @param int $timestamp Timestamp.
+		 */
+		public function set_date_modified( $timestamp ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
+			$this->date_modified_set = true;
+		}
+
+		/**
+		 * Count full saves and fire the after-save hook, as WC_Order::save() does.
 		 */
 		public function save() {
 			++$this->saves;
+			do_action( 'woocommerce_after_order_object_save', $this, null );
 		}
 
 		/**
@@ -187,6 +211,24 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		 */
 		public function set_items( $items ) {
 			$this->items = $items;
+		}
+
+		/**
+		 * Get the hash of the cart the order was made from.
+		 *
+		 * @return string
+		 */
+		public function get_cart_hash() {
+			return $this->cart_hash;
+		}
+
+		/**
+		 * Set the hash of the cart the order was made from.
+		 *
+		 * @param string $cart_hash Cart hash.
+		 */
+		public function set_cart_hash( $cart_hash ) {
+			$this->cart_hash = $cart_hash;
 		}
 
 		/**

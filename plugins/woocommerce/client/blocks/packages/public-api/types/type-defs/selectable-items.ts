@@ -12,6 +12,11 @@ export type SelectableItem< T = unknown > = (
 	selected?: boolean;
 	disabled?: boolean;
 	hidden?: boolean;
+	/**
+	 * Show the item as unavailable while keeping it selectable, unlike
+	 * `disabled`. Put the reason in `ariaLabel`, e.g. "Small, out of stock".
+	 */
+	looksDisabled?: boolean;
 	type?: string;
 } & T;
 

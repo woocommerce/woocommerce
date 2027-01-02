@@ -5,11 +5,9 @@
  * the entity enforces no transition rules between them.
  *
  * Being the live source of truth (mutable), it holds the live schedule
- * (`next_payment_gmt`), the latest snapshot references (`plan_snapshot_id` /
- * `items_snapshot_id`), and the live config values (the `*_total` totals and the
- * `*_gmt` stamps). These are live values, not caches of cycles: sync flows one way
- * down - a live change repoints the contract's snapshot, and a billing cycle freezes
- * whatever the contract points at now - never cycle -> contract.
+ * (`next_payment_gmt`), the link to its current plan snapshot (`plan_snapshot_id`), and
+ * the live config values (the `*_total` totals and the `*_gmt` stamps). These are live
+ * values, not caches of cycles.
  *
  * It holds no cycle graph in memory (cycles are fetched on demand), and a chain is
  * just the pair `(contract_id, kind)` with its counters derived from the cycle rows.
@@ -31,7 +29,6 @@ use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\Coercion;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\InvalidInputException;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\ValidationErrorCode;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\ValueObject\PaymentInstrumentRef;
-use Automattic\WooCommerce\SubscriptionsEngine\Core\ValueObject\PlanSnapshot;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -152,26 +149,17 @@ final class Contract {
 	private $next_payment_gmt;
 
 	/**
-	 * Latest/live plan snapshot row id, or null.
+	 * Id of the linked plan snapshot, or null.
 	 *
 	 * @var int|null
 	 */
 	private $plan_snapshot_id;
 
 	/**
-	 * Latest/live items snapshot row id, or null until one is recorded.
+	 * The linked plan snapshot, loaded by the repository; null when nothing is linked or the read
+	 * did not load it. Not a stored column, so it is absent from `to_storage()`.
 	 *
-	 * @var int|null
-	 */
-	private $items_snapshot_id;
-
-	/**
-	 * Optionally-hydrated frozen plan terms for `plan_snapshot_id` - the per-contract
-	 * billing cadence read off the snapshot, not the live plan. Populated by the
-	 * repository on the read paths that need it (the customer-portal reads); null on the
-	 * lean reads that do not. Not a stored column, so it is absent from `to_storage()`.
-	 *
-	 * @var PlanSnapshot|null
+	 * @var Snapshot|null
 	 */
 	private $plan_snapshot;
 
@@ -289,7 +277,6 @@ final class Contract {
 		$this->start_gmt            = Coercion::coerce_nullable_string( $data['start_gmt'] ?? null );
 		$this->next_payment_gmt     = Coercion::coerce_nullable_string( $data['next_payment_gmt'] ?? null );
 		$this->plan_snapshot_id     = Coercion::coerce_nullable_int( $data['plan_snapshot_id'] ?? null );
-		$this->items_snapshot_id    = Coercion::coerce_nullable_int( $data['items_snapshot_id'] ?? null );
 		$this->billing_total        = MoneyScale::normalize_money( $data['billing_total'] ?? '0' );
 		$this->discount_total       = MoneyScale::normalize_money( $data['discount_total'] ?? '0' );
 		$this->shipping_total       = MoneyScale::normalize_money( $data['shipping_total'] ?? '0' );
@@ -303,7 +290,7 @@ final class Contract {
 		$this->lock_state           = self::lock_state_from( $data );
 		$this->items                = Coercion::coerce_list_of_arrays( $data['items'] ?? null );
 		$this->addresses            = Coercion::coerce_map_of_arrays( $data['addresses'] ?? null );
-		$this->plan_snapshot        = ( $data['plan_snapshot'] ?? null ) instanceof PlanSnapshot ? $data['plan_snapshot'] : null;
+		$this->plan_snapshot        = ( $data['plan_snapshot'] ?? null ) instanceof Snapshot ? $data['plan_snapshot'] : null;
 	}
 
 	/**
@@ -315,8 +302,9 @@ final class Contract {
 	 * @throws InvalidInputException If the contract attributes are not valid.
 	 */
 	public static function create( array $args ): self {
-		// A new contract is always unsaved and unlocked; never adopt a caller-supplied id or lock.
-		unset( $args['id'], $args['lock_live'], $args['locked_until_gmt'], $args['lock_operation'] );
+		// A new contract is always unsaved and unlocked, and a snapshot can be linked only once the
+		// contract has an id; never adopt a caller-supplied id, lock or snapshot.
+		unset( $args['id'], $args['lock_live'], $args['locked_until_gmt'], $args['lock_operation'], $args['plan_snapshot_id'], $args['plan_snapshot'] );
 
 		// The key column ignores trailing spaces when comparing, so they never tell keys apart.
 		if ( isset( $args['creation_key'] ) && is_string( $args['creation_key'] ) ) {
@@ -368,31 +356,22 @@ final class Contract {
 	/**
 	 * Hydrate from stored rows.
 	 *
-	 * The frozen plan terms ride second, ahead of the child rows: a contract without
-	 * its plan is pretty pointless, so the snapshot is hydrated on the same footing as
-	 * items / addresses rather than through a separate mutation step.
-	 *
 	 * @param array<string, mixed>                $row           Contract row.
-	 * @param PlanSnapshot|null                   $plan_snapshot Frozen plan terms for the row's `plan_snapshot_id`, or null.
+	 * @param Snapshot|null                       $plan_snapshot The snapshot of the row's `plan_snapshot_id`, or null.
 	 * @param array<int, array<string, mixed>>    $items         Item rows.
 	 * @param array<string, array<string, mixed>> $addresses     Address rows keyed by type.
 	 */
-	public static function from_storage( array $row, ?PlanSnapshot $plan_snapshot = null, array $items = array(), array $addresses = array() ): self {
-		$contract = new self(
+	public static function from_storage( array $row, ?Snapshot $plan_snapshot = null, array $items = array(), array $addresses = array() ): self {
+		return new self(
 			array_merge(
 				$row,
 				array(
-					'items'     => $items,
-					'addresses' => $addresses,
+					'plan_snapshot' => $plan_snapshot,
+					'items'         => $items,
+					'addresses'     => $addresses,
 				)
 			)
 		);
-
-		if ( null !== $plan_snapshot ) {
-			$contract->set_plan_snapshot( $plan_snapshot );
-		}
-
-		return $contract;
 	}
 
 	/**
@@ -547,52 +526,35 @@ final class Contract {
 	}
 
 	/**
-	 * Latest/live plan snapshot row id, or null.
+	 * Id of the linked plan snapshot, or null.
 	 */
 	public function get_plan_snapshot_id(): ?int {
 		return $this->plan_snapshot_id;
 	}
 
 	/**
-	 * Set the latest/live plan snapshot row id.
+	 * Link a plan snapshot by id, or none. Drops the loaded snapshot, which is of the previous id.
 	 *
-	 * @param int|null $plan_snapshot_id Snapshot row id, or null.
+	 * @param int|null $plan_snapshot_id Snapshot id, or null.
 	 */
 	public function set_plan_snapshot_id( ?int $plan_snapshot_id ): void {
 		$this->plan_snapshot_id = $plan_snapshot_id;
+		$this->plan_snapshot    = null;
 	}
 
 	/**
-	 * Latest/live items snapshot row id, or null.
+	 * The linked plan snapshot; null when nothing is linked or the read did not load it.
 	 */
-	public function get_items_snapshot_id(): ?int {
-		return $this->items_snapshot_id;
-	}
-
-	/**
-	 * Set the latest/live items snapshot row id.
-	 *
-	 * @param int|null $items_snapshot_id Snapshot row id, or null.
-	 */
-	public function set_items_snapshot_id( ?int $items_snapshot_id ): void {
-		$this->items_snapshot_id = $items_snapshot_id;
-	}
-
-	/**
-	 * The frozen plan terms for `plan_snapshot_id`, when hydrated - the per-contract
-	 * billing cadence read off the snapshot rather than the live plan. Null when the
-	 * read path did not hydrate it, or the contract carries no plan snapshot.
-	 */
-	public function get_plan_snapshot(): ?PlanSnapshot {
+	public function get_plan_snapshot(): ?Snapshot {
 		return $this->plan_snapshot;
 	}
 
 	/**
-	 * Attach the frozen plan terms for `plan_snapshot_id` (repository hydration).
+	 * Attach the loaded snapshot of `plan_snapshot_id` (repository only).
 	 *
-	 * @param PlanSnapshot $plan_snapshot The decoded plan snapshot.
+	 * @param Snapshot $plan_snapshot The linked plan snapshot.
 	 */
-	public function set_plan_snapshot( PlanSnapshot $plan_snapshot ): void {
+	public function set_plan_snapshot( Snapshot $plan_snapshot ): void {
 		$this->plan_snapshot = $plan_snapshot;
 	}
 
@@ -838,7 +800,6 @@ final class Contract {
 			'start_gmt'            => $this->start_gmt,
 			'next_payment_gmt'     => $this->next_payment_gmt,
 			'plan_snapshot_id'     => $this->plan_snapshot_id,
-			'items_snapshot_id'    => $this->items_snapshot_id,
 			'billing_total'        => $this->billing_total,
 			'discount_total'       => $this->discount_total,
 			'shipping_total'       => $this->shipping_total,

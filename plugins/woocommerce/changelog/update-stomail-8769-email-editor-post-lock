@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Lock an email as soon as it is opened in the email editor, so another user sees that it is being edited.

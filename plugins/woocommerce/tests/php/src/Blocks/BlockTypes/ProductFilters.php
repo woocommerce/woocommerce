@@ -8,7 +8,9 @@ use Automattic\WooCommerce\Blocks\Assets\Api;
 use Automattic\WooCommerce\Blocks\BlockTypes\ProductFilters as ProductFiltersBlock;
 use Automattic\WooCommerce\Blocks\Integrations\IntegrationRegistry;
 use Automattic\WooCommerce\Blocks\Package;
+use Automattic\WooCommerce\Blocks\Utils\StyleAttributesUtils;
 use Automattic\WooCommerce\Tests\Blocks\Mocks\AssetDataRegistryMock;
+use WP_Theme_JSON_Data;
 
 /**
  * Tests for the ProductFilters block type.
@@ -261,6 +263,55 @@ class ProductFilters extends \WC_Unit_Test_Case {
 		$output = $this->render_with_filter_states( array() );
 
 		$this->assertStringNotContainsString( 'wc-block-product-filters--empty', $output );
+	}
+
+	/**
+	 * @testdox Block gap falls back to global styles, and an instance gap takes priority.
+	 *
+	 * @return void
+	 */
+	public function test_block_gap_falls_back_to_global_styles(): void {
+		$original_theme = get_stylesheet();
+		switch_theme( 'twentytwentyfour' );
+		add_filter(
+			'wp_theme_json_data_user',
+			static function ( $theme_json ) {
+				$data = $theme_json->get_data();
+				$data['styles']['blocks']['woocommerce/product-filters']['spacing']['blockGap'] = '2rem';
+				return new WP_Theme_JSON_Data( $data, 'user' );
+			}
+		);
+		StyleAttributesUtils::reset_global_styles_cache();
+		\WP_Theme_JSON_Resolver::clean_cached_data();
+
+		$css_variables = new \ReflectionMethod( ProductFiltersBlock::class, 'get_css_variables' );
+		$css_variables->setAccessible( true );
+
+		try {
+			$this->assertSame(
+				'--wc-product-filter-block-spacing: 2rem;',
+				$css_variables->invoke( $this->product_filters, array() ),
+				'Global block gap should be used when the instance has none.'
+			);
+			$this->assertSame(
+				'--wc-product-filter-block-spacing: 1.5rem;',
+				$css_variables->invoke(
+					$this->product_filters,
+					array(
+						'style' => array(
+							'spacing' => array(
+								'blockGap' => '1.5rem',
+							),
+						),
+					)
+				),
+				'Instance block gap should take priority over the global block gap.'
+			);
+		} finally {
+			switch_theme( $original_theme );
+			StyleAttributesUtils::reset_global_styles_cache();
+			\WP_Theme_JSON_Resolver::clean_cached_data();
+		}
 	}
 
 	/**

@@ -4,7 +4,6 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Internal\AgentReadiness;
 
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
-use Automattic\WooCommerce\Internal\RegisterHooksInterface;
 use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils as UcpUtils;
 
@@ -12,31 +11,22 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Sales readiness: when the store was last checked, Fix first,
- * then a card per merchant question with the checks from the last scan. It is a WooCommerce Admin page
- * under the WooCommerce menu, before Settings; the React page reads everything it shows from
+ * then a card per merchant question with the checks from the last scan. It is a section of
+ * WooCommerce > Settings > AI tools; the React page reads everything it shows from
  * wc/v3/agent-readiness/view, which this class builds. The same builder gives the AI tools tab its
  * Overview: the AI shopping card and the Sales readiness card with Fix first.
  *
  * @since 11.4.0
  */
-class ReadinessCheckPage implements RegisterHooksInterface {
+class ReadinessCheckPage {
 
 	use ReadinessMarkup;
-
-	public const PAGE_ID = 'woocommerce-sales-readiness';
-
-	public const PATH = '/sales-readiness';
 
 	/**
 	 * Setup steps by importance: what blocks AI shopping (live, HTTPS, readable permalinks), what
 	 * stops orders or is asked for by AI shopping channels, then the optional steps.
 	 */
-	private const SETUP_ORDER = array( 'launched', 'https', 'ucp_discovery', 'payment_method', 'privacy_page', 'terms_page', 'refund_returns_page', 'search_visible', 'order_emails', 'guest_checkout', 'shipping_policy_page' );
-
-	/**
-	 * The admin_menu priority: between WooCommerce's Reports (20) and Settings (50).
-	 */
-	public const MENU_PRIORITY = 30;
+	private const SETUP_ORDER = array( 'launched', 'https', 'ucp_discovery', 'price_decimals', 'payment_method', 'privacy_page', 'terms_page', 'refund_returns_page', 'search_visible', 'order_emails', 'guest_checkout', 'shipping_policy_page' );
 
 	/**
 	 * Product checks that Sales readiness leaves out: product image alt text repeats the images_have_alt store check.
@@ -59,6 +49,11 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	public static function hides_product_check( string $id ): bool {
 		return in_array( $id, self::HIDDEN_PRODUCT_CHECKS, true );
 	}
+
+	/**
+	 * The id of the Fix first row that stands for the open required setup steps.
+	 */
+	public const SETUP_STEPS_ID = 'setup_steps';
 
 	/**
 	 * How many issues Fix first lists after the required steps.
@@ -88,9 +83,19 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 		'product_return_policy_schema'   => 'product_jsonld_present',
 		'product_shipping_schema'        => 'product_jsonld_present',
 		'product_buy_action_schema'      => 'product_jsonld_present',
+		'product_review_markup'          => 'product_jsonld_present',
+		'product_gtin_jsonld'            => 'product_jsonld_present',
+		'product_brand_jsonld'           => 'product_jsonld_present',
+		'schema_matches_product'         => 'product_jsonld_present',
 		'llms_txt_valid'                 => 'llms_txt_present',
 		'llms_txt_links_resolve'         => 'llms_txt_present',
 	);
+
+	/**
+	 * Checks in CHECK_NEEDS that only fail on a page that has product details. Each check stops at its own
+	 * first failing page, so a failure here is a separate problem on another sampled product, and is shown.
+	 */
+	private const FAILS_ON_ITS_OWN = array( 'product_review_markup', 'product_gtin_jsonld', 'product_brand_jsonld', 'schema_matches_product' );
 
 	/**
 	 * Scanned checks left out while a setup step with the same cause fails, so it shows once: WordPress
@@ -163,50 +168,10 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	}
 
 	/**
-	 * Register hooks. The feature check waits for init, since feature definitions load translations.
-	 */
-	public function register(): void {
-		add_action( 'init', array( $this, 'handle_init' ) );
-	}
-
-	/**
-	 * Add the page in the admin.
-	 *
-	 * @internal
-	 */
-	public function handle_init(): void {
-		if ( ! is_admin() ) {
-			return;
-		}
-		// After Reports (20) and before Settings (50), as WooCommerce adds them.
-		add_action( 'admin_menu', array( $this, 'handle_admin_menu' ), self::MENU_PRIORITY );
-	}
-
-	/**
-	 * Register the WooCommerce Admin page under WooCommerce.
-	 *
-	 * @internal
-	 */
-	public function handle_admin_menu(): void {
-		if ( ! function_exists( 'wc_admin_register_page' ) ) {
-			return;
-		}
-		wc_admin_register_page(
-			array(
-				'id'         => self::PAGE_ID,
-				'parent'     => 'woocommerce',
-				'title'      => __( 'AI shopping health', 'woocommerce' ),
-				'path'       => self::PATH,
-				'capability' => 'manage_woocommerce',
-			)
-		);
-	}
-
-	/**
 	 * Link to the page.
 	 */
 	public static function url(): string {
-		return admin_url( 'admin.php?page=wc-admin&path=' . self::PATH );
+		return AgenticCommerceSettings::url( AgenticCommerceSettings::HEALTH_SECTION );
 	}
 
 	/**
@@ -284,6 +249,23 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	}
 
 	/**
+	 * What a running check says: which of its two steps it is on, and how many products it has
+	 * tested. A queued check that hasn't started says only that it is checking.
+	 *
+	 * @param array{done:int,total:int}|null $progress The scan's progress, or null before it starts.
+	 */
+	private static function progress_message( ?array $progress ): string {
+		if ( null === $progress ) {
+			return __( 'Checking your store', 'woocommerce' );
+		}
+		if ( $progress['done'] < $progress['total'] ) {
+			/* translators: 1: number of products checked so far, 2: number of products to check. */
+			return sprintf( __( 'Checking your store. Step 1 of 2: products (%1$s of %2$s).', 'woocommerce' ), number_format_i18n( $progress['done'] ), number_format_i18n( $progress['total'] ) );
+		}
+		return __( 'Checking your store. Step 2 of 2: store pages.', 'woocommerce' );
+	}
+
+	/**
 	 * Everything the Sales readiness page and the AI tools Overview show, as data for the React views:
 	 * when the store was last checked and the check button, Fix first, a section per question, the
 	 * declared items, and the Overview's AI shopping card.
@@ -292,9 +274,10 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	 */
 	public function view(): array {
 		self::$failing_ids = array();
+		$queued            = $this->scheduled_scan->queue_first();
 		// Pending on either side of the report read: a scan that finishes during the read must not
 		// pair an old report with pending false, and a scan queued during the read must not be hidden.
-		$pending  = $this->scheduled_scan->is_pending();
+		$pending  = $queued || $this->scheduled_scan->is_pending();
 		$report   = $this->agent_readiness->get_cached_report();
 		$pending  = $pending || $this->scheduled_scan->is_pending();
 		$stalled  = $pending && $this->scheduled_scan->is_stalled();
@@ -305,7 +288,11 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 		if ( $stalled ) {
 			$message = __( 'Checks can’t start because scheduled actions aren’t running on your site. Your hosting provider can usually turn them back on.', 'woocommerce' );
 		} elseif ( $pending ) {
-			$message = __( 'Checking your store', 'woocommerce' );
+			$message = self::progress_message( $this->agent_readiness->scan_progress() );
+		}
+		$slow = ! $pending && $this->slow_pages( $report, $checks );
+		if ( $slow ) {
+			$message = self::slow_pages_message();
 		}
 		$truncated   = null;
 		$sample_note = null;
@@ -324,20 +311,29 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 		return array(
 			'title'        => __( 'AI shopping health', 'woocommerce' ),
 			'description'  => __( 'Check how well AI assistants can find and shop your store, and what to improve first.', 'woocommerce' ),
-			'last_checked' => self::last_checked( $report ),
+			// The first check runs on the first visit, so with no results and nothing running it didn't start.
+			'last_checked' => null === $report && ! $pending ? __( 'The check didn’t start. Try again in a few minutes.', 'woocommerce' ) : self::last_checked( $report ),
 			'checked_note' => $truncated,
 			'checked'      => null !== $report,
 			// Whether the store is checked every day; the merchant can turn it off on the page.
 			'daily_checks' => ScheduledScan::daily_enabled(),
 			'run'          => array(
-				'label'   => null === $report ? __( 'Check your store', 'woocommerce' ) : __( 'Check again', 'woocommerce' ),
+				// Check again only while a check runs: a first check that is stuck never ran.
+				'label'   => null === $report && ! ( $pending && ! $stalled ) ? __( 'Check your store', 'woocommerce' ) : __( 'Check again', 'woocommerce' ),
 				'pending' => $pending,
 				'stalled' => $stalled,
 				'message' => $message,
+				// Before the first results, say where they show. With results already up, polling stops after ten minutes, so say to reload.
+				'note'    => ! ( $pending && ! $stalled ) ? '' : ( null === $report
+					? __( 'This can take a little while on larger stores. Your results will show here.', 'woocommerce' )
+					: __( 'This can take a little while on larger stores. Reload the page to see the new results.', 'woocommerce' ) ),
 				'link'    => $stalled ? array(
 					'href' => admin_url( 'admin.php?page=wc-status&tab=action-scheduler&status=pending' ),
 					'text' => __( 'View Scheduled Actions', 'woocommerce' ),
-				) : null,
+				) : ( $slow && current_user_can( 'view_site_health_checks' ) ? array(
+					'href' => admin_url( 'site-health.php' ),
+					'text' => __( 'View Site Health', 'woocommerce' ),
+				) : null ),
 			),
 			// The support line's link: WordPress.com support on WordPress.com, else the one in WooCommerce > Home > Help.
 			'support_url'  => UcpDiscovery::is_wordpress_com() ? 'https://wordpress.com/help/contact' : 'https://woocommerce.com/my-account/create-a-ticket/?utm_medium=product',
@@ -429,7 +425,7 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 		} else {
 			$text = sprintf(
 				/* translators: %d: number of setup steps left. */
-				$can_shop ? _n( 'AI assistants can shop your store. %d step left.', 'AI assistants can shop your store. %d steps left.', $left, 'woocommerce' ) : _n( 'AI assistants can\'t shop your store yet. %d step left.', 'AI assistants can\'t shop your store yet. %d steps left.', $left, 'woocommerce' ),
+				$can_shop ? _n( 'AI assistants can shop your store. %d step left.', 'AI assistants can shop your store. %d steps left.', $left, 'woocommerce' ) : _n( 'AI assistants can’t shop your store yet. %d step left.', 'AI assistants can’t shop your store yet. %d steps left.', $left, 'woocommerce' ),
 				$left
 			);
 		}
@@ -664,6 +660,9 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 					if ( false === ( $steps[ self::SAME_CAUSE[ $check['id'] ] ?? '' ] ?? null ) ) {
 						return false;
 					}
+					if ( false === $check['ok'] && in_array( $check['id'], self::FAILS_ON_ITS_OWN, true ) ) {
+						return true;
+					}
 					$needs = self::CHECK_NEEDS[ $check['id'] ] ?? null;
 					return null === $needs || false !== ( $results[ $needs ] ?? null );
 				}
@@ -700,7 +699,7 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 		$rows     = array();
 		foreach ( $failing as $check ) {
 			$issue  = self::product_issue( $check, $linked );
-			$rows[] = self::row( (string) ( $check['id'] ?? '' ), 'open', $issue['title'], $issue['why'], $issue['fix'], self::products_link( (int) $check['count'], (string) ( $check['id'] ?? '' ), $linked ) );
+			$rows[] = self::row( (string) ( $check['id'] ?? '' ), 'open', $issue['title'], $issue['why'], $issue['fix'], self::products_link( (int) $check['count'], (string) ( $check['id'] ?? '' ), $linked ), null, null, null, $issue['fix_link'] );
 		}
 		$listed = array();
 		foreach ( $channels as $channel_id => $channel ) {
@@ -748,7 +747,7 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 				'title' => __( 'None of your products can be checked yet', 'woocommerce' ),
 				'text'  => __( 'They are hidden from the catalog, or a type AI assistants can’t list yet.', 'woocommerce' ),
 				'link'  => array(
-					'href' => AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#wc-agentic-commerce-visibility',
+					'href' => AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#wc-ai-tools-visibility',
 					'text' => __( 'View product visibility', 'woocommerce' ),
 				),
 			) : array(
@@ -781,7 +780,10 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 			return null;
 		}
 		return array(
-			'text' => __( 'Your store is in coming soon mode, so AI assistants can’t find your products yet. These results are from when your store was live.', 'woocommerce' ),
+			// While AI shopping is on, AI assistants can still search the catalog in coming soon mode.
+			'text' => UcpUtils::is_enabled()
+				? __( 'Your store is in coming soon mode. Shoppers can’t see it yet, but AI assistants can already search your products and build carts. These results are from when your store was live.', 'woocommerce' )
+				: __( 'Your store is in coming soon mode, so AI assistants can’t find your products yet. These results are from when your store was live.', 'woocommerce' ),
 			'link' => array(
 				'href' => (string) $launched['fix_url'],
 				// The same button as the AI shopping notice, from the content review.
@@ -804,26 +806,100 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	}
 
 	/**
+	 * Whether the last check couldn't run a check the page shows because store pages took too long
+	 * to respond. The page and the support report say so once, above the checks.
+	 *
+	 * @param array<string, mixed>|null                                                                                                     $report Stored report.
+	 * @param array<int, array{id:string,ok:bool,blocks:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string}> $checks Store conditions now.
+	 */
+	public function slow_pages( ?array $report, array $checks ): bool {
+		// In coming soon mode the rows say to launch the store instead.
+		if ( null === $report || ! (bool) ( array_column( $checks, 'ok', 'id' )['launched'] ?? true ) ) {
+			return false;
+		}
+		return self::any_timed_out( $this->visible_store_checks( $report, $checks ) );
+	}
+
+	/**
+	 * Whether any of these checks couldn't run because a store page took too long to respond.
+	 *
+	 * @param array<int, array<string, mixed>> $checks Store checks.
+	 */
+	public static function any_timed_out( array $checks ): bool {
+		return array() !== array_filter( $checks, static fn( array $check ): bool => ! empty( $check['timed_out'] ) );
+	}
+
+	/**
+	 * What the page and the support report say once when store pages took too long to respond.
+	 */
+	public static function slow_pages_message(): string {
+		return sprintf(
+			/* translators: %d: seconds the check waits for a store page. */
+			__( 'Some store pages took more than %d seconds to respond, so some checks couldn’t run.', 'woocommerce' ),
+			StoreResponses::TIMEOUT
+		);
+	}
+
+	/**
+	 * Whether a check didn't run because it waits for the merchant to add something: a product, or a policy page.
+	 *
+	 * @param array{no_product?:bool,no_policy?:bool} $check Store check with no result.
+	 */
+	private static function waits_for_merchant( array $check ): bool {
+		return ! empty( $check['no_product'] ) || ! empty( $check['no_policy'] );
+	}
+
+	/**
 	 * Whether a scan ran none of these checks, and none is still waiting for one: the store showed
 	 * its coming soon page, or its host stopped it from opening its own pages. A check that had no
-	 * product page to open is waiting for a product, not blocked.
+	 * product page to open is waiting for a product, not blocked. One that waits for a policy page
+	 * says nothing about whether the others could run, so it is left out.
 	 *
-	 * @param array<int, array{ok:bool|null,pending?:bool,no_product?:bool}> $checks The question's checks.
+	 * @param array<int, array{ok:bool|null,pending?:bool,no_product?:bool,no_policy?:bool}> $checks The question's checks.
 	 */
 	public static function none_ran( array $checks ): bool {
+		$checks = array_filter( $checks, static fn( array $check ): bool => empty( $check['no_policy'] ) );
 		return array() !== $checks && array() === array_filter( $checks, static fn( array $check ): bool => null !== $check['ok'] || ! empty( $check['pending'] ) || ! empty( $check['no_product'] ) );
 	}
 
 	/**
 	 * The row that stands in for a question's scanned checks when none of them could run, saying why.
 	 *
-	 * @param bool      $launched Whether the store is launched now.
-	 * @param bool|null $was_live Whether the store was live when it was checked.
+	 * @param bool      $launched  Whether the store is launched now.
+	 * @param bool|null $was_live  Whether the store was live when it was checked.
+	 * @param bool      $timed_out Whether store pages took too long to respond.
 	 * @return array<string, mixed>
 	 */
-	private static function cant_check_row( bool $launched, ?bool $was_live = null ): array {
-		$copy = self::cant_check_copy( $launched, $was_live );
+	private static function cant_check_row( bool $launched, ?bool $was_live = null, bool $timed_out = false ): array {
+		$copy = self::cant_check_reason( $launched, $was_live, $timed_out );
 		return array( 'waiting' => self::checks_waiting( $launched, $was_live ) ) + self::row( 'cant_check', 'unknown', $copy[0], $copy[1] );
+	}
+
+	/**
+	 * Why none of the scanned checks ran, as a title and a line, naming slow store pages when that was why.
+	 * The support report says the same.
+	 *
+	 * @param bool      $launched  Whether the store is launched now.
+	 * @param bool|null $was_live  Whether the store was live when it was checked.
+	 * @param bool      $timed_out Whether store pages took too long to respond.
+	 * @return array{0:string,1:string}
+	 */
+	public static function cant_check_reason( bool $launched, ?bool $was_live, bool $timed_out ): array {
+		// Coming soon mode and a check that ran before launch say so first: speed wasn't what stopped them.
+		if ( ! $timed_out || ! $launched || false === $was_live ) {
+			return self::cant_check_copy( $launched, $was_live );
+		}
+		return array(
+			__( 'Your pages couldn’t be checked', 'woocommerce' ),
+			sprintf(
+				ScheduledScan::daily_enabled()
+					/* translators: %d: seconds the check waits for a store page. */
+					? __( 'Your store pages took more than %d seconds to respond. Checks run again each day. If this keeps happening, speed up your store or ask your hosting provider.', 'woocommerce' )
+					/* translators: %d: seconds the check waits for a store page. */
+					: __( 'Your store pages took more than %d seconds to respond. Select Check again to try again later. If this keeps happening, speed up your store or ask your hosting provider.', 'woocommerce' ),
+				StoreResponses::TIMEOUT
+			),
+		);
 	}
 
 	/**
@@ -866,11 +942,11 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 
 	/**
 	 * Why one check has no result, for its row and the support report: coming soon, checked before
-	 * the store went live, no product page to check, or it couldn't run.
+	 * the store went live, no product or policy page to check, or it couldn't run.
 	 *
-	 * @param array{no_product?:bool} $check    Store check with no result.
-	 * @param bool                    $launched Whether the store is launched now.
-	 * @param bool|null               $was_live Whether the store was live when it was checked.
+	 * @param array{no_product?:bool,no_policy?:bool} $check    Store check with no result.
+	 * @param bool                                    $launched Whether the store is launched now.
+	 * @param bool|null                               $was_live Whether the store was live when it was checked.
 	 * @return array{0:bool,1:string} Whether the check waits for the merchant (Not checked yet), and why.
 	 */
 	public static function unchecked_copy( array $check, bool $launched, ?bool $was_live ): array {
@@ -887,6 +963,9 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 		}
 		if ( ! empty( $check['no_product'] ) ) {
 			return array( true, __( 'This check needs a product page. It runs once you have a published product that AI assistants can see.', 'woocommerce' ) );
+		}
+		if ( ! empty( $check['no_policy'] ) ) {
+			return array( true, __( 'Your privacy and returns pages aren’t set up yet. Choose and publish them, then select Check again.', 'woocommerce' ) );
 		}
 		return array(
 			false,
@@ -924,9 +1003,10 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	 * @param array{0:string,1:string}|null                  $badge   Badge class and text: Required.
 	 * @param array{href:string,text:string}|null            $seen_at The page a conflict was seen on.
 	 * @param array{href:string,text:string,at?:int}|null    $text_link A name in the text to link, such as a tool to test with, and where it starts.
+	 * @param array{href:string,text:string}|null            $fix_link  A name in the fix line to link.
 	 * @return array<string, mixed>
 	 */
-	private static function row( string $id, string $state, string $title, string $text, string $fix = '', ?array $link = null, ?array $badge = null, ?array $seen_at = null, ?array $text_link = null ): array {
+	private static function row( string $id, string $state, string $title, string $text, string $fix = '', ?array $link = null, ?array $badge = null, ?array $seen_at = null, ?array $text_link = null, ?array $fix_link = null ): array {
 		return array(
 			'id'        => $id,
 			'state'     => $state,
@@ -937,21 +1017,25 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 			'link'      => $link,
 			'seen_at'   => $seen_at,
 			'text_link' => $text_link,
+			'fix_link'  => $fix_link,
 		);
 	}
 
 	/**
-	 * Fix first: the required steps that fail, then the top FIX_FIRST_ISSUES other issues, ranked by
+	 * Fix first: one row for the required setup steps left, which the Setup checklist on AI shopping
+	 * lists, then the other required checks that fail, then the top FIX_FIRST_ISSUES other issues, ranked by
 	 * what they stop (listing, then findability) and, within that, by the share of sales on the
-	 * products they affect, then by how many products, then in page order.
+	 * products they affect, then by how many products, then in page order. Missing barcode numbers
+	 * on mostly own-brand products rank after everything else.
 	 *
 	 * @param array<int, array{id:string,ok:bool|null,blocks:string,group?:string,level:string,name:string,label?:string,why:string,fix:string,fix_url:string,conflict?:bool,pending?:bool,seen_at?:string}> $checks Store checks shown on the page.
 	 * @param array<string, mixed>                                                                                                                                                                           $report Stored report.
-	 * @return array<int, array{id:string,tier:int,title:string,why:string,link:array{href:string,text:string,sr?:string}|null,share:float|null,store:bool,rank:float,count:int}>
+	 * @return array<int, array{id:string,tier:int,title:string,why:string,link:array{href:string,text:string,sr?:string}|null,share:float|null,store:bool,rank:float,count:int,last:bool}>
 	 */
 	private function fix_first_items( array $checks, array $report ): array {
 		$required = array();
 		$issues   = array();
+		$steps    = 0;
 		foreach ( $checks as $check ) {
 			if ( false !== $check['ok'] ) {
 				continue;
@@ -959,9 +1043,13 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 			if ( ! self::joins_fix_first( $check ) ) {
 				continue;
 			}
-			$copy        = self::failing_copy( $check );
 			$is_required = self::is_required( $check );
-			$item        = array(
+			if ( $is_required && self::is_setup_step( $check ) ) {
+				++$steps;
+				continue;
+			}
+			$copy = self::failing_copy( $check );
+			$item = array(
 				'id'    => $check['id'],
 				'tier'  => $is_required ? 0 : 2,
 				'title' => $copy['title'],
@@ -972,6 +1060,7 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 				// A store-wide issue affects every product, so it ranks as all sales.
 				'rank'  => 1.0,
 				'count' => PHP_INT_MAX,
+				'last'  => false,
 			);
 			if ( $is_required ) {
 				$required[] = $item;
@@ -999,12 +1088,55 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 				'store' => false,
 				'rank'  => $rank,
 				'count' => 0.0 < $rank ? $count : $count * max( 1, $apps ),
+				// A store that makes its own goods needs no barcode numbers for them.
+				'last'  => 'missing_gtin' === ( $check['id'] ?? '' ) && self::mostly_store_brand( (array) ( $check['product_ids'] ?? array() ) ),
 			);
 		}
-		// Tier first, then the larger share of sales, then more products, then page order (usort isn't stable before PHP 8).
+		// Own-brand barcodes last, then tier, the larger share of sales, more products, and page order (usort isn't stable before PHP 8).
 		$order = array_flip( array_keys( $issues ) );
-		uksort( $issues, static fn( int $a, int $b ): int => array( $issues[ $a ]['tier'], $issues[ $b ]['rank'], $issues[ $b ]['count'], $order[ $a ] ) <=> array( $issues[ $b ]['tier'], $issues[ $a ]['rank'], $issues[ $a ]['count'], $order[ $b ] ) );
+		uksort( $issues, static fn( int $a, int $b ): int => array( $issues[ $a ]['last'], $issues[ $a ]['tier'], $issues[ $b ]['rank'], $issues[ $b ]['count'], $order[ $a ] ) <=> array( $issues[ $b ]['last'], $issues[ $b ]['tier'], $issues[ $a ]['rank'], $issues[ $a ]['count'], $order[ $b ] ) );
+		if ( $steps > 0 ) {
+			array_unshift( $required, self::setup_steps_item( $steps ) );
+		}
 		return array_merge( $required, array_slice( $issues, 0, self::FIX_FIRST_ISSUES ) );
+	}
+
+	/**
+	 * The Fix first row for the required setup steps left: how many, and Continue setup to the
+	 * Setup checklist on AI shopping, where each step has its own button.
+	 *
+	 * @param int $steps Number of failing required setup steps.
+	 * @return array{id:string,tier:int,title:string,why:string,link:array{href:string,text:string},share:null,store:bool,rank:float,count:int,last:bool}
+	 */
+	private static function setup_steps_item( int $steps ): array {
+		return array(
+			'id'    => self::SETUP_STEPS_ID,
+			'tier'  => 0,
+			/* translators: %d: number of failing required setup steps. */
+			'title' => sprintf( _n( 'Finish %d required step to get your store ready for AI shopping', 'Finish %d required steps to get your store ready for AI shopping', $steps, 'woocommerce' ), $steps ),
+			'why'   => '',
+			'link'  => array(
+				'href' => AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ),
+				'text' => __( 'Continue setup', 'woocommerce' ),
+			),
+			'share' => null,
+			'store' => true,
+			'rank'  => 1.0,
+			'count' => PHP_INT_MAX,
+			'last'  => false,
+		);
+	}
+
+	/**
+	 * Whether more than half of a check's example products (the up to 10 the report lists, still failing)
+	 * have the store's name as their brand.
+	 *
+	 * @param array<int, mixed> $product_ids Example product ids.
+	 */
+	private static function mostly_store_brand( array $product_ids ): bool {
+		$products = array_filter( array_map( 'wc_get_product', array_map( 'intval', $product_ids ) ) );
+		$own      = array_filter( $products, array( ProductFields::class, 'is_store_brand' ) );
+		return count( $own ) * 2 > count( $products );
 	}
 
 	/**
@@ -1022,7 +1154,8 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 			return null;
 		}
 		$tiers = array(
-			0 => __( 'Required for AI shopping', 'woocommerce' ),
+			// The Required badge beside it says the rest.
+			0 => __( 'AI shopping', 'woocommerce' ),
 			2 => __( 'Needed to list products', 'woocommerce' ),
 			3 => __( 'Helps shoppers find products', 'woocommerce' ),
 		);
@@ -1041,22 +1174,18 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 				'link'   => $item['link'],
 			);
 		}
-		// Count Required setup steps only, as the Setup checklist does. A step that blocks listing
-		// still joins when the rules file does not mark it Required, and a card with none of them
-		// keeps the ranking line. A scanned check is not a setup step and keeps that line too.
-		$setup_ids  = array_column( array_filter( $checks, array( self::class, 'is_setup_step' ) ), 'id' );
-		$setup_only = array() === array_diff( array_column( $items, 'id' ), $setup_ids );
-		$required   = $setup_only ? count( array_filter( $items, static fn( array $item ): bool => 0 === $item['tier'] ) ) : 0;
+		// With only the setup steps row, there is nothing to rank: its title already says how many are left.
+		$setup_only = array( self::SETUP_STEPS_ID ) === array_column( $items, 'id' );
 		return array(
 			'title'   => __( 'Fix first', 'woocommerce' ),
-			'ranking' => $required > 0 ? self::required_steps_summary( $required ) : self::ranking_text( $report, $items ),
-			'link'    => $required > 0 ? null : self::ranking_link( $report ),
+			'ranking' => $setup_only ? '' : self::ranking_text( $report, $items ),
+			'link'    => $setup_only ? null : self::ranking_link( $report ),
 			'items'   => $list,
 		);
 	}
 
 	/**
-	 * How many required setup steps are left, as the Setup checklist and a Fix first card with only setup steps say it.
+	 * How many required setup steps are left, as the Setup checklist says it.
 	 *
 	 * @param int $required Number of failing required setup steps.
 	 */
@@ -1169,7 +1298,7 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	 *
 	 * @param array<string, mixed> $check  Failing product check from the report.
 	 * @param bool                 $linked Whether each product's failures are stored, so a few failing products can be named.
-	 * @return array{title:string,why:string,fix:string}
+	 * @return array{title:string,why:string,fix:string,fix_link:array{href:string,text:string}|null}
 	 */
 	private static function product_issue( array $check, bool $linked ): array {
 		$count = (int) ( $check['count'] ?? 0 );
@@ -1178,15 +1307,17 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 		$copy  = ReadinessCopy::product_check( $id, $count, $names );
 		if ( null === $copy ) {
 			return array(
-				'title' => (string) ( $check['label'] ?? '' ),
-				'why'   => (string) ( $check['why'] ?? '' ),
-				'fix'   => (string) ( $check['fix'] ?? '' ),
+				'title'    => (string) ( $check['label'] ?? '' ),
+				'why'      => (string) ( $check['why'] ?? '' ),
+				'fix'      => (string) ( $check['fix'] ?? '' ),
+				'fix_link' => null,
 			);
 		}
 		return array(
-			'title' => $copy['action'],
-			'why'   => $copy['why'],
-			'fix'   => $copy['fix'],
+			'title'    => $copy['action'],
+			'why'      => $copy['why'],
+			'fix'      => $copy['fix'],
+			'fix_link' => $copy['fix_link'],
 		);
 	}
 
@@ -1312,24 +1443,25 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	/**
 	 * The badge on a question: how many issues, that everything passed, or, when nothing failed but a check
 	 * couldn't run (its row says why), Couldn't check. Not checked yet while the checks wait for the merchant:
-	 * in coming soon mode, or with nothing to check, such as Store access while AI shopping is off.
+	 * in coming soon mode, or while AI shopping is off, since Store access's connection checks didn't run.
 	 *
-	 * @param array<int, array{ok:bool|null,no_product?:bool}> $checks  The question's checks.
-	 * @param bool                                             $waiting Whether the checks wait for the merchant, as in coming soon mode.
+	 * @param array<int, array{ok:bool|null,no_product?:bool,no_policy?:bool}> $checks  The question's checks.
+	 * @param bool                                                             $waiting Whether the checks wait for the merchant, as in coming soon mode.
+	 * @param bool                                                             $unrun   Whether some of the question's checks didn't run and wait for the merchant.
 	 * @return array{0:string,1:string} Badge class and text.
 	 */
-	private static function group_badge( array $checks, bool $waiting = false ): array {
+	private static function group_badge( array $checks, bool $waiting = false, bool $unrun = false ): array {
 		$issues = count( array_filter( $checks, static fn( array $check ): bool => false === $check['ok'] ) );
 		if ( $issues > 0 ) {
 			/* translators: %d: number of issues. */
 			return array( 'check', sprintf( _n( '%d issue', '%d issues', $issues, 'woocommerce' ), $issues ) );
 		}
 		$passed = count( array_filter( $checks, static fn( array $check ): bool => true === $check['ok'] ) );
-		if ( $passed > 0 && count( $checks ) === $passed ) {
+		if ( ! $unrun && $passed > 0 && count( $checks ) === $passed ) {
 			return array( 'info', __( 'All passed', 'woocommerce' ) );
 		}
-		// Only checks still waiting for a product are unchecked: they wait for the merchant too.
-		$waiting = $waiting || array() === array_filter( $checks, static fn( array $check ): bool => null === $check['ok'] && empty( $check['no_product'] ) );
+		// Checks waiting for a product or a policy page wait for the merchant too.
+		$waiting = $waiting || $unrun || array() === array_filter( $checks, static fn( array $check ): bool => null === $check['ok'] && ! self::waits_for_merchant( $check ) );
 		return $waiting ? self::waiting_badge() : self::cant_check_badge();
 	}
 
@@ -1344,7 +1476,7 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 
 	/**
 	 * The Not checked yet badge, while a question's checks wait for the merchant: the store to go live,
-	 * a check from before launch to run again, AI shopping to be on, or products to check.
+	 * a check from before launch to run again, AI shopping to be on, or products or a policy page to check.
 	 *
 	 * @return array{0:string,1:string} Badge class and text.
 	 */
@@ -1373,9 +1505,17 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 			) : ReadinessCopy::store_check( $check['id'] );
 			if ( null === $check['ok'] ) {
 				// The title says what the check looks for, not that it passed.
-				$title  = ReadinessCopy::store_check( $check['id'] )['action'] ?? $copy['title'] ?? $check['name'];
-				$why    = self::unchecked_copy( $check, false !== $launched, $was_live );
-				$rows[] = array( 'waiting' => $why[0] ) + self::row( $check['id'], 'unknown', $title, $why[1] );
+				$title = ReadinessCopy::store_check( $check['id'] )['action'] ?? $copy['title'] ?? $check['name'];
+				$why   = self::unchecked_copy( $check, false !== $launched, $was_live );
+				// Without a policy page, the row links to where the pages are chosen, unless it asks to launch the store or check again first.
+				$link = null;
+				if ( ! empty( $check['no_policy'] ) && ! self::checks_waiting( false !== $launched, $was_live ) ) {
+					// The privacy field only shows to users who can manage privacy options; the refund and returns page also lets the check run.
+					$link = current_user_can( 'manage_privacy_options' )
+						? self::fix_link( AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#' . AgenticCommerceSettings::PRIVACY_PAGE_OPTION, '', __( 'Choose a privacy policy page', 'woocommerce' ) )
+						: self::fix_link( AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#' . AgenticCommerceSettings::REFUND_RETURNS_PAGE_OPTION, '', __( 'Choose a refund and returns policy page', 'woocommerce' ) );
+				}
+				$rows[] = array( 'waiting' => $why[0] ) + self::row( $check['id'], 'unknown', $title, $why[1], '', $link );
 				continue;
 			}
 			if ( $check['ok'] ) {
@@ -1478,9 +1618,12 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 				$sections[] = self::no_products_section( $id, $group[0], $unreadable );
 				continue;
 			}
-			// When no check could run, one row says why in their place.
-			$cant    = array() !== $report && self::none_ran( $group[1] );
-			$checks  = $cant ? array() : $group[1];
+			$cant   = array() !== $report && self::none_ran( $group[1] );
+			$checks = $group[1];
+			if ( $cant ) {
+				// One row says why no check could run, in their place. A missing policy page keeps its own row, unless the store has to launch or be checked again first.
+				$checks = $waiting ? array() : array_filter( $checks, static fn( array $check ): bool => ! empty( $check['no_policy'] ) );
+			}
 			$folded  = array_filter( $checks, static fn( array $check ): bool => true === $check['ok'] );
 			$rows    = self::check_rows( array_values( array_diff_key( $checks, $folded ) ), $launched, $was_live );
 			$ucp_off = 'access' === $id && ! UcpUtils::is_enabled();
@@ -1489,11 +1632,11 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 			$sections[] = array(
 				'id'       => $id,
 				'title'    => $group[0],
-				'badge'    => self::badge_data( $cant && array() === $rows ? ( $waiting ? self::waiting_badge() : self::cant_check_badge() ) : self::group_badge( $checks, $waiting ) ),
+				'badge'    => self::badge_data( $cant ? ( $waiting ? self::waiting_badge() : self::cant_check_badge() ) : self::group_badge( $checks, $waiting, $ucp_off ) ),
 				// In coming soon mode the row says why nothing ran; the AI shopping note waits until the store is live.
 				'note'     => $ucp_off && ! $ucp_only && $launched ? self::ucp_off_note() : ( 'understand' === $id ? self::sample_note( $report ) : null ),
 				'channels' => array(),
-				'rows'     => $cant ? array_merge( $rows, array( self::cant_check_row( $launched, $was_live ) ) ) : $rows,
+				'rows'     => $cant ? array_merge( $rows, array( self::cant_check_row( $launched, $was_live, self::any_timed_out( $group[1] ) ) ) ) : $rows,
 				'folded'   => self::check_rows( array_values( $folded ), $launched, $was_live ),
 				'empty'    => $ucp_only ? array(
 					'title' => __( 'These checks run once AI shopping is on, like whether AI assistants can connect to your store and send shoppers to your checkout.', 'woocommerce' ),

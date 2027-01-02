@@ -934,7 +934,7 @@ apply_filters( 'woocommerce_checkout_must_be_logged_in_message', string $message
 
 ### Source
 
-- [StoreApi/Routes/V1/Checkout.php](../../../../../../src/StoreApi/Routes/V1/Checkout.php)
+- [StoreApi/Utilities/ProcessCheckoutTrait.php](../../../../../../src/StoreApi/Utilities/ProcessCheckoutTrait.php)
 
 ---
 
@@ -1307,17 +1307,19 @@ apply_filters( 'woocommerce_loop_add_to_cart_args' )
 ## woocommerce_loop_add_to_cart_link
 
 
-Filters the add to cart button class.
+Filters the add to cart button HTML.
 
 ```php
-apply_filters( 'woocommerce_loop_add_to_cart_link', string $class )
+apply_filters( 'woocommerce_loop_add_to_cart_link', string $html, \WC_Product $product, array $args )
 ```
 
 ### Parameters
 
 | Argument | Type | Description |
 | -------- | ---- | ----------- |
-| $class | string | The class. |
+| $html | string | The add to cart button HTML. |
+| $product | \WC_Product | The product object. |
+| $args | array | Arguments used to build the button. |
 
 ### Source
 
@@ -1517,7 +1519,7 @@ Allowed values are 'lazy', 'eager', and 'auto'. Any other value will result in d
 
 | Argument | Type | Description |
 | -------- | ---- | ----------- |
-| $loading_attr | string | The loading attribute. Default 'lazy'. |
+| $loading_attr | string | The loading attribute. Default 'eager' for the first row of a Product Collection that shows the main query, 'lazy' otherwise. |
 | $image_id | int | Target image ID. |
 
 ### Source
@@ -1822,7 +1824,7 @@ CartController::add_to_cart only expects the keys id, quantity, variation, and c
 
 ### Source
 
-- [StoreApi/Routes/V1/CartAddItem.php](../../../../../../src/StoreApi/Routes/V1/CartAddItem.php)
+- [StoreApi/Utilities/AddItemToCartTrait.php](../../../../../../src/StoreApi/Utilities/AddItemToCartTrait.php)
 
 ---
 

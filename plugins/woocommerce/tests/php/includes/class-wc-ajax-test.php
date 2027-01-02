@@ -19,6 +19,53 @@ use Automattic\WooCommerce\Proxies\LegacyProxy;
 class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 	/**
+	 * @testdox Refund errors expose the retained refund and warn that the gateway already returned the payment.
+	 */
+	public function test_refund_line_items_preserves_post_payment_error(): void {
+		$this->_setRole( 'administrator' );
+		$order = wc_create_order();
+		$order->set_total( 100 );
+		$order->set_payment_method( 'issue_71705' );
+		$order->save();
+
+		$gateway           = $this->getMockBuilder( WC_Payment_Gateway::class )->disableOriginalConstructor()->onlyMethods( array( 'supports', 'process_refund' ) )->getMock();
+		$gateway->id       = 'issue_71705';
+		$controller        = WC_Payment_Gateways::instance();
+		$original_gateways = $controller->payment_gateways();
+
+		$controller->payment_gateways[ $gateway->id ] = $gateway;
+		$gateway->method( 'supports' )->willReturn( true );
+		$gateway->expects( $this->once() )->method( 'process_refund' )->willReturn( true );
+		$failure = static function () {
+			throw new Exception( 'Notification service failed' );
+		};
+		add_action( 'woocommerce_order_partially_refunded', $failure );
+
+		$_POST['security']             = wp_create_nonce( 'order-item' );
+		$_POST['order_id']             = $order->get_id();
+		$_POST['refund_amount']        = '25';
+		$_POST['refunded_amount']      = '0';
+		$_POST['line_item_qtys']       = '{}';
+		$_POST['line_item_totals']     = '{}';
+		$_POST['line_item_tax_totals'] = '{}';
+		$_POST['api_refund']           = 'true';
+		try {
+			$response = $this->do_ajax( 'woocommerce_refund_line_items' );
+		} finally {
+			remove_action( 'woocommerce_order_partially_refunded', $failure );
+			$controller->payment_gateways = $original_gateways;
+		}
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'woocommerce_refund_post_payment_error', $response['data']['code'] );
+		$this->assertTrue( $response['data']['refunded_payment'] );
+		$refunds = wc_get_order( $order->get_id() )->get_refunds();
+		$this->assertCount( 1, $refunds );
+		$this->assertSame( $refunds[0]->get_id(), $response['data']['refund_id'] );
+		$this->assertStringContainsString( 'Do not refund again.', $response['data']['error'] );
+	}
+
+	/**
 	 * Taxonomy that stores custom shipping providers.
 	 */
 	private const PROVIDER_TAXONOMY = 'wc_fulfillment_shipping_provider';
@@ -482,6 +529,189 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 		$this->assertFalse( $response['success'] );
 		$this->assertEquals( $response['data']['message'], 'There was an error generating your API Key.' );
+	}
+
+	/**
+	 * @testdox Creating an API key succeeds for an existing user, fails for one that does not exist, the key can still be edited afterward without changing its user, re-pointing it to another missing user is rejected, and a non-numeric user is treated the same as a missing one.
+	 *
+	 * @testWith ["administrator"]
+	 *           ["shop_manager"]
+	 *
+	 * @param string $role Role of the user submitting the form.
+	 */
+	public function test_create_api_key_requires_existing_user( string $role ): void {
+		global $wpdb;
+
+		$this->_setRole( $role );
+
+		$existing_user_id = $this->factory->user->create( array( 'role' => 'customer' ) );
+
+		$_POST = array(
+			'security'    => wp_create_nonce( 'update-api-key' ),
+			'key_id'      => 0,
+			'user'        => $existing_user_id,
+			'permissions' => 'read_write',
+			'description' => 'Key for an existing user',
+		);
+
+		$response = $this->do_ajax( 'woocommerce_update_api_key' );
+
+		$this->assertTrue( $response['success'] );
+
+		$key_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT key_id FROM {$wpdb->prefix}woocommerce_api_keys WHERE user_id = %d", $existing_user_id ) );
+
+		$_POST = array(
+			'security'    => wp_create_nonce( 'update-api-key' ),
+			'key_id'      => $key_id,
+			'user'        => $existing_user_id,
+			'permissions' => 'read_write',
+			'description' => 'Updated description',
+		);
+
+		$response = $this->do_ajax( 'woocommerce_update_api_key' );
+
+		$this->assertTrue( $response['success'] );
+
+		$missing_user_id = 999999;
+
+		$_POST = array(
+			'security'    => wp_create_nonce( 'update-api-key' ),
+			'key_id'      => 0,
+			'user'        => $missing_user_id,
+			'permissions' => 'read_write',
+			'description' => 'Key for a missing user',
+		);
+
+		$response = $this->do_ajax( 'woocommerce_update_api_key' );
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'You do not have permission to manage API keys for the selected user.', $response['data']['message'] );
+		$this->assertSame(
+			0,
+			(int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}woocommerce_api_keys WHERE user_id = %d", $missing_user_id ) ),
+			'No key should be stored for a user ID that is not in use.'
+		);
+
+		$_POST = array(
+			'security'    => wp_create_nonce( 'update-api-key' ),
+			'key_id'      => $key_id,
+			'user'        => $missing_user_id,
+			'permissions' => 'read_write',
+			'description' => 'Re-pointed key',
+		);
+
+		$response = $this->do_ajax( 'woocommerce_update_api_key' );
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'You do not have permission to manage API keys for the selected user.', $response['data']['message'] );
+		$this->assertSame(
+			$existing_user_id,
+			(int) $wpdb->get_var( $wpdb->prepare( "SELECT user_id FROM {$wpdb->prefix}woocommerce_api_keys WHERE key_id = %d", $key_id ) ),
+			'Re-pointing an existing key to a missing user should leave its user unchanged.'
+		);
+
+		$_POST = array(
+			'security'    => wp_create_nonce( 'update-api-key' ),
+			'key_id'      => 0,
+			'user'        => 'abc',
+			'permissions' => 'read_write',
+			'description' => 'Key for a non-numeric user',
+		);
+
+		$response = $this->do_ajax( 'woocommerce_update_api_key' );
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'You do not have permission to manage API keys for the selected user.', $response['data']['message'] );
+		$this->assertSame(
+			0,
+			(int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}woocommerce_api_keys WHERE user_id = 0" ),
+			'A non-numeric user should not collapse to a key stored for user_id 0.'
+		);
+	}
+
+	/**
+	 * @testdox An administrator can edit an orphaned API key without changing its user.
+	 */
+	public function test_administrator_can_edit_orphaned_api_key(): void {
+		global $wpdb;
+
+		$this->_setRole( 'administrator' );
+
+		$orphaned_user_id = 999999;
+		$consumer_key     = 'ck_' . wc_rand_hash();
+
+		$wpdb->insert(
+			$wpdb->prefix . 'woocommerce_api_keys',
+			array(
+				'user_id'         => $orphaned_user_id,
+				'description'     => 'Orphaned key',
+				'permissions'     => 'read',
+				'consumer_key'    => wc_api_hash( $consumer_key ),
+				'consumer_secret' => 'cs_' . wc_rand_hash(),
+				'truncated_key'   => substr( $consumer_key, -7 ),
+			)
+		);
+		$key_id = $wpdb->insert_id;
+
+		$_POST = array(
+			'security'    => wp_create_nonce( 'update-api-key' ),
+			'key_id'      => $key_id,
+			'user'        => $orphaned_user_id,
+			'permissions' => 'read_write',
+			'description' => 'Fixed description',
+		);
+
+		$response = $this->do_ajax( 'woocommerce_update_api_key' );
+
+		$this->assertTrue( $response['success'] );
+		$this->assertSame(
+			'read_write',
+			$wpdb->get_var( $wpdb->prepare( "SELECT permissions FROM {$wpdb->prefix}woocommerce_api_keys WHERE key_id = %d", $key_id ) )
+		);
+	}
+
+	/**
+	 * @testdox A shop manager cannot take over an existing key by pointing it at their own account.
+	 */
+	public function test_shop_manager_cannot_take_over_existing_key(): void {
+		global $wpdb;
+
+		$admin_id     = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		$consumer_key = 'ck_' . wc_rand_hash();
+
+		$wpdb->insert(
+			$wpdb->prefix . 'woocommerce_api_keys',
+			array(
+				'user_id'         => $admin_id,
+				'description'     => 'Administrator key',
+				'permissions'     => 'read',
+				'consumer_key'    => wc_api_hash( $consumer_key ),
+				'consumer_secret' => 'cs_' . wc_rand_hash(),
+				'truncated_key'   => substr( $consumer_key, -7 ),
+			)
+		);
+		$key_id = $wpdb->insert_id;
+
+		$shop_manager_id = $this->factory->user->create( array( 'role' => 'shop_manager' ) );
+		wp_set_current_user( $shop_manager_id );
+
+		$_POST = array(
+			'security'    => wp_create_nonce( 'update-api-key' ),
+			'key_id'      => $key_id,
+			'user'        => $shop_manager_id,
+			'permissions' => 'read_write',
+			'description' => 'Taken over key',
+		);
+
+		$response = $this->do_ajax( 'woocommerce_update_api_key' );
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'You do not have permission to edit this API Key.', $response['data']['message'] );
+		$this->assertSame(
+			$admin_id,
+			(int) $wpdb->get_var( $wpdb->prepare( "SELECT user_id FROM {$wpdb->prefix}woocommerce_api_keys WHERE key_id = %d", $key_id ) ),
+			'The key should still belong to the administrator.'
+		);
 	}
 
 	/**
@@ -2321,6 +2551,47 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$variation = wc_get_product( $variation->get_id() );
 
 		$this->assertSame( $expected_sale_price, $variation->get_sale_price( 'edit' ), 'The sale price should be calculated from the regular price.' );
+	}
+
+	/**
+	 * @testdox Should not decrease variation prices below zero with the bulk edit action.
+	 * @testWith ["regular_price", "15", "0"]
+	 *           ["regular_price", "150%", "0"]
+	 *           ["regular_price", "4", "6"]
+	 *           ["regular_price", "25%", "7.5"]
+	 *           ["sale_price", "15", "0"]
+	 *
+	 * @param string $field Price field to decrease: regular_price or sale_price.
+	 * @param string $decrease Amount or percentage to decrease the price by.
+	 * @param string $expected_price Expected price after the decrease.
+	 */
+	public function test_bulk_price_decrease_does_not_go_below_zero( string $field, string $decrease, string $expected_price ): void {
+		$this->_setRole( 'administrator' );
+
+		$product = new WC_Product_Variable();
+		$product->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $product->get_id() );
+		if ( 'sale_price' === $field ) {
+			// The sale price must stay below the regular price, or it is cleared on save.
+			$variation->set_regular_price( '20' );
+			$variation->set_sale_price( '10' );
+		} else {
+			$variation->set_regular_price( '10' );
+		}
+		$variation->save();
+
+		$_POST['security']    = wp_create_nonce( 'bulk-edit-variations' );
+		$_POST['product_id']  = $product->get_id();
+		$_POST['bulk_action'] = "variable_{$field}_decrease";
+		$_POST['data']        = array( 'value' => $decrease );
+
+		$this->do_ajax( 'woocommerce_bulk_edit_variations' );
+
+		$variation = wc_get_product( $variation->get_id() );
+
+		$this->assertSame( $expected_price, $variation->{"get_$field"}( 'edit' ), 'The decreased price should not be negative.' );
 	}
 
 	/**

@@ -1,37 +1,58 @@
 const { getAutoAssignMilestoneSelection } = require('./milestone-selection');
 
 /**
+ * Finds the PR that a commit merged.
+ *
+ * @param {Object} params - The parameters object
+ * @param {Object} params.github - GitHub API client
+ * @param {Object} params.context - GitHub Actions context
+ * @param {string} params.sha - The commit on trunk
+ * @return {Promise<Object|undefined>} The merged PR, if any.
+ */
+const findMergedPullRequest = async ({ github, context, sha }) => {
+    const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+        ...context.repo,
+        commit_sha: sha,
+    });
+    // A commit can also be listed under PRs that only contain it in their history.
+    return prs.find((pr) => pr.merged_at && pr.merge_commit_sha === sha);
+};
+
+/**
  * Assigns a milestone to a merged PR based on the checkbox selection.
  *
  * @param {Object} params - The parameters object
  * @param {Object} params.github - GitHub API client
  * @param {Object} params.context - GitHub Actions context
  * @param {Object} params.core - GitHub Actions core utilities
+ * @param {Object} params.pr - The merged PR
  */
-module.exports = async ({ github, context, core }) => {
-    const prNumber = context.payload.pull_request.number;
-    const body = context.payload.pull_request.body || '';
-    const owner = context.payload.repository.owner.login;
-    const repo = context.payload.repository.name;
-    const baseRef = context.payload.pull_request.base.ref;
+const assignMilestone = async ({ github, context, core, pr }) => {
+    const prNumber = pr.number;
+    const { owner, repo } = context.repo;
+    // Not the PR's own base ref: for stacked PRs that is the parent PR's branch, which is deleted on merge.
+    const baseRef = 'trunk';
 
-    core.info(`Repository: ${owner}/${repo}, Base ref: ${baseRef}`);
+    core.info(`Repository: ${owner}/${repo}, PR: #${prNumber}, Base ref: ${baseRef}`);
 
-    const existingMilestone = context.payload.pull_request.milestone;
-    if (existingMilestone) {
-        core.info(`Milestone "${existingMilestone.title}" is already set. Skipping automatic assignment.`);
+    if (pr.milestone) {
+        core.info(`Milestone "${pr.milestone.title}" is already set. Skipping automatic assignment.`);
         return;
     }
 
-    const nextVersionSelection = getAutoAssignMilestoneSelection(body);
-
-    if (!nextVersionSelection.found) {
-        core.setFailed('Milestone selection checkbox not found in PR description. Cannot assign milestone.');
-        return;
-    }
+    const nextVersionSelection = getAutoAssignMilestoneSelection(pr.body);
 
     if (!nextVersionSelection.checked) {
-        core.setFailed('Auto-assign checkbox not selected. Cannot assign milestone.');
+        const warningMessage = 'This pull request was merged without a milestone and without the auto-assign checkbox selected. Please assign a milestone manually.';
+
+        await github.rest.issues.createComment({
+            owner: owner,
+            repo: repo,
+            issue_number: prNumber,
+            body: `⚠️ ${warningMessage}`
+        });
+
+        core.warning(`PR #${prNumber}: ${warningMessage}`);
         return;
     }
 
@@ -100,4 +121,38 @@ module.exports = async ({ github, context, core }) => {
     });
 
     core.info(`Successfully assigned milestone "${targetMilestone}" to PR #${prNumber}`);
+};
+
+/**
+ * Assigns milestones to every PR merged by a push to trunk. The merge queue can land several PRs in one push, one commit each.
+ *
+ * @param {Object} params - The parameters object
+ * @param {Object} params.github - GitHub API client
+ * @param {Object} params.context - GitHub Actions context
+ * @param {Object} params.core - GitHub Actions core utilities
+ */
+module.exports = async ({ github, context, core }) => {
+    const { before, after } = context.payload;
+    const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead({
+        ...context.repo,
+        basehead: `${before}...${after}`,
+    });
+
+    const failures = [];
+    for (const { sha } of comparison.commits) {
+        try {
+            const pr = await findMergedPullRequest({ github, context, sha });
+            if (pr) {
+                await assignMilestone({ github, context, core, pr });
+            } else {
+                core.info(`No pull request was merged as ${sha}.`);
+            }
+        } catch (error) {
+            failures.push(`${sha}: ${error.message}`);
+        }
+    }
+
+    if (failures.length) {
+        core.setFailed(failures.join('\n'));
+    }
 };

@@ -130,11 +130,11 @@ jest.mock( '@woocommerce/date', () => ( {
 			before: { key: 'primary-before', isSame: () => false },
 		},
 		secondary: {
+			label: 'Same month last year',
 			after: { key: 'secondary-after' },
 			before: { key: 'secondary-before', isSame: () => false },
 		},
 	} ),
-	getDateParamsFromQuery: () => ( { compare: 'previous_year' } ),
 	getStoreTimeZoneMoment: () => ( {} ),
 } ) );
 
@@ -226,6 +226,27 @@ describe( 'StorePerformance', () => {
 				name: /^Variations Sold 56(\s|$)/,
 			} )
 		).toBeInTheDocument();
+	} );
+
+	it( 'names the compared range in each indicator', () => {
+		render(
+			<StorePerformance
+				controls={ () => null }
+				filters={ [] }
+				hiddenBlocks={ [] }
+				query={ {
+					period: 'month',
+					compare: 'previous_year',
+				} }
+				title="Store Performance"
+			/>
+		);
+
+		expect(
+			screen.getAllByRole( 'menuitem', {
+				name: /Up 100% from Same month last year:/,
+			} )
+		).toHaveLength( 5 );
 	} );
 
 	it( 'tells the tour when the menu is opened', async () => {

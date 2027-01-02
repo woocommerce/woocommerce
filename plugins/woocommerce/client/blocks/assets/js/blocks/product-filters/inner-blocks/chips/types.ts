@@ -30,6 +30,13 @@ export type BlockAttributes = {
 	customSelectedChipBackground?: string;
 	selectedChipBorder?: string;
 	customSelectedChipBorder?: string;
+	style?: {
+		typography?: {
+			fontStyle?: string;
+			fontWeight?: string;
+			lineHeight?: string | number;
+		};
+	};
 };
 
 export type EditProps = BlockEditProps< BlockAttributes > & {

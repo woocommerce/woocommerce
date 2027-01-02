@@ -4,12 +4,24 @@
 import moment from 'moment';
 import { getTimezoneOffset } from 'date-fns-tz';
 import { getSettings as getDateSettings } from '@wordpress/date';
-import { find, memoize } from 'lodash';
 import { __ } from '@wordpress/i18n';
-import { parse } from 'qs';
 
 type Query = {
 	[ key: string ]: string | undefined;
+};
+
+const memoize = < T extends ( ...args: never[] ) => unknown >(
+	fn: T,
+	getKey: ( ...args: Parameters< T > ) => string
+) => {
+	const cache = new Map< string, ReturnType< T > >();
+	return ( ...args: Parameters< T > ) => {
+		const key = getKey( ...args );
+		if ( ! cache.has( key ) ) {
+			cache.set( key, fn( ...args ) as ReturnType< T > );
+		}
+		return cache.get( key ) as ReturnType< T >;
+	};
 };
 
 export const isoDateFormat = 'YYYY-MM-DD';
@@ -101,6 +113,154 @@ export const periods = [
 		label: __( 'Previous year', 'woocommerce' ),
 	},
 ];
+
+const periodUnits: Record< string, string > = {
+	today: 'day',
+	yesterday: 'day',
+	week: 'week',
+	last_week: 'week',
+	month: 'month',
+	last_month: 'month',
+	quarter: 'quarter',
+	last_quarter: 'quarter',
+	year: 'year',
+	last_year: 'year',
+};
+
+// Compare values that move the primary range back by a fixed distance.
+const compareShifts: Record<
+	string,
+	[ number, moment.unitOfTime.DurationConstructor ]
+> = {
+	previous_week: [ 1, 'weeks' ],
+	previous_month: [ 1, 'months' ],
+	// 52 weeks rather than a calendar year, so the range starts on the same weekday.
+	previous_year_match_day_of_week: [ 52, 'weeks' ],
+};
+
+const shiftBack = ( date: moment.Moment, compare: string ) =>
+	date.clone().subtract( ...compareShifts[ compare ] );
+
+const compareOptions: Record<
+	string,
+	Array< { value: string; label: string } >
+> = {
+	day: [
+		{
+			value: 'previous_period',
+			label: __( 'Previous day', 'woocommerce' ),
+		},
+		{
+			value: 'previous_week',
+			label: __( 'Same day last week', 'woocommerce' ),
+		},
+		{
+			// "Date", not "day": this keeps the calendar date, so the weekday changes.
+			value: 'previous_month',
+			label: __( 'Same date last month', 'woocommerce' ),
+		},
+		{
+			value: 'previous_year',
+			label: __( 'Same date last year', 'woocommerce' ),
+		},
+		{
+			value: 'previous_year_match_day_of_week',
+			/* translators: Compares one day with the same weekday 52 weeks earlier. Singular, for a single-day range. */
+			label: __( 'Same weekday last year', 'woocommerce' ),
+		},
+	],
+	week: [
+		{
+			value: 'previous_period',
+			label: __( 'Previous week', 'woocommerce' ),
+		},
+		{
+			// Not "Same week last year": these are the same calendar dates, which
+			// start on a different weekday, so they are not a week of the store's.
+			value: 'previous_year',
+			label: __( 'Same dates last year', 'woocommerce' ),
+		},
+		{
+			value: 'previous_year_match_day_of_week',
+			/* translators: Compares a week with the seven days 52 weeks earlier, which start on the same weekday. Plural, for a multi-day range. */
+			label: __( 'Same weekdays last year', 'woocommerce' ),
+		},
+	],
+	month: [
+		{
+			// Not "Previous month": for Last month this is the same number of days before it, not the calendar month.
+			value: 'previous_period',
+			label: __( 'Previous period', 'woocommerce' ),
+		},
+		{
+			value: 'previous_year',
+			label: __( 'Same month last year', 'woocommerce' ),
+		},
+	],
+	quarter: [
+		{
+			// Not "Previous quarter": for Last quarter this is the same number of days before it, not the calendar quarter.
+			value: 'previous_period',
+			label: __( 'Previous period', 'woocommerce' ),
+		},
+		{
+			value: 'previous_year',
+			label: __( 'Same quarter last year', 'woocommerce' ),
+		},
+	],
+	year: [
+		{
+			value: 'previous_period',
+			label: __( 'Previous year', 'woocommerce' ),
+		},
+	],
+};
+
+/**
+ * Get the compare options that make sense for a period. A range is compared to the
+ * previous range of the same unit, or to the same range in a larger unit, without
+ * repeating an option that gives the same dates as the previous period.
+ *
+ * A multi-day custom range or an unknown period gets the generic `periods` options.
+ *
+ * @param {string}             period   - period value, ie `last_week`
+ * @param {moment.Moment|null} [after]  - after date, read only for a custom period
+ * @param {moment.Moment|null} [before] - before date, read only for a custom period
+ * @return {Array<{value: string, label: string}>} - compare options, the first one is the default
+ */
+export function getComparePeriods(
+	period: string,
+	after?: moment.Moment | null,
+	before?: moment.Moment | null
+) {
+	const isSingleCustomDay =
+		period === 'custom' && after && before && before.isSame( after, 'day' );
+	const unit = isSingleCustomDay ? 'day' : periodUnits[ period ];
+
+	// A custom range of more than one day has no unit, so it keeps the generic options.
+	return compareOptions[ unit ] ?? periods;
+}
+
+/**
+ * Get a compare value that is offered for the period, falling back to the first option.
+ *
+ * @param {string}             period   - period value, ie `last_week`
+ * @param {string}             compare  - compare value, ie `previous_year`
+ * @param {moment.Moment|null} [after]  - after date if custom period
+ * @param {moment.Moment|null} [before] - before date if custom period
+ * @return {string} - a compare value offered for the period
+ */
+export function getValidCompare(
+	period: string,
+	compare: string,
+	after?: moment.Moment | null,
+	before?: moment.Moment | null
+) {
+	const options = getComparePeriods( period, after, before );
+	return options.some( ( option ) => option.value === compare )
+		? compare
+		: options[ 0 ].value;
+}
 
 const isValidMomentInput = ( input: unknown ): input is moment.MomentInput =>
 	moment( input as moment.MomentInput ).isValid();
@@ -377,9 +537,9 @@ export function getStoreTimeZoneMoment() {
 
 	// Named IANA zone (e.g. `America/New_York`). Resolve the current UTC
 	// offset with `date-fns-tz` (which uses the browser `Intl` API) rather
-	// than `moment-timezone`'s `.tz()`: the admin build externalises
-	// `moment-timezone` to the global `window.moment`, so a plugin replacing
-	// `window.moment` strips `.tz` and crashes Analytics (#64020).
+	// than `moment-timezone`'s `.tz()`: the admin build externalises `moment`
+	// to the global `window.moment`, so a plugin replacing `window.moment`
+	// can strip `.tz` and crash Analytics (#64020).
 	const offsetInMinutes = getTimezoneOffset( timeZone ) / 60000;
 
 	if ( Number.isNaN( offsetInMinutes ) ) {
@@ -522,7 +682,7 @@ ensureMomentWeekdayNames();
  * Get a DateValue object for a period prior to the current period.
  *
  * @param {moment.DurationInputArg2} period  - the chosen period
- * @param {string}                   compare - `previous_period` or `previous_year`
+ * @param {string}                   compare - `previous_period`, `previous_year`, `previous_year_match_day_of_week`, `previous_week` or `previous_month`
  * @return {DateValue} - DateValue data about the selected period
  */
 export function getLastPeriod(
@@ -555,6 +715,10 @@ export function getLastPeriod(
 			secondaryStart = secondaryEnd.clone().subtract( daysDiff, 'days' );
 			secondaryShift = 'offset';
 		}
+	} else if ( compareShifts[ compare ] ) {
+		secondaryStart = shiftBack( primaryStart, compare );
+		secondaryEnd = shiftBack( primaryEnd, compare );
+		secondaryShift = 'offset';
 	} else if ( period === 'week' ) {
 		secondaryStart = primaryStart.clone().subtract( 1, 'years' );
 		secondaryEnd = primaryEnd.clone().subtract( 1, 'years' );
@@ -582,7 +746,7 @@ export function getLastPeriod(
  * and ends on the current day.
  *
  * @param {moment.DurationInputArg2} period  - the chosen period
- * @param {string}                   compare - `previous_period` or `previous_year`
+ * @param {string}                   compare - `previous_period`, `previous_year`, `previous_year_match_day_of_week`, `previous_week` or `previous_month`
  * @return {DateValue} - DateValue data about the selected period
  */
 export function getCurrentPeriod(
@@ -604,6 +768,10 @@ export function getCurrentPeriod(
 		if ( period !== 'year' ) {
 			secondaryShift = 'offset';
 		}
+	} else if ( compareShifts[ compare ] ) {
+		secondaryStart = shiftBack( primaryStart, compare );
+		secondaryEnd = shiftBack( primaryEnd, compare );
+		secondaryShift = 'offset';
 	} else {
 		secondaryStart = primaryStart.clone().subtract( 1, 'years' );
 		secondaryEnd = primaryEnd.clone().subtract( 1, 'years' ).endOf( 'day' );
@@ -622,7 +790,7 @@ export function getCurrentPeriod(
  * dates, for custom dates.
  *
  * @param {string}             period   - the chosen period
- * @param {string}             compare  - `previous_period` or `previous_year`
+ * @param {string}             compare  - `previous_period`, `previous_year`, `previous_year_match_day_of_week`, `previous_week` or `previous_month`
  * @param {moment.Moment|null} [after]  - after date if custom period
  * @param {moment.Moment|null} [before] - before date if custom period
  * @return {DateValue} - DateValue data about the selected period
@@ -675,6 +843,15 @@ const getDateValue = memoize<
 						secondaryShift: 'offset',
 					};
 				}
+				if ( compareShifts[ compare ] ) {
+					return {
+						primaryStart: after,
+						primaryEnd: before,
+						secondaryStart: shiftBack( after, compare ),
+						secondaryEnd: shiftBack( before, compare ),
+						secondaryShift: 'offset',
+					};
+				}
 				return {
 					primaryStart: after,
 					primaryEnd: before,
@@ -722,15 +899,22 @@ const getDateParamsFromQueryMemoized = memoize<
 		defaultDateRange: string
 	) => {
 		if ( period && compare ) {
+			const afterMoment = after ? moment( after ) : null;
+			const beforeMoment = before ? moment( before ) : null;
 			return {
 				period,
-				compare,
-				after: after ? moment( after ) : null,
-				before: before ? moment( before ) : null,
+				compare: getValidCompare(
+					period,
+					compare,
+					afterMoment,
+					beforeMoment
+				),
+				after: afterMoment,
+				before: beforeMoment,
 			};
 		}
-		const queryDefaults = parse(
-			defaultDateRange.replace( /&amp;/g, '&' )
+		const queryDefaults = Object.fromEntries(
+			new URLSearchParams( defaultDateRange.replace( /&amp;/g, '&' ) )
 		);
 
 		if ( typeof queryDefaults.period !== 'string' ) {
@@ -751,18 +935,25 @@ const getDateParamsFromQueryMemoized = memoize<
 			queryDefaults.compare = '';
 		}
 
+		const defaultAfter =
+			queryDefaults.after && isValidMomentInput( queryDefaults.after )
+				? moment( queryDefaults.after )
+				: null;
+		const defaultBefore =
+			queryDefaults.before && isValidMomentInput( queryDefaults.before )
+				? moment( queryDefaults.before )
+				: null;
+
 		return {
 			period: queryDefaults.period,
-			compare: queryDefaults.compare,
-			after:
-				queryDefaults.after && isValidMomentInput( queryDefaults.after )
-					? moment( queryDefaults.after )
-					: null,
-			before:
-				queryDefaults.before &&
-				isValidMomentInput( queryDefaults.before )
-					? moment( queryDefaults.before )
-					: null,
+			compare: getValidCompare(
+				queryDefaults.period,
+				queryDefaults.compare,
+				defaultAfter,
+				defaultBefore
+			),
+			after: defaultAfter,
+			before: defaultBefore,
 		};
 	},
 	( period, compare, after, before, defaultDateRange ) =>
@@ -832,17 +1023,17 @@ const getCurrentDatesMemoized = memoize<
 		secondaryEnd,
 		secondaryShift
 	) => {
-		const primaryItem = find(
-			presetValues,
+		const primaryItem = presetValues.find(
 			( item ) => item.value === period
 		);
 		if ( ! primaryItem ) {
 			throw new Error( `Cannot find period: ${ period }` );
 		}
-		const secondaryItem = find(
-			periods,
-			( item ) => item.value === compare
-		);
+		const secondaryItem = getComparePeriods(
+			period,
+			primaryStart,
+			primaryEnd
+		).find( ( item ) => item.value === compare );
 		if ( ! secondaryItem ) {
 			throw new Error( `Cannot find compare: ${ compare }` );
 		}
@@ -950,7 +1141,7 @@ export const getDateDifferenceInDays = (
  * @param {moment.MomentInput}     date     - Base date
  * @param {moment.MomentInput}     date1    - primary start
  * @param {moment.MomentInput}     date2    - secondary start
- * @param {string}                 compare  - `previous_period`  or `previous_year`
+ * @param {string}                 compare  - a compare value such as `previous_period`, read only when `shift` is not given
  * @param {moment.unitOfTime.Diff} interval - interval
  * @param {SecondaryShift}         [shift]  - how the secondary range was derived, see `DataPickerOptions.shift`. Takes precedence over `compare` when given.
  * @return {Object}  - Calculated date
@@ -1249,7 +1440,34 @@ export function getDateFormatsForInterval(
 	}
 }
 
-const defaultShortDateFormat = 'MM/DD/YYYY';
+const usShortDateFormat = 'MM/DD/YYYY';
+
+// WooCommerce lists the US territories as countries, but they write dates in US order too.
+const usDateOrderCountries = [ 'US', 'AS', 'GU', 'MP', 'PR', 'UM', 'VI' ];
+
+/**
+ * Returns the date format to use when there is no usable translated one: ISO
+ * for stores outside the US and its territories, where "MM/DD/YYYY" is easily misread. Keeps
+ * "MM/DD/YYYY" when the store country isn't available.
+ *
+ * @return {string} Moment.js date format.
+ */
+function getFallbackShortDateFormat() {
+	// Stored as "country" or "country:state", like "US:CA".
+	const storeLocation =
+		typeof window === 'undefined'
+			? undefined
+			: window.wcSettings?.admin?.preloadSettings?.general
+					?.woocommerce_default_country;
+	const country =
+		typeof storeLocation === 'string'
+			? storeLocation.split( ':' )[ 0 ]
+			: '';
+
+	return ! country || usDateOrderCountries.includes( country )
+		? usShortDateFormat
+		: isoDateFormat;
+}
 
 /**
  * Pads single "D" and "M" tokens to "DD" and "MM", leaving literals, "Do",
@@ -1270,8 +1488,9 @@ function padShortDateTokens( format: string ) {
 
 /**
  * Returns the translated Moment.js format for typing a date, like "DD/MM/YYYY".
- * Some translations aren't Moment.js formats (e.g. "MM/DD/RRRR"), so fall back
- * to "MM/DD/YYYY" unless the translation formats and parses a date back to itself.
+ * Falls back to a format based on the store country when the string is untranslated
+ * or translated to `MM/DD/YYYY` itself, or when the translation doesn't format and parse
+ * a date back to itself because it isn't a Moment.js format (e.g. "MM/DD/RRRR").
  *
  * @return {string} Moment.js date format for date inputs.
  */
@@ -1280,15 +1499,20 @@ export function getShortDateFormat() {
 		/* translators: Moment.js date format for typed dates. Keep the DD, MM and YYYY tokens. */
 		__( 'MM/DD/YYYY', 'woocommerce' )
 	);
+	if ( format === usShortDateFormat ) {
+		return getFallbackShortDateFormat();
+	}
 	// Localized tokens ("L", "l", "LT", ...) round-trip, but loadLocaleData()
 	// would then define "L" in terms of itself.
 	if ( /[Ll]/.test( format.replace( /\[[^[]*\]|\\./g, '' ) ) ) {
-		return defaultShortDateFormat;
+		return getFallbackShortDateFormat();
 	}
 	// Created per call so month names format and parse in the current locale.
 	const checkDate = moment( '2001-02-03', isoDateFormat );
 	const parsed = moment( checkDate.format( format ), format, true );
-	return parsed.isSame( checkDate, 'day' ) ? format : defaultShortDateFormat;
+	return parsed.isSame( checkDate, 'day' )
+		? format
+		: getFallbackShortDateFormat();
 }
 
 /**

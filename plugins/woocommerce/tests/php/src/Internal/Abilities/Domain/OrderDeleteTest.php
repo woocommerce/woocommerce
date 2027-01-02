@@ -93,7 +93,7 @@ class OrderDeleteTest extends WC_Unit_Test_Case {
 	 */
 	public function test_trashes_an_order_by_default( bool $hpos ): void {
 		$this->use_storage( $hpos );
-		$order = OrderHelper::create_order();
+		$order = wc_create_order();
 
 		$first   = $this->execute( array( 'id' => $order->get_id() ) );
 		$second  = wp_get_ability( 'woocommerce/order-delete' )->execute( array( 'id' => $order->get_id() ) );
@@ -110,7 +110,7 @@ class OrderDeleteTest extends WC_Unit_Test_Case {
 		$this->assertArrayHasKey( 'status', $first );
 		$this->assertSame( 'trash', $first['status'] );
 		$this->assertWPError( $second );
-		$this->assertSame( 'woocommerce_ability_order_already_trashed', $second->get_error_code() );
+		$this->assertSame( 'woocommerce_order_already_trashed', $second->get_error_code() );
 		$this->assertSame( 409, $second->get_error_data()['status'] );
 		$this->assertSame( OrderStatus::TRASH, $trashed );
 		$this->assertSame( 'deleted', $deleted['status'] );
@@ -124,7 +124,9 @@ class OrderDeleteTest extends WC_Unit_Test_Case {
 	 */
 	public function test_force_deletes_an_order_and_its_refunds( bool $hpos ): void {
 		$this->use_storage( $hpos );
-		$order  = OrderHelper::create_order();
+		$order = wc_create_order();
+		$order->set_total( '10' );
+		$order->save();
 		$refund = wc_create_refund(
 			array(
 				'order_id' => $order->get_id(),
@@ -152,7 +154,9 @@ class OrderDeleteTest extends WC_Unit_Test_Case {
 	 */
 	public function test_fails_when_a_refund_survives_a_forced_delete(): void {
 		$this->use_storage( true );
-		$order  = OrderHelper::create_order();
+		$order = wc_create_order();
+		$order->set_total( '10' );
+		$order->save();
 		$refund = wc_create_refund(
 			array(
 				'order_id' => $order->get_id(),
@@ -169,7 +173,7 @@ class OrderDeleteTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_delete_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_delete_failed', $result->get_error_code() );
 		$this->assertInstanceOf( \WC_Order::class, wc_get_order( $order->get_id() ), 'The rollback should restore the order.' );
 		$this->assertInstanceOf( \WC_Order_Refund::class, wc_get_order( $refund->get_id() ) );
 	}
@@ -178,7 +182,7 @@ class OrderDeleteTest extends WC_Unit_Test_Case {
 	 * @testdox Should refuse to trash an order when the trash is disabled, and still delete it with force.
 	 */
 	public function test_refuses_trash_when_trash_is_disabled(): void {
-		$order = OrderHelper::create_order();
+		$order = wc_create_order();
 		add_filter( 'woocommerce_order_object_trashable', '__return_false' );
 
 		$refused = wp_get_ability( 'woocommerce/order-delete' )->execute( array( 'id' => $order->get_id() ) );
@@ -190,7 +194,7 @@ class OrderDeleteTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $refused );
-		$this->assertSame( 'woocommerce_ability_order_trash_not_supported', $refused->get_error_code() );
+		$this->assertSame( 'woocommerce_order_trash_not_supported', $refused->get_error_code() );
 		$this->assertSame( 'deleted', $deleted['status'] );
 	}
 
@@ -202,13 +206,13 @@ class OrderDeleteTest extends WC_Unit_Test_Case {
 	 */
 	public function test_reports_a_delete_that_did_not_happen( bool $hpos ): void {
 		$this->use_storage( $hpos );
-		$order = OrderHelper::create_order();
+		$order = wc_create_order();
 		add_filter( 'woocommerce_pre_delete_order', '__return_false' );
 
 		$result = wp_get_ability( 'woocommerce/order-delete' )->execute( array( 'id' => $order->get_id() ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_delete_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_delete_failed', $result->get_error_code() );
 		$this->assertNotSame( OrderStatus::TRASH, wc_get_order( $order->get_id() )->get_status() );
 	}
 
@@ -229,7 +233,7 @@ class OrderDeleteTest extends WC_Unit_Test_Case {
 				'add_order_meta_boxes'     => false,
 			)
 		);
-		$order = OrderHelper::create_order();
+		$order = wc_create_order();
 		$wpdb->update( $wpdb->posts, array( 'post_type' => 'shop_test_custom' ), array( 'ID' => $order->get_id() ) );
 		$wpdb->update( \Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore::get_orders_table_name(), array( 'type' => 'shop_test_custom' ), array( 'id' => $order->get_id() ) );
 		clean_post_cache( $order->get_id() );
@@ -257,7 +261,7 @@ class OrderDeleteTest extends WC_Unit_Test_Case {
 	 * @testdox Should treat an unknown order ID like another user's order, so a user who may edit but not delete orders gets no hint that the ID is free.
 	 */
 	public function test_checks_delete_access_for_an_unknown_order_id(): void {
-		$order   = OrderHelper::create_order();
+		$order   = wc_create_order();
 		$ability = wp_get_ability( 'woocommerce/order-delete' );
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
 		wp_get_current_user()->add_cap( 'edit_shop_orders' );

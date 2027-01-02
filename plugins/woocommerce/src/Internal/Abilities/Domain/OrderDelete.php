@@ -7,7 +7,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
@@ -20,10 +21,11 @@ defined( 'ABSPATH' ) || exit;
  * Registers the WooCommerce order delete ability.
  *
  * The delete runs on the write pipeline of ActionableAbility, so the
- * validators of the order resource can refuse it, the syncs see the deleted
+ * validators of the order resource can refuse it, the after-save callbacks see the deleted
  * or trashed order, and a failure rolls everything back. A forced delete
  * also deletes the orders that the order store deletes with it, such as
  * refunds and, with HPOS, subscriptions, so they go through the same checks.
+ * The after-save callbacks also get any other order that a plugin deletes at the same time.
  */
 class OrderDelete extends ActionableAbility {
 
@@ -108,7 +110,7 @@ class OrderDelete extends ActionableAbility {
 				),
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => false,
+					'idempotent'  => true,
 					'destructive' => true,
 				),
 			),
@@ -165,7 +167,7 @@ class OrderDelete extends ActionableAbility {
 
 		if ( ! $this->force && ! $supports_trash ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_trash_not_supported',
+				'woocommerce_order_trash_not_supported',
 				__( 'Trash is disabled on this site. Pass force: true to permanently delete.', 'woocommerce' ),
 				array( 'status' => 501 )
 			);
@@ -173,7 +175,7 @@ class OrderDelete extends ActionableAbility {
 
 		if ( ! $this->force && OrderStatus::TRASH === $order->get_status( 'edit' ) ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_already_trashed',
+				'woocommerce_order_already_trashed',
 				/* translators: %d: order ID. */
 				sprintf( __( 'Order %d is already in the trash. Pass force: true to delete it permanently.', 'woocommerce' ), $order->get_id() ),
 				array( 'status' => 409 )
@@ -209,22 +211,31 @@ class OrderDelete extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
+		$callbacks_run = ExtensibleAbilitiesRuntime::is_enabled();
+
+		if ( ! $this->force ) {
+			$this->trashed = array( clone $subject );
+		} elseif ( $callbacks_run ) {
+			$this->deleted = array_map( static fn( \WC_Abstract_Order $order ) => self::copy_with_items( $order ), $this->deleting );
+		} else {
+			$this->deleted = array_map( static fn( \WC_Abstract_Order $order ) => clone $order, $this->deleting );
+		}
+
+		// Loading items runs a filter, which can add a child order.
 		if ( $this->force && self::get_child_ids( $subject ) !== $this->child_ids ) {
 			return new \WP_Error(
-				'woocommerce_ability_order_children_changed',
+				'woocommerce_order_children_changed',
 				__( 'The refunds or child orders of this order changed during the delete. Try again.', 'woocommerce' ),
 				array( 'status' => 409 )
 			);
 		}
 
-		if ( $this->force ) {
-			$this->deleted = array_map( static fn( \WC_Abstract_Order $order ) => clone $order, $this->deleting );
+		if ( ! $this->force ) {
+			$deleted = $subject->delete( false );
 		} else {
-			$this->trashed = array( clone $subject );
+			$deleted = $callbacks_run ? $this->delete_recording_other_orders( $subject ) : $subject->delete( true );
 		}
-
-		$deleted = $subject->delete( $this->force );
-		$stored  = wc_get_order( $this->order_id );
+		$stored = wc_get_order( $this->order_id );
 
 		if (
 			! $deleted
@@ -233,13 +244,84 @@ class OrderDelete extends ActionableAbility {
 			|| array_filter( $this->child_ids, static fn( int $child_id ) => false !== wc_get_order( $child_id ) )
 		) {
 			return new \WP_Error(
-				'woocommerce_ability_order_delete_failed',
+				'woocommerce_order_delete_failed',
 				__( 'Failed to delete order.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);
 		}
 
 		return null;
+	}
+
+	/**
+	 * Force delete the order. Orders that a plugin deletes from a delete hook
+	 * skip the validators, but the after-save callbacks still get them.
+	 *
+	 * @param \WC_Order $subject Order to delete.
+	 * @return bool Whether the order store deleted the order.
+	 */
+	private function delete_recording_other_orders( \WC_Order $subject ): bool {
+		$known   = array_fill_keys( array_map( static fn( \WC_Abstract_Order $order ) => $order->get_id(), $this->deleted ), null );
+		$before  = $known;
+		$blog_id = get_current_blog_id();
+		$record  = static function ( $order_id, $order = null ) use ( &$before, $blog_id ): void {
+			unset( $order_id );
+			if ( get_current_blog_id() !== $blog_id ) {
+				return;
+			}
+			if ( ! $order instanceof \WC_Abstract_Order || $order->get_id() <= 0 || array_key_exists( $order->get_id(), $before ) ) {
+				return;
+			}
+			// The HPOS refund store fires no hook, so take the children while they still exist.
+			$children = $order instanceof \WC_Order ? array_filter( array_map( 'wc_get_order', self::get_child_ids( $order ) ) ) : array();
+			foreach ( array_merge( array( $order ), $children ) as $other ) {
+				$id = $other->get_id();
+				if ( ! array_key_exists( $id, $before ) ) {
+					// Loading the items can delete the order again, so mark it first to stop the nested call.
+					$before[ $id ] = null;
+					$before[ $id ] = self::copy_with_items( $other );
+				}
+			}
+		};
+		// wp_delete_post() on an order post skips the order store hooks.
+		$record_post = static function ( $post_id ) use ( $record, &$before ): void {
+			if ( ! array_key_exists( (int) $post_id, $before ) && in_array( get_post_type( $post_id ), wc_get_order_types(), true ) ) {
+				$record( $post_id, wc_get_order( $post_id ) );
+			}
+		};
+
+		add_action( 'woocommerce_before_delete_order', $record, PHP_INT_MIN, 2 );
+		add_action( 'before_delete_post', $record_post, PHP_INT_MIN );
+		try {
+			$deleted = $subject->delete( true );
+		} finally {
+			remove_action( 'woocommerce_before_delete_order', $record, PHP_INT_MIN );
+			remove_action( 'before_delete_post', $record_post, PHP_INT_MIN );
+		}
+
+		foreach ( array_diff_key( $before, $known ) as $order_id => $order ) {
+			if ( $order instanceof \WC_Abstract_Order && false === wc_get_order( $order_id ) ) {
+				$this->deleted[] = $order;
+			}
+		}
+
+		return (bool) $deleted;
+	}
+
+	/**
+	 * Items load on first use, and the after-save callbacks read the copy after the item rows are gone.
+	 *
+	 * @param \WC_Abstract_Order $order Order about to be deleted.
+	 * @return \WC_Abstract_Order
+	 */
+	private static function copy_with_items( \WC_Abstract_Order $order ): \WC_Abstract_Order {
+		$id   = $order->get_id();
+		$copy = clone $order;
+		// Load on the copy: an items filter that deletes the order it gets resets that order's ID, and the order store may still be deleting the original.
+		$copy->get_items( array( 'line_item', 'tax', 'shipping', 'fee', 'coupon' ) );
+		$copy->set_id( $id );
+
+		return $copy;
 	}
 
 	/**

@@ -218,6 +218,19 @@ abstract class Abstract_WC_Order_Item_Type_Data_Store extends WC_Data_Store_WP i
 	}
 
 	/**
+	 * Drop the cached copies of an order item, so the next read loads it from the database.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Order_Item $item Order item object.
+	 * @return void
+	 */
+	public function clean_object_cache( $item ) {
+		parent::clean_object_cache( $item );
+		$this->clear_cache( $item );
+	}
+
+	/**
 	 * Clear meta cache.
 	 *
 	 * @param WC_Order_Item $item Order item object.

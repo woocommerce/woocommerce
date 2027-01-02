@@ -7,6 +7,7 @@ import { addFilter, removeAllFilters } from '@wordpress/hooks';
  * Internal dependencies
  */
 import {
+	debouncedRecordEvent,
 	dispatcher,
 	EMAIL_STRING,
 	recordEvent,
@@ -26,6 +27,7 @@ describe( 'event pipeline', () => {
 	} );
 
 	afterEach( () => {
+		jest.useRealTimers();
 		dispatcher.removeEventListener( EMAIL_STRING, listener );
 		removeAllFilters( HOOK );
 	} );
@@ -57,5 +59,22 @@ describe( 'event pipeline', () => {
 		recordEventOnce( 'loaded', { a: 12 } );
 
 		expect( received ).toHaveLength( 2 );
+	} );
+
+	it( 'sends a debounced event once, 700ms after the last call', () => {
+		jest.useFakeTimers();
+		addFilter( HOOK, 'test', () => true );
+
+		debouncedRecordEvent( 'typed', { value: 'a' } );
+		jest.advanceTimersByTime( 699 );
+		debouncedRecordEvent( 'typed', { value: 'ab' } );
+		jest.advanceTimersByTime( 699 );
+		expect( received ).toEqual( [] );
+
+		jest.advanceTimersByTime( 1 );
+
+		expect( received ).toEqual( [
+			{ name: 'email_editor_events_typed', value: 'ab' },
+		] );
 	} );
 } );

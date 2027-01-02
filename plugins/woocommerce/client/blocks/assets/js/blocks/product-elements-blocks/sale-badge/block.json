@@ -36,11 +36,13 @@
 		"__experimentalBorder": {
 			"color": true,
 			"radius": true,
+			"style": true,
 			"width": true,
 			"__experimentalSkipSerialization": true
 		},
 		"spacing": {
 			"margin": true,
+			"padding": true,
 			"__experimentalSkipSerialization": true
 		},
 		"email": true

@@ -7,16 +7,19 @@ test.describe( 'Shopper → Notices', () => {
 	// A guest cart, because all workers share the admin cart.
 	test.use( { storageState: guestFile } );
 
-	test( 'Shopper sees SSR error notice in mini cart when product goes out of stock', async ( {
+	test( 'Shopper sees an error notice in mini cart when product goes out of stock', async ( {
 		page,
 		browser,
 		frontendUtils,
+		miniCartUtils,
 		requestUtils,
 		createHiddenProduct,
 	} ) => {
+		const productName = 'Limited Stock Product';
+
 		// A hidden product, so `/shop` stays the same for other workers.
 		const { id: productId } = await createHiddenProduct( {
-			name: 'Limited Stock Product',
+			name: productName,
 			regular_price: '10',
 			manage_stock: true,
 			stock_quantity: 1,
@@ -61,5 +64,15 @@ test.describe( 'Shopper → Notices', () => {
 		} finally {
 			await noJsContext.close();
 		}
+
+		// With JavaScript enabled, the notice also shows its text.
+		await page.reload();
+		await miniCartUtils.openMiniCart();
+
+		const miniCartNoticeContent = page.locator(
+			'.wp-block-woocommerce-filled-mini-cart-contents-block .wc-block-components-notice-banner__content'
+		);
+		await expect( miniCartNoticeContent ).toContainText( productName );
+		await expect( miniCartNoticeContent ).toContainText( 'out of stock' );
 	} );
 } );

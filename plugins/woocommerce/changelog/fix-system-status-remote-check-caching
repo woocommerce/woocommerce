@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Remember failed System Status connectivity checks for an hour on sites with a persistent object cache, instead of repeating both outbound requests on every request.

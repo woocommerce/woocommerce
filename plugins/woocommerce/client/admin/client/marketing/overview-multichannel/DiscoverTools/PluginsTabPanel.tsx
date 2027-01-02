@@ -139,7 +139,7 @@ export const PluginsTabPanel = ( {
 								);
 							} }
 						>
-							{ __( 'View details', 'woocommerce' ) }
+							{ __( 'Get extension', 'woocommerce' ) }
 						</Button>
 					);
 				};

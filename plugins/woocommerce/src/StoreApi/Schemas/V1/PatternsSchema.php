@@ -4,7 +4,9 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\StoreApi\Schemas\V1;
 
 /**
- * OrderSchema class.
+ * PatternsSchema class.
+ *
+ * @deprecated since 11.5, unwired and kept as a stub only.
  */
 class PatternsSchema extends AbstractSchema {
 	/**
@@ -27,7 +29,8 @@ class PatternsSchema extends AbstractSchema {
 	 * @return array
 	 */
 	public function get_properties() {
-		return [];
+		wc_deprecated_function( __METHOD__, '11.5.0' );
+		return array();
 	}
 
 	/**
@@ -37,7 +40,8 @@ class PatternsSchema extends AbstractSchema {
 	 *
 	 * @return array
 	 */
-	public function get_item_response( $item ) {
+	public function get_item_response( $item ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- deprecated stub
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 		return [
 			'success' => true,
 		];

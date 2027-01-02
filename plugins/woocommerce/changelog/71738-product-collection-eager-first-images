@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+
+Load the first product images on shop, category and other product archive pages right away, so they appear sooner.

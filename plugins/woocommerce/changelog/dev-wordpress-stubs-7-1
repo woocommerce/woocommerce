@@ -1,0 +1,3 @@
+Significance: patch
+Type: dev
+Comment: Update the WordPress stubs used in static analysis to match the minimum WordPress version; no production change.

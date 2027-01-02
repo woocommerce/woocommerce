@@ -19,8 +19,8 @@ defined( 'ABSPATH' ) || exit;
  * The optional `store_checks` map changes store checks by id: `required`
  * (true or false) sets whether a setup step or output check is shown as
  * Required, and `"off": true` stops one running. An id the map leaves out
- * keeps its bundled behaviour. A check that keeps AI shopping from being
- * turned on (StoreConditions::LEVEL_REQUIRED) is always Required and can't be
+ * keeps its bundled behaviour. A check AI shopping needs
+ * (StoreConditions::LEVEL_REQUIRED) is always Required and can't be
  * turned off. `version` is the date of the file's last change (Y-m-d).
  *
  * The file is fetched before each background scan: the daily run and any

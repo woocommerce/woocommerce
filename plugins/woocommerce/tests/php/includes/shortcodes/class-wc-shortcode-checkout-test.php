@@ -294,6 +294,142 @@ class WC_Shortcode_Checkout_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Render the order received page for an order placed an hour ago, after the grace period.
+	 *
+	 * @param WC_Order $order Order to show.
+	 * @return string Rendered markup.
+	 */
+	private function render_old_order_received_page( WC_Order $order ): string {
+		global $wp;
+
+		$order->set_date_created( time() - HOUR_IN_SECONDS );
+		$order->save();
+
+		$wp->query_vars['order-received'] = $order->get_id();
+		$_GET['key']                      = $order->get_order_key();
+
+		ob_start();
+		WC_Shortcode_Checkout::output( array() );
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * @testdox After the grace period, a guest order asks for the billing email, and the right email shows the order.
+	 */
+	public function test_order_received_unlocks_guest_order_with_billing_email(): void {
+		update_option( 'woocommerce_enable_guest_checkout', 'yes' );
+		$order = WC_Helper_Order::create_order( 0 );
+		WC()->session->set( 'customer', array( 'email' => $order->get_billing_email() ) );
+
+		$locked = $this->render_old_order_received_page( $order );
+
+		$_POST['check_submission'] = wp_create_nonce( 'wc_verify_email' );
+		$_POST['email']            = $order->get_billing_email();
+		$unlocked                  = $this->render_old_order_received_page( $order );
+		unset( $_POST['check_submission'], $_POST['email'] );
+		WC()->session->set( 'customer', null );
+		delete_option( 'woocommerce_enable_guest_checkout' );
+
+		$this->assertStringContainsString( 'check_submission', $locked, 'The session email alone should not unlock the order.' );
+		$this->assertStringNotContainsString( 'woocommerce-order-overview', $locked );
+		$this->assertStringContainsString( 'woocommerce-order-overview', $unlocked, 'The billing email should unlock the order.' );
+	}
+
+	/**
+	 * @testdox A wrong email or a missing nonce does not unlock a guest order after the grace period.
+	 *
+	 * @testWith ["wrong", true]
+	 *           ["right", false]
+	 *
+	 * @param string $email      Which email to submit: the billing email or a wrong one.
+	 * @param bool   $with_nonce Whether to submit a valid nonce.
+	 */
+	public function test_order_received_keeps_guest_order_locked( string $email, bool $with_nonce ): void {
+		update_option( 'woocommerce_enable_guest_checkout', 'yes' );
+		$order          = WC_Helper_Order::create_order( 0 );
+		$_POST['email'] = 'right' === $email ? $order->get_billing_email() : 'someone-else@example.com';
+
+		if ( $with_nonce ) {
+			$_POST['check_submission'] = wp_create_nonce( 'wc_verify_email' );
+		}
+
+		$output = $this->render_old_order_received_page( $order );
+		unset( $_POST['check_submission'], $_POST['email'] );
+		delete_option( 'woocommerce_enable_guest_checkout' );
+
+		$this->assertStringNotContainsString( 'woocommerce-order-overview', $output );
+		$this->assertStringContainsString( 'check_submission', $output, 'The email form should show again.' );
+	}
+
+	/**
+	 * @testdox The placeholder email of an anonymized order gets the same page as a wrong email.
+	 */
+	public function test_order_received_treats_placeholder_email_as_a_wrong_email(): void {
+		update_option( 'woocommerce_enable_guest_checkout', 'yes' );
+		$order = WC_Helper_Order::create_order( 0 );
+		WC_Privacy_Erasers::remove_order_personal_data( $order );
+		$order = wc_get_order( $order->get_id() );
+
+		$_POST['check_submission'] = wp_create_nonce( 'wc_verify_email' );
+		$_POST['email']            = $order->get_billing_email();
+		$placeholder_output        = $this->render_old_order_received_page( $order );
+		$_POST['email']            = 'someone-else@example.com';
+		$wrong_email_output        = $this->render_old_order_received_page( $order );
+		unset( $_POST['check_submission'], $_POST['email'] );
+		delete_option( 'woocommerce_enable_guest_checkout' );
+
+		$this->assertStringNotContainsString( 'woocommerce-order-overview', $placeholder_output, 'The placeholder email must not show the order.' );
+		$this->assertStringContainsString( 'check_submission', $placeholder_output, 'The email form should show again.' );
+		$this->assertSame( $wrong_email_output, $placeholder_output, 'The page must not tell the two emails apart.' );
+	}
+
+	/**
+	 * @testdox A user who can read private orders sees a guest order after the grace period without entering the email.
+	 */
+	public function test_order_received_shows_guest_order_to_store_staff(): void {
+		update_option( 'woocommerce_enable_guest_checkout', 'yes' );
+		$order = WC_Helper_Order::create_order( 0 );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+
+		$output = $this->render_old_order_received_page( $order );
+		wp_set_current_user( 0 );
+		delete_option( 'woocommerce_enable_guest_checkout' );
+
+		$this->assertStringContainsString( 'woocommerce-order-overview', $output );
+		$this->assertStringNotContainsString( 'check_submission', $output );
+	}
+
+	/**
+	 * @testdox The billing email does not unlock a guest order while guest checkout is off.
+	 */
+	public function test_order_received_billing_email_needs_guest_checkout(): void {
+		update_option( 'woocommerce_enable_guest_checkout', 'no' );
+		$order                     = WC_Helper_Order::create_order( 0 );
+		$_POST['check_submission'] = wp_create_nonce( 'wc_verify_email' );
+		$_POST['email']            = $order->get_billing_email();
+
+		$output = $this->render_old_order_received_page( $order );
+		unset( $_POST['check_submission'], $_POST['email'] );
+		delete_option( 'woocommerce_enable_guest_checkout' );
+
+		$this->assertStringNotContainsString( 'woocommerce-order-overview', $output );
+	}
+
+	/**
+	 * @testdox A guest order after the grace period shows no details and no email form while guest checkout is off.
+	 */
+	public function test_order_received_hides_guest_order_without_guest_checkout(): void {
+		update_option( 'woocommerce_enable_guest_checkout', 'no' );
+
+		$output = $this->render_old_order_received_page( WC_Helper_Order::create_order( 0 ) );
+		delete_option( 'woocommerce_enable_guest_checkout' );
+
+		$this->assertStringNotContainsString( 'woocommerce-order-overview', $output );
+		$this->assertStringNotContainsString( 'check_submission', $output );
+		$this->assertStringNotContainsString( 'Please log in to your account to view this order.', $output );
+	}
+
+	/**
 	 * @testdox The order received login prompt should render inside the shared notices wrapper.
 	 */
 	public function test_order_received_prints_login_notice_inside_notices_wrapper(): void {
@@ -544,6 +680,33 @@ class WC_Shortcode_Checkout_Test extends WC_Unit_Test_Case {
 		$output = $this->render_pay_page( $order );
 
 		$this->assertSame( array( WC_Gateway_BACS::ID ), $this->get_checked_gateways( $output ) );
+	}
+
+	/**
+	 * @testdox The pay page should escape total labels and sanitize total values.
+	 */
+	public function test_pay_page_escapes_total_labels_and_sanitizes_total_values(): void {
+		$this->enable_gateways( array( WC_Gateway_Cheque::ID ) );
+
+		$order = $this->create_pending_order( 'admin', WC_Gateway_Cheque::ID );
+		$order->set_payment_method_title( '<strong>Cheque</strong><img src=x onerror="alert(\'value\')">' );
+
+		$fee = new WC_Order_Item_Fee();
+		$fee->set_name( '<img src=x onerror="alert(\'label\')">' );
+		$fee->set_amount( '1' );
+		$fee->set_total( '1' );
+
+		$order->add_item( $fee );
+		$order->calculate_totals();
+		$order->save();
+
+		$output = $this->render_pay_page( $order );
+
+		$this->assertStringContainsString( '&lt;img src=x onerror=', $output, 'Fee label markup should be rendered as text.' );
+		$this->assertStringNotContainsString( '<img src=x onerror="alert(\'label\')">', $output, 'Fee label markup should not be rendered as HTML.' );
+		$this->assertStringContainsString( '<strong>Cheque</strong>', $output, 'Allowed payment title markup should be preserved.' );
+		$this->assertMatchesRegularExpression( '/<td class="product-total"><span class="woocommerce-Price-amount amount"><bdi>/', $output, 'Bidirectional isolation of prices should be preserved.' );
+		$this->assertStringNotContainsString( 'alert(\'value\')', $output, 'Unsafe payment title attributes should be removed.' );
 	}
 
 	/**

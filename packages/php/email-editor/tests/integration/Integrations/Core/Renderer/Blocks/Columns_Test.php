@@ -147,4 +147,22 @@ class Columns_Test extends \Email_Editor_Integration_Test_Case {
 		$this->checkValidHTML( $rendered );
 		$this->assertStringContainsString( 'wp-block-columns editor-class-1 another-class', $rendered );
 	}
+
+	/**
+	 * Test it centers a background image set to contain, as the editor does.
+	 */
+	public function testItCentersContainedBackgroundImage(): void {
+		$parsed_columns                   = $this->parsed_columns;
+		$parsed_columns['attrs']['style'] = array(
+			'background' => array(
+				'backgroundImage' => array( 'url' => 'https://example.com/image.jpg' ),
+				'backgroundSize'  => 'contain',
+			),
+		);
+
+		$rendered = $this->columns_renderer->render( '', $parsed_columns, $this->rendering_context );
+
+		$this->assertStringContainsString( 'background-size:contain;', $rendered );
+		$this->assertStringContainsString( 'background-position:50% 50%;', $rendered );
+	}
 }

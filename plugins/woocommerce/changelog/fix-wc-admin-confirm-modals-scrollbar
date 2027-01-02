@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Remove the horizontal scrollbar from the "Dismiss all messages" and "Hide store setup tasks" confirmations on the WooCommerce Home screen.

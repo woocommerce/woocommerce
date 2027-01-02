@@ -58,12 +58,6 @@
 		"watch:build:project": "pnpm --stream '/^watch:build:project:.*$/'",
 		"watch:build:project:esm": "node build.mjs --watch"
 	},
-	"lint-staged": {
-		"*.(t|j)s?(x)": [
-			"pnpm lint:fix",
-			"pnpm test-staged"
-		]
-	},
 	"dependencies": {
 		"@automattic/explat-client": "^0.0.5",
 		"@automattic/explat-client-react-helpers": "^0.0.6",
@@ -85,7 +79,6 @@
 		"eslint": "catalog:tooling",
 		"jest": "catalog:tooling",
 		"jest-environment-jsdom": "catalog:tooling",
-		"rimraf": "catalog:tooling",
 		"ts-jest": "catalog:tooling",
 		"typescript": "catalog:tooling"
 	},

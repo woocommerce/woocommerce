@@ -22,6 +22,11 @@ final class ReadinessCopy {
 	public const UCP_PLAYGROUND_URL = 'https://ucpplayground.com/';
 
 	/**
+	 * GS1's page on getting barcode numbers (GTINs), for stores that make their own products.
+	 */
+	public const GS1_URL = 'https://www.gs1.org/standards/get-barcodes';
+
+	/**
 	 * Up to how many failing products a fix title names; more are given as a count.
 	 */
 	public const NAMED_MAX = 3;
@@ -71,7 +76,7 @@ final class ReadinessCopy {
 			/* translators: %s: product name. */
 			'product_return_policy_schema'   => __( 'On the %s page, the code doesn’t include your returns policy, so AI assistants can’t tell shoppers whether they can return an item.', 'woocommerce' ),
 			/* translators: %s: product name. */
-			'product_jsonld_from_core'       => __( 'On the %s page, a theme or plugin replaces or repeats the product details in the code, so AI assistants may read a different name or price.', 'woocommerce' ),
+			'product_jsonld_from_core'       => __( 'On the %s page, a theme or plugin removes, replaces or repeats the product details in the code, so AI assistants may read a different name or price, or none.', 'woocommerce' ),
 			/* translators: %s: product name. */
 			'product_jsonld_required_fields' => __( 'On the %s page, the name or image is missing from the page code, so AI assistants can’t show it for sale.', 'woocommerce' ),
 			/* translators: %s: product name. */
@@ -102,7 +107,7 @@ final class ReadinessCopy {
 	 * @param string $id      Check id.
 	 * @param string $source  What the store serves for the check (the report's source), or ''.
 	 * @param string $product Name of the product whose page failed (the report's product), or ''.
-	 * @param string $link    The broken llms.txt link (the report's seen_at), or ''.
+	 * @param string $link    The broken llms.txt link or the looping sitemap (the report's seen_at), or ''.
 	 * @param bool   $unnamed Whether the check failed on a product page whose product no longer exists.
 	 * @return array{title:string,action:string,why:string,found:string,fix:string,url:string,found_link:array{href:string,text:string}|null}|null Passed title, failing title, why it matters (shown when passed), why and what was found (shown when failing), the fix line or '', where to fix it or '', and an optional tool name linked in the found line. Null for a check without copy here.
 	 */
@@ -128,6 +133,14 @@ final class ReadinessCopy {
 		if ( 'ucp_profile_version' === $id && '' !== $source ) {
 			/* translators: %s: UCP version the store serves, a date such as 2026-04-08. */
 			$check[3] = sprintf( __( 'Your store uses an older version of the Universal Commerce Protocol (UCP %s).', 'woocommerce' ), $source );
+		}
+		if ( 'sitemap_lists_products' === $id && 'redirect_loop' === $source ) {
+			$check[1] = __( 'Fix your sitemap’s redirect loop', 'woocommerce' );
+			$check[3] = '' === $link
+				? __( 'Your sitemap redirects in a loop, so AI assistants and search engines can’t open it.', 'woocommerce' )
+				/* translators: %s: sitemap URL. */
+				: sprintf( __( 'Your sitemap at %s redirects in a loop, so AI assistants and search engines can’t open it.', 'woocommerce' ), $link );
+			$check[4] = self::sitemap_loop()['fix'];
 		}
 		$store_name = trim( wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ) );
 		if ( 'llms_txt_valid' === $id && '' !== $store_name ) {
@@ -170,6 +183,18 @@ final class ReadinessCopy {
 	}
 
 	/**
+	 * The report's label and fix for a sitemap that redirects in a loop, in place of those for a missing sitemap.
+	 *
+	 * @return array{label:string,fix:string}
+	 */
+	public static function sitemap_loop(): array {
+		return array(
+			'label' => __( 'Your sitemap redirects in a loop', 'woocommerce' ),
+			'fix'   => __( 'Check the sitemap settings in your SEO plugin, and any plugin that adds redirects.', 'woocommerce' ),
+		);
+	}
+
+	/**
 	 * What Sales readiness says about where llms.txt comes from (StoreOutputChecks::llms_txt_source):
 	 * a line for a served file, or the fix for one that isn't served. Null for '' or an unknown source.
 	 *
@@ -200,7 +225,7 @@ final class ReadinessCopy {
 	 * @param string   $id    Check id.
 	 * @param int      $count Number of products.
 	 * @param string[] $names Names of the failing products when known, or none.
-	 * @return array{action:string,why:string,fix:string}|null Null for a check without copy here.
+	 * @return array{action:string,why:string,fix:string,fix_link:array{href:string,text:string}|null}|null Null for a check without copy here. `fix_link` is a name in the fix line to link.
 	 */
 	public static function product_check( string $id, int $count, array $names = array() ): ?array {
 		$n = number_format_i18n( $count );
@@ -210,14 +235,23 @@ final class ReadinessCopy {
 					/* translators: %s: names of up to three products, such as "Blue hoodie and Red cap", or number of products. */
 					self::title( $count, $names, _n( 'Add a brand to %s', 'Add a brand to %s', $count, 'woocommerce' ), __( 'Add a brand to a product', 'woocommerce' ), sprintf( _n( 'Add a brand to %s product', 'Add a brand to %s products', $count, 'woocommerce' ), $n ) ),
 					__( 'ChatGPT only lists products that have a brand. In Google and Copilot, a brand makes products easier to find.', 'woocommerce' ),
-					$count > 1 ? __( 'Find them in Products, and add a brand to each one.', 'woocommerce' ) : ''
+					$count > 1 ? __( 'Find them in Products, and add a brand to each one. If you make your own products, use your store name as the brand.', 'woocommerce' ) : __( 'If you make your own products, use your store name as the brand.', 'woocommerce' )
 				);
 			case 'missing_gtin':
+				$gs1 = _x( 'GS1', 'organization that issues barcode numbers', 'woocommerce' );
 				return self::product(
 					/* translators: %s: names of up to three products, such as "Blue hoodie and Red cap", or number of products. */
 					self::title( $count, $names, _n( 'Add a barcode number to %s', 'Add barcode numbers to %s', $count, 'woocommerce' ), __( 'Add a barcode number to a product', 'woocommerce' ), sprintf( _n( 'Add a barcode number to %s product', 'Add barcode numbers to %s products', $count, 'woocommerce' ), $n ) ),
 					__( 'Barcode numbers, like a UPC, EAN, or ISBN, help AI assistants match your products to what shoppers search for.', 'woocommerce' ),
-					__( 'Use the number from the packaging or your supplier, not one you create yourself.', 'woocommerce' )
+					sprintf(
+						/* translators: %s: GS1, the organization that issues barcode numbers. */
+						__( 'Use the number from the packaging or your supplier, never one you make up. Barcode numbers are optional for products you make yourself. You can get them from %s.', 'woocommerce' ),
+						$gs1
+					),
+					array(
+						'href' => self::GS1_URL,
+						'text' => $gs1,
+					)
 				);
 			case 'invalid_gtin':
 				return self::product(
@@ -308,16 +342,18 @@ final class ReadinessCopy {
 	/**
 	 * A product check's copy.
 	 *
-	 * @param string $action What to do.
-	 * @param string $why    Why it matters.
-	 * @param string $fix    Fix line, or ''.
-	 * @return array{action:string,why:string,fix:string}
+	 * @param string                              $action   What to do.
+	 * @param string                              $why      Why it matters.
+	 * @param string                              $fix      Fix line, or ''.
+	 * @param array{href:string,text:string}|null $fix_link A name in the fix line to link, or null.
+	 * @return array{action:string,why:string,fix:string,fix_link:array{href:string,text:string}|null}
 	 */
-	private static function product( string $action, string $why, string $fix = '' ): array {
+	private static function product( string $action, string $why, string $fix = '', ?array $fix_link = null ): array {
 		return array(
-			'action' => $action,
-			'why'    => $why,
-			'fix'    => $fix,
+			'action'   => $action,
+			'why'      => $why,
+			'fix'      => $fix,
+			'fix_link' => $fix_link,
 		);
 	}
 
@@ -471,8 +507,8 @@ final class ReadinessCopy {
 				__( 'Your product pages have one set of product details', 'woocommerce' ),
 				__( 'Check where your product details come from', 'woocommerce' ),
 				__( 'This means AI assistants read the same name and price your product shows.', 'woocommerce' ),
-				__( 'On a product page, a theme or plugin replaces or repeats the product details in the code, so AI assistants may read a different name or price.', 'woocommerce' ),
-				__( 'Check the schema settings in your SEO plugin or theme. If you set this up on purpose, you can ignore this.', 'woocommerce' ),
+				__( 'On a product page, a theme or plugin removes, replaces or repeats the product details in the code, so AI assistants may read a different name or price, or none.', 'woocommerce' ),
+				__( 'Check the schema settings in your SEO plugin or theme. If you chose to use its product details instead, you can ignore this.', 'woocommerce' ),
 			),
 			'product_jsonld_required_fields' => array(
 				__( 'Product details include a name and image', 'woocommerce' ),

@@ -521,10 +521,12 @@ const productGallery = {
 			actions.selectImage( newImageIndex );
 		},
 		onViewerImageKeyDown: withSyncEvent( ( event: KeyboardEvent ) => {
-			if ( event.key === 'Enter' || event.key === ' ' ) {
-				if ( event.key === ' ' ) {
-					event.preventDefault();
-				}
+			const { fullScreenOnClick } = getContext();
+			const isActivationKey = event.key === 'Enter' || event.key === ' ';
+			if ( event.key === ' ' ) {
+				event.preventDefault();
+			}
+			if ( fullScreenOnClick && isActivationKey ) {
 				actions.openDialog();
 			}
 
@@ -899,7 +901,8 @@ const productGallery = {
 		},
 		/** When the dialog opens, focus it and center the active image vertically. */
 		dialogStateChange: () => {
-			const { selectedImageId, isDialogOpen } = getContext();
+			const context = getContext();
+			const { selectedImageId, isDialogOpen } = context;
 			const { ref: dialogRef } = getElement() || {};
 
 			if ( ! ( dialogRef instanceof HTMLElement ) ) {
@@ -916,13 +919,42 @@ const productGallery = {
 					selectedImage instanceof HTMLElement &&
 					selectedImage.parentNode instanceof HTMLElement
 				) {
-					// We're doing this manually because scrollIntoView caused layout shifts resulting in buggy
-					// dialog layout.
-					selectedImage.parentNode.scrollTop =
-						selectedImage.offsetTop +
-						selectedImage.offsetHeight / 2 -
-						dialogRef.offsetHeight / 2 -
-						32; // Arbitrary value for the header height.
+					const centerSelectedImage = () => {
+						if (
+							! context.isDialogOpen ||
+							context.selectedImageId !== selectedImageId ||
+							! (
+								selectedImage.parentNode instanceof HTMLElement
+							)
+						) {
+							return;
+						}
+
+						// We're doing this manually because scrollIntoView caused layout shifts resulting in buggy
+						// dialog layout.
+						selectedImage.parentNode.scrollTop =
+							selectedImage.offsetTop +
+							selectedImage.offsetHeight / 2 -
+							dialogRef.offsetHeight / 2 -
+							32; // Arbitrary value for the header height.
+					};
+
+					if (
+						selectedImage instanceof HTMLImageElement &&
+						( ! selectedImage.hasAttribute( 'width' ) ||
+							! selectedImage.hasAttribute( 'height' ) ) &&
+						! selectedImage.complete
+					) {
+						selectedImage.addEventListener(
+							'load',
+							centerSelectedImage,
+							{
+								once: true,
+							}
+						);
+					}
+
+					centerSelectedImage();
 				}
 			}
 		},

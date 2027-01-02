@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Preserve existing Coming Soon visibility settings and allow hosts to customize initialization defaults.

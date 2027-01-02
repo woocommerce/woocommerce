@@ -54,12 +54,11 @@ class Columns extends Abstract_Block_Renderer {
 
 		$columns_styles = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'padding', 'border', 'background', 'background-color', 'color' ) );
 		$columns_styles = Styles_Helper::extend_block_styles(
-			$columns_styles,
+			Styles_Helper::add_background_image_defaults( $columns_styles ),
 			array(
 				'width'           => '100%',
 				'border-collapse' => 'separate',
 				'text-align'      => $rendering_context->get_default_text_align(),
-				'background-size' => $columns_styles['declarations']['background-size'] ?? 'cover',
 			)
 		);
 

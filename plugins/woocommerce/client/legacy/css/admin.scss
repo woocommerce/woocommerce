@@ -7310,6 +7310,10 @@ table.bar_chart {
 	.woocommerce-BlankState-buttons {
 		margin-bottom: 32px;
 	}
+
+	.woocommerce-BlankState-cta {
+		margin-inline: 4px;
+	}
 }
 
 .woocommerce-BlankState--orders,
@@ -9747,7 +9751,7 @@ body.woocommerce-settings-payments-section_legacy {
 
 // Settings > AI tools.
 // A light grey panel under a grey tab strip.
-body.woocommerce_page_wc-settings.woocommerce-settings-agentic-commerce-tab {
+body.woocommerce_page_wc-settings.woocommerce-settings-ai-tools-tab {
 
 	.nav-tab-wrapper {
 		background-color: #f0f0f1;

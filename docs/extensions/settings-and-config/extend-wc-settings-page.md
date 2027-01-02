@@ -290,80 +290,12 @@ Override `save()` only when the page must change the order of operations or save
 
 Many extensions should not create a new settings tab. If the settings belong under an existing tab, register a section under that tab instead.
 
-For WooCommerce versions that support the settings section registry, create a `SettingsSection` and register it on `woocommerce_settings_sections_registration`. This keeps section metadata, fields, Settings UI scripts, and save behavior together.
-
-```php
-<?php
-use Automattic\WooCommerce\Admin\Settings\SettingsSection;
-use Automattic\WooCommerce\Admin\Settings\SettingsSectionRegistry;
-
-final class My_Plugin_Products_Settings_Section extends SettingsSection {
-	public function get_parent_page_id(): string {
-		return 'products';
-	}
-
-	public function get_id(): string {
-		return 'my_plugin';
-	}
-
-	public function get_label(): string {
-		return __( 'My plugin', 'my-plugin' );
-	}
-
-	public function get_settings( WC_Settings_Page $parent_page ): array {
-		return array(
-			array(
-				'title' => __( 'My plugin', 'my-plugin' ),
-				'type'  => 'title',
-				'id'    => 'my_plugin_products_options',
-			),
-			array(
-				'title'   => __( 'Enable product display', 'my-plugin' ),
-				'desc'    => __( 'Show My plugin content on product pages.', 'my-plugin' ),
-				'id'      => 'my_plugin_product_display_enabled',
-				'type'    => 'checkbox',
-				'default' => 'no',
-			),
-			array(
-				'type' => 'sectionend',
-				'id'   => 'my_plugin_products_options',
-			),
-		);
-	}
-}
-
-add_action(
-	'woocommerce_settings_sections_registration',
-	function ( SettingsSectionRegistry $registry ): void {
-		$registry->register( new My_Plugin_Products_Settings_Section() );
-	}
-);
-```
-
-For older WooCommerce versions, use the filter-based approach documented in [How to add a section to a settings tab](./adding-a-section-to-a-settings-tab.md).
-
-## Opt in to the React settings UI
-
-> **The settings UI is experimental** and subject to change. See the [settings UI status](./settings-ui.md#status) for details.
-
-`WC_Settings_Page` still owns registration, permissions, schema, and persistence when a page opts in to the React settings UI. To render a page with the React settings UI when the feature flag is enabled, return a settings UI adapter from `get_settings_ui_page()`.
-
-```php
-use Automattic\WooCommerce\Admin\Settings\LegacySettingsPageAdapter;
-use Automattic\WooCommerce\Admin\Settings\SettingsUIPageInterface;
-
-public function get_settings_ui_page(): ?SettingsUIPageInterface {
-	return new LegacySettingsPageAdapter( $this );
-}
-```
-
-This is optional. If the feature flag is disabled, or the page does not return an adapter, WooCommerce renders the classic PHP settings table. See [Settings UI](./settings-ui.md) for custom React components, script handles, save adapters, and migration details.
+Add the section with the `woocommerce_get_sections_{$tab}` filter and its settings with the `woocommerce_get_settings_{$tab}` filter, as shown in [How to add a section to a settings tab](./adding-a-section-to-a-settings-tab.md).
 
 ## Further reading
 
 - [WooCommerce Settings API](./settings-api.md)
 - [How to add a section to a settings tab](./adding-a-section-to-a-settings-tab.md)
-- [Settings UI](./settings-ui.md)
 - [WC_Settings_Page code reference](https://woocommerce.github.io/code-reference/classes/WC-Settings-Page.html)
 - [WC_Admin_Settings code reference](https://woocommerce.github.io/code-reference/classes/WC-Admin-Settings.html)
 
@@ -396,6 +328,6 @@ The same metadata works on email form fields exposed through a settings group. I
 
 **Writes.** Each item sends either `value` or, for `multiselect` and `multi_select_countries` fields, `values` with a list. Fields with a non-null `fixed_value` or a `value` supplied by the definition are refused, since no option stores them. Values go through the same per-type validation as the REST settings API, then must match a shape that `woocommerce/settings-query` can return. Select and multiselect values must be one of the field's choices, country fields must be known country or country/state codes, and page fields must be a published page ID or empty. As in the admin form, cart, checkout and My account cannot share a page, the terms page cannot be the checkout page, the refund and returns policy cannot use the cart, checkout, shop or My account page, and changing a field whose ID ends in `_endpoint` queues a rewrite rules flush. Fields with a string option key are saved through `WC_Admin_Settings::save_fields()`, so the `woocommerce_admin_settings_sanitize_option` filters run as they do in the admin form.
 
-Updates are all or nothing: if any requested ID is unknown, not opted in or has an invalid value, the ability returns one error and saves nothing. Unknown and withheld IDs return the same `woocommerce_ability_settings_not_writable` error, so callers cannot probe for hidden fields. Each saved setting returns its `previous` value, so a change can be undone. For a field with `field_name`, the abilities read and write the option the admin form saves to, the one named by `field_name`. Like the REST settings update endpoint, the ability checks only the edit permission, so permission to edit a setting also lets the caller read the value it replaces. The ability is annotated as destructive, since each change overwrites a stored value.
+Updates are all or nothing: if any requested ID is unknown, not opted in or has an invalid value, the ability returns one error and saves nothing. Unknown and withheld IDs return the same `woocommerce_settings_not_writable` error, so callers cannot probe for hidden fields. Each saved setting returns its `previous` value, so a change can be undone. For a field with `field_name`, the abilities read and write the option the admin form saves to, the one named by `field_name`. Like the REST settings update endpoint, the ability checks only the edit permission, so permission to edit a setting also lets the caller read the value it replaces. The ability is annotated as destructive, since each change overwrites a stored value.
 
 Existing REST settings reads and writes retain their current behavior.

@@ -45,7 +45,6 @@ import {
 	getFontFamilyFaces,
 	withoutInherit,
 } from '../utils';
-import { useHasTextColorInTypographyPanel } from '../hooks';
 import { ColorDropdownItem } from './color-dropdown-item';
 import { recordEvent, debouncedRecordEvent } from '../../../events';
 
@@ -87,10 +86,8 @@ export function TypographyElementPanel( {
 	);
 	const theme = useSelect( ( select ) => select( storeName ).getTheme(), [] );
 	const colorGradientSettings = useMultipleOriginColorsAndGradients();
-	// Text color renders here only when the running WordPress no longer offers
-	// it in the Colors screen (WordPress 7.1 moved it to the typography panel).
-	const showTextColor =
-		useHasTextColorInTypographyPanel() && element === 'text';
+	// WordPress renders the text color in the typography panel, not in the Colors screen.
+	const showTextColor = element === 'text';
 	const { styles, defaultStyles, userStyles, updateStyleProp, updateStyles } =
 		useEmailStyles();
 	const elementStyles = getElementStyles( styles, element, headingLevel );

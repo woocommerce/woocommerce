@@ -13,8 +13,6 @@ use PHPUnit\Framework\TestCase;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Cycle;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\CycleStatus;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\StatusRegistry;
-use Automattic\WooCommerce\SubscriptionsEngine\Core\ValueObject\PlanSnapshot;
-use Automattic\WooCommerce\SubscriptionsEngine\Core\ValueObject\ItemsSnapshot;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\ValidationErrorCode;
 use Automattic\WooCommerce\SubscriptionsEngine\Tests\Unit\AssertsInvalidInput;
 use Automattic\WooCommerce\SubscriptionsEngine\Tests\Unit\AssertsInternalInvariant;
@@ -218,18 +216,6 @@ class CycleTest extends TestCase {
 		$this->assertSame( 'acme-subs', $cycle->get_extension_slug() );
 	}
 
-	public function test_create_ignores_snapshot_value_objects(): void {
-		$cycle = $this->make_pending(
-			array(
-				'plan_snapshot'  => PlanSnapshot::from_array( array( 'selling_plan_id' => 7 ) ),
-				'items_snapshot' => ItemsSnapshot::from_items( array( array( 'product_id' => 42 ) ) ),
-			)
-		);
-
-		$this->assertNull( $cycle->get_plan_snapshot(), 'Snapshot value objects are attached only on read.' );
-		$this->assertNull( $cycle->get_items_snapshot() );
-	}
-
 	public function test_create_accepts_an_extension_registered_status_string(): void {
 		StatusRegistry::register( StatusRegistry::KIND_CYCLE, 'disputed' );
 
@@ -277,37 +263,6 @@ class CycleTest extends TestCase {
 
 		$this->assertFalse( $reflection->hasMethod( 'set_starts_at_gmt' ) );
 		$this->assertFalse( $reflection->hasMethod( 'set_ends_at_gmt' ) );
-	}
-
-	public function test_plan_snapshot_vo_is_attached_write_once(): void {
-		$cycle = $this->make_pending();
-
-		$plan = PlanSnapshot::from_array( array( 'selling_plan_id' => 9 ) );
-		$cycle->set_plan_snapshot( $plan );
-
-		$this->assertSame( $plan, $cycle->get_plan_snapshot() );
-	}
-
-	public function test_plan_snapshot_vo_cannot_be_replaced(): void {
-		$cycle = $this->make_pending();
-		$cycle->set_plan_snapshot( PlanSnapshot::from_array( array( 'selling_plan_id' => 9 ) ) );
-
-		$this->assert_internal_invariant(
-			static function () use ( $cycle ): void {
-				$cycle->set_plan_snapshot( PlanSnapshot::from_array( array( 'selling_plan_id' => 10 ) ) );
-			}
-		);
-	}
-
-	public function test_items_snapshot_vo_cannot_be_replaced(): void {
-		$cycle = $this->make_pending();
-		$cycle->set_items_snapshot( ItemsSnapshot::from_items( array() ) );
-
-		$this->assert_internal_invariant(
-			static function () use ( $cycle ): void {
-				$cycle->set_items_snapshot( ItemsSnapshot::from_items( array( array( 'product_id' => 1 ) ) ) );
-			}
-		);
 	}
 
 	public function test_from_storage_hydrates_a_persisted_cycle(): void {

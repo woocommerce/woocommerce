@@ -764,9 +764,53 @@ class Blocks_Width_Preprocessor_Test extends \Email_Editor_Unit_Test {
 	}
 
 	/**
-	 * Test a row with no room left (padding wider than the parent) is left alone instead of shrunk to negative widths
+	 * Test a block with a pixel width gets no more than its column's width, so an image resized wider than its column can't push the row apart
 	 */
-	public function testItDoesNotShrinkColumnsInARowWithNoRoom(): void {
+	public function testItCapsAPixelWidthAtTheColumnWidth(): void {
+		$blocks = $this->get_columns_blocks( array( '50%', '50%' ) );
+
+		$blocks[0]['innerBlocks'][0]['innerBlocks'] = array(
+			array(
+				'blockName'   => 'core/image',
+				'attrs'       => array( 'width' => '500px' ),
+				'innerBlocks' => array(),
+			),
+		);
+
+		$result = $this->preprocessor->preprocess( $blocks, array( 'contentSize' => '600px' ), $this->styles );
+
+		$this->assertSame( '300px', $result[0]['innerBlocks'][0]['innerBlocks'][0]['email_attrs']['width'] );
+	}
+
+	/**
+	 * Test a column that takes root padding keeps the width its row gives it, so an image in a full-width single column fills the email
+	 */
+	public function testItDoesNotCapAColumnThatTakesRootPadding(): void {
+		$blocks = $this->get_columns_blocks( array( null ) );
+
+		$blocks[0]['attrs']['align']                = 'full';
+		$blocks[0]['innerBlocks'][0]['email_attrs'] = array(
+			'root-padding-left'  => '24px',
+			'root-padding-right' => '24px',
+		);
+		$blocks[0]['innerBlocks'][0]['innerBlocks'] = array(
+			array(
+				'blockName'   => 'core/image',
+				'attrs'       => array(),
+				'innerBlocks' => array(),
+			),
+		);
+
+		$column = $this->preprocessor->preprocess( $blocks, array( 'contentSize' => '600px' ), $this->styles )[0]['innerBlocks'][0];
+
+		$this->assertSame( '600px', $column['email_attrs']['width'] );
+		$this->assertSame( '600px', $column['innerBlocks'][0]['email_attrs']['width'] );
+	}
+
+	/**
+	 * Test a row with no room left (padding wider than the parent) shares the block's own width instead of shrinking to negative widths
+	 */
+	public function testItFitsColumnsInARowWithNoRoom(): void {
 		$blocks = $this->get_columns_blocks( array( '100px', '100px' ) );
 
 		$blocks[0]['attrs']['style']['spacing']['padding'] = array(
@@ -774,8 +818,8 @@ class Blocks_Width_Preprocessor_Test extends \Email_Editor_Unit_Test {
 			'right' => '80px',
 		);
 		$columns = $this->preprocessor->preprocess( $blocks, array( 'contentSize' => '100px' ), $this->styles )[0]['innerBlocks'];
-		$this->assertArrayNotHasKey( 'column-width', $columns[0]['email_attrs'] );
-		$this->assertEquals( '100px', $columns[0]['email_attrs']['width'] );
+		$this->assertSame( '50px', $columns[0]['email_attrs']['column-width'] );
+		$this->assertSame( '50px', $columns[0]['email_attrs']['width'] );
 
 		// Zero widths in that row would otherwise divide by zero.
 		$blocks[0]['innerBlocks'] = $this->get_columns_blocks( array( '0%', '0px' ) )[0]['innerBlocks'];

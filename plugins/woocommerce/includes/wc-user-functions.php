@@ -336,9 +336,11 @@ function wc_update_new_customer_past_orders( $customer_id ) {
 	$complete        = 0;
 	$customer_orders = wc_get_orders(
 		array(
-			'limit'    => -1,
-			'customer' => array( array( 0, $customer->user_email ) ),
-			'return'   => 'ids',
+			'limit'      => -1,
+			'customer'   => array( array( 0, $customer->user_email ) ),
+			// Anonymized orders all share one placeholder email, so it does not tie them to this customer.
+			'anonymized' => false,
+			'return'     => 'ids',
 		)
 	);
 
@@ -739,6 +741,8 @@ function wc_modify_map_meta_cap( $caps, $cap, $user_id, $args ) {
 					// Shop managers can only edit customer info.
 					$userdata = get_userdata( $args[0] );
 					if ( ! $userdata instanceof WP_User ) {
+						// A user ID that does not exist is not a customer.
+						$caps[] = 'do_not_allow';
 						break;
 					}
 					$shop_manager_editable_roles = apply_filters( 'woocommerce_shop_manager_editable_roles', array( 'customer' ) ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment

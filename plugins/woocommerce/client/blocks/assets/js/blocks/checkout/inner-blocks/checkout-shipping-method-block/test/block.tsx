@@ -220,7 +220,7 @@ describe( 'Choosing an option', () => {
 		).not.toBeInTheDocument();
 	} );
 
-	it( 'turns the selection around at its current size', () => {
+	it( 'turns the selection around from its current position and size', () => {
 		const indicatorClass = 'wc-block-checkout__shipping-method-indicator';
 		// The indicator slides until the test ends.
 		HTMLElement.prototype.getAnimations = function ( this: HTMLElement ) {
@@ -244,17 +244,26 @@ describe( 'Choosing an option', () => {
 			Element.prototype,
 			'getBoundingClientRect'
 		).mockImplementation( function ( this: Element ) {
-			// Halfway, the indicator is stretched 224px by 40px.
+			// Halfway from a 50px high Ship to a 40px high Pickup.
 			if ( this.classList.contains( indicatorClass ) ) {
-				return { left: 88, top: 5, width: 224, height: 40 } as DOMRect;
+				return { left: 100, top: 0, width: 200, height: 45 } as DOMRect;
 			}
 			return {
 				left: this === pickup ? 200 : 0,
 				top: 0,
 				width: 200,
-				height: 50,
+				height: this === pickup ? 40 : 50,
 			} as DOMRect;
 		} );
+
+		// Halfway, the selected style is 12px out on each side.
+		const getComputedStyle = window.getComputedStyle;
+		jest.spyOn( window, 'getComputedStyle' ).mockImplementation(
+			( element, pseudo ) =>
+				pseudo === '::before'
+					? ( { left: '-12px' } as CSSStyleDeclaration )
+					: getComputedStyle( element )
+		);
 
 		fireEvent.click( pickup, { detail: 1 } );
 		rerender(
@@ -272,11 +281,15 @@ describe( 'Choosing an option', () => {
 		const indicator = container.querySelector(
 			`.${ indicatorClass }`
 		) as HTMLElement;
-		expect(
+		const getVar = ( name: string ) =>
 			indicator.style.getPropertyValue(
-				'--wc-shipping-method-indicator-from-scale'
-			)
-		).toBe( '1.12 0.8' );
+				`--wc-shipping-method-indicator-${ name }`
+			);
+		expect( getVar( 'offset' ) ).toBe( '100px 0px' );
+		expect( getVar( 'from-width' ) ).toBe( '200px' );
+		expect( getVar( 'from-height' ) ).toBe( '45px' );
+		expect( getVar( 'from-stretch' ) ).toBe( '-12px' );
+		expect( indicator.style.scale ).toBe( '' );
 	} );
 
 	it( 'applies a key press immediately', () => {

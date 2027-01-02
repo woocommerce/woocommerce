@@ -405,10 +405,22 @@ class WC_Structured_Data {
 
 				foreach ( $children as $child ) {
 					if ( '' !== $child->get_regular_price() ) {
-						$child_prices[] = $price_function( $child, array( 'price' => $child->get_regular_price() ) );
+						$child_prices[] = $price_function(
+							$child,
+							array(
+								'price'     => $child->get_regular_price(),
+								'round_tax' => true,
+							)
+						);
 					}
 					if ( '' !== $child->get_sale_price() && $child->is_on_sale() ) {
-						$child_sale_prices[] = $price_function( $child, array( 'price' => $child->get_sale_price() ) );
+						$child_sale_prices[] = $price_function(
+							$child,
+							array(
+								'price'     => $child->get_sale_price(),
+								'round_tax' => true,
+							)
+						);
 					}
 				}
 				if ( empty( $child_prices ) ) {
@@ -464,9 +476,10 @@ class WC_Structured_Data {
 			} else {
 				// Simple product, or a single selected variation treated as a simple product.
 				$tax_display_mode         = get_option( 'woocommerce_tax_display_shop' );
+				$price_args               = array( 'round_tax' => true );
 				$regular_price            = TaxDisplayMode::INCLUSIVE === $tax_display_mode
-					? wc_get_price_including_tax( $offer_source, array( 'price' => $offer_source->get_regular_price() ) )
-					: wc_get_price_excluding_tax( $offer_source, array( 'price' => $offer_source->get_regular_price() ) );
+					? wc_get_price_including_tax( $offer_source, array_merge( $price_args, array( 'price' => $offer_source->get_regular_price() ) ) )
+					: wc_get_price_excluding_tax( $offer_source, array_merge( $price_args, array( 'price' => $offer_source->get_regular_price() ) ) );
 				$unit_price_specification = array(
 					'@type'         => 'UnitPriceSpecification',
 					'price'         => wc_format_decimal( $regular_price, wc_get_price_decimals() ),
@@ -490,8 +503,8 @@ class WC_Structured_Data {
 
 				if ( $offer_source->is_on_sale() ) {
 					$sale_price = TaxDisplayMode::INCLUSIVE === $tax_display_mode
-						? wc_get_price_including_tax( $offer_source, array( 'price' => $offer_source->get_sale_price() ) )
-						: wc_get_price_excluding_tax( $offer_source, array( 'price' => $offer_source->get_sale_price() ) );
+						? wc_get_price_including_tax( $offer_source, array_merge( $price_args, array( 'price' => $offer_source->get_sale_price() ) ) )
+						: wc_get_price_excluding_tax( $offer_source, array_merge( $price_args, array( 'price' => $offer_source->get_sale_price() ) ) );
 					if ( $offer_source->get_date_on_sale_to() ) {
 						$sale_date_to           = clone $offer_source->get_date_on_sale_to();
 						$sale_price_valid_until = (string) $sale_date_to->setTimezone( wp_timezone() )->format( 'Y-m-d' );

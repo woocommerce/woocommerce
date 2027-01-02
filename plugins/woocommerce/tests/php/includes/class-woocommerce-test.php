@@ -479,4 +479,12 @@ class WooCommerce_Test extends \WC_Unit_Test_Case {
 			'New post editor load action should load frontend includes such as wc-notice-functions.php.'
 		);
 	}
+
+	/**
+	 * @testdox Jetpack identity crisis handling is on, with WooCommerce as a consumer.
+	 */
+	public function test_enables_jetpack_identity_crisis(): void {
+		$this->assertArrayHasKey( '/jetpack/v4/identity-crisis/confirm-safe-mode', rest_get_server()->get_routes() );
+		$this->assertContains( 'woocommerce', array_column( apply_filters( 'jetpack_idc_consumers', array() ), 'slug' ) );
+	}
 }

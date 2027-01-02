@@ -28,9 +28,16 @@ jobs:
       - name: Check for release events
         id: check-upcoming-release-build
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          RELEASE_CALENDAR_ID: ${{ vars.RELEASE_CALENDAR_ID }}
         with:
           script: |
             const ical = require('node-ical');
+            const calendarId = process.env.RELEASE_CALENDAR_ID;
+            if ( ! /^a8c\.com_[a-z0-9]+@group\.calendar\.google\.com$/.test( calendarId ) ) {
+              core.setFailed( 'RELEASE_CALENDAR_ID is not a valid release calendar ID.' );
+              return;
+            }
 
             const now = new Date();
             const eventWindowInMs = 3 * 24 * 60 * 60 * 1000;  // 72 h window
@@ -38,7 +45,7 @@ jobs:
             const pattern = /^WooCommerce \d+\.\d+\s+(?!Feature Freeze).*$/i;
 
             try {
-              const events = await ical.async.fromURL('https://calendar.google.com/calendar/ical/${{ secrets.RELEASE_CALENDAR_ID }}/public/basic.ics');
+              const events = await ical.async.fromURL(`https://calendar.google.com/calendar/ical/${ calendarId }/public/basic.ics`);
 
               const upcomingReleaseEvents = Object.values(events)
                 .filter(e => {
@@ -86,6 +93,8 @@ jobs:
       - name: Get and process open milestones
         id: process-milestones
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          RELEASE_EVENT_TITLE: ${{ needs.check-upcoming-release-events.outputs.release-event-title }}
         with:
           script: |
             /**
@@ -136,7 +145,7 @@ jobs:
 
             const releaseEventFound = '${{ needs.check-upcoming-release-events.outputs.release-event-found }}' === 'true';
             const upcomingMilestone = '${{ needs.check-upcoming-release-events.outputs.milestone }}';
-            const releaseEventTitle = '${{ needs.check-upcoming-release-events.outputs.release-event-title }}';
+            const releaseEventTitle = process.env.RELEASE_EVENT_TITLE;
             const releaseEventDate  = '${{ needs.check-upcoming-release-events.outputs.release-event-date }}';
 
             /**
@@ -284,6 +293,6 @@ jobs:
         with:
           slack-bot-user-oauth-access-token: ${{ secrets.CODE_FREEZE_BOT_TOKEN }}
           slack-optional-unfurl_links: false
-          slack-channel: ${{ secrets.WOO_RELEASE_SLACK_NOTIFICATION_CHANNEL }}
+          slack-channel: ${{ vars.WOO_RELEASE_SLACK_NOTIFICATION_CHANNEL }}
           slack-text: |
             ${{ env.SLACK_MESSAGE }}

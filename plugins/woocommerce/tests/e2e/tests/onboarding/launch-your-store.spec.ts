@@ -14,7 +14,7 @@ import { ADMIN_STATE_PATH } from '../../playwright.config';
 
 test.describe(
 	'Launch Your Store - logged in',
-	{ tag: [ tags.GUTENBERG, tags.SKIP_ON_WPCOM ] },
+	{ tag: [ tags.GUTENBERG ] },
 	() => {
 		test.use( { storageState: ADMIN_STATE_PATH } );
 

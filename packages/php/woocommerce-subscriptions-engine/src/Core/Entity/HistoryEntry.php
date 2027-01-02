@@ -17,7 +17,6 @@ namespace Automattic\WooCommerce\SubscriptionsEngine\Core\Entity;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\ArgumentValidator;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\Coercion;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\InvalidInputException;
-use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\ValidationErrorCode;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -236,15 +235,10 @@ final class HistoryEntry {
 	 * @param mixed $payload Payload to check.
 	 */
 	private static function get_payload_error( $payload ): ?InvalidInputException {
-		if ( null === $payload ) {
-			return null;
-		}
-		if ( ! is_array( $payload ) ) {
-			return new InvalidInputException( ValidationErrorCode::INVALID_TYPE, 'payload', 'HistoryEntry: payload must be null or an array.', array( 'type' => 'object' ) );
-		}
-		// Core is WordPress-free, so PHP's encoder checks it, not wp_json_encode().
-		if ( false === json_encode( $payload ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode
-			return new InvalidInputException( ValidationErrorCode::INVALID_VALUE, 'payload', 'HistoryEntry: payload cannot be encoded as JSON.' );
+		try {
+			ArgumentValidator::validate_payload( $payload );
+		} catch ( InvalidInputException $e ) {
+			return $e;
 		}
 
 		return null;

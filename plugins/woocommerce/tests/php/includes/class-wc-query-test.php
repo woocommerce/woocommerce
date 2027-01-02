@@ -32,6 +32,19 @@ class WC_Query_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Query string errors are escaped before being added as notices.
+	 */
+	public function test_get_errors_escapes_query_parameter(): void {
+		$_GET['wc_error'] = '< a href="https://example.com">Verify payment</a>';
+		$sut              = new WC_Query();
+
+		$sut->get_errors();
+
+		$notices = wc_get_notices( 'error' );
+		$this->assertSame( '&lt; a href=&quot;https://example.com&quot;&gt;Verify payment', $notices[0]['notice'], 'Query string errors should not create notice markup.' );
+	}
+
+	/**
 	 * @testdox View order titles disclose the order number only to customers who can view the order.
 	 * @testWith ["owner", true, "Order #CUSTOM-123"]
 	 *           ["other_customer", true, ""]

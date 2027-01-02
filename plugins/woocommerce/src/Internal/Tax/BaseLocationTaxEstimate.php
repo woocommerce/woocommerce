@@ -25,19 +25,16 @@ class BaseLocationTaxEstimate implements RegisterHooksInterface {
 	 * Register hooks.
 	 */
 	public function register(): void {
-		add_filter( 'woocommerce_customer_taxable_address', array( $this, 'estimate_base_location_address' ), 10, 2 );
+		add_filter( 'woocommerce_customer_taxable_address', array( $this, 'estimate_base_location_address' ) );
 	}
 
 	/**
 	 * Fill the store's postcode and city into an un-addressed shopper's taxable address.
 	 *
 	 * @param array $taxable_address The taxable address: [ country, state, postcode, city ].
-	 * @param mixed $customer        The customer object (unused).
 	 * @return array The taxable address, with the store postcode/city filled in when applicable.
 	 */
-	public function estimate_base_location_address( $taxable_address, $customer ) {
-		unset( $customer );
-
+	public function estimate_base_location_address( $taxable_address ) {
 		if ( ! is_array( $taxable_address ) || count( $taxable_address ) < 4 ) {
 			return $taxable_address;
 		}

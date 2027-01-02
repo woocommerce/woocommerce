@@ -34,6 +34,18 @@ class LlmsTxtTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Lists every capability Core declares to UCP in plain words.
+	 */
+	public function test_ucp_line_labels_core_capabilities(): void {
+		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+
+		$section = wc_get_container()->get( LlmsTxt::class )->get_status()['section'];
+
+		$this->assertStringContainsString( 'build a cart, check out, apply discounts.', $section );
+		$this->assertStringNotContainsString( 'dev.ucp.', $section );
+	}
+
+	/**
 	 * @testdox Detects a physical file without changing its content.
 	 */
 	public function test_readiness_with_a_physical_file(): void {

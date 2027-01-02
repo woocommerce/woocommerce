@@ -1,0 +1,4 @@
+Significance: minor
+Type: dev
+
+Add clean_object_cache() to the product, order, order item, coupon and customer data stores to drop cached copies after a rollback.

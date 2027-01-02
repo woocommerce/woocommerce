@@ -243,19 +243,29 @@ const Block = ( {
 			fromRect.left + fromRect.width / 2 - toRect.left - toRect.width / 2;
 		const y =
 			fromRect.top + fromRect.height / 2 - toRect.top - toRect.height / 2;
+		const isVertical = Math.abs( y ) > Math.abs( x );
+		// An indicator that turns around keeps its current stretch, so its border does not jump.
+		const fromStretch =
+			from === indicatorRef.current
+				? getComputedStyle( from, '::before' )[
+						isVertical ? 'top' : 'left'
+					] || '0px'
+				: '0px';
+		// The indicator starts on the box it replaces, and changes its size, not its scale, so its border keeps its width.
 		setIndicator( ( current ) => ( {
 			key: ( current?.key ?? 0 ) + 1,
-			isVertical: Math.abs( y ) > Math.abs( x ),
+			isVertical,
 			style: {
 				left: toRect.left - box.left - container.clientLeft,
 				top: toRect.top - box.top - container.clientTop,
 				width: toRect.width,
 				height: toRect.height,
-				'--wc-shipping-method-indicator-offset': `${ x }px ${ y }px`,
-				// An indicator that turns around keeps its current stretch, so its size does not jump.
-				'--wc-shipping-method-indicator-from-scale': `${
-					fromRect.width / toRect.width
-				} ${ fromRect.height / toRect.height }`,
+				'--wc-shipping-method-indicator-offset': `${
+					fromRect.left - toRect.left
+				}px ${ fromRect.top - toRect.top }px`,
+				'--wc-shipping-method-indicator-from-width': `${ fromRect.width }px`,
+				'--wc-shipping-method-indicator-from-height': `${ fromRect.height }px`,
+				'--wc-shipping-method-indicator-from-stretch': fromStretch,
 			} as CSSProperties,
 		} ) );
 		// The way the selection moves. When the options stack, Pickup counts as to the right of Ship.

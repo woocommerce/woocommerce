@@ -286,7 +286,7 @@ export const CheckRow = ( {
 			) }
 			{ row.fix && (
 				<Text variant="body-sm" className="wc-sales-readiness-row__fix">
-					{ row.fix }
+					<TextWithLink text={ row.fix } link={ row.fix_link } />
 				</Text>
 			) }
 			{ row.seen_at && (

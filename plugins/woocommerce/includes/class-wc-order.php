@@ -1927,9 +1927,10 @@ class WC_Order extends WC_Abstract_Order {
 	 * @return bool
 	 */
 	public function needs_processing() {
+		// Unsaved orders share ID 0, so they must not read or write the cache.
 		$order_id         = $this->get_id();
 		$cache_key        = 'order-needs-processing-' . $order_id;
-		$needs_processing = wp_cache_get( $cache_key, 'orders' );
+		$needs_processing = $order_id ? wp_cache_get( $cache_key, 'orders' ) : false;
 		if ( false === $needs_processing ) {
 			$needs_processing = 0;
 
@@ -1956,12 +1957,18 @@ class WC_Order extends WC_Abstract_Order {
 								$needs_processing = 1;
 								break;
 							}
+						} else {
+							// A line whose product was never set or was deleted can't be shown to be virtual and downloadable.
+							// The scan continues so the filter above still runs for the lines that have a product.
+							$needs_processing = 1;
 						}
 					}
 				}
 			}
 
-			wp_cache_set( $cache_key, $needs_processing, 'orders', DAY_IN_SECONDS );
+			if ( $order_id ) {
+				wp_cache_set( $cache_key, $needs_processing, 'orders', DAY_IN_SECONDS );
+			}
 		}
 
 		return 1 === absint( $needs_processing );

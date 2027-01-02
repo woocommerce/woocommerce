@@ -33,7 +33,6 @@ export type Context = {
 export type AddToCartError = {
 	code: string;
 	group: string;
-	message: string;
 };
 
 /**
@@ -149,11 +148,8 @@ const { actions } = store< MergedAddToCartWithOptionsStores >(
 						( value < product.add_to_cart.minimum ||
 							value > product.add_to_cart.maximum ) )
 				) {
-					const { errorMessages } = getConfig();
-
 					actions.addError( {
 						code: 'invalidQuantities',
-						message: errorMessages?.invalidQuantities || '',
 						group: 'invalid-quantities',
 					} );
 				}
@@ -246,6 +242,9 @@ const { actions } = store< MergedAddToCartWithOptionsStores >(
 				const { isFormValid } = state;
 
 				if ( ! isFormValid ) {
+					// Use the configured message of each error code.
+					const { errorMessages } = getConfig();
+
 					// Dynamically import the store module first
 					yield import( '@woocommerce/stores/store-notices' );
 
@@ -266,13 +265,19 @@ const { actions } = store< MergedAddToCartWithOptionsStores >(
 					noticeIds.splice( 0, noticeIds.length );
 
 					// Add new notices and track their IDs.
-					const newNoticeIds = validationErrors.map( ( error ) =>
-						noticeActions.addNotice( {
-							notice: error.message,
-							type: 'error',
-							dismissible: true,
-						} )
-					);
+					const newNoticeIds = validationErrors
+						.map( ( { code } ) => errorMessages?.[ code ] )
+						.filter(
+							( message ): message is string =>
+								typeof message === 'string' && message !== ''
+						)
+						.map( ( message ) =>
+							noticeActions.addNotice( {
+								notice: message,
+								type: 'error',
+								dismissible: true,
+							} )
+						);
 
 					// Store the new IDs in-place.
 					noticeIds.push( ...newNoticeIds );

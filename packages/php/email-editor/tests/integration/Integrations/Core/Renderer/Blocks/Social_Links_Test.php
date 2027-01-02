@@ -192,10 +192,10 @@ class Social_Links_Test extends \Email_Editor_Integration_Test_Case {
 	 */
 	public function testItRendersSocialLinksWithDifferentSizes(): void {
 		$sizes = array(
-			'has-small-icon-size'  => '16px',
-			'has-normal-icon-size' => '24px',
-			'has-large-icon-size'  => '36px',
-			'has-huge-icon-size'   => '48px',
+			'has-small-icon-size'  => '16',
+			'has-normal-icon-size' => '24',
+			'has-large-icon-size'  => '36',
+			'has-huge-icon-size'   => '48',
 		);
 
 		foreach ( $sizes as $size_class => $expected_size ) {
@@ -259,6 +259,19 @@ class Social_Links_Test extends \Email_Editor_Integration_Test_Case {
 		$this->checkValidHTML( $rendered );
 		$this->assertStringContainsString( 'target="_blank"', $rendered );
 		$this->assertStringContainsString( 'rel="noopener nofollow"', $rendered );
+	}
+
+	/**
+	 * Test it escapes the service name in the icon alt text
+	 */
+	public function testItEscapesServiceNameInIconAlt(): void {
+		$parsed_social_links                                       = $this->parsed_social_links;
+		$parsed_social_links['innerBlocks'][0]['attrs']['service'] = 'x" data-extra="1';
+
+		$rendered = $this->social_links_renderer->render( '', $parsed_social_links, $this->rendering_context );
+		$this->checkValidHTML( $rendered );
+		$this->assertStringContainsString( 'alt="x&quot; data-extra=&quot;1 icon"', $rendered );
+		$this->assertStringNotContainsString( 'data-extra="1', $rendered );
 	}
 
 	/**

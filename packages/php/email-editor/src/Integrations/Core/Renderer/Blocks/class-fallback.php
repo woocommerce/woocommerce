@@ -44,7 +44,8 @@ class Fallback extends Abstract_Block_Renderer {
 		);
 
 		$align = $rendering_context->sanitize_text_align( $block_attrs['textAlign'] ?? null )
-			?? $rendering_context->sanitize_text_align( $block_attrs['align'] ?? null )
+			?? $rendering_context->sanitize_text_align( $block_attrs['style']['typography']['textAlign'] ?? null )
+			?? $this->get_block_alignment( $block_content, $block_attrs, $rendering_context )
 			?? $rendering_context->get_default_text_align();
 
 		$cell_attrs = array(
@@ -52,5 +53,24 @@ class Fallback extends Abstract_Block_Renderer {
 		);
 
 		return Table_Wrapper_Helper::render_table_wrapper( $block_content, $table_attrs, $cell_attrs );
+	}
+
+	/**
+	 * Get the cell alignment from the block's `align` attribute.
+	 *
+	 * Left and right float the block on the web. Email has no float, so a block with text stays an
+	 * ordinary block instead of aligning its text to the float side. A block without text, like a logo, keeps its side.
+	 *
+	 * @param string            $block_content Block content.
+	 * @param array             $block_attrs Block attributes.
+	 * @param Rendering_Context $rendering_context Rendering context.
+	 * @return string|null
+	 */
+	private function get_block_alignment( string $block_content, array $block_attrs, Rendering_Context $rendering_context ): ?string {
+		$align = $rendering_context->sanitize_text_align( $block_attrs['align'] ?? null );
+		if ( null === $align || 'center' === $align || '' === trim( wp_strip_all_tags( $block_content ) ) ) {
+			return $align;
+		}
+		return null;
 	}
 }

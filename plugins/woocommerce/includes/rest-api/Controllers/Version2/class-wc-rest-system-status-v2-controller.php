@@ -10,6 +10,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
+use Automattic\Jetpack\Status\Host;
 use Automattic\WooCommerce\Internal\WCCom\ConnectionHelper;
 use Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Register as Download_Directories;
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer as Order_DataSynchronizer;
@@ -31,7 +32,7 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v2';
 
@@ -263,6 +264,12 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 						),
 						'language'                  => array(
 							'description' => __( 'WordPress language.', 'woocommerce' ),
+							'type'        => 'string',
+							'context'     => array( 'view' ),
+							'readonly'    => true,
+						),
+						'hosting_environment'       => array(
+							'description' => __( 'Name of the hosting environment. Empty when unknown.', 'woocommerce' ),
 							'type'        => 'string',
 							'context'     => array( 'view' ),
 							'readonly'    => true,
@@ -1097,11 +1104,10 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 		$post_response_successful = null;
 		$post_response_code       = null;
 		if ( $enable_remote_post ) {
-			$post_response_code = get_transient( 'woocommerce_test_remote_post' );
-
-			if ( false === $post_response_code || is_wp_error( $post_response_code ) ) {
-				$response = wp_safe_remote_post(
-					'https://www.paypal.com/cgi-bin/webscr',
+			$post_response_code = $this->get_remote_check_result(
+				'woocommerce_test_remote_post',
+				fn() => wp_safe_remote_post(
+					'https://ipnpb.paypal.com/cgi-bin/webscr',
 					array(
 						'timeout'     => 10,
 						'user-agent'  => 'WooCommerce/' . WC()->version . '; ' . get_bloginfo( 'url' ),
@@ -1110,36 +1116,27 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 							'cmd' => '_notify-validate',
 						),
 					)
-				);
-				if ( ! is_wp_error( $response ) ) {
-					$post_response_code = $response['response']['code'];
-				}
-				set_transient( 'woocommerce_test_remote_post', $post_response_code, HOUR_IN_SECONDS );
-			}
+				)
+			);
 
-			$post_response_successful = ! is_wp_error( $post_response_code ) && $post_response_code >= 200 && $post_response_code < 300;
+			$post_response_successful = $this->is_successful_remote_check( $post_response_code );
 		}
 
 		// Test GET requests.
 		$get_response_successful = null;
 		$get_response_code       = null;
 		if ( $enable_remote_get ) {
-			$get_response_code = get_transient( 'woocommerce_test_remote_get' );
-
-			if ( false === $get_response_code || is_wp_error( $get_response_code ) ) {
-				$response = wp_safe_remote_get(
+			$get_response_code = $this->get_remote_check_result(
+				'woocommerce_test_remote_get',
+				fn() => wp_safe_remote_get(
 					'https://woocommerce.com/wc-api/product-key-api?request=ping&network=' . ( is_multisite() ? '1' : '0' ),
 					array(
 						'user-agent' => 'WooCommerce/' . WC()->version . '; ' . get_bloginfo( 'url' ),
 					)
-				);
-				if ( ! is_wp_error( $response ) ) {
-					$get_response_code = $response['response']['code'];
-				}
-				set_transient( 'woocommerce_test_remote_get', $get_response_code, HOUR_IN_SECONDS );
-			}
+				)
+			);
 
-			$get_response_successful = ! is_wp_error( $get_response_code ) && $get_response_code >= 200 && $get_response_code < 300;
+			$get_response_successful = $this->is_successful_remote_check( $get_response_code );
 		}
 
 		// Operating system.
@@ -1179,6 +1176,7 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 			'wp_environment_type'       => wp_get_environment_type(),
 			'language'                  => get_locale(),
 			'external_object_cache'     => wp_using_ext_object_cache(),
+			'hosting_environment'       => $this->get_hosting_environment(),
 			'server_info'               => isset( $_SERVER['SERVER_SOFTWARE'] ) ? wc_clean( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) ) : '',
 			'server_architecture'       => $server_architecture,
 			'php_version'               => phpversion(),
@@ -1197,10 +1195,72 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 			'gzip_enabled'              => is_callable( 'gzopen' ),
 			'mbstring_enabled'          => extension_loaded( 'mbstring' ),
 			'remote_post_successful'    => $post_response_successful,
-			'remote_post_response'      => is_wp_error( $post_response_code ) ? $post_response_code->get_error_message() : $post_response_code,
+			'remote_post_response'      => $post_response_code,
 			'remote_get_successful'     => $get_response_successful,
-			'remote_get_response'       => is_wp_error( $get_response_code ) ? $get_response_code->get_error_message() : $get_response_code,
+			'remote_get_response'       => $get_response_code,
 		);
+	}
+
+	/**
+	 * Get the name of the hosting environment.
+	 *
+	 * @return string Empty when the host is unknown.
+	 */
+	private function get_hosting_environment(): string {
+		// Host::get_known_host_guess() is not used: it reports the Newspack plugin, which can run on any host, instead of the host.
+		$host     = new Host();
+		$detected = '';
+		if ( $host->is_vip_site() ) {
+			$detected = 'WordPress VIP';
+		} elseif ( $host->is_wpcom_platform() ) {
+			$detected = 'WordPress.com';
+		} elseif ( $host->is_atomic_platform() ) {
+			// Checked after WordPress.com, which also runs on this platform.
+			$detected = 'WP Cloud';
+		}
+
+		/**
+		 * Filters the name of the hosting environment shown in the system status report.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param string $hosting_environment Name of the host, or an empty string when it is unknown. An empty string hides the row. A value that is not a string is ignored.
+		 */
+		$hosting_environment = apply_filters( 'woocommerce_system_status_hosting_environment', $detected );
+
+		return is_string( $hosting_environment ) ? $hosting_environment : $detected;
+	}
+
+	/**
+	 * Get the outcome of a remote connectivity check, running it at most once an hour.
+	 *
+	 * A failed request is remembered as its error message. Storing false instead would read back
+	 * as a cache miss under a persistent object cache, so every call would repeat the request.
+	 *
+	 * @param string   $transient Transient that remembers the outcome.
+	 * @param callable $request   Makes the request and returns its response or WP_Error.
+	 * @return int|string HTTP status code, or the error message when the request failed.
+	 */
+	private function get_remote_check_result( string $transient, callable $request ) {
+		$result = get_transient( $transient );
+
+		if ( false === $result || is_wp_error( $result ) ) {
+			$response = $request();
+			$result   = is_wp_error( $response ) ? $response->get_error_message() : wp_remote_retrieve_response_code( $response );
+			set_transient( $transient, $result, HOUR_IN_SECONDS );
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Whether a remote check outcome is a 2xx HTTP status code.
+	 *
+	 * @param int|string $result HTTP status code, or the error message of a failed request.
+	 * @return bool
+	 */
+	private function is_successful_remote_check( $result ): bool {
+		return is_numeric( $result ) && $result >= 200 && $result < 300;
 	}
 
 	/**
@@ -1514,7 +1574,7 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 				'author_url'              => esc_url_raw( $active_theme->{'Author URI'} ),
 				'is_child_theme'          => is_child_theme(),
 				'is_block_theme'          => wp_is_block_theme(),
-				'has_woocommerce_support' => current_theme_supports( 'woocommerce' ),
+				'has_woocommerce_support' => wc_current_theme_supports_woocommerce_or_fse(),
 				'has_woocommerce_file'    => ( file_exists( get_stylesheet_directory() . '/woocommerce.php' ) || file_exists( get_template_directory() . '/woocommerce.php' ) ),
 				'has_outdated_templates'  => $templates['has_outdated_templates'],
 				'overrides'               => $templates['overrides'],

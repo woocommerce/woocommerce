@@ -6,7 +6,7 @@
 		"build:composer-package": "bash tasks/build-package.sh",
 		"changelog": "XDEBUG_MODE=off composer install --quiet && composer exec -- changelogger",
 		"lint": "composer install --no-interaction --prefer-dist && composer exec -- phpcs -s -p",
-		"test:php": "composer install --no-interaction --prefer-dist && composer test"
+		"test:php": "composer install --no-interaction --prefer-dist && composer test && bash tasks/test-package.sh"
 	},
 	"config": {
 		"ci": {
@@ -19,7 +19,7 @@
 					"name": "PHP: extension changelog formatter",
 					"testType": "unit:php",
 					"command": "test:php",
-					"changes": [ "package.json", "composer.*", "src/**", "tests/**" ],
+					"changes": [ "package.json", "composer.*", "src/**", "tests/**", "tasks/*.sh" ],
 					"events": [ "pull_request", "push" ]
 				}
 			]

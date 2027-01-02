@@ -500,6 +500,119 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Updating WooCommerce clears the stored plugin and theme updates only when one was held back for a version the store now runs.
+	 */
+	public function test_updating_woocommerce_clears_update_offers_it_releases(): void {
+		$held_back = array(
+			'requires_wc'       => '1.0',
+			'requires_wc_unmet' => true,
+		);
+
+		$this->store_update_offers_and_update_woocommerce( (object) $held_back, $held_back );
+
+		$this->assertFalse( get_site_transient( 'update_plugins' ), 'The stored plugin updates should be cleared' );
+		$this->assertFalse( get_site_transient( 'update_themes' ), 'The stored theme updates should be cleared' );
+	}
+
+	/**
+	 * @testdox Updating WooCommerce keeps the stored plugin and theme updates when none can be released.
+	 */
+	public function test_updating_woocommerce_keeps_update_offers_it_does_not_release(): void {
+		$still_held_back = array(
+			'requires_wc'       => '999.0',
+			'requires_wc_unmet' => true,
+		);
+		$never_held_back = array( 'requires_wc' => '1.0' );
+
+		$this->store_update_offers_and_update_woocommerce( (object) $still_held_back, $never_held_back );
+
+		$this->assertIsObject( get_site_transient( 'update_plugins' ), 'An update that still needs a newer WooCommerce stays stored' );
+		$this->assertIsObject( get_site_transient( 'update_themes' ), 'An update that was never held back stays stored' );
+	}
+
+	/**
+	 * @testdox Updating WooCommerce leaves stored plugin and theme updates it can't read alone, without errors.
+	 */
+	public function test_updating_woocommerce_ignores_malformed_update_offers(): void {
+		$malformed = array(
+			'not an offer',
+			null,
+			array( 'requires_wc_unmet' => true ),
+			array(
+				'requires_wc'       => array( '1.0' ),
+				'requires_wc_unmet' => true,
+			),
+		);
+		$plugins   = static fn() => (object) array( 'response' => $malformed );
+		$themes    = static fn() => 'not a list of updates';
+		add_filter( 'pre_site_transient_update_plugins', $plugins );
+		add_filter( 'pre_site_transient_update_themes', $themes );
+		$deleted = 0;
+		$count   = static function () use ( &$deleted ) {
+			++$deleted;
+		};
+		add_action( 'delete_site_transient_update_plugins', $count );
+		add_action( 'delete_site_transient_update_themes', $count );
+
+		try {
+			WC_Install::clear_update_offers();
+		} finally {
+			remove_filter( 'pre_site_transient_update_plugins', $plugins );
+			remove_filter( 'pre_site_transient_update_themes', $themes );
+			remove_action( 'delete_site_transient_update_plugins', $count );
+			remove_action( 'delete_site_transient_update_themes', $count );
+		}
+
+		$this->assertSame( 0, $deleted );
+	}
+
+	/**
+	 * Stores one plugin and one theme update, then runs the WooCommerce update routine.
+	 *
+	 * @param object $plugin_offer The plugin update to store.
+	 * @param array  $theme_offer  The theme update to store.
+	 */
+	private function store_update_offers_and_update_woocommerce( object $plugin_offer, array $theme_offer ): void {
+		// Storing these runs an extension update check, which must not reach WooCommerce.com.
+		add_filter(
+			'pre_http_request',
+			fn() => array(
+				'response' => array( 'code' => 200 ),
+				'body'     => '[]',
+			)
+		);
+		set_site_transient( 'update_plugins', (object) array( 'response' => array( 'extension/extension.php' => $plugin_offer ) ) );
+		set_site_transient( 'update_themes', (object) array( 'response' => array( 'extension-theme' => $theme_offer ) ) );
+		update_option( 'woocommerce_version', '9.4.0' );
+
+		WC_Install::check_version();
+	}
+
+	/**
+	 * @testdox New stores get AI shopping on, with the connection URL file under plain permalinks; a value already stored, as on a store that updates, is kept.
+	 */
+	public function test_ai_shopping_is_on_for_new_stores_only(): void {
+		$this->assertSame( 20, has_action( 'woocommerce_newly_installed', array( WC_Install::class, 'enable_ai_shopping_for_newly_installed' ) ), 'It runs on a new install only' );
+		$this->assertFalse( has_action( 'woocommerce_updated', array( WC_Install::class, 'enable_ai_shopping_for_newly_installed' ) ), 'Not when a store updates' );
+
+		$file = get_temp_dir() . uniqid( 'wc-ucp-' ) . '/.well-known/ucp';
+		add_filter( 'woocommerce_ucp_discovery_file_path', fn() => $file );
+		$this->set_permalink_structure( '' );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		delete_option( 'woocommerce_feature_ucp_enabled' );
+		WC_Install::enable_ai_shopping_for_newly_installed();
+		$this->assertSame( 'yes', get_option( 'woocommerce_feature_ucp_enabled' ) );
+		$this->assertFileExists( $file, 'Plain permalinks get the connection URL file on the same request' );
+		wp_delete_file( $file );
+
+		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
+		WC_Install::enable_ai_shopping_for_newly_installed();
+		$this->assertSame( 'no', get_option( 'woocommerce_feature_ucp_enabled' ), 'A value set before is kept' );
+		$this->assertFileDoesNotExist( $file, 'No file while it stays off' );
+	}
+
+	/**
 	 * Ensures that the versions in `WC_Install::$db_update_callbacks` are correct.
 	 */
 	public function test_db_update_callbacks_versions(): void {

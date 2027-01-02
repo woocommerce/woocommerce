@@ -193,7 +193,8 @@ abstract class AbstractAddressSchema extends AbstractSchema {
 			// Only run specific validation on properties that are defined in the schema and present in the address.
 			// This is for partial address pushes when only part of a customer address is sent.
 			// Full schema address validation still happens later, so empty, required values are disallowed.
-			if ( empty( $schema[ $key ] ) || empty( $address[ $key ] ) ) {
+			// An empty array is not a blank value, so it still goes through the type check below.
+			if ( empty( $schema[ $key ] ) || ( ! is_array( $value ) && empty( $value ) ) ) {
 				continue;
 			}
 

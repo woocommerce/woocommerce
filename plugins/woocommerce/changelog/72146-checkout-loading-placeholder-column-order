@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop the checkout loading placeholder swapping its columns when the order summary is placed first.

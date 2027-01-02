@@ -22,10 +22,11 @@ export interface ImporterState {
 	step: ImporterStep;
 	// Upload step.
 	file: File | null;
-	// Content of the staged file, read at upload time. The File handle only
+	// Bytes of the staged file, read at upload time. The File handle only
 	// references the on-disk file, so reading it later fails if the file was
-	// moved or edited; the failed-rows export works from this copy instead.
-	fileText: string | null;
+	// moved or edited; Back to mapping and the failed-rows export use this
+	// copy. Bytes rather than text, so a file that is not UTF-8 stays intact.
+	fileBytes: ArrayBuffer | null;
 	delimiter: string;
 	notifyCustomer: boolean;
 	updateExisting: boolean;
@@ -47,6 +48,11 @@ export interface ImporterState {
 	rows: ImporterRowResult[];
 	// Summary step.
 	summary: ImporterSummary | null;
+	// True once any import in this window created or updated a fulfillment,
+	// or stopped with an error, since a failed request may still have written
+	// rows. RESET keeps it, so the orders list is refreshed on close even
+	// after "Import another file".
+	mayHaveImported: boolean;
 	// Ambient.
 	error: string | null;
 	// True when the error ended the server-side session, so retrying cannot succeed.
@@ -59,7 +65,7 @@ export interface ImporterState {
 
 export type ImporterAction =
 	| { type: 'SET_FILE'; file: File | null }
-	| { type: 'SET_FILE_TEXT'; text: string | null }
+	| { type: 'SET_FILE_BYTES'; bytes: ArrayBuffer | null }
 	| { type: 'SET_DELIMITER'; delimiter: string }
 	| { type: 'SET_NOTIFY'; value: boolean }
 	| { type: 'SET_UPDATE_EXISTING'; value: boolean }
@@ -103,7 +109,7 @@ export function createInitialState(): ImporterState {
 	return {
 		step: 'upload',
 		file: null,
-		fileText: null,
+		fileBytes: null,
 		delimiter: ',',
 		notifyCustomer: false,
 		updateExisting: true,
@@ -122,6 +128,7 @@ export function createInitialState(): ImporterState {
 		},
 		rows: [],
 		summary: null,
+		mayHaveImported: false,
 		error: null,
 		sessionEnded: false,
 		isBusy: false,
@@ -217,13 +224,13 @@ export function importerReducer(
 			return {
 				...state,
 				file: action.file,
-				fileText: null,
+				fileBytes: null,
 				error: null,
 				sessionEnded: false,
 				isBusy: false,
 			};
-		case 'SET_FILE_TEXT':
-			return { ...state, fileText: action.text };
+		case 'SET_FILE_BYTES':
+			return { ...state, fileBytes: action.bytes };
 		case 'SET_DELIMITER':
 			return { ...state, delimiter: action.delimiter };
 		case 'SET_NOTIFY':
@@ -320,6 +327,11 @@ export function importerReducer(
 					notified: action.payload.counts.notified,
 				},
 				rows: mergeRowResults( state.rows, action.payload.rows ?? [] ),
+				mayHaveImported:
+					state.mayHaveImported ||
+					action.payload.counts.created +
+						action.payload.counts.updated >
+						0,
 				error: null,
 			};
 		case 'FINISH':
@@ -330,6 +342,9 @@ export function importerReducer(
 					...action.summary,
 					rows: state.rows,
 				},
+				mayHaveImported:
+					state.mayHaveImported ||
+					action.summary.created + action.summary.updated > 0,
 				isBusy: false,
 				error: null,
 			};
@@ -338,6 +353,8 @@ export function importerReducer(
 				...state,
 				error: action.message,
 				sessionEnded: action.sessionEnded === true,
+				mayHaveImported:
+					state.mayHaveImported || state.step === 'import',
 				isBusy: false,
 			};
 		case 'CLEAR_ERROR':
@@ -345,6 +362,7 @@ export function importerReducer(
 		case 'RESET':
 			return {
 				...createInitialState(),
+				mayHaveImported: state.mayHaveImported,
 				generation: state.generation + 1,
 			};
 		default:

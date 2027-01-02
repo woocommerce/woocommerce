@@ -55,7 +55,7 @@ class WC_Admin_Webhooks {
 		check_admin_referer( 'woocommerce-settings' );
 
 		if ( ! current_user_can( 'manage_woocommerce' ) ) {
-			wp_die( esc_html__( 'You do not have permission to update Webhooks', 'woocommerce' ) );
+			wp_die( esc_html__( 'You do not have permission to update Webhooks', 'woocommerce' ), 403 );
 		}
 
 		$errors = array();

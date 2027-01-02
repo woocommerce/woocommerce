@@ -20,6 +20,11 @@ use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Html_Processing_Helper
  */
 class Gallery extends Abstract_Block_Renderer {
 	/**
+	 * Padding in px on each side of a gallery cell, standing in for the grid gap.
+	 */
+	private const CELL_PADDING = 8;
+
+	/**
 	 * Renders the gallery block content using a table-based layout.
 	 *
 	 * @param string            $block_content Block content.
@@ -31,8 +36,11 @@ class Gallery extends Abstract_Block_Renderer {
 		// The number of columns and the available layout width determine how wide each cropped image
 		// is displayed. We pass that per-image width to the crop so an image CDN can serve an
 		// appropriately sized (and cropped) file.
-		$columns      = $this->get_columns_from_attributes( $parsed_block['attrs'] ?? array() );
-		$layout_width = (int) Styles_Helper::parse_value( $rendering_context->get_layout_width_without_padding() );
+		$columns = $this->get_columns_from_attributes( $parsed_block['attrs'] ?? array() );
+
+		// Nested in a Column or a padded Group, the gallery gets less than the layout width (`email_attrs.width`).
+		$email_width  = Styles_Helper::parse_value( $parsed_block['email_attrs']['width'] ?? $rendering_context->get_layout_width_without_padding() );
+		$layout_width = (int) floor( Styles_Helper::get_width_inside_box( $email_width, Styles_Helper::get_horizontal_box_width( $parsed_block['attrs'] ?? array(), $email_width, $rendering_context ) ) );
 
 		// Extract images directly from the block content (more efficient than re-rendering).
 		$gallery_rows = $this->extract_gallery_rows( $parsed_block, $columns, $layout_width );
@@ -84,15 +92,11 @@ class Gallery extends Abstract_Block_Renderer {
 				'attrs' => $image_attrs,
 				'ratio' => $image_ratio,
 			);
-			if ( $auto_crop && null === $image_ratio && is_numeric( $image_attrs['id'] ?? null ) && (int) $image_attrs['id'] > 0 ) {
-				$attachment_ids[ count( $images ) - 1 ] = (int) $image_attrs['id'];
+			if ( is_numeric( $image_attrs['id'] ?? null ) && (int) $image_attrs['id'] > 0 ) {
+				$attachment_ids[] = (int) $image_attrs['id'];
 			}
 		}
 
-		// A trailing single image never needs a size lookup for automatic cropping.
-		if ( 1 === count( $images ) % $columns ) {
-			unset( $attachment_ids[ count( $images ) - 1 ] );
-		}
 		if ( ! empty( $attachment_ids ) ) {
 			// Prime attachment posts and metadata before looking up image sizes.
 			_prime_post_caches( array_unique( $attachment_ids ), false );
@@ -101,13 +105,13 @@ class Gallery extends Abstract_Block_Renderer {
 		$gallery_ratio = is_string( $gallery_aspect_ratio ) ? $gallery_aspect_ratio : null;
 		$gallery_rows  = array();
 		foreach ( array_chunk( $images, $columns ) as $row ) {
-			// An incomplete row divides the full layout width among the remaining images.
-			$cell_width = max( 1, intdiv( $layout_width, count( $row ) ) );
+			// An incomplete row divides the full layout width among the remaining images. Each cell is padded on both sides.
+			$cell_width = max( 1, intdiv( $layout_width, count( $row ) ) - 2 * self::CELL_PADDING );
 			$row_ratio  = $auto_crop && count( $row ) > 1 ? $this->get_auto_crop_ratio( $row ) : $gallery_ratio;
 			$row_html   = array();
 			foreach ( $row as $image ) {
 				$image_html = $this->apply_aspect_ratio_crop( $image['html'], $image['ratio'] ?? $row_ratio, $cell_width, $image['attrs'] );
-				$row_html[] = $this->normalize_image_for_email( $image_html, $cell_width );
+				$row_html[] = $this->normalize_image_for_email( $image_html, $cell_width, $image['attrs'] );
 			}
 			$gallery_rows[] = $row_html;
 		}
@@ -321,28 +325,17 @@ class Gallery extends Abstract_Block_Renderer {
 	}
 
 	/**
-	 * Normalize a gallery <img> for email: drop the web-only class and rein in an oversized raw width.
+	 * Normalize a gallery <img> for email: drop the web-only class and give it a width attribute that fits its cell.
 	 *
-	 * The block editor stores the intrinsic `width`/`height` of the original file (e.g. `width="2560"`).
-	 * Outlook honors that raw width literally — blowing a thumbnail-sized cell wide open. The
-	 * core/image renderer avoids this with add_image_dimensions(); the gallery path (which sizes to a
-	 * per-cell width rather than the block width) needs the equivalent tailored to its cell model. We
-	 * clamp the width down to the cell it renders in, but only when the stored width exceeds it,
-	 * scaling any height to keep the aspect ratio. An image with no explicit width is left responsive
-	 * (no attribute added), and a width already at or below the cell width is untouched — so the
-	 * concrete dimensions the aspect-ratio crop sets for a server-cropped file, and the deliberately
-	 * dimensionless CSS-crop fallback, are both preserved.
-	 *
-	 * The other web-only attributes core emits (`srcset`, `sizes`, `loading`, `decoding`) are already
-	 * stripped upstream by {@see Html_Processing_Helper::sanitize_image_html()}, whose allowlist keeps
-	 * only src/alt/width/height/class/style; the `class` is the one web-only attribute it preserves, so
-	 * that is all we remove here (matching the core/image renderer, which also drops it).
+	 * Outlook ignores CSS widths and lays an image out at its width attribute, or at the file's own size when there is none,
+	 * which widens the whole email. A width at or below the cell is kept, so server-crop dimensions survive.
 	 *
 	 * @param string $img_html Sanitized <img> HTML.
-	 * @param int    $cell_width Estimated display width of the gallery cell in px.
+	 * @param int    $cell_width Width of the gallery cell's content in px.
+	 * @param array  $image_attrs Parsed attributes of the core/image block, to look up its file size.
 	 * @return string The normalized <img> HTML.
 	 */
-	private function normalize_image_for_email( string $img_html, int $cell_width ): string {
+	private function normalize_image_for_email( string $img_html, int $cell_width, array $image_attrs ): string {
 		if ( '' === $img_html ) {
 			return $img_html;
 		}
@@ -356,15 +349,16 @@ class Gallery extends Abstract_Block_Renderer {
 		// renderer strips it too). remove_attribute() is a no-op when the attribute is absent.
 		$html->remove_attribute( 'class' );
 
-		// Rein in a raw width wider than the cell it renders in (e.g. a 2560px original in a 20%-wide
-		// cell). We only shrink an explicit, oversized width — never add one to an otherwise responsive
-		// image, and never touch a width already sized to (or below) the cell — so the aspect-ratio
-		// crop's concrete server-crop dimensions are left intact.
 		if ( $cell_width > 0 ) {
 			$raw_width = $html->get_attribute( 'width' );
 			$width     = is_string( $raw_width ) && is_numeric( $raw_width ) ? (int) $raw_width : 0;
 
-			if ( $width > $cell_width ) {
+			if ( $width < 1 ) {
+				// A smaller file keeps its own width rather than being stretched; with no height, clients keep its ratio.
+				$size = $this->get_gallery_image_size( $image_attrs, $html );
+				$html->remove_attribute( 'height' );
+				$html->set_attribute( 'width', esc_attr( (string) ( null !== $size ? min( $size[0], $cell_width ) : $cell_width ) ) );
+			} elseif ( $width > $cell_width ) {
 				$raw_height = $html->get_attribute( 'height' );
 				$height     = is_string( $raw_height ) && is_numeric( $raw_height ) ? (int) $raw_height : 0;
 				if ( $height > 0 ) {
@@ -545,7 +539,7 @@ class Gallery extends Abstract_Block_Renderer {
 		// Each row is a separate table with half-em cell padding.
 		$gallery_content = '';
 		foreach ( $gallery_rows as $row_images ) {
-			$gallery_content .= $this->build_gallery_row_table( $row_images, $columns, 8 );
+			$gallery_content .= $this->build_gallery_row_table( $row_images, $columns, self::CELL_PADDING );
 		}
 
 		// Add gallery caption if it exists.

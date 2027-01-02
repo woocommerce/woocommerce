@@ -128,6 +128,10 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	 * Set up all the hooks for maintaining and populating table data.
 	 */
 	public static function init() {
+		if ( ! is_multisite() ) {
+			add_action( 'user_register', array( __CLASS__, 'handle_user_added' ), 10, 2 );
+		}
+		add_action( 'add_user_to_blog', array( __CLASS__, 'handle_user_added' ) );
 		add_action( 'woocommerce_new_customer', array( __CLASS__, 'update_registered_customer' ) );
 
 		add_action( 'woocommerce_update_customer', array( __CLASS__, 'update_registered_customer' ) );
@@ -681,23 +685,11 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 
 		$this->subquery->clear_sql_clause( 'select' );
 		$this->subquery->add_sql_clause( 'select', $selections );
-		// For aggregated fields, ensure deterministic ordering by including GROUP BY field.
-		$order_by             = $this->get_sql_clause( 'order_by' );
-		$aggregated_fields    = array( 'orders_count', 'total_spend', 'avg_order_value' );
-		$has_aggregated_field = false;
-
-		foreach ( $aggregated_fields as $field ) {
-			if ( false !== strpos( $order_by, $field ) ) {
-				$has_aggregated_field = true;
-				break;
-			}
-		}
-
-		if ( $has_aggregated_field ) {
+		// Break ties by customer ID so pages neither repeat nor skip customers with the same sort value.
+		$order_by = $this->get_sql_clause( 'order_by' );
+		if ( '' !== $order_by ) {
 			$customer_lookup_table = self::get_db_table_name();
-			$this->subquery->add_sql_clause( 'order_by', $order_by . ", {$customer_lookup_table}.customer_id" );
-		} else {
-			$this->subquery->add_sql_clause( 'order_by', $order_by );
+			$this->subquery->add_sql_clause( 'order_by', "{$order_by}, {$customer_lookup_table}.customer_id" );
 		}
 		$this->subquery->add_sql_clause( 'limit', $this->get_sql_clause( 'limit' ) );
 
@@ -1065,6 +1057,10 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 
 		$results = $wpdb->replace( self::get_db_table_name(), $data, $format );
 
+		if ( ! $customer_id && $results ) {
+			$customer_id = $wpdb->insert_id;
+		}
+
 		/**
 		 * Fires when customser's reports are updated.
 		 *
@@ -1076,6 +1072,29 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		ReportsCache::invalidate();
 
 		return $results;
+	}
+
+	/**
+	 * Handle the user_register and add_user_to_blog hooks.
+	 *
+	 * Skips the accounts that wc_create_new_customer() creates, which always carry a source. They start with the
+	 * customer role and can get their final role later, so the other customer hooks record them.
+	 *
+	 * On multisite only add_user_to_blog runs this, because wpmu_create_user() gives a new user the default role and
+	 * removes it after user_register.
+	 *
+	 * @internal
+	 *
+	 * @param int   $user_id  ID of the user that was created or added to the site.
+	 * @param array $userdata Data the user was created with. Only user_register passes it.
+	 * @return void
+	 */
+	public static function handle_user_added( $user_id, $userdata = array() ): void {
+		if ( isset( $userdata['source'] ) ) {
+			return;
+		}
+
+		self::update_registered_customer( $user_id );
 	}
 
 	/**

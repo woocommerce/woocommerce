@@ -21,18 +21,20 @@ class CycleViewTest extends TestCase {
 	public function test_every_getter_reads_the_stored_row(): void {
 		$cycle = Cycle::from_storage(
 			array(
-				'id'             => 9,
-				'contract_id'    => 10,
-				'kind'           => Cycle::KIND_BILLING,
-				'sequence_no'    => 2,
-				'count'          => 2,
-				'status'         => 'billed',
-				'starts_at_gmt'  => '2026-02-01 00:00:00',
-				'ends_at_gmt'    => '2026-03-01 00:00:00',
-				'expected_total' => '20.00',
-				'currency'       => 'USD',
-				'order_id'       => 77,
-				'reason'         => 'payment-failed',
+				'id'                => 9,
+				'contract_id'       => 10,
+				'kind'              => Cycle::KIND_BILLING,
+				'sequence_no'       => 2,
+				'count'             => 2,
+				'status'            => 'billed',
+				'starts_at_gmt'     => '2026-02-01 00:00:00',
+				'ends_at_gmt'       => '2026-03-01 00:00:00',
+				'expected_total'    => '20.00',
+				'currency'          => 'USD',
+				'order_id'          => 77,
+				'plan_snapshot_id'  => 11,
+				'items_snapshot_id' => 22,
+				'reason'            => 'payment-failed',
 			)
 		);
 
@@ -49,6 +51,8 @@ class CycleViewTest extends TestCase {
 		$this->assertSame( '20.00000000', $view->get_expected_total() );
 		$this->assertSame( 'USD', $view->get_currency() );
 		$this->assertSame( 77, $view->get_order_id() );
+		$this->assertSame( 11, $view->get_plan_snapshot_id() );
+		$this->assertSame( 22, $view->get_items_snapshot_id() );
 		$this->assertSame( 'payment-failed', $view->get_reason() );
 	}
 
@@ -70,6 +74,8 @@ class CycleViewTest extends TestCase {
 
 		$this->assertNull( $view->get_count() );
 		$this->assertNull( $view->get_order_id() );
+		$this->assertNull( $view->get_plan_snapshot_id() );
+		$this->assertNull( $view->get_items_snapshot_id() );
 		$this->assertNull( $view->get_reason() );
 		$this->assertSame( 'pending', $view->get_status() );
 	}

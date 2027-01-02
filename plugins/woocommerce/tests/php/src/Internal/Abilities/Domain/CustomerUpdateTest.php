@@ -125,7 +125,7 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertEqualsCanonicalizing(
-			array( 'woocommerce_ability_customer_billing_state_invalid', 'woocommerce_ability_customer_billing_email_invalid', 'woocommerce_ability_customer_shipping_country_invalid' ),
+			array( 'woocommerce_customer_billing_state_invalid', 'woocommerce_customer_billing_email_invalid', 'woocommerce_customer_shipping_country_invalid' ),
 			$result->get_error_codes()
 		);
 		$this->assertSame( '', ( new \WC_Customer( $user_id ) )->get_first_name() );
@@ -169,7 +169,7 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertEqualsCanonicalizing( array( 'woocommerce_ability_customer_billing_state_invalid', 'woocommerce_ability_customer_billing_postcode_invalid' ), $result->get_error_codes() );
+		$this->assertEqualsCanonicalizing( array( 'woocommerce_customer_billing_state_invalid', 'woocommerce_customer_billing_postcode_invalid' ), $result->get_error_codes() );
 		$messages = implode( ' ', $result->get_error_messages() );
 		$this->assertStringNotContainsString( 'NY', $messages );
 		$this->assertStringNotContainsString( '94110', $messages );
@@ -197,7 +197,7 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 				'first_name' => 'Ana',
 			)
 		);
-		$this->assertSame( 'woocommerce_ability_customer_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_customer_not_found', $result->get_error_code() );
 	}
 
 	/**
@@ -216,7 +216,7 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 				'first_name' => 'Ana',
 			)
 		);
-		$this->assertSame( 'woocommerce_ability_customer_guest', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_customer_guest', $result->get_error_code() );
 
 		$result = $this->execute(
 			array(
@@ -224,10 +224,10 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 				'first_name' => 'Ana',
 			)
 		);
-		$this->assertSame( 'woocommerce_ability_customer_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_customer_not_found', $result->get_error_code() );
 
 		$result = $this->execute( array( 'id' => $this->registered_customer()[0] ) );
-		$this->assertSame( 'woocommerce_ability_customer_no_fields', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_no_fields', $result->get_error_code() );
 	}
 
 	/**
@@ -292,7 +292,7 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( 'woocommerce_ability_customer_forbidden', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_customer_forbidden', $result->get_error_code() );
 		$this->assertSame( '', ( new \WC_Customer( self::$user_id ) )->get_first_name() );
 	}
 
@@ -310,14 +310,14 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( 'woocommerce_ability_customer_analytics_disabled', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_analytics_disabled', $result->get_error_code() );
 	}
 
 	/**
 	 * Run a test with the core resources and the given extension callbacks registered, and restore
 	 * the registry after it.
 	 *
-	 * @param callable $register Registers fields or syncs inside woocommerce_extensible_abilities_init.
+	 * @param callable $register Registers fields or after-save callbacks inside woocommerce_extensible_abilities_init.
 	 * @param callable $test     Receives a CustomerUpdate built while they are registered.
 	 */
 	private function with_extensions( callable $register, callable $test ): void {
@@ -333,13 +333,13 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 			static function () {
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'      => 'customer',
-						'namespace'     => 'test-ext',
-						'field'         => 'tier',
-						'output_schema' => array( 'type' => 'string' ),
-						'input_schema'  => array( 'type' => 'string' ),
-						'get_callback'  => static fn( \WC_Customer $customer ) => (string) $customer->get_meta( '_test_tier' ),
-						'set_callback'  => static function ( \WC_Customer $customer, $value ) {
+						'resource'       => 'customer',
+						'namespace'      => 'test-ext',
+						'field'          => 'tier',
+						'output_schema'  => array( 'type' => 'string' ),
+						'input_schema'   => array( 'type' => 'string' ),
+						'get_callback'   => static fn( \WC_Customer $customer ) => (string) $customer->get_meta( '_test_tier' ),
+						'stage_callback' => static function ( \WC_Customer $customer, $value ) {
 							$customer->update_meta_data( '_test_tier', $value );
 							return null;
 						},
@@ -374,7 +374,7 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_customer_unchanged', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_unchanged', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 		$this->assertSame( $saves, did_action( 'woocommerce_update_customer' ), 'An unchanged customer is not saved.' );
 
@@ -388,12 +388,12 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should not leave the cached user meta of a save that a sync refused.
+	 * @testdox Should not leave the cached user meta of a save that an after-save callback refused.
 	 */
-	public function test_refused_sync_leaves_no_cached_address(): void {
+	public function test_refused_after_save_callback_leaves_no_cached_address(): void {
 		$this->with_extensions(
 			static function () {
-				ExtensibleAbilities::register_sync(
+				ExtensibleAbilities::register_after_save(
 					array(
 						'resource'  => 'customer',
 						'namespace' => 'test-ext',

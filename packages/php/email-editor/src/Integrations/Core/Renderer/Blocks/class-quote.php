@@ -135,11 +135,8 @@ class Quote extends Abstract_Block_Renderer {
 			);
 		}
 		$table_styles = Styles_Helper::extend_block_styles(
-			$table_styles,
-			array(
-				'border-collapse' => 'separate',
-				'background-size' => $table_styles['declarations']['background-size'] ?? 'cover',
-			)
+			Styles_Helper::add_background_image_defaults( $table_styles ),
+			array( 'border-collapse' => 'separate' )
 		);
 
 		// Padding properties need to be added to the table cell.

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Use the newer email editor code in WooCommerce when another plugin, such as MailPoet, includes an older copy.

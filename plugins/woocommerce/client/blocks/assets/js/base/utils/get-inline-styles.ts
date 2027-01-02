@@ -140,3 +140,15 @@ export function getSpacingClassesAndStyles( props: {
 		style: styleProp,
 	};
 }
+
+/**
+ * Provides the inline styles for a block's shadow support attributes.
+ */
+export function getShadowClassesAndStyles( props: {
+	style?: StyleEngineProperties & { shadow?: string };
+} ) {
+	return {
+		className: undefined,
+		style: getInlineStyles( { shadow: props.style?.shadow } ),
+	};
+}

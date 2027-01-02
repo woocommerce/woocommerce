@@ -64,6 +64,51 @@ test( 'rejects invalid extension config before producing outputs', ( context ) =
 	);
 } );
 
+test( 'rejects PHPUnit leg environment names the runners cannot export', ( context ) => {
+	const directory = fixture( context, {
+		phpunit: {
+			legs: [ { php: '8.4', env: { _STORAGE: 'hpos', STORAGE: 'cpt' } } ],
+		},
+	} );
+	const result = spawnSync( 'bash', [ reader ], {
+		cwd: directory,
+		encoding: 'utf8',
+	} );
+	assert.equal( result.status, 1 );
+	assert.match(
+		result.stderr,
+		/legs\[0\]\.env key: "_STORAGE" does not match/
+	);
+	assert.doesNotMatch( result.stderr, /"STORAGE"/ );
+} );
+
+test( 'checks installed versions only when a leg uses both minimums', ( context ) => {
+	const directory = fixture( context, {
+		phpunit: {
+			legs: [
+				{ php: '8.4', wp: 'minimum', wc: 'minimum' },
+				{ php: '8.4', wp: 'minimum' },
+			],
+		},
+	} );
+	fs.writeFileSync(
+		path.join( directory, 'example-extension.php' ),
+		' * Requires at least: 6.8\n * WC requires at least: 10.4\n'
+	);
+	const result = spawnSync( 'bash', [ reader, '--phpunit-matrix' ], {
+		cwd: directory,
+		encoding: 'utf8',
+	} );
+	assert.equal( result.status, 0, result.stderr );
+	assert.deepEqual(
+		JSON.parse( result.stdout ).map( ( { wc, floor } ) => [ wc, floor ] ),
+		[
+			[ '10.4.0', true ],
+			[ 'latest', false ],
+		]
+	);
+} );
+
 test( 'preserves an older config without the ZIP PHP compatibility opt-in', ( context ) => {
 	const result = spawnSync( 'bash', [ reader ], {
 		cwd: fixture( context, {} ),
@@ -97,6 +142,8 @@ test( 'plans PHPUnit legs using the plugin headers and requested versions', ( co
 					script: 'test:php:integration',
 					plugins: { 'example-addon': 'below-minimum' },
 				},
+				{ php: '8.4' },
+				{ php: '8.4', script: 'test:php', coverage: true },
 			],
 		},
 	} );
@@ -144,7 +191,55 @@ test( 'plans PHPUnit legs using the plugin headers and requested versions', ( co
 			[ '8.5', '7.0', '11.2.0' ],
 		]
 	);
-	const [ leg ] = readMatrix( { SUITE: 'integration' } );
+	const legacy = readMatrix();
+	assert.equal( legacy[ 0 ].script, 'test:php:unit' );
+	const composer = path.join( directory, 'composer.json' );
+	fs.writeFileSync(
+		composer,
+		JSON.stringify( {
+			scripts: {
+				'test:php': [ '@test:php:unit', '@test:php:isolated' ],
+				'test:php:unit': 'phpunit',
+			},
+		} )
+	);
+	assert.deepEqual( readMatrix(), legacy );
+
+	fs.writeFileSync(
+		composer,
+		JSON.stringify( {
+			scripts: { 'test:php': 'phpunit', 'test:php:unit': '@test:php' },
+		} )
+	);
+	assert.deepEqual(
+		readMatrix(),
+		legacy.map( ( job ) => ( { ...job, script: 'test:php' } ) )
+	);
+	assert.equal(
+		readMatrix( { SCHEDULED: 'true' } ).at( -1 ).script,
+		'test:php'
+	);
+
+	fs.writeFileSync(
+		composer,
+		JSON.stringify( {
+			scripts: {
+				'test:php': 'phpunit',
+				'test:php:unit': [ '@test:php' ],
+			},
+		} )
+	);
+	assert.deepEqual(
+		readMatrix(),
+		legacy.map( ( job ) => ( { ...job, script: 'test:php' } ) )
+	);
+	const [ leg, implicit, coverage ] = readMatrix( { SUITE: 'integration' } );
 	assert.equal( leg.script, 'test:php:integration' );
 	assert.deepEqual( leg.pluginVersions, { 'example-addon': '<2.3.4' } );
+	assert.equal( implicit.script, 'test:php' );
+	assert.deepEqual( coverage, {
+		...implicit,
+		coverage: true,
+		label: `${ implicit.label } / test:php`,
+	} );
 } );

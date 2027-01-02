@@ -17,9 +17,11 @@ use Automattic\WooCommerce\EmailEditor\Engine\Logger\Email_Editor_Logger;
 use Automattic\WooCommerce\EmailEditor\Engine\Patterns\Patterns;
 use Automattic\WooCommerce\EmailEditor\Engine\PersonalizationTags\Personalization_Tags_Registry;
 use Automattic\WooCommerce\EmailEditor\Engine\Personalizer;
+use Automattic\WooCommerce\EmailEditor\Engine\Post_Lock;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Content_Renderer;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Highlighting_Postprocessor;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Variables_Postprocessor;
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Opaque_Color_Postprocessor;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Border_Style_Postprocessor;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preprocessors\Blocks_Width_Preprocessor;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preprocessors\Cleanup_Preprocessor;
@@ -220,6 +222,18 @@ abstract class Email_Editor_Integration_Test_Case extends \WP_UnitTestCase {
 			}
 		);
 		$container->set(
+			Opaque_Color_Postprocessor::class,
+			function ( $container ) {
+				return new Opaque_Color_Postprocessor( $container->get( Theme_Controller::class ) );
+			}
+		);
+		$container->set(
+			Post_Lock::class,
+			function () {
+				return new Post_Lock();
+			}
+		);
+		$container->set(
 			Assets_Manager::class,
 			function ( $container ) {
 				return new Assets_Manager(
@@ -241,7 +255,8 @@ abstract class Email_Editor_Integration_Test_Case extends \WP_UnitTestCase {
 					$container->get( Quote_Preprocessor::class ),
 					$container->get( Highlighting_Postprocessor::class ),
 					$container->get( Variables_Postprocessor::class ),
-					$container->get( Border_Style_Postprocessor::class )
+					$container->get( Border_Style_Postprocessor::class ),
+					$container->get( Opaque_Color_Postprocessor::class )
 				);
 			}
 		);

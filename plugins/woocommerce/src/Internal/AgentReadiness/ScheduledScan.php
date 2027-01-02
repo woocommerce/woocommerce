@@ -16,7 +16,8 @@ defined( 'ABSPATH' ) || exit;
  * (next_daily_run()), unless the merchant turned daily checks off (DAILY_OPTION),
  * so nothing is queued until a
  * merchant or the REST API asks for the first scan, and no request pays for a
- * scheduling check. The next run is scheduled before the scan, so a scan that
+ * scheduling check. A scan requested by a merchant logged in to wp-admin starts the
+ * queue runner at once, so it doesn't wait for the next WP-Cron run. The next run is scheduled before the scan, so a scan that
  * fails or times out does not end the chain. Cancelling the scheduled actions
  * under Tools > Scheduled Actions stops the chain until the next manual check.
  *
@@ -48,9 +49,21 @@ class ScheduledScan implements RegisterHooksInterface {
 	public const GROUP = 'woocommerce-agent-readiness';
 
 	/**
+	 * Action Scheduler priority of a requested scan and of every scan's batches. Action Scheduler
+	 * runs lower numbers first, and most actions keep the default 10, so a scan the merchant waits
+	 * for doesn't wait behind an import's or a migration's queue.
+	 */
+	public const PRIORITY = 5;
+
+	/**
 	 * Option that holds whether the store is checked every day: 'no' when the merchant turned it off.
 	 */
 	public const DAILY_OPTION = 'woocommerce_agent_readiness_daily_scan';
+
+	/**
+	 * Set once a page visit queued the first scan, so a first scan that gives up without a report isn't queued again on every visit.
+	 */
+	public const FIRST_SCAN_OPTION = 'woocommerce_agent_readiness_first_scan';
 
 	/**
 	 * Hours of the night, on the store's clock, between which the daily scan is scheduled.
@@ -72,6 +85,11 @@ class ScheduledScan implements RegisterHooksInterface {
 	 * queue run), so this frees Run checks even when that cleanup does not run.
 	 */
 	public const RUNNING_FOR = 10 * MINUTE_IN_SECONDS;
+
+	/**
+	 * Tracks event sent when a scan stores its report, without the wcadmin_ prefix.
+	 */
+	public const FINISHED_EVENT = 'sales_readiness_scan_finished';
 
 
 	/**
@@ -114,12 +132,87 @@ class ScheduledScan implements RegisterHooksInterface {
 	 * Queue a scan unless one is already waiting or running.
 	 */
 	public function queue(): void {
+		$this->queue_now();
+	}
+
+	/**
+	 * Queue a scan unless one is already starting.
+	 *
+	 * @return bool Whether this request queued a scan.
+	 */
+	private function queue_now(): bool {
 		// A scan already testing batches is replaced: the new one starts over with the current catalog.
-		if ( ! $this->is_starting() ) {
-			// A single action due now rather than an async one, which has no date to tell a stalled scan by.
-			// Unique, so two requests that both found nothing pending still queue one scan.
-			as_schedule_single_action( time(), self::RUN_NOW_HOOK, array(), self::GROUP, true );
+		if ( $this->is_starting() ) {
+			return false;
 		}
+		// A single action due now rather than an async one, which has no date to tell a stalled scan by.
+		// Unique, so two requests that both found nothing pending still queue one scan.
+		// Only for a scan this request queued: a waiting one already started the runner, and repeat clicks must not each send a loopback.
+		$queued = ActionSchedulerUtil::schedule_single(
+			time(),
+			self::RUN_NOW_HOOK,
+			array(),
+			self::GROUP,
+			true,
+			self::PRIORITY
+		);
+		if ( ! $queued ) {
+			return false;
+		}
+		self::start_queue_runner();
+		return true;
+	}
+
+	/**
+	 * Queue the first scan when a merchant opens AI shopping health or AI tools on a store that was never checked,
+	 * so the page shows the check running instead of asking for a click. Once per store.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return bool Whether it queued the scan. The caller counts it as pending: the queue runner may finish it
+	 *              before the caller reads, and this request has already cached the report as missing.
+	 */
+	public function queue_first(): bool {
+		if ( false !== get_option( self::FIRST_SCAN_OPTION ) ) {
+			return false;
+		}
+		// A missing Action Scheduler must not take the page down. Not marked as done, so a later visit still queues it.
+		if ( ! ActionSchedulerUtil::is_ready() ) {
+			return false;
+		}
+		$queue = ! $this->is_pending() && null === $this->agent_readiness->get_cached_report();
+		// Action Scheduler can refuse the action. Then nothing is marked, so a later visit tries again.
+		// Decided from the scheduling result, not a later read: the queue runner can finish the scan before that read.
+		if ( $queue && ! $this->queue_now() ) {
+			return false;
+		}
+		// Set even when nothing was queued: a scan that gives up isn't retried on every visit. Check your store still queues one.
+		update_option( self::FIRST_SCAN_OPTION, 'yes', false );
+		return $queue;
+	}
+
+	/**
+	 * Run the queue now instead of on the next WP-Cron run or admin page load, which can be a minute away.
+	 * Takes Action Scheduler's async runner lock when it is free: its maybe_dispatch_async_request() only runs in admin pages, not REST,
+	 * and it sets that lock before it looks for due actions, so an idle admin page holds the lock with no runner.
+	 * A queue already at its batch limit is refused by maybe_dispatch(), which also applies the runner filter.
+	 * Only for a user logged in by cookie, as the loopback request's nonce is checked against this request's cookies.
+	 * Otherwise, or if the loopback fails, WP-Cron runs the scan as before.
+	 */
+	private static function start_queue_runner(): void {
+		if ( wp_validate_auth_cookie( '', 'logged_in' ) !== get_current_user_id() ) {
+			return;
+		}
+		$lock = \ActionScheduler::lock();
+		// An idle admin page leaves this lock set. Only a lost race for a free lock bails; a running queue is refused below.
+		if ( ! $lock->is_locked( 'async-request-runner' ) && ! $lock->set( 'async-request-runner' ) ) {
+			return;
+		}
+		$runner = new \ActionScheduler_AsyncRequest_QueueRunner( \ActionScheduler::store() );
+		// Its constructor hooks a second handler for the loopback; Action Scheduler's own instance handles it.
+		remove_action( 'wp_ajax_as_async_request_queue_runner', array( $runner, 'maybe_handle' ) );
+		remove_action( 'wp_ajax_nopriv_as_async_request_queue_runner', array( $runner, 'maybe_handle' ) );
+		$runner->maybe_dispatch();
 	}
 
 	/**
@@ -192,11 +285,79 @@ class ScheduledScan implements RegisterHooksInterface {
 			return;
 		}
 
+		$started = time();
+		$timing  = array(
+			'trigger' => self::DAILY_HOOK === current_action() ? 'daily' : 'requested',
+			'first'   => null === $this->agent_readiness->get_cached_report(),
+			'wait'    => self::seconds_since_due( $started ),
+			'started' => $started,
+		);
+
 		$this->sync_daily_run();
 
 		$this->remote_rules->refresh( array_keys( $this->agent_readiness->get_default_rules() ) );
 		as_unschedule_all_actions( self::NEXT_HOOK );
-		as_schedule_single_action( time(), self::NEXT_HOOK, array( $this->agent_readiness->start_refresh() ), self::GROUP );
+		$chain = $this->agent_readiness->start_refresh( $timing );
+		ActionSchedulerUtil::schedule_single(
+			time(),
+			self::NEXT_HOOK,
+			array( $chain ),
+			self::GROUP,
+			false,
+			self::PRIORITY
+		);
+	}
+
+	/**
+	 * Seconds the running scan action waited in the queue after it was due, or null when run() was not called by Action Scheduler.
+	 *
+	 * @param int $now The time the scan started.
+	 */
+	private static function seconds_since_due( int $now ): ?int {
+		$hook = current_action();
+		if ( self::RUN_NOW_HOOK !== $hook && self::DAILY_HOOK !== $hook ) {
+			return null;
+		}
+		$running  = as_get_scheduled_actions(
+			array(
+				'hook'     => $hook,
+				'group'    => self::GROUP,
+				'status'   => \ActionScheduler_Store::STATUS_RUNNING,
+				// The latest due: a scan killed mid-run stays running until Action Scheduler's cleanup, with an older date.
+				'orderby'  => 'date',
+				'order'    => 'DESC',
+				'per_page' => 1,
+			)
+		);
+		$action   = reset( $running );
+		$schedule = $action instanceof \ActionScheduler_Action ? $action->get_schedule() : null;
+		$due      = $schedule instanceof \ActionScheduler_Abstract_Schedule ? $schedule->get_date() : null;
+		return $due instanceof \DateTime ? max( 0, $now - $due->getTimestamp() ) : null;
+	}
+
+	/**
+	 * Send the finished event for the scan that just stored its report: how long it waited in the queue and how long it ran.
+	 * Not sent for a scan that gave up or was replaced, or when the store doesn't allow usage tracking.
+	 *
+	 * @param string                                                             $chain  Scan id.
+	 * @param array{trigger:string,first:bool,wait:int|null,started:int}|array{} $timing The scan's timing, read before its last batch. Empty when it has none.
+	 */
+	private function record_finished( string $chain, array $timing ): void {
+		$report = get_option( AgentReadiness::REPORT_OPTION );
+		if ( array() === $timing || ! is_array( $report ) || ( $report[ AgentReadiness::REPORT_SCAN_ID ] ?? '' ) !== $chain ) {
+			return;
+		}
+		\WC_Tracks::record_event(
+			self::FINISHED_EVENT,
+			array(
+				'trigger'      => $timing['trigger'],
+				'first_report' => $timing['first'] ? 'yes' : 'no',
+				'wait_seconds' => $timing['wait'] ?? '',
+				'run_seconds'  => max( 0, time() - $timing['started'] ),
+				'products'     => (int) ( $report['products'] ?? 0 ),
+				'truncated'    => empty( $report['truncated'] ) ? 'no' : 'yes',
+			)
+		);
 	}
 
 	/**
@@ -299,11 +460,29 @@ class ScheduledScan implements RegisterHooksInterface {
 	public function run_batch( $chain = '' ): void {
 		$chain = is_string( $chain ) ? $chain : '';
 		// Runs only if this action ends early, as on a timeout, and goes on from the last finished batch.
-		as_schedule_single_action( time() + self::RETRY_AFTER, self::NEXT_HOOK, array( $chain ), self::GROUP );
-		$more = $this->agent_readiness->continue_refresh( $chain );
+		ActionSchedulerUtil::schedule_single(
+			time() + self::RETRY_AFTER,
+			self::NEXT_HOOK,
+			array( $chain ),
+			self::GROUP,
+			false,
+			self::PRIORITY
+		);
+		// Read first: the last batch deletes the scan's progress, which holds it.
+		$timing = $this->agent_readiness->scan_timing( $chain );
+		$more   = $this->agent_readiness->continue_refresh( $chain );
 		as_unschedule_all_actions( self::NEXT_HOOK, array( $chain ), self::GROUP );
 		if ( $more ) {
-			as_schedule_single_action( time(), self::NEXT_HOOK, array( $chain ), self::GROUP );
+			ActionSchedulerUtil::schedule_single(
+				time(),
+				self::NEXT_HOOK,
+				array( $chain ),
+				self::GROUP,
+				false,
+				self::PRIORITY
+			);
+			return;
 		}
+		$this->record_finished( $chain, $timing );
 	}
 }

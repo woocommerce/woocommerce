@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Avoid a PHP 8.5 deprecation notice when an ability returns extension fields.

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix permission-denied messages in the admin so they no longer show up as server errors.

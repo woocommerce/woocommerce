@@ -68,11 +68,14 @@ final class ProductFilterChips extends AbstractBlock {
 		$item_classes_and_styles = wp_parse_args(
 			$has_visual_swatches ? array() : wp_style_engine_get_styles(
 				array(
-					'border'  => array(
-						'radius' => $attributes['style']['border']['radius'] ?? null,
-					),
-					'spacing' => array(
+					'border'     => $attributes['style']['border'] ?? null,
+					'spacing'    => array(
 						'padding' => $attributes['style']['spacing']['padding'] ?? null,
+					),
+					'typography' => array(
+						'fontStyle'  => $attributes['style']['typography']['fontStyle'] ?? null,
+						'fontWeight' => $attributes['style']['typography']['fontWeight'] ?? null,
+						'lineHeight' => $attributes['style']['typography']['lineHeight'] ?? null,
 					),
 				)
 			),
@@ -134,9 +137,17 @@ final class ProductFilterChips extends AbstractBlock {
 				<div class="wc-block-product-filter-chips__items">
 					<?php
 					foreach ( $visible_items as $item ) :
+						$item_looks_disabled = ! empty( $item['looksDisabled'] );
+						if ( $item_looks_disabled && ! empty( $item['ariaLabel'] ) ) {
+							$item_title = $item['ariaLabel'];
+						} elseif ( $has_visual_swatches ) {
+							$item_title = $item['label'];
+						} else {
+							$item_title = '';
+						}
 						?>
 						<button
-							class="wc-block-product-filter-chips__item <?php echo esc_attr( $item_classes_and_styles['classnames'] ); ?>"
+							class="wc-block-product-filter-chips__item <?php echo esc_attr( $item_classes_and_styles['classnames'] ); ?><?php echo $item_looks_disabled ? ' looks-disabled' : ''; ?>"
 							<?php if ( $item_classes_and_styles['css'] ) : ?>
 								style="<?php echo esc_attr( $item_classes_and_styles['css'] ); ?>"
 							<?php endif; ?>
@@ -146,8 +157,8 @@ final class ProductFilterChips extends AbstractBlock {
 							<?php if ( ! empty( $item['ariaLabel'] ) ) : ?>
 								aria-label="<?php echo esc_attr( $item['ariaLabel'] ); ?>"
 							<?php endif; ?>
-							<?php if ( $has_visual_swatches ) : ?>
-								title="<?php echo esc_attr( $item['label'] ); ?>"
+							<?php if ( '' !== $item_title ) : ?>
+								title="<?php echo esc_attr( $item_title ); ?>"
 							<?php endif; ?>
 							value="<?php echo esc_attr( $item['value'] ); ?>"
 							aria-checked="<?php echo ! empty( $item['selected'] ) ? 'true' : 'false'; ?>"
@@ -155,6 +166,9 @@ final class ProductFilterChips extends AbstractBlock {
 							data-wp-each-child
 							<?php echo wp_interactivity_data_wp_context( array( 'item' => $item ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 							data-wp-bind--aria-checked="context.item.selected"
+							data-wp-bind--aria-label="context.item.ariaLabel"
+							data-wp-bind--title="state.itemTitle"
+							data-wp-class--looks-disabled="context.item.looksDisabled"
 							data-wp-bind--disabled="context.item.disabled"
 							data-wp-bind--hidden="context.item.hidden"
 							data-wp-on--click="actions.toggle"
@@ -197,11 +211,10 @@ final class ProductFilterChips extends AbstractBlock {
 							role="<?php echo esc_attr( $button_role ); ?>"
 							data-wp-bind--id="context.item.id"
 							data-wp-bind--aria-label="context.item.ariaLabel"
-							<?php if ( $has_visual_swatches ) : ?>
-								data-wp-bind--title="context.item.label"
-							<?php endif; ?>
+							data-wp-bind--title="state.itemTitle"
 							data-wp-bind--value="context.item.value"
 							data-wp-bind--aria-checked="context.item.selected"
+							data-wp-class--looks-disabled="context.item.looksDisabled"
 							data-wp-bind--disabled="context.item.disabled"
 							data-wp-bind--hidden="context.item.hidden"
 							data-wp-on--click="actions.toggle"

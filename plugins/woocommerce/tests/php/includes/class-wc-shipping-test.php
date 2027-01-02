@@ -71,9 +71,7 @@ class WC_Shipping_Test extends WC_Unit_Test_Case {
 			),
 		);
 
-		foreach ( $expected_rates as $rate ) {
-			$this->assertArrayHasKey( $rate, $result['rates'] );
-		}
+		$this->assertEqualsCanonicalizing( $expected_rates, array_keys( $result['rates'] ) );
 	}
 
 	/**
@@ -526,23 +524,36 @@ class WC_Shipping_Test extends WC_Unit_Test_Case {
 				return array( 'custom_pickup:1' => new WC_Shipping_Rate( 'custom_pickup:1', 'Pickup Location', 5, array(), 'custom_pickup' ) );
 			}
 		};
+
+		// Some extensions (e.g. Printful) mutate their own `id` per rate instead of using a rate ID suffix, so the rate's method_id never matches a registered method.
+		$mismatched_id_method = new class() extends WC_Shipping_Method {
+			public $id = 'mismatched_shipping';
+			public function get_rates_for_package( $package ) {
+				return array( 'mismatched_shipping_STANDARD:1' => new WC_Shipping_Rate( 'mismatched_shipping_STANDARD:1', 'Standard', 5, array(), 'mismatched_shipping_STANDARD' ) );
+			}
+		};
 		// phpcs:enable Squiz.Commenting
 
 		return array(
-			'hide disabled - show all rates'       => array(
+			'hide disabled - show all rates'               => array(
 				'no',
 				array( $flat_rate, $free_shipping, $local_pickup, $custom_pickup ),
 				array( 'flat_rate:1', 'free_shipping:1', 'local_pickup:1', 'custom_pickup:1' ),
 			),
-			'hide enabled - with free shipping'    => array(
+			'hide enabled - with free shipping'            => array(
 				'yes',
 				array( $flat_rate, $free_shipping, $local_pickup, $custom_pickup ),
 				array( 'free_shipping:1', 'local_pickup:1', 'custom_pickup:1' ),
 			),
-			'hide enabled - without free shipping' => array(
+			'hide enabled - without free shipping'         => array(
 				'yes',
 				array( $flat_rate, $local_pickup, $custom_pickup ),
 				array( 'flat_rate:1', 'local_pickup:1', 'custom_pickup:1' ),
+			),
+			'hide enabled - rate with unregistered method' => array(
+				'yes',
+				array( $free_shipping, $mismatched_id_method ),
+				array( 'free_shipping:1' ),
 			),
 		);
 	}

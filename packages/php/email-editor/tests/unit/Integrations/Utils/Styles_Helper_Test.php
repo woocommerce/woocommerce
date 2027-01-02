@@ -982,4 +982,71 @@ class Styles_Helper_Test extends \Email_Editor_Unit_Test {
 			'unknown'            => array( 'large', null ),
 		);
 	}
+
+	/**
+	 * Test percentages resolve against the containing width, including one written without a leading zero.
+	 *
+	 * @dataProvider provide_percentage_lengths
+	 * @param string     $value CSS length.
+	 * @param float|null $expected Expected length in px.
+	 */
+	public function testItResolvesPercentagesAgainstTheContainingWidth( string $value, ?float $expected ): void {
+		$this->assertSame( $expected, Styles_Helper::resolve_percentage_to_px( $value, 600 ) );
+	}
+
+	/**
+	 * Lengths and their size in px in a 600px containing block.
+	 *
+	 * @return array<string, array{string, float|null}>
+	 */
+	public function provide_percentage_lengths(): array {
+		return array(
+			'whole percentage' => array( '5%', 30.0 ),
+			'no leading zero'  => array( '.5%', 3.0 ),
+			'not a percentage' => array( '5px', null ),
+		);
+	}
+
+	/**
+	 * Test it keeps a background position the block sets, including zero.
+	 */
+	public function testItKeepsBackgroundPositionSetByBlock(): void {
+		$block_styles = array(
+			'declarations' => array(
+				'background-image'    => "url('https://example.com/image.jpg')",
+				'background-size'     => 'contain',
+				'background-position' => '0',
+			),
+			'css'          => '',
+			'classnames'   => '',
+		);
+
+		$result = Styles_Helper::add_background_image_defaults( $block_styles );
+
+		$this->assertSame( '0', $result['declarations']['background-position'] );
+	}
+
+	/**
+	 * Only plain rgb() and hsl() colors are let through; any other function is still refused.
+	 *
+	 * @dataProvider color_function_declaration_provider
+	 * @param string $declaration Declaration the style engine checks.
+	 * @param bool   $expected Whether it is allowed.
+	 */
+	public function testItAllowsOnlyPlainColorFunctions( string $declaration, bool $expected ): void {
+		$this->assertSame( $expected, Styles_Helper::allow_color_functions( false, $declaration ) );
+	}
+
+	/**
+	 * Declarations and whether they are allowed.
+	 */
+	public function color_function_declaration_provider(): array {
+		return array(
+			'rgba()'              => array( 'background-color: rgba(17, 17, 17, 0.85)', true ),
+			'hsl() space syntax'  => array( 'border: 1px solid hsl(120deg 50% 50% / 0.5)', true ),
+			'url() beside color'  => array( 'background: url(x) rgba(0, 0, 0, 0.5)', false ),
+			'variable in color'   => array( 'color: rgba(var(--x), 1)', false ),
+			'other function name' => array( 'color: xrgb(0, 0, 0)', false ),
+		);
+	}
 }

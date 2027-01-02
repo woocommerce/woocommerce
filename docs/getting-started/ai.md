@@ -10,7 +10,7 @@ This guide provides an overview of AI tools and how to use them to enhance your 
 
 ## MCP
 
-WooCommerce registers product and order abilities that compatible AI clients can use through the WordPress MCP Adapter. This integration is a developer preview. See the [MCP documentation](/docs/features/mcp/) for setup and permissions.
+WooCommerce registers abilities for store operations, such as managing products, orders, coupons, and settings, that compatible AI clients can use through the WordPress MCP Adapter. This integration is a developer preview. See the [MCP documentation](/docs/features/mcp/) for setup and permissions.
 
 ## AI documentation tools
 
@@ -53,7 +53,3 @@ Skills are designed to be tool-agnostic and can be used with various AI coding a
 If you are building on top of WordPress and WooCommerce, the [WordPress/agent-skills](https://github.com/WordPress/agent-skills) and [woocommerce/agent-skills](https://github.com/woocommerce/agent-skills) repositories provide reusable guidance for AI coding assistants.
 
 The WordPress skills cover foundational WordPress development patterns, while the WooCommerce skills build on those foundations with guidance for WooCommerce extension development. Review both repositories for installation instructions.
-
-### Cursor Rules files for contributors
-
-The `.cursor/rules/` directory contains configuration files that provide AI assistants with specific guidance for working with the WooCommerce codebase. These files help ensure consistent development practices and workflows.

@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Internal\Abilities\ExtensibleAbilitiesRuntime;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\CouponAbilityTrait;
 
@@ -96,7 +97,7 @@ class CouponsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		if ( isset( $input['code'] ) ) {
 			$args['title'] = wc_format_coupon_code( $input['code'] );
 			if ( '' === $args['title'] ) {
-				return new \WP_Error( 'woocommerce_ability_coupon_code_required', __( 'Coupon code is required.', 'woocommerce' ), array( 'status' => 400 ) );
+				return new \WP_Error( 'woocommerce_ability_code_required', __( 'Coupon code is required.', 'woocommerce' ), array( 'status' => 400 ) );
 			}
 		}
 		if ( isset( $input['discount_type'] ) ) {
@@ -107,6 +108,27 @@ class CouponsQuery extends AbstractDomainAbility implements AbilityDefinition {
 				),
 			);
 		}
+
+		$extension_args = ExtensibleAbilitiesRuntime::get_query_args( 'coupon', $input );
+		if ( is_wp_error( $extension_args ) ) {
+			return $extension_args;
+		}
+		$excluded = $extension_args['exclude_ids'] ?? array();
+		$include  = $args['post__in'] ?? $extension_args['include_ids'] ?? null;
+		if ( isset( $args['post__in'], $extension_args['include_ids'] ) ) {
+			$include = array_intersect( $include, $extension_args['include_ids'] );
+		}
+		if ( null !== $include ) {
+			// WP_Query ignores post__not_in next to post__in, and an empty post__in does not filter.
+			$include          = array_values( array_diff( $include, $excluded ) );
+			$args['post__in'] = empty( $include ) ? array( 0 ) : $include;
+		} elseif ( ! empty( $excluded ) ) {
+			$args['post__not_in'] = $excluded;
+		}
+		if ( isset( $extension_args['meta_query'] ) ) {
+			$args['meta_query'] = array_merge( $args['meta_query'] ?? array(), $extension_args['meta_query'] ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- The filters of extensions read coupon meta.
+		}
+
 		$args['orderby'] = array(
 			'date' => 'DESC',
 			'ID'   => 'DESC',
@@ -121,13 +143,24 @@ class CouponsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			$total                  = (int) $count_query->found_posts;
 		}
 
+		$coupons = array_map(
+			static function ( $coupon_id ) {
+				return new \WC_Coupon( $coupon_id instanceof \WP_Post ? $coupon_id->ID : $coupon_id );
+			},
+			$query->posts
+		);
+		ExtensibleAbilitiesRuntime::prime( 'coupon', $coupons );
+		$formatted = array();
+		foreach ( $coupons as $coupon ) {
+			$data = self::format_coupon_for_response( $coupon );
+			if ( is_wp_error( $data ) ) {
+				return $data;
+			}
+			$formatted[] = $data;
+		}
+
 		return array(
-			'coupons'     => array_map(
-				static function ( $coupon_id ) {
-					return self::format_coupon_for_response( new \WC_Coupon( $coupon_id instanceof \WP_Post ? $coupon_id->ID : $coupon_id ) );
-				},
-				$query->posts
-			),
+			'coupons'     => $formatted,
 			'total'       => $total,
 			'total_pages' => (int) ceil( $total / $per_page ),
 			'page'        => $page,
@@ -153,7 +186,7 @@ class CouponsQuery extends AbstractDomainAbility implements AbilityDefinition {
 	 * @return array
 	 */
 	private static function get_input_schema(): array {
-		return array(
+		$schema = array(
 			'type'                 => 'object',
 			'properties'           => array(
 				'include'       => array(
@@ -196,5 +229,6 @@ class CouponsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			'additionalProperties' => false,
 			'default'              => array(),
 		);
+		return ExtensibleAbilitiesRuntime::add_query_filters_schema( $schema, 'coupon' );
 	}
 }

@@ -1,5 +1,7 @@
 <?php
 
+use Automattic\WooCommerce\Enums\DefaultCustomerAddress;
+
 /**
  * Tests relating to the WC_Customer_Data_Store_Session class.
  */
@@ -198,6 +200,56 @@ class WC_Customer_Data_Store_Session_Test extends WC_Unit_Test_Case {
 		$reloaded_customer = new WC_Customer( $customer_id, true );
 
 		$this->assertSame( 'session-empty-email@example.com', $reloaded_customer->get_billing_email(), 'An emptied billing email should be replaced with the account email for logged in users' );
+	}
+
+	/**
+	 * @testdox Should fill an empty state with the default state only when the billing country is the default country.
+	 * @testWith ["GB", ""]
+	 *           ["US", "CA"]
+	 *           ["us", "CA"]
+	 *           ["", "CA"]
+	 *
+	 * @param string $billing_country The customer's billing country.
+	 * @param string $expected_state  The state expected on both addresses after the defaults are applied.
+	 */
+	public function test_default_state_is_only_applied_in_the_default_country( string $billing_country, string $expected_state ): void {
+		update_option( 'woocommerce_default_country', 'US:CA' );
+		update_option( 'woocommerce_default_customer_address', DefaultCustomerAddress::BASE );
+
+		$customer = new WC_Customer();
+		$customer->set_billing_country( $billing_country );
+
+		( new WC_Customer_Data_Store_Session() )->read( $customer );
+
+		$this->assertSame( $expected_state, $customer->get_billing_state(), 'The billing state should only default to the store state in the store country' );
+		$this->assertSame( $expected_state, $customer->get_shipping_state(), 'The shipping state should be copied from the billing state' );
+	}
+
+	/**
+	 * @testdox Should compare the billing country with the default location, not the shop base, when they differ.
+	 * @testWith ["US", ""]
+	 *           ["GB", "KENT"]
+	 *
+	 * @param string $billing_country The customer's billing country.
+	 * @param string $expected_state  The billing state expected after the defaults are applied.
+	 */
+	public function test_default_state_follows_the_default_location_not_the_shop_base( string $billing_country, string $expected_state ): void {
+		update_option( 'woocommerce_default_country', 'US:CA' );
+		update_option( 'woocommerce_default_customer_address', DefaultCustomerAddress::BASE );
+		add_filter(
+			'woocommerce_customer_default_location_array',
+			static fn() => array(
+				'country' => 'GB',
+				'state'   => 'KENT',
+			)
+		);
+
+		$customer = new WC_Customer();
+		$customer->set_billing_country( $billing_country );
+
+		( new WC_Customer_Data_Store_Session() )->read( $customer );
+
+		$this->assertSame( $expected_state, $customer->get_billing_state(), 'The billing state should default to the default location state only in the default location country' );
 	}
 
 	/**

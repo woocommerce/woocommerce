@@ -293,6 +293,11 @@ class HposLegacyOrderReportQueryBuilder {
 	/**
 	 * Whether a data row resolves to a mapped HPOS money column.
 	 *
+	 * Read from the column maps rather than a separate key list, so a newly mapped
+	 * money column gets the legacy format without a second edit. HPOS names every
+	 * DECIMAL(26,8) money column `*_amount`; other mapped columns, such as
+	 * `currency`, must be selected as stored.
+	 *
 	 * @param string $type    Row type.
 	 * @param string $raw_key Original meta key.
 	 *
@@ -304,7 +309,9 @@ class HposLegacyOrderReportQueryBuilder {
 		}
 
 		$schema = $this->get_report_schema();
-		return isset( $schema['order_column'][ $raw_key ] ) || isset( $schema['op_data_column'][ $raw_key ] );
+		$column = $schema['order_column'][ $raw_key ] ?? $schema['op_data_column'][ $raw_key ] ?? '';
+
+		return '_amount' === substr( $column, -7 );
 	}
 
 	/**
@@ -753,8 +760,9 @@ class HposLegacyOrderReportQueryBuilder {
 		$this->report_schema = array(
 			'gmt_offset'        => (int) ( (float) get_option( 'gmt_offset' ) * HOUR_IN_SECONDS ),
 			'order_column'      => array(
-				'_order_total' => 'orders.total_amount',
-				'_order_tax'   => 'orders.tax_amount',
+				'_order_total'    => 'orders.total_amount',
+				'_order_tax'      => 'orders.tax_amount',
+				'_order_currency' => 'orders.currency',
 				// On a refund row, wc_orders.total_amount stores the negative refund total.
 				// Legacy callers expect the positive `_refund_amount` meta value, so it
 				// is intentionally not mapped here.
@@ -764,7 +772,8 @@ class HposLegacyOrderReportQueryBuilder {
 				'_order_shipping_tax' => 'op_data.shipping_tax_amount',
 			),
 			'where_meta_column' => array(
-				'_customer_user' => 'orders.customer_id',
+				'_customer_user'  => 'orders.customer_id',
+				'_order_currency' => 'orders.currency',
 			),
 			'address_column'    => $this->build_address_column_map(),
 		);
@@ -838,7 +847,7 @@ class HposLegacyOrderReportQueryBuilder {
 	}
 
 	/**
-	 * Translate legacy `posts.<col>` and bare `<col>` references in an arbitrary SQL fragment.
+	 * Translate legacy post columns and currency metadata references in a SQL fragment.
 	 *
 	 * Both passes cover every column in {@see self::legacy_to_hpos_column_map()}: legacy callers
 	 * often leave these unqualified (e.g. WooCommerce Subscriptions before 7.8.0 passed a bare
@@ -852,6 +861,34 @@ class HposLegacyOrderReportQueryBuilder {
 	 * @return string Translated fragment safe to drop into an HPOS query.
 	 */
 	private function translate_legacy_sql_fragment( string $fragment ): string {
+		// Currency selects no longer join metadata, so callers' references to that alias need the HPOS column too.
+		// Quantifiers are possessive so long quoted content can't exhaust the PCRE JIT stack.
+		$currency_pattern = <<<'REGEX'
+/
+	# String literals are skipped whole. An escape may precede any character, including a linefeed.
+	(?s: '(?:[^'\\]++|\\.)*+' | "(?:[^"\\]++|\\.)*+" )(*SKIP)(*F)
+	|
+	# [parent_]meta__order_currency.meta_value, with either part optionally backtick-quoted.
+	# Column names are case-insensitive in MySQL; table aliases are not on every platform.
+	(?<![\w$.`])
+	(?<alias_quote>`?)(?<parent>parent_)?meta__order_currency\k<alias_quote>
+	\s*\.\s*
+	(?<column_quote>`?)(?i:meta_value)\k<column_quote>
+	(?![\w$`])
+	|
+	# Any other backtick-quoted identifier is skipped whole, as it may contain the reference as plain text.
+	`(?:[^`]++|``)*+`(*SKIP)(*F)
+/x
+REGEX;
+		// On a PCRE failure keep the caller's fragment rather than emitting an empty clause.
+		$fragment = preg_replace_callback(
+			$currency_pattern,
+			static function ( $matches ) {
+				return empty( $matches['parent'] ) ? 'orders.currency' : 'parent_orders.currency';
+			},
+			$fragment
+		) ?? $fragment;
+
 		$map         = $this->legacy_to_hpos_column_map();
 		$alternation = implode( '|', array_keys( $map ) );
 

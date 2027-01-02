@@ -1,0 +1,4 @@
+Significance: minor
+Type: dev
+
+Add a filter that lets extensions offer their order emails in the order-send-email ability.

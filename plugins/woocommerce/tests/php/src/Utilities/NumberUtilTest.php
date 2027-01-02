@@ -254,6 +254,69 @@ class NumberUtilTest extends \WC_Unit_Test_Case {
 				'.',
 				'$',
 			),
+			'grouped integer'                  => array(
+				'5,500',
+				'5500',
+				',',
+				'.',
+				'$',
+			),
+			'Indian grouping'                  => array(
+				'1,23,456',
+				'123456',
+				',',
+				'.',
+				'₹',
+			),
+			'Indian grouping with decimals'    => array(
+				'₹ 12,34,567.89',
+				'1234567.89',
+				',',
+				'.',
+				'₹',
+			),
+			'comma decimal'                    => array(
+				'5,50',
+				'5.50',
+				'.',
+				',',
+				'€',
+			),
+			'grouped integer with currency'    => array(
+				'1 234 €',
+				'1234',
+				' ',
+				',',
+				'€',
+			),
+			'narrow no-break space'            => array(
+				"1\u{202F}234\u{202F}€",
+				'1234',
+				"\u{202F}",
+				',',
+				'€',
+			),
+			'no-break space with decimals'     => array(
+				"1\u{00A0}234,56\u{00A0}€",
+				'1234.56',
+				"\u{00A0}",
+				',',
+				'€',
+			),
+			'decimal with currency'            => array(
+				'1 234,56 €',
+				'1234.56',
+				' ',
+				',',
+				'€',
+			),
+			'no thousands separator'           => array(
+				'5,50',
+				'5.50',
+				'',
+				',',
+				'€',
+			),
 			'number with currency symbol'      => array(
 				'$1234.56',
 				'1234.56',
@@ -324,14 +387,46 @@ class NumberUtilTest extends \WC_Unit_Test_Case {
 	 * @param string $decimal_separator Decimal separator to use.
 	 * @param string $currency_symbol Currency symbol to use.
 	 */
-	public function test_sanitize_cost_in_current_locale( $input, string $expected, string $thousand_separator, string $decimal_separator, string $currency_symbol ) {
-		// Set up locale settings via WordPress options.
-		update_option( 'woocommerce_currency', '$' === $currency_symbol ? 'USD' : 'EUR' );
+	public function test_sanitize_cost_in_current_locale( $input, string $expected, string $thousand_separator, string $decimal_separator, string $currency_symbol ): void {
+		$currencies = array(
+			'$' => 'USD',
+			'€' => 'EUR',
+			'₹' => 'INR',
+		);
+		update_option( 'woocommerce_currency', $currencies[ $currency_symbol ] );
 		update_option( 'woocommerce_price_thousand_sep', $thousand_separator );
 		update_option( 'woocommerce_price_decimal_sep', $decimal_separator );
 
 		$actual = NumberUtil::sanitize_cost_in_current_locale( $input );
-		$this->assertEquals( $expected, $actual );
+		$this->assertSame( $expected, $actual );
+	}
+
+	/**
+	 * @testdox A grouped integer must have three digits after its last thousands separator.
+	 *
+	 * @testWith ["5,50", ",", "."]
+	 *           ["5,5", ",", "."]
+	 *           ["5,5000", ",", "."]
+	 *           ["5,", ",", "."]
+	 *           [",", ",", "."]
+	 *           [",500", ",", "."]
+	 *           ["5,,500", ",", "."]
+	 *           ["1,234,50", ",", "."]
+	 *           ["1.234.50", ".", ","]
+	 *           ["5 50", " ", ","]
+	 *           ["5\u202f50", "\u202f", ","]
+	 *           ["5'50", "'", "."]
+	 *
+	 * @param string $input              Cost as entered.
+	 * @param string $thousand_separator Store thousands separator.
+	 * @param string $decimal_separator  Store decimal separator.
+	 */
+	public function test_rejects_invalid_final_thousands_group( string $input, string $thousand_separator, string $decimal_separator ): void {
+		update_option( 'woocommerce_price_thousand_sep', $thousand_separator );
+		update_option( 'woocommerce_price_decimal_sep', $decimal_separator );
+
+		$this->expectException( \InvalidArgumentException::class );
+		NumberUtil::sanitize_cost_in_current_locale( $input );
 	}
 
 	/**
@@ -704,6 +799,13 @@ class NumberUtilTest extends \WC_Unit_Test_Case {
 				'$',
 				'is not a valid numeric value: there should be one decimal separator and it has to be after the thousands separator',
 			),
+			'decimal between thousands separators'  => array(
+				'1,234.5,50',
+				',',
+				'.',
+				'$',
+				'is not a valid numeric value: there should be one decimal separator and it has to be after the thousands separator',
+			),
 			'decimal before thousand separator EUR' => array(
 				'1,234.567',
 				'.',
@@ -748,5 +850,43 @@ class NumberUtilTest extends \WC_Unit_Test_Case {
 		$this->expectExceptionMessage( $expected_error );
 
 		NumberUtil::sanitize_cost_in_current_locale( $input );
+	}
+
+	/**
+	 * @testdox `round_amount` rounds an amount calculated just below a half like the cart totals, not down.
+	 */
+	public function test_round_amount_ignores_float_noise(): void {
+		// The float just below 1.175, as 1.41 less 20% VAT can come out. Since PHP 8.4, round() gives 1.17 for it.
+		$this->assertSame( 1.18, NumberUtil::round_amount( 1.1749999999999998, 2 ) );
+	}
+
+	/**
+	 * @testdox `round_amount` keeps every decimal a store with more decimals than WC_ROUNDING_PRECISION shows.
+	 */
+	public function test_round_amount_keeps_many_decimals(): void {
+		update_option( 'woocommerce_price_num_decimals', 8 );
+		$rounded = NumberUtil::round_amount( '0.123456789', 8 );
+		update_option( 'woocommerce_price_num_decimals', 2 );
+
+		$this->assertSame( 0.12345679, $rounded );
+	}
+
+	/**
+	 * @testdox `round_amount` applies the rounding mode to ties when the rounding precision is lowered to the decimals.
+	 */
+	public function test_round_amount_rounding_mode_with_lowered_precision(): void {
+		$precision = fn() => 2;
+		add_filter( 'woocommerce_internal_rounding_precision', $precision );
+		$half_down = NumberUtil::round_amount( 4.975, 2, PHP_ROUND_HALF_DOWN );
+		remove_filter( 'woocommerce_internal_rounding_precision', $precision );
+
+		$this->assertSame( 4.97, $half_down );
+	}
+
+	/**
+	 * @testdox `round_amount` treats a non-numeric value as 0.
+	 */
+	public function test_round_amount_non_numeric(): void {
+		$this->assertSame( 0.0, NumberUtil::round_amount( '', 2 ) );
 	}
 }

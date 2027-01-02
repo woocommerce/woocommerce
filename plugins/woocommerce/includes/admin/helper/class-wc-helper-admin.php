@@ -117,6 +117,7 @@ class WC_Helper_Admin {
 			$settings['wccomHelper']['woocomConnectNoticeType'] = WC_Helper_Updater::get_woo_connect_notice_type();
 			$settings['wccomHelper']['updateCoreUrl']           = current_user_can( 'update_core' ) ? network_admin_url( 'update-core.php' ) : '';
 			$settings['wccomHelper']['updatePhpUrl']            = esc_url_raw( wp_get_update_php_url() );
+			$settings['wccomHelper']['updatePluginsUrl']        = current_user_can( 'update_plugins' ) ? network_admin_url( 'update-core.php' ) : '';
 
 			if ( WC_Helper::is_site_connected() ) {
 				$settings['wccomHelper']['subscription_expired_notice']  = PluginsHelper::get_expired_subscription_notice( false );
@@ -167,12 +168,11 @@ class WC_Helper_Admin {
 			$connect_url_args['wc-helper-nonce']   = wp_create_nonce( 'connect' );
 		}
 
-		if ( ! empty( $_GET['utm_source'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			$connect_url_args['utm_source'] = wc_clean( wp_unslash( $_GET['utm_source'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		}
-
-		if ( ! empty( $_GET['utm_campaign'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			$connect_url_args['utm_campaign'] = wc_clean( wp_unslash( $_GET['utm_campaign'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		// add_query_arg() does not encode values, so encode them here to keep each one a single parameter.
+		foreach ( array( 'utm_source', 'utm_campaign' ) as $key ) {
+			if ( ! empty( $_GET[ $key ] ) && is_string( $_GET[ $key ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+				$connect_url_args[ $key ] = rawurlencode( sanitize_text_field( wp_unslash( $_GET[ $key ] ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			}
 		}
 
 		return add_query_arg(

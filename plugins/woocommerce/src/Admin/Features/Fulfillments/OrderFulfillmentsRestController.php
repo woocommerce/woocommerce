@@ -30,14 +30,14 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 	/**
 	 * Endpoint namespace.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $namespace = 'wc/v3';
 
 	/**
 	 * REST API base.
 	 *
-	 * @var string
+	 * @var non-falsy-string
 	 */
 	protected $rest_base = '/orders/(?P<order_id>[\d]+)/fulfillments';
 
@@ -1308,8 +1308,6 @@ class OrderFulfillmentsRestController extends RestApiControllerBase {
 	 * @param WP_REST_Request $request The request object.
 	 *
 	 * @return string The request source identifier.
-	 *
-	 * @phpstan-ignore-next-line missingType.generics
 	 */
 	protected function check_request_source( WP_REST_Request $request ): string {
 		// Check for a custom header.

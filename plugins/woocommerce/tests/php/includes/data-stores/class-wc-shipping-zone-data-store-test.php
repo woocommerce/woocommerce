@@ -98,6 +98,48 @@ class WC_Shipping_Zone_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox delete_method() removes the method row and its settings.
+	 */
+	public function test_delete_method_removes_row_and_settings(): void {
+		$instance_id = ( new WC_Shipping_Zone( 0 ) )->add_shipping_method( 'flat_rate' );
+		update_option( "woocommerce_flat_rate_{$instance_id}_settings", array( 'cost' => '5' ) );
+
+		( new WC_Shipping_Zone_Data_Store() )->delete_method( $instance_id );
+
+		$this->assertNull( ( new WC_Shipping_Zone_Data_Store() )->get_method( $instance_id ) );
+		$this->assertFalse( get_option( "woocommerce_flat_rate_{$instance_id}_settings" ) );
+	}
+
+	/**
+	 * @testdox delete_method() keeps the settings when the method row cannot be deleted.
+	 */
+	public function test_delete_method_keeps_settings_when_row_delete_fails(): void {
+		global $wpdb;
+
+		$instance_id = ( new WC_Shipping_Zone( 0 ) )->add_shipping_method( 'flat_rate' );
+		update_option( "woocommerce_flat_rate_{$instance_id}_settings", array( 'cost' => '5' ) );
+		$break_row_delete = static function ( string $query ) use ( $wpdb ): string {
+			return 0 === strpos( $query, "DELETE FROM `{$wpdb->prefix}woocommerce_shipping_zone_methods`" ) ? 'DELETE FROM no_such_table' : $query;
+		};
+		$hooked_ids       = array();
+		$record_ids       = static function ( $deleted_id ) use ( &$hooked_ids ): void {
+			$hooked_ids[] = $deleted_id;
+		};
+		add_action( 'woocommerce_delete_shipping_zone_method', $record_ids );
+		add_filter( 'query', $break_row_delete );
+		$suppress = $wpdb->suppress_errors( true );
+
+		( new WC_Shipping_Zone_Data_Store() )->delete_method( $instance_id );
+
+		$wpdb->suppress_errors( $suppress );
+		remove_filter( 'query', $break_row_delete );
+		remove_action( 'woocommerce_delete_shipping_zone_method', $record_ids );
+		$this->assertSame( array( $instance_id ), $hooked_ids, 'The hook should still fire.' );
+		$this->assertNotNull( ( new WC_Shipping_Zone_Data_Store() )->get_method( $instance_id ), 'The row delete should have failed.' );
+		$this->assertSame( array( 'cost' => '5' ), get_option( "woocommerce_flat_rate_{$instance_id}_settings" ) );
+	}
+
+	/**
 	 * @testdox add_meta() returns 0 as shipping zones do not support meta storage.
 	 */
 	public function test_add_meta_returns_zero() {

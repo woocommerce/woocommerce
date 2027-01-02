@@ -397,6 +397,16 @@ class WC_Comments {
 	}
 
 	/**
+	 * Delete the cached count of product reviews pending moderation. The next read counts them again.
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 */
+	public static function delete_products_reviews_pending_moderation_counter(): void {
+		wp_cache_delete( self::PRODUCT_REVIEWS_PENDING_COUNT_CACHE_KEY, self::COMMENT_COUNT_CACHE_GROUP );
+	}
+
+	/**
 	 * Fetches (and populates if needed) the counter.
 	 *
 	 * @return int

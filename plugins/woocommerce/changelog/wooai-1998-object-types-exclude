@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Extensible abilities: an extension field can apply to every object type except the ones it lists.

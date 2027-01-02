@@ -1,0 +1,1954 @@
+{
+	"cases": [
+		{
+			"id": "add-new-line",
+			"title": "An add of a product with no line creates a line at the end of the cart",
+			"expect": "computed",
+			"setup": {
+				"products": { "beanie": {}, "cap": { "stock": 5 } },
+				"cart": [ { "ref": "beanie-line", "product": "beanie", "quantity": 2 } ]
+			},
+			"changes": [
+				{ "kind": "add", "input": { "id": "@cap", "quantity": 2 }, "cantTell": [ "items" ] }
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@0",
+						"items_count": "optimistic",
+						"quantity:beanie-line": "confirmed",
+						"quantityInCart:beanie": "confirmed",
+						"quantityInCart:cap": "optimistic"
+					}
+				},
+				{
+					"permissions": {
+						"properties": {
+							"items": [ "add_new", "add_existing", "update", "remove" ],
+							"items.*.quantity": [ "add_existing", "update", "remove" ],
+							"items.*.parent_item_key": [ "add_new", "add_existing", "update", "remove" ],
+							"items_count": [ "add_new", "add_existing", "update", "remove" ]
+						}
+					},
+					"expect": {
+						"items": "stale@0",
+						"items_count": "optimistic",
+						"quantity:beanie-line": "stale@0",
+						"quantityInCart:beanie": "stale@0",
+						"quantityInCart:cap": "stale@0"
+					}
+				},
+				{
+					"permissions": {
+						"properties": {
+							"items": [ "update", "remove" ],
+							"items.*.quantity": [ "update", "remove" ],
+							"items.*.parent_item_key": [ "update", "remove" ],
+							"items_count": [ "update", "remove" ]
+						},
+						"productTypes": {
+							"simple": {
+								"items": [ "add_existing" ],
+								"items.*.quantity": [ "add_new", "add_existing" ],
+								"items.*.parent_item_key": [ "add_new", "add_existing" ],
+								"items_count": [ "add_new", "add_existing" ]
+							}
+						}
+					},
+					"expect": {
+						"items": "stale@0",
+						"items_count": "optimistic",
+						"quantity:beanie-line": "confirmed",
+						"parent:beanie-line": "confirmed",
+						"quantityInCart:beanie": "confirmed",
+						"quantityInCart:cap": "optimistic"
+					}
+				},
+				{
+					"permissions": {
+						"properties": {
+							"items": [ "update", "remove" ],
+							"items.*.quantity": [ "update", "remove" ],
+							"items.*.parent_item_key": [ "update", "remove" ],
+							"items_count": [ "update", "remove" ]
+						},
+						"productTypes": {
+							"simple": {
+								"items": [ "add_existing" ],
+								"items.*.quantity": [ "add_new", "add_existing" ],
+								"items.*.parent_item_key": [ "add_existing" ],
+								"items_count": [ "add_new", "add_existing" ]
+							}
+						}
+					},
+					"expect": {
+						"items": "stale@0",
+						"items_count": "optimistic",
+						"quantity:beanie-line": "confirmed",
+						"parent:beanie-line": "stale@0",
+						"quantityInCart:beanie": "stale@0",
+						"quantityInCart:cap": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-grows-plain-line",
+			"title": "An add of a product whose line an add without item data created grows that line",
+			"expect": "computed",
+			"setup": {
+				"products": { "beanie": {} },
+				"cart": [ { "ref": "beanie-line", "product": "beanie", "quantity": 2 } ]
+			},
+			"changes": [ { "kind": "add", "input": { "id": "@beanie", "quantity": 3 }, "cantTell": [] } ],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "confirmed",
+						"items_count": "optimistic",
+						"quantity:beanie-line": "optimistic",
+						"quantityInCart:beanie": "optimistic"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-grows-variation-line",
+			"title": "An add of a variation grows its line, whether the attributes are posted by label, by meta key or not at all",
+			"expect": "computed",
+			"setup": {
+				"products": {
+					"hoodie": {
+						"attributes": { "pa_tone": [ "blue", "red" ], "Logo": [ "Yes", "No" ] },
+						"variations": {
+							"hoodie-blue-yes": { "attributes": { "pa_tone": "blue", "Logo": "Yes" } },
+							"hoodie-blue-no": { "attributes": { "pa_tone": "blue", "Logo": "No" } }
+						}
+					}
+				},
+				"cart": [ { "ref": "blue-yes-line", "product": "hoodie-blue-yes", "quantity": 1 } ]
+			},
+			"targets": {
+				"blue-yes": {
+					"id": "@hoodie-blue-yes",
+					"selectedAttributes": [
+						{ "attribute": "Tone", "value": "blue" },
+						{ "attribute": "Logo", "value": "Yes" }
+					]
+				},
+				"blue-no": {
+					"id": "@hoodie-blue-no",
+					"selectedAttributes": [
+						{ "attribute": "Tone", "value": "blue" },
+						{ "attribute": "Logo", "value": "No" }
+					]
+				}
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": {
+						"id": "@hoodie-blue-yes",
+						"quantity": 1,
+						"variation": [
+							{ "attribute": "Tone", "value": "blue" },
+							{ "attribute": "Logo", "value": "Yes" }
+						]
+					},
+					"cantTell": []
+				},
+				{
+					"kind": "add",
+					"input": {
+						"id": "@hoodie-blue-yes",
+						"quantity": 1,
+						"variation": [ { "attribute": "attribute_pa_tone", "value": "blue" } ]
+					},
+					"cantTell": []
+				},
+				{ "kind": "add", "input": { "id": "@hoodie-blue-yes", "quantity": 1 }, "cantTell": [] },
+				{
+					"kind": "add",
+					"input": {
+						"id": "@hoodie-blue-yes",
+						"quantity": 1,
+						"variation": [
+							{ "attribute": "pa_tone", "value": "blue" },
+							{ "attribute": "logo", "value": "Yes" }
+						]
+					},
+					"cantTell": []
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "confirmed",
+						"items_count": "optimistic",
+						"quantity:blue-yes-line": "optimistic",
+						"quantityInCart:blue-yes": "stale@0",
+						"quantityInCart:blue-no": "confirmed",
+						"quantityInCart:hoodie-blue-no": "confirmed"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-any-variation-creates-line-per-selection",
+			"title": "An add of a variation with an \"any\" attribute creates a line for each value of it",
+			"expect": "computed",
+			"setup": {
+				"products": {
+					"tshirt": {
+						"attributes": { "pa_tone": [ "red", "blue" ], "pa_fit": [ "small", "large" ] },
+						"variations": { "tshirt-red": { "attributes": { "pa_tone": "red", "pa_fit": "" } } }
+					}
+				},
+				"cart": [
+					{
+						"ref": "red-small-line",
+						"product": "tshirt-red",
+						"quantity": 1,
+						"attributes": { "pa_fit": "small" }
+					}
+				]
+			},
+			"targets": {
+				"red-small": {
+					"id": "@tshirt-red",
+					"selectedAttributes": [
+						{ "attribute": "Tone", "value": "red" },
+						{ "attribute": "Fit", "value": "small" }
+					]
+				},
+				"red-large": {
+					"id": "@tshirt-red",
+					"selectedAttributes": [
+						{ "attribute": "Tone", "value": "red" },
+						{ "attribute": "Fit", "value": "large" }
+					]
+				}
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": {
+						"id": "@tshirt-red",
+						"quantity": 1,
+						"variation": [ { "attribute": "Fit", "value": "large" } ]
+					},
+					"cantTell": [ "items" ]
+				},
+				{
+					"kind": "add",
+					"input": {
+						"id": "@tshirt-red",
+						"quantity": 2,
+						"variation": [ { "attribute": "Fit", "value": "large" } ]
+					},
+					"cantTell": []
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@0",
+						"items_count": "optimistic",
+						"quantity:red-small-line": "confirmed",
+						"quantityInCart:tshirt-red": "optimistic",
+						"quantityInCart:red-small": "stale@0",
+						"quantityInCart:red-large": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "two-adds-of-new-product",
+			"title": "Two adds of a product with no line: the second grows the line the first creates",
+			"expect": "computed",
+			"setup": {
+				"products": { "beanie": {}, "polo": {} },
+				"cart": [ { "ref": "polo-line", "product": "polo", "quantity": 1 } ]
+			},
+			"changes": [
+				{ "kind": "add", "input": { "id": "@beanie", "quantity": 1 }, "cantTell": [ "items" ] },
+				{ "kind": "add", "input": { "id": "@beanie", "quantity": 2 }, "cantTell": [] }
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@0",
+						"items_count": "optimistic",
+						"quantity:polo-line": "confirmed",
+						"quantityInCart:beanie": "optimistic"
+					}
+				},
+				{
+					"permissions": {
+						"properties": {
+							"items": [ "update", "remove" ],
+							"items.*.quantity": [ "update", "remove" ],
+							"items.*.parent_item_key": [ "update", "remove" ],
+							"items_count": [ "update", "remove" ]
+						},
+						"productTypes": {
+							"simple": {
+								"items": [ "add_existing" ],
+								"items.*.quantity": [ "add_new", "add_existing" ],
+								"items.*.parent_item_key": [ "add_new", "add_existing" ],
+								"items_count": [ "add_new", "add_existing" ]
+							}
+						}
+					},
+					"expect": {
+						"items": "stale@0",
+						"items_count": "optimistic",
+						"quantity:polo-line": "confirmed",
+						"parent:polo-line": "confirmed",
+						"quantityInCart:beanie": "optimistic"
+					}
+				}
+			]
+		},
+		{
+			"id": "two-adds-of-new-sold-individually-product",
+			"title": "Two adds of a sold-individually product with no line: the first creates a line of 1, the second is rejected",
+			"expect": "computed",
+			"setup": {
+				"products": { "belt": { "soldIndividually": true }, "polo": {} },
+				"cart": [ { "ref": "polo-line", "product": "polo", "quantity": 1 } ]
+			},
+			"changes": [
+				{ "kind": "add", "input": { "id": "@belt", "quantity": 1 }, "cantTell": [ "items" ] },
+				{ "kind": "add", "input": { "id": "@belt", "quantity": 1 }, "cantTell": [] }
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@0",
+						"items_count": "optimistic",
+						"quantityInCart:belt": "optimistic"
+					}
+				}
+			]
+		},
+		{
+			"id": "sold-individually-add-above-one",
+			"title": "An add of more than 1 of a sold-individually product creates a line of 1",
+			"expect": "computed",
+			"setup": {
+				"products": { "belt": { "soldIndividually": true }, "polo": {} },
+				"cart": [ { "ref": "polo-line", "product": "polo", "quantity": 1 } ]
+			},
+			"changes": [ { "kind": "add", "input": { "id": "@belt", "quantity": 3 }, "cantTell": [ "items" ] } ],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": { "items_count": "optimistic", "quantityInCart:belt": "optimistic" }
+				}
+			]
+		},
+		{
+			"id": "add-above-maximum-without-stock",
+			"title": "An add above a maximum of 9999 of a product that doesn't manage stock: the server creates a line of 9999",
+			"expect": "cant-tell",
+			"group": "maximum-9999",
+			"setup": {
+				"products": { "beanie": {}, "polo": {} },
+				"cart": [ { "ref": "polo-line", "product": "polo", "quantity": 1 } ]
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": { "id": "@beanie", "quantity": 10050 },
+					"cantTell": [ "items", "items_count", "quantityInCart:beanie" ]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@0",
+						"items_count": "stale@0",
+						"quantity:polo-line": "confirmed",
+						"quantityInCart:beanie": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-above-maximum-with-stock-9999",
+			"title": "An add above a maximum of 9999 of a product that manages a stock of 9999: the server rejects it",
+			"expect": "cant-tell",
+			"group": "maximum-9999",
+			"setup": {
+				"products": { "beanie": { "stock": 9999 }, "polo": {} },
+				"cart": [ { "ref": "polo-line", "product": "polo", "quantity": 1 } ]
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": { "id": "@beanie", "quantity": 10050 },
+					"cantTell": [ "items", "items_count", "quantityInCart:beanie" ]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@0",
+						"items_count": "stale@0",
+						"quantity:polo-line": "confirmed",
+						"quantityInCart:beanie": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-to-line-at-maximum",
+			"title": "An add to a line at its maximum, or to a line of a sold-individually product, is rejected",
+			"expect": "computed",
+			"setup": {
+				"products": { "cap": { "stock": 5 }, "belt": { "soldIndividually": true }, "beanie": {} },
+				"cart": [
+					{ "ref": "cap-line", "product": "cap", "quantity": 5 },
+					{ "ref": "belt-line", "product": "belt", "quantity": 1 },
+					{ "ref": "beanie-line", "product": "beanie", "quantity": 9999 }
+				]
+			},
+			"changes": [
+				{ "kind": "add", "input": { "id": "@cap", "quantity": 1 }, "cantTell": [] },
+				{ "kind": "add", "input": { "id": "@belt", "quantity": 1 }, "cantTell": [] },
+				{ "kind": "add", "input": { "id": "@beanie", "quantity": 1 }, "cantTell": [] }
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "confirmed",
+						"items_count": "optimistic",
+						"quantity:cap-line": "optimistic",
+						"quantity:belt-line": "optimistic",
+						"quantity:beanie-line": "optimistic"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-past-remaining-stock",
+			"title": "An add past a product's remaining stock is rejected, whether it would create a line or grow one, and later adds still apply",
+			"expect": "computed",
+			"setup": {
+				"products": { "cap": { "stock": 5 }, "hat": { "stock": 5 } },
+				"cart": [ { "ref": "cap-line", "product": "cap", "quantity": 3 } ]
+			},
+			"changes": [
+				{ "kind": "add", "input": { "id": "@hat", "quantity": 7 }, "cantTell": [] },
+				{ "kind": "add", "input": { "id": "@cap", "quantity": 3 }, "cantTell": [] },
+				{ "kind": "add", "input": { "id": "@cap", "quantity": 2 }, "cantTell": [] }
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "optimistic",
+						"items_count": "optimistic",
+						"quantity:cap-line": "optimistic",
+						"quantityInCart:cap": "optimistic",
+						"quantityInCart:hat": "optimistic"
+					}
+				},
+				{
+					"permissions": {
+						"properties": {
+							"items": [ "add_new", "add_existing", "update", "remove" ],
+							"items.*.quantity": [ "add_new", "update", "remove" ],
+							"items.*.parent_item_key": [ "add_new", "add_existing", "update", "remove" ],
+							"items_count": [ "add_new", "add_existing", "update", "remove" ]
+						}
+					},
+					"expect": {
+						"items": "optimistic",
+						"items_count": "stale@2",
+						"quantity:cap-line": "stale@1",
+						"quantityInCart:cap": "stale@1",
+						"quantityInCart:hat": "stale@1"
+					}
+				}
+			]
+		},
+		{
+			"id": "child-line-counts-in-items-count",
+			"title": "A child line counts in items_count, and not in its product's quantity in the cart",
+			"expect": "computed",
+			"setup": {
+				"products": { "beanie": {}, "polo": {} },
+				"cart": [
+					{ "ref": "bundle-line", "product": "polo", "quantity": 1, "itemData": "bundle" },
+					{ "ref": "child-line", "product": "beanie", "quantity": 2, "parent": "bundle-line" }
+				]
+			},
+			"changes": [ { "kind": "update", "input": { "key": "@bundle-line", "quantity": 2 }, "cantTell": [] } ],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items_count": "optimistic",
+						"quantity:bundle-line": "optimistic",
+						"quantity:child-line": "confirmed",
+						"quantityInCart:beanie": "confirmed",
+						"quantityInCart:polo": "optimistic"
+					}
+				}
+			]
+		},
+		{
+			"id": "update-and-remove-lines",
+			"title": "An update sets a line's quantity, and a removal drops its line while the others keep their order",
+			"expect": "computed",
+			"setup": {
+				"products": { "beanie": {}, "polo": {}, "cap": { "stock": 5 } },
+				"cart": [
+					{ "ref": "beanie-line", "product": "beanie", "quantity": 2 },
+					{ "ref": "polo-line", "product": "polo", "quantity": 1 },
+					{ "ref": "cap-line", "product": "cap", "quantity": 1 }
+				]
+			},
+			"changes": [
+				{ "kind": "update", "input": { "key": "@beanie-line", "quantity": 4 }, "cantTell": [] },
+				{ "kind": "remove", "input": { "key": "@polo-line" }, "cantTell": [] },
+				{ "kind": "remove", "input": { "key": "@cap-line" }, "cantTell": [] }
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "optimistic",
+						"items_count": "optimistic",
+						"quantity:beanie-line": "optimistic",
+						"quantity:polo-line": "optimistic",
+						"quantity:cap-line": "optimistic",
+						"quantityInCart:polo": "optimistic",
+						"quantityInCart:cap": "optimistic"
+					}
+				}
+			]
+		},
+		{
+			"id": "remove-then-update-and-remove-again",
+			"title": "A removal, then an update and a removal of the same line: the later two are rejected",
+			"expect": "computed",
+			"setup": {
+				"products": { "beanie": {}, "polo": {} },
+				"cart": [
+					{ "ref": "beanie-line", "product": "beanie", "quantity": 2 },
+					{ "ref": "polo-line", "product": "polo", "quantity": 1 }
+				]
+			},
+			"changes": [
+				{ "kind": "remove", "input": { "key": "@beanie-line" }, "cantTell": [] },
+				{
+					"kind": "update",
+					"input": { "key": "@beanie-line", "quantity": 5 },
+					"cantTell": [ "items_count", "quantityInCart:beanie", "quantityInCart:polo" ]
+				},
+				{
+					"kind": "remove",
+					"input": { "key": "@beanie-line" },
+					"cantTell": [ "items", "items_count", "parent:polo-line", "quantityInCart:beanie", "quantityInCart:polo" ]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "optimistic",
+						"items_count": "optimistic",
+						"quantity:beanie-line": "optimistic",
+						"quantity:polo-line": "confirmed",
+						"quantityInCart:beanie": "optimistic"
+					}
+				}
+			]
+		},
+		{
+			"id": "remove-then-add-same-product",
+			"title": "A removal, then an add of the same product: the line comes back with the same key, at the end of the cart",
+			"expect": "computed",
+			"setup": {
+				"products": { "beanie": {}, "polo": {} },
+				"cart": [
+					{ "ref": "beanie-line", "product": "beanie", "quantity": 2 },
+					{ "ref": "polo-line", "product": "polo", "quantity": 1 }
+				]
+			},
+			"changes": [
+				{ "kind": "remove", "input": { "key": "@beanie-line" }, "cantTell": [] },
+				{ "kind": "add", "input": { "id": "@beanie", "quantity": 3 }, "cantTell": [ "items" ] }
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@1",
+						"items_count": "optimistic",
+						"quantity:beanie-line": "optimistic",
+						"quantity:polo-line": "confirmed",
+						"quantityInCart:beanie": "optimistic"
+					}
+				}
+			]
+		},
+		{
+			"id": "remove-then-add-same-product-fractional-quantity",
+			"title": "A removal, then an add of the same product with a quantity that isn't a whole number",
+			"expect": "cant-tell",
+			"setup": {
+				"products": { "beanie": {}, "polo": {} },
+				"cart": [
+					{ "ref": "beanie-line", "product": "beanie", "quantity": 2 },
+					{ "ref": "polo-line", "product": "polo", "quantity": 1 }
+				]
+			},
+			"changes": [
+				{ "kind": "remove", "input": { "key": "@beanie-line" }, "cantTell": [] },
+				{
+					"kind": "add",
+					"input": { "id": "@beanie", "quantity": 2.5 },
+					"cantTell": [ "items", "items_count", "quantityInCart:beanie" ]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@1",
+						"items_count": "stale@1",
+						"quantity:beanie-line": "stale@1",
+						"quantity:polo-line": "confirmed",
+						"quantityInCart:beanie": "stale@1"
+					}
+				}
+			]
+		},
+		{
+			"id": "plain-add-next-to-line-with-item-data",
+			"title": "A plain add of a product whose only line carries item data creates a new line, which a later add grows",
+			"expect": "computed",
+			"setup": {
+				"products": { "beanie": {} },
+				"cart": [ { "ref": "gift-line", "product": "beanie", "quantity": 2, "itemData": "gift" } ]
+			},
+			"changes": [
+				{ "kind": "add", "input": { "id": "@beanie", "quantity": 1 }, "cantTell": [ "items" ] },
+				{ "kind": "add", "input": { "id": "@beanie", "quantity": 3 }, "cantTell": [] }
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@0",
+						"items_count": "optimistic",
+						"quantity:gift-line": "confirmed",
+						"quantityInCart:beanie": "optimistic"
+					}
+				}
+			]
+		},
+		{
+			"id": "sold-individually-add-next-to-item-data-without-stock",
+			"title": "A plain add of a sold-individually product whose only line carries item data, without stock: the server creates a line of 1",
+			"expect": "cant-tell",
+			"group": "sold-individually-item-data",
+			"setup": {
+				"products": { "belt": { "soldIndividually": true } },
+				"cart": [ { "ref": "gift-line", "product": "belt", "quantity": 1, "itemData": "gift" } ]
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": { "id": "@belt", "quantity": 1 },
+					"cantTell": [ "items", "items_count", "quantityInCart:belt" ]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items_count": "stale@0",
+						"quantity:gift-line": "confirmed",
+						"quantityInCart:belt": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "sold-individually-add-next-to-item-data-with-stock-1",
+			"title": "A plain add of a sold-individually product whose only line carries item data, with a stock of 1: the server rejects it",
+			"expect": "cant-tell",
+			"group": "sold-individually-item-data",
+			"setup": {
+				"products": { "belt": { "soldIndividually": true, "stock": 1 } },
+				"cart": [ { "ref": "gift-line", "product": "belt", "quantity": 1, "itemData": "gift" } ]
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": { "id": "@belt", "quantity": 1 },
+					"cantTell": [ "items", "items_count", "quantityInCart:belt" ]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items_count": "stale@0",
+						"quantity:gift-line": "confirmed",
+						"quantityInCart:belt": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-password-protected-product-with-password",
+			"title": "An add of a password-protected product after the shopper entered the password: the server adds it",
+			"expect": "cant-tell",
+			"group": "password",
+			"setup": {
+				"products": { "sunglasses": { "password": "secret" }, "polo": {} },
+				"cart": [ { "ref": "polo-line", "product": "polo", "quantity": 1 } ],
+				"passwordEntered": [ "sunglasses" ]
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": { "id": "@sunglasses", "quantity": 1 },
+					"cantTell": [ "items", "items_count", "quantityInCart:sunglasses" ]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": { "items_count": "stale@0", "quantityInCart:sunglasses": "stale@0" }
+				}
+			]
+		},
+		{
+			"id": "add-password-protected-product-without-password",
+			"title": "An add of a password-protected product before the shopper entered the password: the server rejects it",
+			"expect": "cant-tell",
+			"group": "password",
+			"setup": {
+				"products": { "sunglasses": { "password": "secret" }, "polo": {} },
+				"cart": [ { "ref": "polo-line", "product": "polo", "quantity": 1 } ]
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": { "id": "@sunglasses", "quantity": 1 },
+					"cantTell": [ "items", "items_count", "quantityInCart:sunglasses" ]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": { "items_count": "stale@0", "quantityInCart:sunglasses": "stale@0" }
+				}
+			]
+		},
+		{
+			"id": "add-variation-past-stock-shared-with-parent",
+			"title": "An add of a variation past the stock it shares with the other variations through its parent: the server rejects it",
+			"expect": "cant-tell",
+			"group": "variation-stock",
+			"setup": {
+				"products": {
+					"hoodie": {
+						"stock": 4,
+						"attributes": { "pa_tone": [ "blue" ], "Logo": [ "Yes", "No" ] },
+						"variations": {
+							"hoodie-blue-yes": { "attributes": { "pa_tone": "blue", "Logo": "Yes" } },
+							"hoodie-blue-no": { "attributes": { "pa_tone": "blue", "Logo": "No" } }
+						}
+					}
+				},
+				"cart": [ { "ref": "blue-yes-line", "product": "hoodie-blue-yes", "quantity": 3 } ]
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": {
+						"id": "@hoodie-blue-no",
+						"quantity": 2,
+						"variation": [
+							{ "attribute": "Tone", "value": "blue" },
+							{ "attribute": "Logo", "value": "No" }
+						]
+					},
+					"cantTell": [ "items", "items_count", "quantityInCart:hoodie-blue-no" ]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items_count": "stale@0",
+						"quantity:blue-yes-line": "confirmed",
+						"quantityInCart:hoodie-blue-no": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-variation-within-own-stock",
+			"title": "The same add when each variation manages its own stock: the server adds it",
+			"expect": "cant-tell",
+			"group": "variation-stock",
+			"setup": {
+				"products": {
+					"hoodie": {
+						"stock": 4,
+						"attributes": { "pa_tone": [ "blue" ], "Logo": [ "Yes", "No" ] },
+						"variations": {
+							"hoodie-blue-yes": { "attributes": { "pa_tone": "blue", "Logo": "Yes" }, "stock": 4 },
+							"hoodie-blue-no": { "attributes": { "pa_tone": "blue", "Logo": "No" }, "stock": 4 }
+						}
+					}
+				},
+				"cart": [ { "ref": "blue-yes-line", "product": "hoodie-blue-yes", "quantity": 3 } ]
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": {
+						"id": "@hoodie-blue-no",
+						"quantity": 2,
+						"variation": [
+							{ "attribute": "Tone", "value": "blue" },
+							{ "attribute": "Logo", "value": "No" }
+						]
+					},
+					"cantTell": [ "items", "items_count", "quantityInCart:hoodie-blue-no" ]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items_count": "stale@0",
+						"quantity:blue-yes-line": "confirmed",
+						"quantityInCart:hoodie-blue-no": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "quantity-in-cart-as-product-button-counts",
+			"title": "A product's quantity in the cart counts its lines with and without item data, skips child lines, and matches variation lines to a selection",
+			"expect": "computed",
+			"setup": {
+				"products": {
+					"beanie": {},
+					"polo": {},
+					"tshirt": {
+						"attributes": { "pa_tone": [ "red", "blue" ], "pa_fit": [ "small", "large" ] },
+						"variations": {
+							"tshirt-red": { "attributes": { "pa_tone": "red", "pa_fit": "" } },
+							"tshirt-blue": { "attributes": { "pa_tone": "blue", "pa_fit": "" } }
+						}
+					}
+				},
+				"cart": [
+					{ "ref": "plain-line", "product": "beanie", "quantity": 4 },
+					{ "ref": "gift-line", "product": "beanie", "quantity": 2, "itemData": "gift" },
+					{ "ref": "bundle-line", "product": "polo", "quantity": 1, "itemData": "bundle" },
+					{ "ref": "child-line", "product": "beanie", "quantity": 3, "parent": "bundle-line" },
+					{ "ref": "red-small-line", "product": "tshirt-red", "quantity": 1, "attributes": { "pa_fit": "small" } },
+					{ "ref": "red-large-line", "product": "tshirt-red", "quantity": 2, "attributes": { "pa_fit": "large" } },
+					{ "ref": "blue-small-line", "product": "tshirt-blue", "quantity": 5, "attributes": { "pa_fit": "small" } }
+				]
+			},
+			"targets": {
+				"red-small": {
+					"id": "@tshirt-red",
+					"selectedAttributes": [
+						{ "attribute": "Tone", "value": "red" },
+						{ "attribute": "Fit", "value": "small" }
+					]
+				},
+				"red-large": {
+					"id": "@tshirt-red",
+					"selectedAttributes": [
+						{ "attribute": "tone", "value": "red" },
+						{ "attribute": "attribute_pa_fit", "value": "large" }
+					]
+				},
+				"blue-small": {
+					"id": "@tshirt-blue",
+					"selectedAttributes": [
+						{ "attribute": "Tone", "value": "blue" },
+						{ "attribute": "Fit", "value": "small" }
+					]
+				},
+				"blue-large": {
+					"id": "@tshirt-blue",
+					"selectedAttributes": [
+						{ "attribute": "Tone", "value": "blue" },
+						{ "attribute": "Fit", "value": "large" }
+					]
+				},
+				"red-only-tone": {
+					"id": "@tshirt-red",
+					"selectedAttributes": [ { "attribute": "Tone", "value": "red" } ]
+				}
+			},
+			"changes": [
+				{ "kind": "add", "input": { "id": "@beanie", "quantity": 1 }, "cantTell": [] },
+				{
+					"kind": "add",
+					"input": {
+						"id": "@tshirt-red",
+						"quantity": 1,
+						"variation": [ { "attribute": "Fit", "value": "large" } ]
+					},
+					"cantTell": []
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "confirmed",
+						"quantityInCart:beanie": "optimistic",
+						"quantityInCart:tshirt-red": "optimistic",
+						"quantityInCart:red-small": "stale@0",
+						"quantityInCart:red-large": "stale@0",
+						"quantityInCart:blue-small": "stale@0",
+						"quantityInCart:red-only-tone": "stale@0"
+					}
+				},
+				{
+					"permissions": { "properties": "all", "productTypes": { "variation": {} } },
+					"expect": {
+						"items": "stale@1",
+						"items_count": "stale@1",
+						"quantity:plain-line": "stale@1",
+						"quantity:red-large-line": "stale@1",
+						"quantity:blue-small-line": "stale@1",
+						"quantityInCart:beanie": "stale@1",
+						"quantityInCart:red-large": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "remove-parent-line",
+			"title": "Removing a line that another line names as its parent makes that line count in its product's quantity in the cart",
+			"expect": "computed",
+			"setup": {
+				"products": { "beanie": {}, "polo": {} },
+				"cart": [
+					{ "ref": "bundle-line", "product": "polo", "quantity": 1, "itemData": "bundle" },
+					{ "ref": "child-line", "product": "beanie", "quantity": 2, "parent": "bundle-line" },
+					{ "ref": "plain-line", "product": "beanie", "quantity": 1 }
+				]
+			},
+			"changes": [ { "kind": "remove", "input": { "key": "@bundle-line" }, "cantTell": [] } ],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "optimistic",
+						"items_count": "optimistic",
+						"quantity:child-line": "confirmed",
+						"quantityInCart:beanie": "optimistic",
+						"quantityInCart:polo": "optimistic"
+					}
+				}
+			]
+		},
+		{
+			"id": "parent-line-through-each-kind",
+			"title": "A line keeps naming its parent through an add, an update and the removal of another line, a line an add creates names none, and once its parent is removed it names none",
+			"expect": "computed",
+			"setup": {
+				"products": { "beanie": {}, "polo": {}, "cap": { "stock": 5 } },
+				"cart": [
+					{ "ref": "bundle-line", "product": "polo", "quantity": 1, "itemData": "bundle" },
+					{ "ref": "child-line", "product": "beanie", "quantity": 2, "parent": "bundle-line" },
+					{ "ref": "cap-line", "product": "cap", "quantity": 1 }
+				]
+			},
+			"changes": [
+				{ "kind": "add", "input": { "id": "@beanie", "quantity": 1 }, "cantTell": [ "items" ] },
+				{ "kind": "update", "input": { "key": "@cap-line", "quantity": 2 }, "cantTell": [] },
+				{ "kind": "remove", "input": { "key": "@cap-line" }, "cantTell": [] },
+				{ "kind": "remove", "input": { "key": "@bundle-line" }, "cantTell": [] }
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@0",
+						"items_count": "optimistic",
+						"quantity:child-line": "confirmed",
+						"parent:bundle-line": "confirmed",
+						"parent:child-line": "optimistic",
+						"parent:cap-line": "confirmed",
+						"quantityInCart:beanie": "optimistic",
+						"quantityInCart:polo": "optimistic"
+					}
+				}
+			]
+		},
+		{
+			"id": "replay-stops-value-at-change-it-may-not-predict",
+			"title": "A value stops at the first change it may not be predicted through, and the others go on",
+			"expect": "computed",
+			"setup": {
+				"products": { "beanie": {}, "polo": {}, "cap": { "stock": 5 } },
+				"cart": [
+					{ "ref": "beanie-line", "product": "beanie", "quantity": 1 },
+					{ "ref": "polo-line", "product": "polo", "quantity": 1 }
+				]
+			},
+			"changes": [
+				{ "kind": "update", "input": { "key": "@beanie-line", "quantity": 2 }, "cantTell": [] },
+				{ "kind": "add", "input": { "id": "@cap", "quantity": 1 }, "cantTell": [ "items" ] },
+				{ "kind": "update", "input": { "key": "@polo-line", "quantity": 3 }, "cantTell": [] }
+			],
+			"replays": [
+				{
+					"permissions": {
+						"properties": {
+							"items": [ "add_existing", "update", "remove" ],
+							"items.*.quantity": [ "add_new", "add_existing", "update" ],
+							"items.*.parent_item_key": [ "add_new", "add_existing", "update", "remove" ],
+							"items_count": [ "add_existing", "update", "remove" ]
+						}
+					},
+					"expect": {
+						"items": "stale@1",
+						"items_count": "stale@1",
+						"quantity:beanie-line": "optimistic",
+						"quantity:polo-line": "optimistic",
+						"quantityInCart:cap": "stale@1"
+					}
+				}
+			]
+		},
+		{
+			"id": "replay-without-permission",
+			"title": "A value the permissions don't allow for a change's kind keeps its value, whether or not the change affects it, and with no permissions nothing is predicted",
+			"expect": "computed",
+			"setup": {
+				"products": { "beanie": {} },
+				"cart": [ { "ref": "beanie-line", "product": "beanie", "quantity": 1 } ]
+			},
+			"changes": [ { "kind": "update", "input": { "key": "@beanie-line", "quantity": 3 }, "cantTell": [] } ],
+			"replays": [
+				{
+					"permissions": {
+						"properties": {
+							"items.*.quantity": [ "update" ],
+							"items.*.parent_item_key": [ "update" ],
+							"items_count": [ "add_new" ]
+						}
+					},
+					"expect": {
+						"items": "stale@0",
+						"items_count": "stale@0",
+						"quantity:beanie-line": "optimistic",
+						"quantityInCart:beanie": "stale@0"
+					}
+				},
+				{
+					"permissions": null,
+					"expect": {
+						"items": "stale@0",
+						"items_count": "stale@0",
+						"quantity:beanie-line": "stale@0",
+						"quantityInCart:beanie": "stale@0"
+					}
+				},
+				{
+					"permissions": {
+						"properties": {
+							"items.*.quantity": [ "update" ],
+							"items.*.parent_item_key": [ "update" ],
+							"items_count": [ "update" ],
+							"quantityInCart": [ "update" ]
+						}
+					},
+					"expect": {
+						"items": "stale@0",
+						"items_count": "optimistic",
+						"quantity:beanie-line": "optimistic",
+						"parent:beanie-line": "confirmed",
+						"quantityInCart:beanie": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "line-list-stops-update",
+			"title": "A line whose own list allows the list of lines and items_count for its removal: an update of it predicts nothing",
+			"expect": "computed",
+			"setup": {
+				"products": { "beanie": {}, "polo": {} },
+				"cart": [
+					{ "ref": "beanie-line", "product": "beanie", "quantity": 2 },
+					{ "ref": "polo-line", "product": "polo", "quantity": 1 }
+				]
+			},
+			"changes": [ { "kind": "update", "input": { "key": "@beanie-line", "quantity": 3 }, "cantTell": [] } ],
+			"replays": [
+				{
+					"permissions": {
+						"properties": "all",
+						"lines": {
+							"@beanie-line": { "items": [ "remove" ], "items_count": [ "remove" ] }
+						}
+					},
+					"expect": {
+						"items": "stale@0",
+						"items_count": "stale@0",
+						"quantity:beanie-line": "stale@0",
+						"quantity:polo-line": "stale@0",
+						"quantityInCart:beanie": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "line-list-predicts-removal",
+			"title": "A line whose own list allows the list of lines and items_count for its removal: its removal predicts them",
+			"expect": "computed",
+			"setup": {
+				"products": { "beanie": {}, "polo": {} },
+				"cart": [
+					{ "ref": "beanie-line", "product": "beanie", "quantity": 2 },
+					{ "ref": "polo-line", "product": "polo", "quantity": 1 }
+				]
+			},
+			"changes": [ { "kind": "remove", "input": { "key": "@beanie-line" }, "cantTell": [] } ],
+			"replays": [
+				{
+					"permissions": {
+						"properties": "all",
+						"lines": {
+							"@beanie-line": { "items": [ "remove" ], "items_count": [ "remove" ] }
+						}
+					},
+					"expect": {
+						"items": "optimistic",
+						"items_count": "optimistic",
+						"quantity:beanie-line": "stale@0",
+						"quantity:polo-line": "stale@0",
+						"quantityInCart:beanie": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-with-attribute-value-not-a-slug",
+			"title": "An add of a variation with an attribute value posted as the term's name, which the logic doesn't normalize: its target can't be established",
+			"expect": "cant-tell",
+			"setup": {
+				"products": {
+					"tshirt": {
+						"attributes": { "pa_tone": [ "red" ], "pa_fit": [ "small", "large" ] },
+						"variations": { "tshirt-red": { "attributes": { "pa_tone": "red", "pa_fit": "" } } }
+					}
+				},
+				"cart": [
+					{
+						"ref": "red-large-line",
+						"product": "tshirt-red",
+						"quantity": 1,
+						"attributes": { "pa_fit": "large" }
+					}
+				]
+			},
+			"targets": {
+				"red-large": {
+					"id": "@tshirt-red",
+					"selectedAttributes": [
+						{ "attribute": "Tone", "value": "red" },
+						{ "attribute": "Fit", "value": "large" }
+					]
+				}
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": {
+						"id": "@tshirt-red",
+						"quantity": 1,
+						"variation": [ { "attribute": "Fit", "value": "Large" } ]
+					},
+					"cantTell": [
+						"items",
+						"items_count",
+						"quantity:red-large-line",
+						"quantityInCart:tshirt-red",
+						"quantityInCart:red-large"
+					]
+				}
+			],
+			"replays": [
+				{
+					"permissions": {
+						"properties": {
+							"items": [ "add_new", "add_existing", "update", "remove" ],
+							"items.*.quantity": [ "add_new", "add_existing", "update", "remove" ],
+							"items.*.parent_item_key": [ "add_new", "add_existing", "update", "remove" ],
+							"items_count": [ "add_new" ]
+						}
+					},
+					"expect": {
+						"items": "stale@0",
+						"items_count": "stale@0",
+						"quantity:red-large-line": "stale@0",
+						"quantityInCart:red-large": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "fractional-quantities",
+			"title": "An add or an update with a quantity that isn't a whole number",
+			"expect": "cant-tell",
+			"setup": {
+				"products": { "beanie": {} },
+				"cart": [ { "ref": "beanie-line", "product": "beanie", "quantity": 1 } ]
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": { "id": "@beanie", "quantity": 2.5 },
+					"cantTell": [ "items", "items_count", "quantity:beanie-line", "quantityInCart:beanie" ]
+				},
+				{
+					"kind": "update",
+					"input": { "key": "@beanie-line", "quantity": 1.5 },
+					"cantTell": [ "items_count", "quantity:beanie-line", "quantityInCart:beanie" ]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@0",
+						"items_count": "stale@0",
+						"quantity:beanie-line": "stale@0",
+						"quantityInCart:beanie": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-without-product-data",
+			"title": "An add of a product whose product data isn't given",
+			"expect": "cant-tell",
+			"setup": {
+				"products": { "beanie": {}, "polo": {} },
+				"cart": [ { "ref": "beanie-line", "product": "beanie", "quantity": 1 } ],
+				"withoutProductData": [ "polo" ]
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": { "id": "@polo", "quantity": 1 },
+					"cantTell": [
+						"items",
+						"items_count",
+						"quantity:beanie-line",
+						"quantityInCart:beanie",
+						"quantityInCart:polo"
+					]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items_count": "stale@0",
+						"quantity:beanie-line": "stale@0",
+						"quantityInCart:beanie": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-by-variable-product-id",
+			"title": "An add posted with a variable product's ID and attributes, which the server resolves to a variation",
+			"expect": "cant-tell",
+			"setup": {
+				"products": {
+					"tshirt": {
+						"attributes": { "pa_tone": [ "red" ], "pa_fit": [ "small", "large" ] },
+						"variations": { "tshirt-red": { "attributes": { "pa_tone": "red", "pa_fit": "" } } }
+					},
+					"polo": {}
+				},
+				"cart": [ { "ref": "polo-line", "product": "polo", "quantity": 1 } ]
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": {
+						"id": "@tshirt",
+						"quantity": 1,
+						"variation": [
+							{ "attribute": "Tone", "value": "red" },
+							{ "attribute": "Fit", "value": "large" }
+						]
+					},
+					"cantTell": [
+						"items",
+						"items_count",
+						"quantity:polo-line",
+						"quantityInCart:polo",
+						"quantityInCart:tshirt",
+						"quantityInCart:tshirt-red"
+					]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items_count": "stale@0",
+						"quantity:polo-line": "stale@0",
+						"quantityInCart:tshirt-red": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "unknown-line-key",
+			"title": "An update or a removal of a key that is no line of the server cart",
+			"expect": "cant-tell",
+			"setup": {
+				"products": { "beanie": {} },
+				"cart": [ { "ref": "beanie-line", "product": "beanie", "quantity": 1 } ]
+			},
+			"changes": [
+				{
+					"kind": "update",
+					"input": { "key": "no-such-line", "quantity": 2 },
+					"cantTell": [ "items_count", "quantityInCart:beanie" ]
+				},
+				{
+					"kind": "remove",
+					"input": { "key": "no-such-line" },
+					"cantTell": [ "items", "items_count", "parent:beanie-line", "quantityInCart:beanie" ]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@1",
+						"items_count": "stale@0",
+						"quantity:beanie-line": "confirmed",
+						"parent:beanie-line": "stale@1",
+						"quantityInCart:beanie": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-any-variation-matched-by-earlier-one",
+			"title": "An add of a variation with \"any\" attributes whose values an earlier variation of the product also matches",
+			"expect": "cant-tell",
+			"setup": {
+				"products": {
+					"scarf": {
+						"attributes": { "pa_tone": [ "red", "blue" ], "pa_fit": [ "small", "large" ] },
+						"variations": {
+							"scarf-red-large": { "attributes": { "pa_tone": "red", "pa_fit": "large" } },
+							"scarf-any": { "attributes": { "pa_tone": "", "pa_fit": "" } }
+						}
+					},
+					"polo": {}
+				},
+				"cart": [ { "ref": "polo-line", "product": "polo", "quantity": 1 } ]
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": {
+						"id": "@scarf-any",
+						"quantity": 1,
+						"variation": [
+							{ "attribute": "Tone", "value": "red" },
+							{ "attribute": "Fit", "value": "large" }
+						]
+					},
+					"cantTell": [ "items", "items_count", "quantityInCart:scarf-any" ]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items_count": "stale@0",
+						"quantity:polo-line": "confirmed",
+						"quantityInCart:scarf-any": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-not-purchasable-or-out-of-stock",
+			"title": "An add of a product the product data shows as not purchasable, or out of stock, is rejected",
+			"expect": "computed",
+			"setup": {
+				"products": { "hat": { "price": "" }, "boots": { "outOfStock": true }, "polo": {} },
+				"cart": [ { "ref": "polo-line", "product": "polo", "quantity": 1 } ]
+			},
+			"changes": [
+				{ "kind": "add", "input": { "id": "@hat", "quantity": 1 }, "cantTell": [] },
+				{ "kind": "add", "input": { "id": "@boots", "quantity": 1 }, "cantTell": [] }
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "optimistic",
+						"items_count": "optimistic",
+						"quantityInCart:hat": "optimistic",
+						"quantityInCart:boots": "optimistic"
+					}
+				}
+			]
+		},
+		{
+			"id": "update-outside-line-limits",
+			"title": "An update outside a line's limits is rejected",
+			"expect": "computed",
+			"setup": {
+				"products": { "cap": { "stock": 5 }, "belt": { "soldIndividually": true }, "beanie": {} },
+				"cart": [
+					{ "ref": "cap-line", "product": "cap", "quantity": 2 },
+					{ "ref": "belt-line", "product": "belt", "quantity": 1 },
+					{ "ref": "beanie-line", "product": "beanie", "quantity": 1 }
+				]
+			},
+			"changes": [
+				{ "kind": "update", "input": { "key": "@cap-line", "quantity": 0 }, "cantTell": [] },
+				{ "kind": "update", "input": { "key": "@cap-line", "quantity": 6 }, "cantTell": [] },
+				{ "kind": "update", "input": { "key": "@belt-line", "quantity": 2 }, "cantTell": [] },
+				{ "kind": "update", "input": { "key": "@beanie-line", "quantity": 0 }, "cantTell": [] },
+				{ "kind": "update", "input": { "key": "@cap-line", "quantity": 5 }, "cantTell": [] }
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items_count": "optimistic",
+						"quantity:cap-line": "optimistic",
+						"quantity:belt-line": "optimistic",
+						"quantity:beanie-line": "optimistic"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-zero-quantity",
+			"title": "An add of 0 is rejected, except for a sold-individually product, which gets a line of 1",
+			"expect": "computed",
+			"setup": {
+				"products": { "beanie": {}, "belt": { "soldIndividually": true }, "polo": {} },
+				"cart": [ { "ref": "polo-line", "product": "polo", "quantity": 1 } ]
+			},
+			"changes": [
+				{ "kind": "add", "input": { "id": "@beanie", "quantity": 0 }, "cantTell": [] },
+				{ "kind": "add", "input": { "id": "@belt", "quantity": 0 }, "cantTell": [ "items" ] }
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@1",
+						"items_count": "optimistic",
+						"quantityInCart:beanie": "optimistic",
+						"quantityInCart:belt": "optimistic"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-any-variation-with-empty-value",
+			"title": "An add of a variation whose \"any\" custom attribute is posted empty creates a line with that value empty, which a later add grows",
+			"expect": "computed",
+			"setup": {
+				"products": {
+					"tote": {
+						"attributes": { "Size": [ "Small", "Large" ] },
+						"variations": { "tote-any": { "attributes": { "Size": "" } } }
+					},
+					"polo": {}
+				},
+				"cart": [ { "ref": "polo-line", "product": "polo", "quantity": 1 } ]
+			},
+			"targets": {
+				"empty-size": {
+					"id": "@tote-any",
+					"selectedAttributes": [ { "attribute": "Size", "value": "" } ]
+				},
+				"small-size": {
+					"id": "@tote-any",
+					"selectedAttributes": [ { "attribute": "Size", "value": "Small" } ]
+				}
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": {
+						"id": "@tote-any",
+						"quantity": 1,
+						"variation": [ { "attribute": "Size", "value": "" } ]
+					},
+					"cantTell": [ "items" ]
+				},
+				{
+					"kind": "add",
+					"input": {
+						"id": "@tote-any",
+						"quantity": 1,
+						"variation": [ { "attribute": "Size", "value": "" } ]
+					},
+					"cantTell": []
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@0",
+						"items_count": "optimistic",
+						"quantity:polo-line": "confirmed",
+						"quantityInCart:tote-any": "optimistic",
+						"quantityInCart:empty-size": "stale@0",
+						"quantityInCart:small-size": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-variation-with-non-ascii-option",
+			"title": "An add of a variation whose custom attribute value isn't ASCII grows its line",
+			"expect": "computed",
+			"setup": {
+				"products": {
+					"mug": {
+						"attributes": { "Finish": [ "Glänzend", "Matt" ] },
+						"variations": { "mug-glossy": { "attributes": { "Finish": "Glänzend" } } }
+					}
+				},
+				"cart": [ { "ref": "glossy-line", "product": "mug-glossy", "quantity": 1 } ]
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": {
+						"id": "@mug-glossy",
+						"quantity": 1,
+						"variation": [ { "attribute": "Finish", "value": "Glänzend" } ]
+					},
+					"cantTell": []
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "confirmed",
+						"items_count": "optimistic",
+						"quantity:glossy-line": "optimistic",
+						"quantityInCart:mug-glossy": "optimistic"
+					}
+				}
+			]
+		},
+		{
+			"id": "batch-add-then-add-to-the-line",
+			"title": "In one Store API batch, an add that creates a line, then an add to that line",
+			"expect": "computed",
+			"setup": {
+				"products": { "beanie": {}, "polo": {} },
+				"cart": [ { "ref": "polo-line", "product": "polo", "quantity": 1 } ]
+			},
+			"changes": [
+				{ "kind": "add", "batch": 1, "input": { "id": "@beanie", "quantity": 1 }, "cantTell": [ "items" ] },
+				{ "kind": "add", "batch": 1, "input": { "id": "@beanie", "quantity": 1 }, "cantTell": [] }
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"prefixes": {
+						"1": {
+							"items": "stale@0",
+							"items_count": "optimistic",
+							"quantity:polo-line": "confirmed",
+							"parent:polo-line": "confirmed",
+							"quantityInCart:beanie": "optimistic",
+							"quantityInCart:polo": "confirmed"
+						}
+					},
+					"expect": {
+						"items": "stale@0",
+						"items_count": "optimistic",
+						"quantity:polo-line": "confirmed",
+						"parent:polo-line": "confirmed",
+						"quantityInCart:beanie": "optimistic",
+						"quantityInCart:polo": "confirmed"
+					}
+				}
+			]
+		},
+		{
+			"id": "batch-update-then-remove",
+			"title": "In one Store API batch, an update of a line, then its removal",
+			"expect": "computed",
+			"setup": {
+				"products": { "beanie": {}, "polo": {} },
+				"cart": [
+					{ "ref": "beanie-line", "product": "beanie", "quantity": 2 },
+					{ "ref": "polo-line", "product": "polo", "quantity": 1 }
+				]
+			},
+			"changes": [
+				{ "kind": "update", "batch": 1, "input": { "key": "@beanie-line", "quantity": 3 }, "cantTell": [] },
+				{ "kind": "remove", "batch": 1, "input": { "key": "@beanie-line" }, "cantTell": [] }
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"prefixes": {
+						"1": {
+							"items": "confirmed",
+							"items_count": "optimistic",
+							"quantity:beanie-line": "optimistic",
+							"quantity:polo-line": "confirmed",
+							"parent:beanie-line": "confirmed",
+							"parent:polo-line": "confirmed",
+							"quantityInCart:beanie": "optimistic",
+							"quantityInCart:polo": "confirmed"
+						}
+					},
+					"expect": {
+						"items": "optimistic",
+						"items_count": "optimistic",
+						"quantity:beanie-line": "optimistic",
+						"quantity:polo-line": "confirmed",
+						"parent:beanie-line": "confirmed",
+						"parent:polo-line": "confirmed",
+						"quantityInCart:beanie": "optimistic",
+						"quantityInCart:polo": "confirmed"
+					}
+				}
+			]
+		},
+		{
+			"id": "batch-one-change-of-each-kind",
+			"title": "In one Store API batch, an add that creates a line, an add to a line, an update and the removal of a variation line",
+			"expect": "computed",
+			"setup": {
+				"products": {
+					"beanie": {},
+					"polo": {},
+					"tshirt": {
+						"attributes": { "pa_tone": [ "red", "blue" ] },
+						"variations": {
+							"tshirt-red": { "attributes": { "pa_tone": "red" } },
+							"tshirt-blue": { "attributes": { "pa_tone": "blue" } }
+						}
+					}
+				},
+				"cart": [
+					{ "ref": "polo-line", "product": "polo", "quantity": 1 },
+					{ "ref": "red-line", "product": "tshirt-red", "quantity": 1 }
+				]
+			},
+			"changes": [
+				{ "kind": "add", "batch": 1, "input": { "id": "@beanie", "quantity": 1 }, "cantTell": [ "items" ] },
+				{ "kind": "add", "batch": 1, "input": { "id": "@polo", "quantity": 1 }, "cantTell": [] },
+				{ "kind": "update", "batch": 1, "input": { "key": "@polo-line", "quantity": 2 }, "cantTell": [] },
+				{ "kind": "remove", "batch": 1, "input": { "key": "@red-line" }, "cantTell": [] }
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"prefixes": {
+						"1": {
+							"items": "stale@0",
+							"items_count": "optimistic",
+							"quantity:polo-line": "confirmed",
+							"quantity:red-line": "confirmed",
+							"parent:polo-line": "confirmed",
+							"parent:red-line": "confirmed",
+							"quantityInCart:beanie": "optimistic",
+							"quantityInCart:polo": "confirmed",
+							"quantityInCart:tshirt": "confirmed",
+							"quantityInCart:tshirt-red": "confirmed",
+							"quantityInCart:tshirt-blue": "confirmed"
+						},
+						"2": {
+							"items": "stale@0",
+							"items_count": "optimistic",
+							"quantity:polo-line": "optimistic",
+							"quantity:red-line": "confirmed",
+							"parent:polo-line": "confirmed",
+							"parent:red-line": "confirmed",
+							"quantityInCart:beanie": "optimistic",
+							"quantityInCart:polo": "optimistic",
+							"quantityInCart:tshirt": "confirmed",
+							"quantityInCart:tshirt-red": "confirmed",
+							"quantityInCart:tshirt-blue": "confirmed"
+						},
+						"3": {
+							"items": "stale@0",
+							"items_count": "optimistic",
+							"quantity:polo-line": "optimistic",
+							"quantity:red-line": "confirmed",
+							"parent:polo-line": "confirmed",
+							"parent:red-line": "confirmed",
+							"quantityInCart:beanie": "optimistic",
+							"quantityInCart:polo": "optimistic",
+							"quantityInCart:tshirt": "confirmed",
+							"quantityInCart:tshirt-red": "confirmed",
+							"quantityInCart:tshirt-blue": "confirmed"
+						}
+					},
+					"expect": {
+						"items": "stale@0",
+						"items_count": "optimistic",
+						"quantity:polo-line": "optimistic",
+						"quantity:red-line": "optimistic",
+						"parent:polo-line": "confirmed",
+						"parent:red-line": "confirmed",
+						"quantityInCart:beanie": "optimistic",
+						"quantityInCart:polo": "optimistic",
+						"quantityInCart:tshirt": "confirmed",
+						"quantityInCart:tshirt-red": "optimistic",
+						"quantityInCart:tshirt-blue": "confirmed"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-by-variable-product-id-and-taxonomy-name",
+			"title": "Adds posted with a variable product's ID and the attribute's taxonomy name, which the server resolves to a variation",
+			"expect": "cant-tell",
+			"setup": {
+				"products": {
+					"tshirt": {
+						"attributes": { "pa_fit": [ "small", "large" ] },
+						"variations": {
+							"tshirt-small": { "attributes": { "pa_fit": "small" } },
+							"tshirt-large": { "attributes": { "pa_fit": "large" } }
+						}
+					},
+					"polo": {}
+				},
+				"cart": [ { "ref": "polo-line", "product": "polo", "quantity": 1 } ]
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": { "id": "@tshirt", "quantity": 1, "variation": [ { "attribute": "pa_fit", "value": "small" } ] },
+					"cantTell": [ "items", "items_count", "quantity:polo-line", "quantityInCart:polo", "quantityInCart:tshirt", "quantityInCart:tshirt-large", "quantityInCart:tshirt-small" ]
+				},
+				{
+					"kind": "add",
+					"input": { "id": "@tshirt", "quantity": 2, "variation": [ { "attribute": "pa_fit", "value": "large" } ] },
+					"cantTell": [ "items", "items_count", "quantity:polo-line", "quantityInCart:polo", "quantityInCart:tshirt", "quantityInCart:tshirt-large", "quantityInCart:tshirt-small" ]
+				},
+				{
+					"kind": "add",
+					"input": { "id": "@tshirt", "quantity": 1, "variation": [ { "attribute": "pa_fit", "value": "small" } ] },
+					"cantTell": [ "items", "items_count", "quantity:polo-line", "quantityInCart:polo", "quantityInCart:tshirt", "quantityInCart:tshirt-large", "quantityInCart:tshirt-small" ]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@0",
+						"items_count": "stale@0",
+						"quantity:polo-line": "stale@0",
+						"parent:polo-line": "confirmed",
+						"quantityInCart:tshirt-small": "stale@0",
+						"quantityInCart:tshirt-large": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-any-variation-after-disabled-one",
+			"title": "Adds of an \"any\" variation listed after a disabled variation with the same values, with a stock of its own under a parent that manages stock, posted with its own ID and the prefixed attribute name",
+			"expect": "computed",
+			"setup": {
+				"products": {
+					"scarf": {
+						"stock": 1,
+						"attributes": { "pa_fit": [ "small", "large" ] },
+						"variations": {
+							"scarf-disabled": { "disabled": true, "stock": 1, "attributes": { "pa_fit": "" } },
+							"scarf-any": { "stock": 10, "attributes": { "pa_fit": "" } }
+						}
+					},
+					"polo": {}
+				},
+				"cart": [ { "ref": "polo-line", "product": "polo", "quantity": 1 } ],
+				"withoutProductData": [ "scarf-disabled" ]
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": { "id": "@scarf-any", "quantity": 3, "variation": [ { "attribute": "attribute_pa_fit", "value": "small" } ] },
+					"cantTell": [ "items" ]
+				},
+				{
+					"kind": "add",
+					"input": { "id": "@scarf-any", "quantity": 1, "variation": [ { "attribute": "attribute_pa_fit", "value": "large" } ] },
+					"cantTell": [ "items" ]
+				},
+				{
+					"kind": "add",
+					"input": { "id": "@scarf-any", "quantity": 1, "variation": [ { "attribute": "attribute_pa_fit", "value": "large" } ] },
+					"cantTell": []
+				},
+				{
+					"kind": "add",
+					"input": { "id": "@scarf-any", "quantity": 1, "variation": [ { "attribute": "attribute_pa_fit", "value": "small" } ] },
+					"cantTell": []
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@0",
+						"items_count": "optimistic",
+						"quantity:polo-line": "confirmed",
+						"quantityInCart:scarf-any": "optimistic"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-any-variation-after-disabled-one-by-variable-product-id",
+			"title": "Adds of an \"any\" variation listed after a disabled variation with the same values, with a stock of its own under a parent that manages stock, posted with the variable product's ID and the attribute's label",
+			"expect": "cant-tell",
+			"setup": {
+				"products": {
+					"scarf": {
+						"stock": 1,
+						"attributes": { "pa_fit": [ "small", "large" ] },
+						"variations": {
+							"scarf-disabled": { "disabled": true, "stock": 1, "attributes": { "pa_fit": "" } },
+							"scarf-any": { "stock": 10, "attributes": { "pa_fit": "" } }
+						}
+					},
+					"polo": {}
+				},
+				"cart": [ { "ref": "polo-line", "product": "polo", "quantity": 1 } ],
+				"withoutProductData": [ "scarf-disabled" ]
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": { "id": "@scarf", "quantity": 3, "variation": [ { "attribute": "Fit", "value": "small" } ] },
+					"cantTell": [ "items", "items_count", "quantity:polo-line", "quantityInCart:polo", "quantityInCart:scarf", "quantityInCart:scarf-any", "quantityInCart:scarf-disabled" ]
+				},
+				{
+					"kind": "add",
+					"input": { "id": "@scarf", "quantity": 1, "variation": [ { "attribute": "Fit", "value": "large" } ] },
+					"cantTell": [ "items", "items_count", "quantity:polo-line", "quantityInCart:polo", "quantityInCart:scarf", "quantityInCart:scarf-any", "quantityInCart:scarf-disabled" ]
+				},
+				{
+					"kind": "add",
+					"input": { "id": "@scarf", "quantity": 1, "variation": [ { "attribute": "Fit", "value": "large" } ] },
+					"cantTell": [ "items", "items_count", "quantity:polo-line", "quantityInCart:polo", "quantityInCart:scarf", "quantityInCart:scarf-any", "quantityInCart:scarf-disabled" ]
+				},
+				{
+					"kind": "add",
+					"input": { "id": "@scarf", "quantity": 1, "variation": [ { "attribute": "Fit", "value": "small" } ] },
+					"cantTell": [ "items", "items_count", "quantity:polo-line", "quantityInCart:polo", "quantityInCart:scarf", "quantityInCart:scarf-any", "quantityInCart:scarf-disabled" ]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@0",
+						"items_count": "stale@0",
+						"quantity:polo-line": "stale@0",
+						"parent:polo-line": "confirmed",
+						"quantityInCart:scarf-any": "stale@0"
+					}
+				}
+			]
+		},
+		{
+			"id": "add-any-variation-with-changed-custom-values",
+			"title": "Adds of an \"any\" variation of a custom attribute whose values WordPress shows changed, an apostrophe it texturizes and a %20 it decodes, posted with the variable product's ID and the attribute's label",
+			"expect": "cant-tell",
+			"setup": {
+				"products": {
+					"bandana": {
+						"attributes": { "Colour": [ "Men's", "Navy%20Blue" ] },
+						"variations": { "bandana-any": { "attributes": { "Colour": "" } } }
+					},
+					"polo": {}
+				},
+				"cart": [ { "ref": "polo-line", "product": "polo", "quantity": 1 } ]
+			},
+			"changes": [
+				{
+					"kind": "add",
+					"input": { "id": "@bandana", "quantity": 1, "variation": [ { "attribute": "Colour", "value": "Men's" } ] },
+					"cantTell": [ "items", "items_count", "quantity:polo-line", "quantityInCart:bandana", "quantityInCart:bandana-any", "quantityInCart:polo" ]
+				},
+				{
+					"kind": "add",
+					"input": { "id": "@bandana", "quantity": 1, "variation": [ { "attribute": "Colour", "value": "Navy%20Blue" } ] },
+					"cantTell": [ "items", "items_count", "quantity:polo-line", "quantityInCart:bandana", "quantityInCart:bandana-any", "quantityInCart:polo" ]
+				},
+				{
+					"kind": "add",
+					"input": { "id": "@bandana", "quantity": 1, "variation": [ { "attribute": "Colour", "value": "Men's" } ] },
+					"cantTell": [ "items", "items_count", "quantity:polo-line", "quantityInCart:bandana", "quantityInCart:bandana-any", "quantityInCart:polo" ]
+				},
+				{
+					"kind": "add",
+					"input": { "id": "@bandana", "quantity": 1, "variation": [ { "attribute": "Colour", "value": "Navy%20Blue" } ] },
+					"cantTell": [ "items", "items_count", "quantity:polo-line", "quantityInCart:bandana", "quantityInCart:bandana-any", "quantityInCart:polo" ]
+				}
+			],
+			"replays": [
+				{
+					"permissions": "all",
+					"expect": {
+						"items": "stale@0",
+						"items_count": "stale@0",
+						"quantity:polo-line": "stale@0",
+						"parent:polo-line": "confirmed",
+						"quantityInCart:bandana-any": "stale@0"
+					}
+				}
+			]
+		}
+	]
+}

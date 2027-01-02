@@ -199,6 +199,86 @@ class FiltererTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox OR counts stay within the attribute archive, with or without the lookup table.
+	 *
+	 * @testWith [true, true]
+	 *           [true, false]
+	 *           [false, true]
+	 *           [false, false]
+	 *
+	 * @param bool $use_lookup Whether to use the attribute lookup table.
+	 * @param bool $cache_counts Whether to cache counts.
+	 */
+	public function test_or_counts_scope_attribute_archive( bool $use_lookup, bool $cache_counts ): void {
+		global $wp_the_query;
+
+		$this->set_use_lookup_table( $use_lookup );
+		add_filter( 'woocommerce_layered_nav_count_maybe_cache', static fn() => $cache_counts );
+		$this->create_product_attribute( 'FacetModel', array( 'Alpha', 'Beta', 'Shared' ) );
+		$this->create_simple_product( array( 'FacetModel' => array( 'Alpha', 'Shared' ) ), true );
+		$this->create_simple_product( array( 'FacetModel' => array( 'Alpha' ) ), true );
+		$this->create_simple_product( array( 'FacetModel' => array( 'Beta', 'Shared' ) ), true );
+
+		$terms = wp_list_pluck(
+			get_terms(
+				array(
+					'taxonomy'   => 'pa_facetmodel',
+					'hide_empty' => false,
+				)
+			),
+			'term_id',
+			'name'
+		);
+		$sut   = wc_get_container()->get( Filterer::class );
+
+		foreach ( array( 'alpha', 'beta', 'alpha' ) as $archive ) {
+			\WC_Query::reset_chosen_attributes();
+			$wp_the_query->query(
+				array(
+					'post_type' => 'product',
+					'taxonomy'  => 'pa_facetmodel',
+					'term'      => $archive,
+				)
+			);
+			$counts = $sut->get_filtered_term_product_counts( array_values( $terms ), 'pa_facetmodel', 'or' );
+			$this->assertSame( 1, $counts[ $terms['Shared'] ], 'Shared counts only products in the current archive.' );
+			$this->assertSame( 'alpha' === $archive ? 2 : 0, $counts[ $terms['Alpha'] ] ?? 0, 'Alpha is not counted on the Beta archive.' );
+			$this->assertSame( 'beta' === $archive ? 1 : 0, $counts[ $terms['Beta'] ] ?? 0, 'Beta is not counted on the Alpha archive.' );
+		}
+
+		$_GET['filter_facetmodel']     = 'shared';
+		$_GET['query_type_facetmodel'] = 'or';
+		\WC_Query::reset_chosen_attributes();
+		$wp_the_query->query(
+			array(
+				'post_type' => 'product',
+				'taxonomy'  => 'pa_facetmodel',
+				'term'      => 'alpha',
+			)
+		);
+		$this->assertSame( 1, $wp_the_query->found_posts, 'Selecting Shared returns the matching product on the Alpha archive.' );
+		$parse_count = did_action( 'parse_tax_query' );
+		$counts      = $sut->get_filtered_term_product_counts( array_values( $terms ), 'pa_facetmodel', 'or' );
+		$this->assertSame( $parse_count, did_action( 'parse_tax_query' ), 'Counting must not invoke taxonomy query callbacks again.' );
+		$this->assertSame( 2, $counts[ $terms['Alpha'] ], 'OR counts ignore the Shared selection.' );
+		$this->assertSame( 0, $counts[ $terms['Beta'] ] ?? 0, 'Beta stays out of the Alpha archive after a selection.' );
+
+		// Selecting the archive's own term must not drop the archive.
+		$_GET['filter_facetmodel'] = 'alpha';
+		\WC_Query::reset_chosen_attributes();
+		$wp_the_query->query(
+			array(
+				'post_type' => 'product',
+				'taxonomy'  => 'pa_facetmodel',
+				'term'      => 'alpha',
+			)
+		);
+		$counts = $sut->get_filtered_term_product_counts( array_values( $terms ), 'pa_facetmodel', 'or' );
+		$this->assertSame( 1, $counts[ $terms['Shared'] ], 'Shared stays within the Alpha archive when Alpha is selected.' );
+		$this->assertSame( 0, $counts[ $terms['Beta'] ] ?? 0, 'Beta stays out of the Alpha archive when Alpha is selected.' );
+	}
+
+	/**
 	 * Save a product and delete any lookup table data that may have been automatically inserted
 	 * (for the purposes of unit testing we want to insert this data manually)
 	 *

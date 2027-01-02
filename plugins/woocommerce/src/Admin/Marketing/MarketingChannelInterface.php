@@ -10,6 +10,16 @@ namespace Automattic\WooCommerce\Admin\Marketing;
 /**
  * MarketingChannelInterface interface
  *
+ * Implementations may provide these optional public methods:
+ *
+ * - get_section(): string
+ *   Returns 'channels' or 'cross-channels'.
+ *   Missing or invalid values default to 'channels'.
+ *
+ * - get_learn_more_url(): string
+ *   Returns a Learn more URL shown before setup is complete.
+ *   URLs are sanitized to allow HTTP(S). Defaults to an empty string.
+ *
  * @since 7.4.0
  */
 interface MarketingChannelInterface {

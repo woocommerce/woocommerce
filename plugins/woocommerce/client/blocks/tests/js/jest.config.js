@@ -113,6 +113,26 @@ module.exports = {
 		'^@woocommerce/stores/woocommerce/shopper-lists$':
 			'assets/js/base/stores/shopper-lists',
 		'@woocommerce/stores/(.*)$': 'assets/js/base/stores/$1',
+		// Load the ES module build, so that this is a separate copy from the
+		// CommonJS build that `@wordpress/components` resolves to. Webpack
+		// bundles a separate copy too, and sharing one would let the Cart and
+		// Checkout SlotFillProvider capture the block editor's own fills.
+		'^wc-bundled-wordpress-components$': path.join(
+			path.dirname(
+				require.resolve( '@wordpress/components/package.json' )
+			),
+			'build-module/index.js'
+		),
+		'^wc-bundled-wordpress-ariakit-portal$': require.resolve(
+			'@ariakit/react/portal',
+			{
+				paths: [
+					path.dirname(
+						require.resolve( '@wordpress/components/package.json' )
+					),
+				],
+			}
+		),
 		'^react$': '<rootDir>/node_modules/react',
 		'^react-dom$': '<rootDir>/node_modules/react-dom',
 		// Catch-all for monorepo @woocommerce/* packages: route bare and
@@ -148,7 +168,8 @@ module.exports = {
 	},
 	transformIgnorePatterns: [
 		// temporal-polyfill and its deps are ESM-only, so they need transforming too.
-		'/node_modules/(?!\\.pnpm/dinero\\.js|dinero\\.js|\\.pnpm/temporal-|temporal-)',
+		// So does the ES module build of `@wordpress/components` mapped above.
+		'/node_modules/(?!\\.pnpm/dinero\\.js|dinero\\.js|\\.pnpm/temporal-|temporal-|\\.pnpm/@wordpress\\+components@|@wordpress/components/build-module/)',
 	],
 	verbose: true,
 	cacheDirectory: '<rootDir>/../../node_modules/.cache/jest',

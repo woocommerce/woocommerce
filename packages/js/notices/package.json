@@ -58,11 +58,6 @@
 		"watch:build:project": "pnpm --stream '/^watch:build:project:.*$/'",
 		"watch:build:project:esm": "node build.mjs --watch"
 	},
-	"lint-staged": {
-		"*.(t|j)s?(x)": [
-			"pnpm lint:fix"
-		]
-	},
 	"dependencies": {
 		"@woocommerce/data": "workspace:*",
 		"@wordpress/a11y": "catalog:wp-min",
@@ -70,7 +65,6 @@
 	},
 	"peerDependencies": {
 		"@wordpress/data": "^10.19.0",
-		"lodash": "^4.17.0",
 		"react": "18.3.x",
 		"react-dom": "18.3.x"
 	},
@@ -86,17 +80,12 @@
 	},
 	"private": true,
 	"devDependencies": {
-		"@babel/core": "catalog:tooling",
-		"@types/lodash": "catalog:types",
 		"@woocommerce/eslint-config": "workspace:*",
 		"@woocommerce/internal-build": "workspace:*",
 		"eslint": "catalog:tooling",
-		"jest": "catalog:tooling",
 		"react": "18.3.x",
 		"react-dom": "18.3.x",
 		"redux": "^4.2.1",
-		"rimraf": "catalog:tooling",
-		"ts-jest": "catalog:tooling",
 		"typescript": "catalog:tooling"
 	},
 	"config": {

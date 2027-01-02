@@ -26,7 +26,7 @@ In addition to the software shared above, you'll also want to have some way of s
 
 ### WordPress Studio - Recommended Approach
 
-For easy local development environments, we recommend [WordPress Studio](https://developer.wordpress.com/studio/), the local development environment supported by the [WordPress.com](https://developer.wordpress.com) team. Studio includes the ability to manage multiple local website environments, as well as integrations with your code editor and terminal. Studio also features a WordPress-specific AI Assistant, easy imports from WordPress backups, Blueprint support, free public preview sites, and two-way sync with sites hosted on WordPress.com or Pressable.
+For easy local development environments, we recommend [WordPress Studio](https://wordpress.studio/), the local development environment supported by the WordPress.com team. WordPress Studio includes the ability to manage multiple local website environments, as well as integrations with your code editor and terminal. WordPress Studio also features a built-in AI agent, easy imports from WordPress backups, Blueprint support, free public preview sites, and two-way sync with sites hosted on WordPress.com or Pressable.
 
 ### wp-env
 
@@ -37,7 +37,7 @@ For easy local development environments, we recommend [WordPress Studio](https:/
 Below is a collection of tools to help you manage your environment that are not WordPress-specific.
 
 * [MAMP](https://www.mamp.info/en/mac/) - A local server environment that can be installed on Mac or Windows.  
-* [WAMP](https://www.wampserver.com/en/) - A Windows web development environment that lets you create applications with Apache2, PHP, and MySQL.  
+* [WAMP](https://wampserver.aviatechno.net/) - A Windows web development environment that lets you create applications with Apache2, PHP, and MySQL.
 * [XAMPP](https://www.apachefriends.org/index.html) - An easy-to-install Apache distribution containing MariaDB, PHP, and Perl. It's available for Windows, Linux, and OS X.  
 * [Laravel Herd / Valet](https://herd.laravel.com/) - A minimalist and fast development environment for macOS (Valet) and Windows (Herd), optimized for Laravel and other PHP applications.
 * [Lando](https://lando.dev/) - A powerful, Docker-based tool for defining and managing local development services across various languages and frameworks.

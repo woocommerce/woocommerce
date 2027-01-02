@@ -37,6 +37,7 @@ class Theme_Json_Cache {
 	 */
 	public static function clean_on_next_blog_switch(): void {
 		if ( false === has_action( 'switch_blog', array( self::class, 'clean_on_blog_switch' ) ) ) {
+			// phpcs:ignore WPCUT.SwitchBlog.SwitchBlog.Found -- The callback unhooks itself, then only resets static theme.json caches, so it cannot re-enter switch_blog.
 			add_action( 'switch_blog', array( self::class, 'clean_on_blog_switch' ), 10, 2 );
 		}
 	}

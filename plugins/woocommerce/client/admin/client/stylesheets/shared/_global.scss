@@ -85,7 +85,7 @@ body.woocommerce-admin-page {
 		}
 	}
 
-	.components-snackbar .components-button.is-tertiary {
+	.components-snackbar .components-snackbar__action.components-button {
 		color: $studio-white;
 
 		&:not(:disabled):not([aria-disabled="true"]):hover {

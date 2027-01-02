@@ -159,11 +159,14 @@ class Filterer {
 	public function get_filtered_term_product_counts( $term_ids, $taxonomy, $query_type ) {
 		global $wpdb;
 
-		$tax_query  = \WC_Query::get_main_tax_query();
-		$meta_query = \WC_Query::get_main_meta_query();
+		$tax_query        = \WC_Query::get_main_tax_query();
+		$meta_query       = \WC_Query::get_main_meta_query();
+		$use_lookup_table = $this->filtering_via_lookup_table_is_active();
 		if ( 'or' === $query_type ) {
+			// For OR counts, ignore filter selections on this attribute, but keep the attribute archive's own term.
+			// WC_Query adds selections with include_children false. The archive term has the default true.
 			foreach ( $tax_query as $key => $query ) {
-				if ( is_array( $query ) && $taxonomy === $query['taxonomy'] ) {
+				if ( is_array( $query ) && $taxonomy === $query['taxonomy'] && false === ( $query['include_children'] ?? true ) ) {
 					unset( $tax_query[ $key ] );
 				}
 			}
@@ -172,7 +175,7 @@ class Filterer {
 		$meta_query = new \WP_Meta_Query( $meta_query );
 		$tax_query  = new TaxQuery( $tax_query );
 
-		if ( $this->filtering_via_lookup_table_is_active() ) {
+		if ( $use_lookup_table ) {
 			$query = $this->get_product_counts_query_using_lookup_table( $tax_query, $meta_query, $taxonomy, $term_ids, $query_type );
 		} else {
 			$query = $this->get_product_counts_query_not_using_lookup_table( $tax_query, $meta_query, $term_ids );

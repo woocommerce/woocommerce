@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: E2E environment: keep WP-CLI commands working on WP-CLI 3 (memory limit and setup wizard redirect).

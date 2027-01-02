@@ -498,13 +498,49 @@ class WC_Product_Variable_Data_Store_CPT extends WC_Product_Data_Store_CPT imple
 
 						// Tax-adjust for display prices.
 						if ( TaxDisplayMode::INCLUSIVE === $tax_display_mode ) {
-							$price         = '' === $price ? '' : wc_get_price_including_tax( $variation, array( 'price' => $price ) );
-							$regular_price = '' === $regular_price ? '' : wc_get_price_including_tax( $variation, array( 'price' => $regular_price ) );
-							$sale_price    = '' === $sale_price ? '' : wc_get_price_including_tax( $variation, array( 'price' => $sale_price ) );
+							$price         = '' === $price ? '' : wc_get_price_including_tax(
+								$variation,
+								array(
+									'price'     => $price,
+									'round_tax' => true,
+								)
+							);
+							$regular_price = '' === $regular_price ? '' : wc_get_price_including_tax(
+								$variation,
+								array(
+									'price'     => $regular_price,
+									'round_tax' => true,
+								)
+							);
+							$sale_price    = '' === $sale_price ? '' : wc_get_price_including_tax(
+								$variation,
+								array(
+									'price'     => $sale_price,
+									'round_tax' => true,
+								)
+							);
 						} else {
-							$price         = '' === $price ? '' : wc_get_price_excluding_tax( $variation, array( 'price' => $price ) );
-							$regular_price = '' === $regular_price ? '' : wc_get_price_excluding_tax( $variation, array( 'price' => $regular_price ) );
-							$sale_price    = '' === $sale_price ? '' : wc_get_price_excluding_tax( $variation, array( 'price' => $sale_price ) );
+							$price         = '' === $price ? '' : wc_get_price_excluding_tax(
+								$variation,
+								array(
+									'price'     => $price,
+									'round_tax' => true,
+								)
+							);
+							$regular_price = '' === $regular_price ? '' : wc_get_price_excluding_tax(
+								$variation,
+								array(
+									'price'     => $regular_price,
+									'round_tax' => true,
+								)
+							);
+							$sale_price    = '' === $sale_price ? '' : wc_get_price_excluding_tax(
+								$variation,
+								array(
+									'price'     => $sale_price,
+									'round_tax' => true,
+								)
+							);
 						}
 
 						$display_prices_array['price'][ $variation_id ]         = wc_format_decimal( $price, $price_decimals );
@@ -667,6 +703,9 @@ class WC_Product_Variable_Data_Store_CPT extends WC_Product_Data_Store_CPT imple
 				get_option( 'woocommerce_tax_display_shop', TaxDisplayMode::EXCLUSIVE ),
 				WC_Tax::get_rates(),
 				! empty( WC()->customer ) && WC()->customer->is_vat_exempt(),
+				// Display prices split a price that includes tax with rounded taxes, so the rounding settings change them.
+				get_option( 'woocommerce_tax_round_at_subtotal' ),
+				wc_get_tax_rounding_mode(),
 			);
 		}
 

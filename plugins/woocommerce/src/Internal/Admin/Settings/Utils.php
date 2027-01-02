@@ -455,9 +455,9 @@ class Utils {
 		if ( ! empty( $result['url'] ) ) {
 			$result['url'] = add_query_arg(
 				array(
-					// We use the new WooDNA value.
+					// Not a WooDNA value: with `plugin_name`, Calypso treats this pair as WooPayments onboarding.
 					'from'         => 'woocommerce-onboarding',
-					// We inform Calypso that this is a WooPayments onboarding flow.
+					// Also names WooPayments on the WordPress.com connection screen.
 					'plugin_name'  => 'woocommerce-payments',
 					// Use the current user's WP admin color scheme.
 					'color_scheme' => $result['color_scheme'],

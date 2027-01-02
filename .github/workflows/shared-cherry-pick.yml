@@ -1,5 +1,6 @@
 # This shared workflow is used to cherry-pick PRs into another branch and generate a new PR.
 # Once the PR is created it will
+# - Copy the milestone of the original PR, when cherry-picking to trunk.
 # - Assign the PR to the merger and original author of the PR.
 
 name: Shared Cherry Pick
@@ -14,6 +15,10 @@ on:
         description: 'Branch to cherry-pick into'
         required: true
         type: string
+    secrets:
+      WC_BOT_PR_CREATE_TOKEN:
+        description: 'Pushes the branch and opens the PR, so that CI runs on it'
+        required: false
     outputs:
       status:
         description: 'Status of PR creation (success/failure)'
@@ -41,6 +46,10 @@ env:
   GIT_COMMITTER_EMAIL: 'woocommercebot@users.noreply.github.com'
   GIT_AUTHOR_NAME: 'woocommercebot'
   GIT_AUTHOR_EMAIL: 'woocommercebot@users.noreply.github.com'
+  PR_NUMBER: ${{ inputs.pr_number }}
+  TARGET_BRANCH: ${{ inputs.target_branch }}
+
+permissions: {}
 
 jobs:
   verify:
@@ -49,7 +58,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
-      pull-requests: write
+      pull-requests: read
     outputs:
       status: ${{ steps.aggregate-status.outputs.status }}
       error_message: ${{ steps.aggregate-status.outputs.error_message }}
@@ -61,9 +70,9 @@ jobs:
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
           script: |
-            const prNumber = parseInt('${{ inputs.pr_number }}', 10);
+            const prNumber = Number(process.env.PR_NUMBER);
 
-            if (isNaN(prNumber)) {
+            if (!/^\d+$/.test(process.env.PR_NUMBER)) {
               core.setOutput('error_message', 'PR number is not a valid integer');
               core.setFailed('PR number is not a valid integer');
               return;
@@ -106,8 +115,8 @@ jobs:
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
           script: |
-            const targetBranch = '${{ inputs.target_branch }}';
-            const prNumber = '${{ inputs.pr_number }}';
+            const targetBranch = process.env.TARGET_BRANCH;
+            const prNumber = process.env.PR_NUMBER;
             const cherryPickBranch = `cherry-pick-PR${prNumber}-to-${targetBranch}`;
 
             try {
@@ -193,21 +202,32 @@ jobs:
       - name: Set verification status
         id: aggregate-status
         if: always()
+        env:
+          PR_OUTCOME: ${{ steps.check-pr.outcome }}
+          PR_ERROR: ${{ steps.check-pr.outputs.error_message }}
+          BRANCHES_OUTCOME: ${{ steps.verify-branches.outcome }}
+          BRANCHES_STATUS: ${{ steps.verify-branches.outputs.status }}
+          BRANCHES_ERROR: ${{ steps.verify-branches.outputs.error_message }}
+          CHERRY_PICK_BRANCH: ${{ steps.verify-branches.outputs.cherry_pick_branch }}
         run: |
-          if [[ "${{ steps.verify-branches.outputs.status }}" == "skipped" ]]; then
-            echo "status=skipped" >> $GITHUB_OUTPUT
-            echo "error_message=${{ steps.verify-branches.outputs.error_message }}" >> $GITHUB_OUTPUT
-          elif [[ "${{ steps.check-pr.outcome }}" == "failure" ]]; then
-            echo "status=failed" >> $GITHUB_OUTPUT
-            echo "error_message=${{ steps.check-pr.outputs.error_message }}" >> $GITHUB_OUTPUT
-          elif [[ "${{ steps.verify-branches.outcome }}" == "failure" ]]; then
-            echo "status=failed" >> $GITHUB_OUTPUT
-            echo "error_message=${{ steps.verify-branches.outputs.error_message }}" >> $GITHUB_OUTPUT
-          else
-            echo "status=success" >> $GITHUB_OUTPUT
-            echo "error_message=" >> $GITHUB_OUTPUT
-            echo "cherry_pick_branch=${{ steps.verify-branches.outputs.cherry_pick_branch }}" >> $GITHUB_OUTPUT
+          STATUS=success
+          MESSAGE=
+          if [[ "$BRANCHES_STATUS" == "skipped" ]]; then
+            STATUS=skipped
+            MESSAGE="$BRANCHES_ERROR"
+          elif [[ "$PR_OUTCOME" == "failure" ]]; then
+            STATUS=failed
+            MESSAGE="$PR_ERROR"
+          elif [[ "$BRANCHES_OUTCOME" == "failure" ]]; then
+            STATUS=failed
+            MESSAGE="$BRANCHES_ERROR"
           fi
+
+          {
+            echo "status=$STATUS"
+            echo "error_message=${MESSAGE//$'\n'/ }"
+            echo "cherry_pick_branch=$CHERRY_PICK_BRANCH"
+          } >> "$GITHUB_OUTPUT"
 
   cherry-pick:
     name: Cherry Pick
@@ -218,6 +238,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+    env:
+      CHERRY_PICK_BRANCH: ${{ needs.verify.outputs.cherry_pick_branch }}
     outputs:
       status: ${{ steps.aggregate-status.outputs.status }}
       error_message: ${{ steps.aggregate-status.outputs.error_message }}
@@ -227,17 +249,21 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           ref: ${{ inputs.target_branch }}
-          token: ${{ secrets.WC_BOT_PR_CREATE_TOKEN || secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
+      # This job only runs git commands on the checked out code.
       - name: Create and perform cherry-pick
         id: cherry-pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_COMMIT_SHA: ${{ needs.verify.outputs.merge_commit_sha }}
         run: |
           set -e
 
-          CHERRY_PICK_BRANCH="${{ needs.verify.outputs.cherry_pick_branch }}"
-          MERGE_COMMIT_SHA="${{ needs.verify.outputs.merge_commit_sha }}"
-          PR_NUMBER="${{ inputs.pr_number }}"
-          TARGET_BRANCH="${{ inputs.target_branch }}"
+          # Git asks gh for credentials, and gh reads them from the environment of each step.
+          gh auth setup-git --hostname github.com --force
+          # Without this, git reads public repositories anonymously and only authenticates to push.
+          git config --global http.proactiveAuth basic
 
           # Check if branch already exists
           if git ls-remote --heads origin "$CHERRY_PICK_BRANCH" | grep -q "$CHERRY_PICK_BRANCH"; then
@@ -319,8 +345,13 @@ jobs:
             exit 1
           fi
 
-          # Push the branch
-          git push origin "$CHERRY_PICK_BRANCH"
+          echo "needs_push=true" >> $GITHUB_OUTPUT
+
+      - name: Push cherry-pick branch
+        if: steps.cherry-pick.outputs.needs_push == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.WC_BOT_PR_CREATE_TOKEN || secrets.GITHUB_TOKEN }}
+        run: git push origin "$CHERRY_PICK_BRANCH"
 
       - name: Create cherry-pick pull request
         id: create-pr
@@ -328,13 +359,14 @@ jobs:
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           CONFLICT_STATUS: ${{ steps.cherry-pick.outputs.conflict_status }}
+          HAS_CONFLICTS: ${{ steps.cherry-pick.outputs.has_conflicts }}
         with:
           github-token: ${{ secrets.WC_BOT_PR_CREATE_TOKEN || secrets.GITHUB_TOKEN }}
           script: |
-            const prNumber = '${{ inputs.pr_number }}';
-            const targetBranch = '${{ inputs.target_branch }}';
-            const cherryPickBranch = '${{ needs.verify.outputs.cherry_pick_branch }}';
-            const hasConflicts = '${{ steps.cherry-pick.outputs.has_conflicts }}' === 'true';
+            const prNumber = process.env.PR_NUMBER;
+            const targetBranch = process.env.TARGET_BRANCH;
+            const cherryPickBranch = process.env.CHERRY_PICK_BRANCH;
+            const hasConflicts = process.env.HAS_CONFLICTS === 'true';
 
             try {
               // Get original PR details
@@ -379,7 +411,6 @@ jobs:
               prBody += `## Original PR Description\n\n${originalPr.body || '*No description provided*'}`;
 
               // Replace milestone selection and changelog sections.
-              prBody = prBody.replace(/\[\s*(?:[xX])?\s*\]\s*(Automatically create a changelog.*)/g, '[ ] ~~$1~~');
               prBody = prBody.replace(/\[\s*(?:[xX])?\s*\]\s*(This Pull Request does not require a changelog.*)/g, '[ ] ~~$1~~');
               prBody = prBody.replace(/\[\s*(?:[xX])?\s*\]\s*(Automatically assign milestone.*\*\*.*next WooCommerce version.*\*\*.*)/g, '[ ] ~~$1~~');
 
@@ -397,6 +428,24 @@ jobs:
               core.setOutput('original_author', originalPr.user?.login || '');
               core.setOutput('original_merger', originalPr.merged_by?.login || '');
               core.info(`Created PR #${newPr.number}: ${newPr.html_url}`);
+
+              // The milestone makes cherry-pick-milestoned-prs.yml pick the fix into the next release branch.
+              // PRs against release branches get theirs from auto-milestone-release-prs.yml.
+              if (targetBranch === 'trunk' && originalPr.milestone) {
+                try {
+                  await github.rest.issues.update({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    issue_number: newPr.number,
+                    milestone: originalPr.milestone.number
+                  });
+                  core.info(`Added milestone '${originalPr.milestone.title}' to PR #${newPr.number}`);
+                } catch (error) {
+                  core.setFailed(`Created PR #${newPr.number}, but couldn't add milestone '${originalPr.milestone.title}'. Add it by hand. ${error.message}`);
+                }
+              } else if (targetBranch === 'trunk') {
+                core.warning(`PR #${prNumber} has no milestone, so PR #${newPr.number} won't be picked into the next release branch until you add one.`);
+              }
 
               // Request reviewers separately so an outside collaborator doesn't fail PR creation.
               for (const reviewer of [context.actor, originalPr.user?.login].filter(Boolean)) {
@@ -433,15 +482,18 @@ jobs:
             }
 
       - name: Assign PR
-        if: steps.create-pr.outcome == 'success'
+        if: ${{ !cancelled() && steps.create-pr.outputs.pr_number != '' }}
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          NEW_PR_NUMBER: ${{ steps.create-pr.outputs.pr_number }}
+          ORIGINAL_AUTHOR: ${{ steps.create-pr.outputs.original_author }}
+          ORIGINAL_MERGER: ${{ steps.create-pr.outputs.original_merger }}
         with:
           github-token: ${{ secrets.WC_BOT_PR_CREATE_TOKEN || secrets.GITHUB_TOKEN }}
           script: |
-            const prNumber = '${{ steps.create-pr.outputs.pr_number }}';
-            const originalAuthor = '${{ steps.create-pr.outputs.original_author }}';
-            const originalMerger = '${{ steps.create-pr.outputs.original_merger }}';
-            const hasConflicts = '${{ steps.cherry-pick.outputs.has_conflicts }}' === 'true';
+            const prNumber = process.env.NEW_PR_NUMBER;
+            const originalAuthor = process.env.ORIGINAL_AUTHOR;
+            const originalMerger = process.env.ORIGINAL_MERGER;
 
             // Assign PR to original author and merger
             const assignees = [originalAuthor, originalMerger].filter((user, index, arr) =>
@@ -465,29 +517,28 @@ jobs:
       - name: Set cherry-pick status
         id: aggregate-status
         if: always()
+        env:
+          PICK_OUTCOME: ${{ steps.cherry-pick.outcome }}
+          PICK_STATUS: ${{ steps.cherry-pick.outputs.status }}
+          PICK_ERROR: ${{ steps.cherry-pick.outputs.error_message }}
+          CREATE_PR_ERROR: ${{ steps.create-pr.outputs.error_message }}
+          NEW_PR_NUMBER: ${{ steps.create-pr.outputs.pr_number }}
         run: |
-          if [[ "${{ steps.cherry-pick.outputs.status }}" == "skipped" ]]; then
-            echo "status=skipped" >> $GITHUB_OUTPUT
-            echo "error_message=${{ steps.cherry-pick.outputs.error_message }}" >> $GITHUB_OUTPUT
-            echo "cherry_pick_pr_number=" >> $GITHUB_OUTPUT
-          elif [[ "${{ steps.cherry-pick.outcome }}" == "failure" ]]; then
-            # Use the detailed error message from cherry-pick step
-            error_msg="${{ steps.cherry-pick.outputs.error_message }}"
-            if [[ -z "$error_msg" ]]; then
-              error_msg="Cherry-pick operation failed unexpectedly"
-            fi
-            echo "status=failed" >> $GITHUB_OUTPUT
-            echo "error_message=$error_msg" >> $GITHUB_OUTPUT
-            echo "cherry_pick_pr_number=" >> $GITHUB_OUTPUT
-          elif [[ "${{ steps.create-pr.outcome }}" == "failure" ]]; then
-            echo "status=failed" >> $GITHUB_OUTPUT
-            echo "error_message=${{ steps.create-pr.outputs.error_message }}" >> $GITHUB_OUTPUT
-            echo "cherry_pick_pr_number=" >> $GITHUB_OUTPUT
-          else
-            echo "status=success" >> $GITHUB_OUTPUT
-            echo "error_message=" >> $GITHUB_OUTPUT
-            echo "cherry_pick_pr_number=${{ steps.create-pr.outputs.pr_number }}" >> $GITHUB_OUTPUT
+          STATUS=success
+          MESSAGE=
+          if [[ "$PICK_STATUS" == "skipped" ]]; then
+            STATUS=skipped
+            MESSAGE="$PICK_ERROR"
+          elif [[ "$PICK_OUTCOME" != "success" || -z "$NEW_PR_NUMBER" ]]; then
+            STATUS=failed
+            MESSAGE="${PICK_ERROR:-${CREATE_PR_ERROR:-Cherry-pick operation failed unexpectedly}}"
           fi
+
+          {
+            echo "status=$STATUS"
+            echo "error_message=${MESSAGE//$'\n'/ }"
+            echo "cherry_pick_pr_number=$NEW_PR_NUMBER"
+          } >> "$GITHUB_OUTPUT"
 
   aggregate-overall-status:
     name: Aggregate final status
@@ -502,28 +553,25 @@ jobs:
     steps:
       - name: Set final outputs
         id: set-outputs
+        env:
+          VERIFY_STATUS: ${{ needs.verify.outputs.status }}
+          VERIFY_ERROR: ${{ needs.verify.outputs.error_message }}
+          PICK_STATUS: ${{ needs.cherry-pick.outputs.status }}
+          PICK_ERROR: ${{ needs.cherry-pick.outputs.error_message }}
+          NEW_PR_NUMBER: ${{ needs.cherry-pick.outputs.cherry_pick_pr_number }}
         run: |
-          verify_status="${{ needs.verify.outputs.status }}"
-          cherry_status="${{ needs.cherry-pick.outputs.status }}"
-
-          if [[ "$verify_status" == "skipped" ]]; then
-            echo "status=skipped" >> $GITHUB_OUTPUT
-            echo "error_message=${{ needs.verify.outputs.error_message }}" >> $GITHUB_OUTPUT
-            echo "cherry_pick_pr_number=" >> $GITHUB_OUTPUT
-          elif [[ "$verify_status" != "success" ]]; then
-            echo "status=failed" >> $GITHUB_OUTPUT
-            echo "error_message=${{ needs.verify.outputs.error_message }}" >> $GITHUB_OUTPUT
-            echo "cherry_pick_pr_number=" >> $GITHUB_OUTPUT
-          elif [[ "$cherry_status" == "skipped" ]]; then
-            echo "status=skipped" >> $GITHUB_OUTPUT
-            echo "error_message=${{ needs.cherry-pick.outputs.error_message }}" >> $GITHUB_OUTPUT
-            echo "cherry_pick_pr_number=" >> $GITHUB_OUTPUT
-          elif [[ "$cherry_status" != "success" ]]; then
-            echo "status=failed" >> $GITHUB_OUTPUT
-            echo "error_message=${{ needs.cherry-pick.outputs.error_message }}" >> $GITHUB_OUTPUT
-            echo "cherry_pick_pr_number=" >> $GITHUB_OUTPUT
-          else
-            echo "status=success" >> $GITHUB_OUTPUT
-            echo "error_message=" >> $GITHUB_OUTPUT
-            echo "cherry_pick_pr_number=${{ needs.cherry-pick.outputs.cherry_pick_pr_number }}" >> $GITHUB_OUTPUT
+          STATUS="$VERIFY_STATUS"
+          MESSAGE="$VERIFY_ERROR"
+          if [[ "$VERIFY_STATUS" == "success" ]]; then
+            STATUS="$PICK_STATUS"
+            MESSAGE="$PICK_ERROR"
           fi
+          if [[ "$STATUS" != "success" && "$STATUS" != "skipped" ]]; then
+            STATUS=failed
+          fi
+
+          {
+            echo "status=$STATUS"
+            echo "error_message=$MESSAGE"
+            echo "cherry_pick_pr_number=$NEW_PR_NUMBER"
+          } >> "$GITHUB_OUTPUT"

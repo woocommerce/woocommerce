@@ -59,12 +59,6 @@
 		"watch:build:project:bundle": "NODE_ENV=development webpack --watch",
 		"watch:build:project:esm": "node build.mjs --watch"
 	},
-	"lint-staged": {
-		"*.(t|j)s?(x)": [
-			"pnpm lint:fix",
-			"pnpm test-staged"
-		]
-	},
 	"dependencies": {
 		"@woocommerce/experimental": "workspace:*",
 		"@woocommerce/tracks": "workspace:*",
@@ -85,7 +79,6 @@
 		"@woocommerce/eslint-config": "workspace:*",
 		"@woocommerce/internal-build": "workspace:*",
 		"@woocommerce/internal-js-tests": "workspace:*",
-		"@wordpress/browserslist-config": "catalog:tooling",
 		"css-loader": "catalog:tooling",
 		"eslint": "catalog:tooling",
 		"stylelint": "catalog:tooling",
@@ -93,7 +86,6 @@
 		"jest-environment-jsdom": "catalog:tooling",
 		"postcss": "catalog:tooling",
 		"postcss-loader": "catalog:tooling",
-		"rimraf": "catalog:tooling",
 		"sass-loader": "catalog:tooling",
 		"ts-jest": "catalog:tooling",
 		"typescript": "catalog:tooling",

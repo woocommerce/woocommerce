@@ -5,8 +5,11 @@ namespace Automattic\WooCommerce\Tests\Internal\AgentReadiness;
 
 use Automattic\WooCommerce\Internal\AgentReadiness\AgentReadiness;
 use Automattic\WooCommerce\Internal\AgentReadiness\ProductScan;
+use Automattic\WooCommerce\Internal\AgentReadiness\ReadinessCheckPage;
+use Automattic\WooCommerce\Internal\AgentReadiness\ReadinessRestController;
 use Automattic\WooCommerce\Internal\AgentReadiness\ScheduledScan;
 use Automattic\WooCommerce\Internal\AgentReadiness\UcpSwitch;
+use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
 use WC_REST_Unit_Test_Case;
 use WP_REST_Request;
@@ -24,13 +27,16 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 	protected static $reuse_rest_server = false;
 
 	/**
-	 * Keep the report tests offline, with no stored report or queued scan. Routes register on first dispatch.
+	 * Keep the report tests offline, with no stored report or queued scan.
 	 */
 	public function setUp(): void {
 		parent::setUp();
+		wc_get_container()->get( ReadinessRestController::class )->register_routes();
 		// Report tests stay offline: store output checks would load the test site's pages.
 		StoreOutputChecksTest::block_requests();
 		delete_option( AgentReadiness::REPORT_OPTION );
+		// Reading the view queues the first check on a store never checked; only the tests about that clear this.
+		update_option( ScheduledScan::FIRST_SCAN_OPTION, 'yes', false );
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 	}
@@ -66,12 +72,12 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/view' ) );
 		$this->assertSame( 200, $response->get_status() );
 		$data = $response->get_data();
-		$this->assertSame( 'Not checked yet', $data['last_checked'] );
+		$this->assertSame( 'The check didn’t start. Try again in a few minutes.', $data['last_checked'] );
 		$this->assertSame( 'Check your store', $data['run']['label'] );
 		$this->assertNull( $data['fix_first'] );
 		$this->assertSame( array(), $data['sections'] );
 		$this->assertSame( 'AI shopping', $data['overview']['shopping']['title'] );
-		$this->assertStringContainsString( 'path=/sales-readiness', $data['overview']['view_all']['href'] );
+		$this->assertStringContainsString( 'tab=ai-tools&section=health', $data['overview']['view_all']['href'] );
 
 		wc_get_container()->get( AgentReadiness::class )->refresh_report();
 		$data = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/view' ) )->get_data();
@@ -186,6 +192,58 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertStringNotContainsString( 'missing_images', $text, 'A count of 0 with nothing checked is not a pass' );
 		$privacy = array_values( array_filter( explode( "\n", $text ), static fn( string $line ): bool => false !== strpos( $line, '(privacy_page)' ) ) );
 		$this->assertStringStartsWith( 'Privacy policy page is selected and published (privacy_page):', $privacy[0] ?? '', 'The step is done only once the page is published' );
+	}
+
+	/**
+	 * @testdox The support report lists the store's failed requests to itself with status, redirect target, error and time; the report readers leave them out.
+	 */
+	public function test_support_report_lists_failed_requests(): void {
+		update_option(
+			AgentReadiness::REPORT_OPTION,
+			array(
+				'generated_at'    => '2026-11-18T10:42:00+00:00',
+				'products'        => 0,
+				'store_checks'    => array(),
+				'checks'          => array(),
+				'failed_requests' => array(
+					array(
+						'method'   => 'GET',
+						'url'      => 'https://example.org/?token=secret',
+						'status'   => 302,
+						'location' => 'https://user:secret@example.org/wp-login.php?autologin=1#frag',
+						'error'    => 'Failed https://example.org/?token=secret',
+						'ms'       => 41,
+					),
+					array(
+						'method'   => 'GET',
+						'url'      => 'https://example.org/llms.txt',
+						'status'   => 0,
+						'location' => '',
+						'error'    => 'cURL error 28: Operation timed out',
+						'ms'       => 5003,
+					),
+				),
+			),
+			false
+		);
+		$text = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'];
+
+		$this->assertStringContainsString( "### Failed or redirected store requests ###\n\nGET https://example.org/ (query removed): HTTP 302, 41 ms. Redirects to: https://example.org/wp-login.php (query removed). Error: Failed https://example.org/\nGET https://example.org/llms.txt: no answer, 5003 ms. Error: cURL error 28: Operation timed out\n", $text );
+		$this->assertStringNotContainsString( 'autologin', $text );
+		$this->assertStringNotContainsString( 'token=secret', $text );
+		$this->assertStringNotContainsString( 'user:secret', $text );
+		$report = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness' ) )->get_data()['report'];
+		$this->assertArrayNotHasKey( 'failed_requests', $report, 'Only the support download shows them' );
+
+		$readiness = wc_get_container()->get( AgentReadiness::class );
+		$this->assertCount( 2, $readiness->failed_requests( '2026-11-18T10:42:00+00:00' ) );
+		$this->assertNull( $readiness->failed_requests( '2026-11-17T10:42:00+00:00' ), 'A newer scan stored while the download was built: its requests are not mixed in' );
+
+		$stored = get_option( AgentReadiness::REPORT_OPTION );
+		unset( $stored['failed_requests'] );
+		update_option( AgentReadiness::REPORT_OPTION, $stored, false );
+		$text = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'];
+		$this->assertStringContainsString( "### Failed or redirected store requests ###\n\nNot recorded by the last check. Select Check again to record them.\n", $text, 'A report stored before this list doesn\'t say none failed' );
 	}
 
 	/**
@@ -339,6 +397,82 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertStringContainsString( 'ChatGPT (chatgpt): 1 can be listed, 2 can’t be listed, 1 listed with missing details', $text );
 		$this->assertStringContainsString( sprintf( 'Products with no brand (missing_brand): ❌ 2 products. Products: %d (Red cap), %d (Blue hoodie)', $cap->get_id(), $hoodie->get_id() ), $text );
 		$this->assertStringContainsString( 'Products with no image (missing_images): ✔', $text );
+	}
+
+	/**
+	 * @testdox When store pages take longer than the timeout, the scan stops after a few timeouts, and the report, the page and the support download all say the pages were too slow, not that hosting blocked them.
+	 */
+	public function test_slow_store_pages_are_named_on_every_surface(): void {
+		\WC_Helper_Product::create_simple_product();
+		remove_all_filters( 'pre_http_request' );
+		$timed_out = 0;
+		add_filter(
+			'pre_http_request',
+			static function ( $pre, $args, $url ) use ( &$timed_out ) {
+				unset( $pre, $args );
+				if ( untrailingslashit( home_url( '/' ) ) === untrailingslashit( $url ) ) {
+					return array(
+						'headers'  => new \WpOrg\Requests\Utility\CaseInsensitiveDictionary( array() ),
+						'body'     => '<html><head></head><body></body></html>',
+						'response' => array(
+							'code'    => 200,
+							'message' => '',
+						),
+						'cookies'  => array(),
+					);
+				}
+				if ( ! str_starts_with( $url, home_url() ) ) {
+					return new \WP_Error( 'http_request_failed', 'Blocked in tests' );
+				}
+				++$timed_out;
+				return new \WP_Error( 'http_request_failed', 'cURL error 28: Operation timed out after 5001 milliseconds with 0 bytes received' );
+			},
+			10,
+			3
+		);
+
+		wc_get_container()->get( AgentReadiness::class )->refresh_report();
+
+		$this->assertSame( \Automattic\WooCommerce\Internal\AgentReadiness\StoreResponses::MAX_TIMEOUTS + 1, $timed_out, 'One retry, then the scan stops after MAX_TIMEOUTS timeouts' );
+		$checks = array_column( $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness' ) )->get_data()['report']['store_checks'], null, 'id' );
+		$this->assertNull( $checks['canonical_url']['ok'] );
+		$this->assertTrue( $checks['canonical_url']['timed_out'] );
+		$this->assertFalse( $checks['launched']['timed_out'] ?? false, 'Setup steps read settings, not pages' );
+
+		if ( is_multisite() ) {
+			// Only super admins can open Site Health on multisite.
+			grant_super_admin( get_current_user_id() );
+		}
+		$view = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/view' ) )->get_data();
+		if ( is_multisite() ) {
+			// A super admin has every capability, so the filter below would do nothing.
+			revoke_super_admin( get_current_user_id() );
+		}
+		$message = ReadinessCheckPage::slow_pages_message();
+		$this->assertStringContainsString( 'took more than 5 seconds to respond', $message );
+		$this->assertSame( $message, $view['run']['message'], 'The page says it once, under Check again' );
+		$this->assertStringContainsString( 'site-health.php', $view['run']['link']['href'] );
+		$this->assertFalse( $view['run']['stalled'], 'scan_stalled keeps its meaning: scheduled actions are running' );
+		$no_site_health = static fn( array $caps ): array => array_merge( $caps, array( 'view_site_health_checks' => false ) );
+		add_filter( 'user_has_cap', $no_site_health );
+		$limited        = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/view' ) )->get_data();
+		remove_filter( 'user_has_cap', $no_site_health );
+		$this->assertSame( $message, $limited['run']['message'], 'The message stays for a user who cannot open Site Health' );
+		$this->assertNull( $limited['run']['link'], 'The link does not' );
+		$rows = array_merge( ...array_map( static fn( array $section ): array => $section['rows'] ?? array(), $view['sections'] ) );
+		$text = implode( "\n", array_column( $rows, 'text' ) );
+		$this->assertStringContainsString( 'took more than 5 seconds to respond', $text, 'A card none of whose checks ran says why' );
+		$this->assertStringNotContainsString( 'hosting setup blocked', $text );
+
+		$support = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'];
+		$this->assertStringContainsString( 'Check status: Finished. ' . $message, $support, 'The download says the same as the page' );
+		$this->assertStringContainsString( '(canonical_url): Couldn’t check (timed out)', $support );
+		$this->assertStringNotContainsString( 'hosting setup blocked', $support );
+
+		update_option( 'woocommerce_coming_soon', 'yes' );
+		$view = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/view' ) )->get_data();
+		$this->assertSame( '', $view['run']['message'], 'In coming soon mode the rows ask to launch the store instead' );
+		$this->assertStringNotContainsString( $message, $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'] );
 	}
 
 	/**
@@ -534,9 +668,9 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox POST ucp answers 409 and leaves UCP off while a required setup check fails.
+	 * @testdox POST ucp turns UCP on while a required setup check fails, and answers needs_attention with the failing check.
 	 */
-	public function test_ucp_switch_blocked_by_failing_check(): void {
+	public function test_ucp_switch_turns_on_with_failing_check(): void {
 		StoreConditionsTest::make_store_ready();
 		update_option( 'woocommerce_coming_soon', 'yes' );
 		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
@@ -544,10 +678,11 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		$response = $this->dispatch_ucp( true );
 		$data     = $response->get_data();
 
-		$this->assertSame( 409, $response->get_status() );
-		$this->assertSame( 'woocommerce_ucp_required_checks_failing', $data['code'] );
-		$this->assertSame( array( 'launched' ), $data['data']['failing_checks'] );
-		$this->assertSame( 'no', get_option( 'woocommerce_feature_ucp_enabled' ) );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertTrue( $data['enabled'] );
+		$this->assertSame( UcpSwitch::STATUS_NEEDS_ATTENTION, $data['status'] );
+		$this->assertSame( array( 'launched' ), $data['failing_checks'] );
+		$this->assertSame( 'yes', get_option( 'woocommerce_feature_ucp_enabled' ) );
 	}
 
 	/**
@@ -596,7 +731,7 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Turning UCP on with Plain permalinks writes the discovery file, so the address is served without a permalink change. Multisite refuses it.
+	 * @testdox Turning UCP on with Plain permalinks writes the discovery file, so the address is served without a permalink change. Multisite writes no file and answers needs attention.
 	 */
 	public function test_turning_ucp_on_writes_the_discovery_file_for_plain_permalinks(): void {
 		global $wp_rewrite;
@@ -609,14 +744,42 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 			$response = $this->dispatch_ucp( true );
 
 			if ( is_multisite() ) {
-				// Multisite never writes the file, so plain permalinks keep the switch off.
-				$this->assertSame( 409, $response->get_status() );
+				// Multisite never writes the file: the switch still turns on, and the open step is reported.
+				$this->assertSame( 200, $response->get_status() );
+				$this->assertTrue( $response->get_data()['enabled'] );
+				$this->assertSame( UcpSwitch::STATUS_NEEDS_ATTENTION, $response->get_data()['status'] );
 				$this->assertFileDoesNotExist( $path );
 				return;
 			}
 			$this->assertSame( 200, $response->get_status() );
 			$this->assertFileExists( $path );
 			$this->assertSame( 'ok', UcpDiscovery::serve_status() );
+		} finally {
+			wp_delete_file( $path );
+			$dir = dirname( $path );
+			if ( is_dir( $dir ) ) {
+				rmdir( $dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+			}
+		}
+	}
+
+	/**
+	 * @testdox Turning UCP on outside the switch, as woocommerce/feature-update does, also writes the discovery file for Plain permalinks.
+	 */
+	public function test_turning_the_ucp_feature_on_writes_the_discovery_file(): void {
+		if ( is_multisite() ) {
+			$this->markTestSkipped( 'Multisite never writes the discovery file.' );
+		}
+		global $wp_rewrite;
+		$wp_rewrite->set_permalink_structure( '' );
+		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
+		$path = get_temp_dir() . uniqid( 'wc-ucp-' ) . '/ucp';
+		add_filter( 'woocommerce_ucp_discovery_file_path', fn() => $path );
+
+		try {
+			wc_get_container()->get( FeaturesController::class )->change_feature_enable( 'ucp', true );
+
+			$this->assertFileExists( $path );
 		} finally {
 			wp_delete_file( $path );
 			$dir = dirname( $path );

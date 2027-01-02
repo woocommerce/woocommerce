@@ -1,28 +1,25 @@
 name: 'Auto-assign milestone on merge'
 
+# Runs on the pushed trunk commit, so the workflow and the script it loads come from the same merged code.
 on:
-  pull_request_target:
-    types: [closed]
+  push:
     branches: [trunk]
 
-permissions:
-  contents: read
-  pull-requests: write
+permissions: {}
 
 jobs:
   assign-milestone:
     name: 'Assign milestone if so instructed'
-    if: github.event.pull_request.merged == true && github.event.pull_request.milestone == null
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          # Fork PRs need this. Without it, under pull_request_target checkout defaults its commit
-          # to github.sha, which for a merged fork PR is the merge commit that actions/checkout
-          # refuses to check out due to its "pwn request" guard.
-          ref: ${{ github.event.pull_request.base.ref }}
+          persist-credentials: false
           sparse-checkout: |
             .github/workflows/scripts
 

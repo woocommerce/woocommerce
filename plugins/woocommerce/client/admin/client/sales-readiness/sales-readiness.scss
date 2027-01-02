@@ -286,6 +286,11 @@ body:has(.wc-sales-readiness) {
 // 24px from the card description to Fix first's first heading. Padding, so the margins don't collapse.
 .wc-sales-readiness-fix-first-groups {
 	padding-block-start: var(--wpds-dimension-gap-xl);
+
+	// With no ranking line above it (only the setup steps row), the card header's own padding is the gap.
+	&:first-child {
+		padding-block-start: 0;
+	}
 }
 
 // On the Overview the design has 18px there: a 12px gap plus a 10px margin, measured to the heading text, which sits 4px into its 24px line.
@@ -415,6 +420,11 @@ body:has(.wc-sales-readiness) {
 	}
 }
 
+// Before the first results on the Overview: Not checked yet, or that the check didn't start.
+.wc-sales-readiness-card__status {
+	margin-block-start: var(--wpds-dimension-gap-md);
+}
+
 // Check can't start: the message, then Go to Scheduled Actions.
 .wc-sales-readiness-run-status {
 	display: flex;
@@ -436,19 +446,204 @@ body:has(.wc-sales-readiness) {
 		gap: 2px;
 	}
 
-	> .wc-sales-readiness-checked__running {
-		flex-direction: row;
-		align-items: center;
-		gap: var(--wpds-dimension-gap-md);
-
-		.components-spinner {
-			margin: 0;
-		}
-	}
-
 	> button {
 		flex-shrink: 0;
 		white-space: nowrap;
+	}
+}
+
+.wc-sales-readiness-checked__running {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--wpds-dimension-gap-md);
+
+	.components-spinner {
+		flex-shrink: 0;
+		// Centred on the first line of the message.
+		margin: 2px 0 0;
+	}
+}
+
+.wc-sales-readiness-checked__running-text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+// Before the first results: what the check is for, beside a product that passed.
+// Under the page class, to outrank WooCommerce admin's heading styles.
+.wc-sales-readiness .wc-sales-readiness-banner {
+	--wc-sr-banner-bg: #6209ce;
+	--wc-sr-banner-blob: #873eff;
+	--wc-sr-banner-sparkle: #2a0560;
+	position: relative;
+	container-type: inline-size;
+	display: flex;
+	align-items: center;
+	min-height: 160px;
+	padding: var(--wpds-dimension-padding-2xl) 48px;
+	overflow: hidden;
+	border-radius: 8px;
+	background: var(--wc-sr-banner-bg);
+	color: #fff;
+	box-sizing: border-box;
+
+	h2,
+	p {
+		margin: 0;
+		color: inherit;
+	}
+
+	h2 {
+		font-size: 24px;
+		font-weight: 600;
+		line-height: 30px;
+		text-wrap: wrap;
+	}
+
+	p {
+		margin-block-start: var(--wpds-dimension-gap-sm);
+		font-size: 13px;
+		line-height: 20px;
+	}
+}
+
+.wc-sales-readiness-banner__copy {
+	position: relative;
+	max-width: 320px;
+}
+
+.wc-sales-readiness-banner__art {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-end: 0;
+	width: 225px;
+
+	> * {
+		position: absolute;
+	}
+
+	// The art sits over the copy when the banner is narrower than both (the query reads the content box).
+	@container (max-width: 500px) {
+		display: none;
+	}
+}
+
+.wc-sales-readiness-banner__blob {
+	inset-block-end: 0;
+	inset-inline-end: 22px;
+	width: 210px;
+	height: 120px;
+	fill: var(--wc-sr-banner-blob);
+}
+
+.wc-sales-readiness-banner__product {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	inset-block-start: 18px;
+	inset-inline-end: 54px;
+	width: 100px;
+	padding-block-end: 12px;
+	overflow: hidden;
+	border-radius: 4px;
+	background: #fff;
+
+	img {
+		display: block;
+		width: 100%;
+		height: 88px;
+		margin-block-end: 4px;
+		object-fit: cover;
+	}
+
+	span {
+		width: 70px;
+		height: 4px;
+		border-radius: 2px;
+		background: #dcdcde;
+
+		& + span {
+			width: 46px;
+		}
+	}
+}
+
+.wc-sales-readiness-banner__sparkle {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	inset-block-start: 27px;
+	inset-inline-end: 35px;
+	width: 38px;
+	height: 38px;
+	border-radius: 4px;
+	background: var(--wc-sr-banner-sparkle);
+
+	svg {
+		width: 20px;
+		height: 20px;
+		fill: #fff;
+	}
+}
+
+.wc-sales-readiness-banner__passed {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	inset-block-start: 76px;
+	inset-inline-end: 111px;
+	padding-block: 3px;
+	padding-inline: 6px 10px;
+	border-radius: 2px;
+	background: #fff;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+	color: #50575e;
+	font-size: 12px;
+	line-height: 20px;
+
+	svg {
+		fill: var(--wc-sr-banner-bg);
+	}
+}
+
+// Before the first results: what the check looks at.
+.wc-sales-readiness .wc-sales-readiness-intro {
+	display: flex;
+	flex-direction: column;
+	gap: var(--wpds-dimension-gap-lg);
+	padding: 32px;
+
+	h2,
+	h3 {
+		margin: 0;
+		font-weight: 600;
+	}
+}
+
+.wc-sales-readiness-intro__items {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 32px var(--wpds-dimension-gap-xl);
+	margin: var(--wpds-dimension-gap-lg) 0 0;
+	padding: 0;
+	list-style: none;
+
+	li {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--wpds-dimension-gap-sm);
+		margin: 0;
+	}
+
+	svg {
+		fill: currentColor;
+	}
+
+	@media (max-width: 600px) {
+		grid-template-columns: 1fr;
 	}
 }
 

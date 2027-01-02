@@ -18,6 +18,134 @@ use Automattic\WooCommerce\Utilities\OrderUtil;
  */
 class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 	/**
+	 * @testdox Gateway refunds survive subsequent processing failures without another gateway call.
+	 *
+	 * @dataProvider data_provider_refund_payment_failures
+	 * @param string $stage Failure stage.
+	 */
+	public function test_wc_create_refund_payment_failures( string $stage ): void {
+		$order = WC_Helper_Order::create_order();
+		$order->set_total( 100 );
+		$order->set_payment_method( 'issue_71705' );
+		$order->save();
+
+		$gateway           = $this->getMockBuilder( WC_Payment_Gateway::class )->disableOriginalConstructor()->onlyMethods( array( 'supports', 'process_refund' ) )->getMock();
+		$gateway->id       = 'issue_71705';
+		$controller        = WC_Payment_Gateways::instance();
+		$original_gateways = $controller->payment_gateways();
+
+		$controller->payment_gateways[ $gateway->id ] = $gateway;
+		$gateway->method( 'supports' )->willReturn( true );
+		$manual = 'manual' === $stage;
+		$gateway->expects( $manual ? $this->never() : $this->once() )
+			->method( 'process_refund' )
+			->willReturn( 'rejected' === $stage ? new WP_Error( 'rejected', 'Gateway rejected refund' ) : true );
+
+		$hooks   = array(
+			'paid_save'    => 'woocommerce_before_order_refund_object_save',
+			'parent_save'  => 'woocommerce_before_order_object_save',
+			'notification' => 'woocommerce_order_partially_refunded',
+			'manual'       => 'woocommerce_order_partially_refunded',
+			'note_error'   => 'woocommerce_order_partially_refunded',
+		);
+		$failure = static function ( $value ) use ( $stage ) {
+			if ( 'paid_save' === $stage && ! $value->get_refunded_payment( 'edit' ) ) {
+				return;
+			}
+			throw new Exception( 'Synthetic refund processing failure' );
+		};
+		if ( isset( $hooks[ $stage ] ) ) {
+			add_filter( $hooks[ $stage ], $failure );
+		}
+		$note_failure = static function ( $data ) {
+			if ( false !== strpos( $data['comment_content'], 'Do not refund again.' ) ) {
+				throw new Error( 'Synthetic order note error' );
+			}
+			return $data;
+		};
+		if ( 'note_error' === $stage ) {
+			add_filter( 'woocommerce_new_order_note_data', $note_failure );
+		}
+
+		try {
+			$result = wc_create_refund(
+				array(
+					'order_id'       => $order->get_id(),
+					'amount'         => 25,
+					'refund_payment' => ! $manual,
+				)
+			);
+		} finally {
+			if ( isset( $hooks[ $stage ] ) ) {
+				remove_filter( $hooks[ $stage ], $failure );
+			}
+			$controller->payment_gateways = $original_gateways;
+			remove_filter( 'woocommerce_new_order_note_data', $note_failure );
+		}
+
+		$fresh_order = wc_get_order( $order->get_id() );
+		$refunds     = $fresh_order->get_refunds();
+		$warnings    = array_values(
+			array_filter(
+				wc_get_order_notes( array( 'order_id' => $order->get_id() ) ),
+				static function ( $note ) {
+					return false !== strpos( $note->content, 'Do not refund again.' );
+				}
+			)
+		);
+		if ( $manual || 'rejected' === $stage ) {
+			$this->assertWPError( $result );
+			$this->assertNotSame( 'woocommerce_refund_post_payment_error', $result->get_error_code() );
+			$this->assertCount( 0, $refunds, 'A failed or manual refund must retain the existing cleanup behavior.' );
+			$this->assertEquals( 0, $fresh_order->get_total_refunded() );
+			$this->assertCount( 0, $warnings, 'Unpaid refunds must not leave a gateway-success warning.' );
+			return;
+		}
+
+		$this->assertCount( 1, $refunds, 'Exactly one refund must remain after the gateway accepts it.' );
+		$refund = reset( $refunds );
+		$this->assertEquals( 25, $fresh_order->get_total_refunded() );
+		$this->assertEquals( 75, $fresh_order->get_remaining_refund_amount() );
+		$this->assertSame( 'paid_save' !== $stage, $refund->get_refunded_payment( 'edit' ) );
+		if ( 'success' === $stage ) {
+			$this->assertInstanceOf( WC_Order_Refund::class, $result );
+			$this->assertCount( 0, $warnings, 'Successful processing must not leave a failure warning.' );
+			return;
+		}
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_refund_post_payment_error', $result->get_error_code() );
+		$this->assertSame( $refund->get_id(), $result->get_error_data()['refund_id'] );
+		$this->assertTrue( $result->get_error_data()['refunded_payment'] );
+		$this->assertStringContainsString( 'Do not refund again.', $result->get_error_message() );
+		$this->assertStringContainsString( 'Synthetic refund processing failure', $result->get_error_message(), 'A note failure must not replace the original error.' );
+		if ( 'note_error' === $stage ) {
+			$this->assertCount( 0, $warnings, 'The simulated note failure must not prevent returning the payment outcome.' );
+		} else {
+			$this->assertCount( 1, $warnings, 'The order must retain exactly one warning for the failed refund processing.' );
+			$this->assertSame( $result->get_error_message(), $warnings[0]->content );
+			$this->assertFalse( $warnings[0]->customer_note, 'The failure warning must be private, not sent to the customer.' );
+		}
+	}
+
+	/**
+	 * Refund processing outcomes.
+	 *
+	 * @return array
+	 */
+	public static function data_provider_refund_payment_failures(): array {
+		return array(
+			'success'                    => array( 'success' ),
+			'gateway rejection'          => array( 'rejected' ),
+			'paid save fails'            => array( 'paid_save' ),
+			'parent save fails'          => array( 'parent_save' ),
+			'notification fails'         => array( 'notification' ),
+			'manual refund'              => array( 'manual' ),
+			'note callback throws error' => array( 'note_error' ),
+		);
+	}
+
+	/**
 	 * Test that wc_restock_refunded_items() preserves order item stock metadata.
 	 */
 	public function test_wc_restock_refunded_items_stock_metadata() {

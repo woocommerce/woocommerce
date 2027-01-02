@@ -1,0 +1,44 @@
+[
+	{
+		"plugin": "bookings",
+		"file": "bin/run-local-phpcs-changed.sh",
+		"php": "bin/run-local-phpcs-changed.sh"
+	},
+	{
+		"plugin": "bookings-availability",
+		"file": "tests/fixtures/saved-blocks.json",
+		"php": "tests/fixtures/saved-blocks.json"
+	},
+	{
+		"plugin": "box-office",
+		"file": "tools/php-stubs/woocommerce-permissions.stub",
+		"php": "tools/php-stubs/woocommerce-permissions.stub"
+	},
+	{
+		"plugin": "product-addons",
+		"file": "tests/js/fixtures/export-panel.php",
+		"php": "**/*.php",
+		"frontend": "tests/js/fixtures/export-panel.php"
+	},
+	{
+		"plugin": "product-addons",
+		"file": "includes/admin/views/html-addon-panel.php",
+		"php": "**/*.php",
+		"frontend": "includes/admin/views/html-addon-panel.php"
+	},
+	{
+		"plugin": "product-bundles",
+		"file": "tools/php-stubs/woocommerce-permissions.stub",
+		"php": "tools/php-stubs/woocommerce-permissions.stub"
+	},
+	{
+		"plugin": "product-csv-import-suite",
+		"file": "tests/unit/fixtures/products-bom.csv",
+		"php": "tests/unit/fixtures/**"
+	},
+	{
+		"plugin": "product-recommendations",
+		"file": "tests/js/wp-jquery.sh",
+		"frontend": "tests/js/wp-jquery.sh"
+	}
+]

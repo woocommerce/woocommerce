@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { ProductQueryContext } from '@woocommerce/blocks/product-query/types';
+import type { Style as StyleEngineProperties } from '@wordpress/style-engine/src/types';
 
 export enum ImageSizing {
 	SINGLE = 'single',
@@ -38,8 +39,13 @@ export interface BlockAttributes {
 	scale: 'cover' | 'contain' | 'fill';
 	// Aspect ratio of the image.
 	aspectRatio: string;
-	// Block style from dimensions support (not React CSSProperties).
-	style?: AspectRatioStyle;
+	// Block style from block supports (not React CSSProperties).
+	style?: AspectRatioStyle & {
+		spacing?: Pick<
+			NonNullable< StyleEngineProperties[ 'spacing' ] >,
+			'padding'
+		>;
+	};
 }
 
 export interface ProductImageContext extends ProductQueryContext {

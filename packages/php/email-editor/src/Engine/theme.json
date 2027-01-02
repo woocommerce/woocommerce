@@ -18,7 +18,7 @@
       "allowCustomContentAndWideSize": false
     },
     "background": {
-      "backgroundImage": true
+      "backgroundImage": false
     },
     "spacing": {
       "units": ["px"],
@@ -63,6 +63,9 @@
       "color": true,
       "style": true,
       "width": true
+    },
+    "shadow": {
+      "defaultPresets": false
     },
     "typography": {
       "dropCap": false,

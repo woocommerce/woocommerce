@@ -5,7 +5,7 @@
  * Consumers read contracts through this view instead of the Core entity. Getters may
  * be added, never removed. Children (`items`, `addresses`) take the shape the
  * contracts write facade accepts; they are null when the read did not load them (list
- * reads) and an array when it did.
+ * reads) and an array when it did. Every read loads the linked plan snapshot.
  *
  * @package Automattic\WooCommerce\SubscriptionsEngine\Api\View
  */
@@ -45,6 +45,13 @@ final class ContractView {
 	 * @var array<string, array<string, mixed>>|null
 	 */
 	private $addresses;
+
+	/**
+	 * The linked plan snapshot, or null.
+	 *
+	 * @var SnapshotView|null
+	 */
+	private $plan_snapshot;
 
 	/**
 	 * The live lock's expiry and operation label as of the read, or null.
@@ -97,6 +104,9 @@ final class ContractView {
 
 		$view->items     = $with_children ? array_map( array( self::class, 'item' ), $contract->get_items() ) : null;
 		$view->addresses = $with_children ? array_map( array( self::class, 'address' ), $contract->get_addresses() ) : null;
+
+		$plan_snapshot       = $contract->get_plan_snapshot();
+		$view->plan_snapshot = null === $plan_snapshot ? null : SnapshotView::from_snapshot( $plan_snapshot );
 
 		$lock_state       = $contract->get_lock_state();
 		$view->lock_state = null === $lock_state ? null : array(
@@ -308,6 +318,14 @@ final class ContractView {
 	 */
 	public function get_addresses(): ?array {
 		return $this->addresses;
+	}
+
+	/**
+	 * The plan snapshot the contract links to; null when none is linked, or the linked one is
+	 * missing or its payload cannot be decoded.
+	 */
+	public function get_plan_snapshot(): ?SnapshotView {
+		return $this->plan_snapshot;
 	}
 
 	/**

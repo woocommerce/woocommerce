@@ -7,6 +7,7 @@
 
 namespace Automattic\Woocommerce_Analytics;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use WorDBless\BaseTestCase;
 
 /**
@@ -239,61 +240,6 @@ class Universal_Page_Output_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Test that a breadcrumb title cannot inflate the page. Titles come from
-	 * `post_title`, which core does not bound.
-	 */
-	public function test_page_output_caps_long_breadcrumb_titles(): void {
-		$breadcrumbs = $this->render_breadcrumbs_for_title( str_repeat( 'A', 5000 ) );
-
-		$this->assertSame(
-			array( str_repeat( 'A', 199 ) . '…' ),
-			$breadcrumbs,
-			'A breadcrumb title should be capped before it reaches cacheable page output.'
-		);
-	}
-
-	/**
-	 * Test that the cap counts characters rather than bytes. A byte-wise cut
-	 * splits the final UTF-8 sequence, which `wp_json_encode()` silently rewrites
-	 * to a replacement character.
-	 */
-	public function test_page_output_caps_breadcrumb_titles_by_character(): void {
-		$breadcrumbs = $this->render_breadcrumbs_for_title( str_repeat( '日', 250 ) );
-
-		$this->assertSame(
-			array( str_repeat( '日', 199 ) . '…' ),
-			$breadcrumbs,
-			'A breadcrumb title should be capped by character, not by byte.'
-		);
-	}
-
-	/**
-	 * Test that a title sitting exactly on the limit is not truncated.
-	 */
-	public function test_page_output_keeps_breadcrumb_titles_at_the_limit_intact(): void {
-		$title = str_repeat( 'A', 200 );
-
-		$this->assertSame(
-			array( $title ),
-			$this->render_breadcrumbs_for_title( $title ),
-			'A title exactly at the limit should be sent unchanged.'
-		);
-	}
-
-	/**
-	 * Test that a breadcrumb title short enough to keep is left untouched.
-	 */
-	public function test_page_output_keeps_short_breadcrumb_titles_intact(): void {
-		$title = 'Perfectly Ordinary Product Name';
-
-		$this->assertSame(
-			array( $title ),
-			$this->render_breadcrumbs_for_title( $title ),
-			'Ordinary titles should be sent unchanged.'
-		);
-	}
-
-	/**
 	 * Test that proxy mode still sends an empty payload. It reaches the same
 	 * cacheable markup, and the pixel is fired server-side from the visitor's
 	 * own uncached request instead.
@@ -424,32 +370,31 @@ class Universal_Page_Output_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Test that a long search term is capped before it is queued for the page. The
-	 * term reaches the pixel twice — as `search_query` and inside the browser's own
-	 * `_dl` — so an uncapped term can push the URL past what a server will accept.
+	 * Test that a search term is capped by character before it is queued for the page. The
+	 * term reaches the pixel twice, as `search_query` and inside the browser's own `_dl`.
 	 *
-	 * 1500 characters is deliberately under the 1600 bytes above which
-	 * `WP_Query::parse_query()` blanks `s`, so this is an input a request can
-	 * actually produce.
+	 * @dataProvider search_terms
+	 *
+	 * @param string $term     The search term.
+	 * @param string $expected The queued `search_query`.
 	 */
-	public function test_queued_search_event_caps_long_search_query(): void {
-		$this->assertSame(
-			str_repeat( 'A', 199 ) . '…',
-			$this->capture_search_event( str_repeat( 'A', 1500 ) ),
-			'A search term should be capped before it is queued into page output.'
-		);
+	#[DataProvider( 'search_terms' )]
+	public function test_queued_search_event_caps_search_query( string $term, string $expected ): void {
+		$this->assertSame( $expected, $this->capture_search_event( $term ) );
 	}
 
 	/**
-	 * Test that an ordinary search term is queued unchanged.
+	 * Search terms and the `search_query` each queues. 1500 characters stays under the 1600
+	 * bytes above which `WP_Query::parse_query()` blanks `s`.
+	 *
+	 * @return array<string, array{string, string}>
 	 */
-	public function test_queued_search_event_keeps_ordinary_search_query_intact(): void {
-		$term = 'blue cotton t-shirt';
-
-		$this->assertSame(
-			$term,
-			$this->capture_search_event( $term ),
-			'Ordinary search terms should be recorded unchanged.'
+	public static function search_terms(): array {
+		return array(
+			'long term'           => array( str_repeat( 'A', 1500 ), str_repeat( 'A', 199 ) . '…' ),
+			'multibyte long term' => array( str_repeat( '日', 250 ), str_repeat( '日', 199 ) . '…' ),
+			'term at the limit'   => array( str_repeat( 'A', 200 ), str_repeat( 'A', 200 ) ),
+			'ordinary term'       => array( 'blue cotton t-shirt', 'blue cotton t-shirt' ),
 		);
 	}
 
@@ -489,47 +434,6 @@ class Universal_Page_Output_Test extends BaseTestCase {
 		ob_start();
 		$universal->inject_analytics_data();
 		return (string) ob_get_clean();
-	}
-
-	/**
-	 * Render the page payload for a post with the given title.
-	 *
-	 * @param string $title The post title the breadcrumb trail is built from.
-	 * @return array The decoded breadcrumb titles.
-	 */
-	private function render_breadcrumbs_for_title( string $title ): array {
-		$GLOBALS['post'] = new \WP_Post(
-			(object) array(
-				'ID'         => 1,
-				'post_title' => $title,
-				'post_type'  => 'post',
-				'filter'     => 'raw',
-			)
-		);
-
-		return $this->get_rendered_breadcrumbs( $this->render_analytics_data() );
-	}
-
-	/**
-	 * Pull the breadcrumb trail back out of the rendered markup.
-	 *
-	 * @param string $output The markup written by `inject_analytics_data()`.
-	 * @return array The decoded breadcrumb titles.
-	 */
-	private function get_rendered_breadcrumbs( string $output ): array {
-		$assignment = 'wcAnalytics.breadcrumbs = ';
-
-		$start = strpos( $output, $assignment );
-		$this->assertNotFalse( $start, 'The rendered markup should assign wcAnalytics.breadcrumbs.' );
-
-		$start += strlen( $assignment );
-		$end    = strpos( $output, "\n", $start );
-		$this->assertNotFalse( $end, 'The breadcrumb assignment should end with a line break.' );
-
-		// Take the rest of the line and drop the statement's trailing semicolon.
-		$json = rtrim( trim( substr( $output, $start, $end - $start ) ), ';' );
-
-		return (array) json_decode( $json, true );
 	}
 
 	/**

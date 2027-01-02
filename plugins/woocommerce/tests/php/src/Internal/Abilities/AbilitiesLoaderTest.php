@@ -7,7 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities;
 
-use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Ability;
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesCategories;
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
@@ -37,15 +37,25 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/coupons-query',
 		'woocommerce/coupon-create',
 		'woocommerce/coupon-update',
+		'woocommerce/coupon-delete',
 		'woocommerce/store-settings-get',
 		'woocommerce/settings-groups-query',
 		'woocommerce/settings-query',
 		'woocommerce/settings-update',
+		'woocommerce/setup-tasks-query',
+		'woocommerce/setup-task-dismiss',
+		'woocommerce/marketing-channels-query',
+		'woocommerce/extensions-query',
+		'woocommerce/features-query',
+		'woocommerce/feature-update',
 		'woocommerce/product-terms-query',
 		'woocommerce/product-term-create',
 		'woocommerce/product-term-update',
+		'woocommerce/product-term-delete',
 		'woocommerce/product-attributes-query',
 		'woocommerce/product-attribute-create',
+		'woocommerce/product-attribute-update',
+		'woocommerce/product-attribute-delete',
 		'woocommerce/products-query',
 		'woocommerce/product-create',
 		'woocommerce/product-update',
@@ -62,21 +72,32 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/order-refund-create',
 		'woocommerce/payment-gateways-query',
 		'woocommerce/customers-query',
+		'woocommerce/customer-create',
 		'woocommerce/customer-update',
 		'woocommerce/product-review-update',
 		'woocommerce/product-review-reply',
 		'woocommerce/product-reviews-query',
 		'woocommerce/shipping-zones-query',
 		'woocommerce/shipping-zone-create',
+		'woocommerce/shipping-zone-update',
+		'woocommerce/shipping-zone-delete',
 		'woocommerce/shipping-zone-method-create',
 		'woocommerce/shipping-zone-method-update',
+		'woocommerce/shipping-zone-method-delete',
 		'woocommerce/system-status-get',
+		'woocommerce/tax-classes-query',
+		'woocommerce/tax-class-create',
+		'woocommerce/tax-class-delete',
 		'woocommerce/tax-rates-query',
 		'woocommerce/tax-rate-create',
 		'woocommerce/tax-rate-update',
 		'woocommerce/tax-rate-delete',
 		'woocommerce/system-status-tools-query',
 		'woocommerce/system-status-tool-run',
+		'woocommerce/scheduled-actions-query',
+		'woocommerce/scheduled-action-run',
+		'woocommerce/scheduled-action-cancel',
+		'woocommerce/store-logs-query',
 		'woocommerce/payment-gateway-update',
 		'woocommerce/get-agent-readiness',
 		'woocommerce/run-agent-readiness-check',
@@ -287,6 +308,21 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'idempotent'  => true,
 				'destructive' => false,
 			),
+			'woocommerce/tax-classes-query'           => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/tax-class-create'            => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/tax-class-delete'            => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => true,
+			),
 			'woocommerce/tax-rates-query'             => array(
 				'readonly'    => true,
 				'idempotent'  => true,
@@ -299,7 +335,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'woocommerce/tax-rate-update'             => array(
 				'readonly'    => false,
-				'idempotent'  => true,
+				'idempotent'  => false,
 				'destructive' => true,
 			),
 			'woocommerce/tax-rate-delete'             => array(
@@ -317,6 +353,16 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'idempotent'  => false,
 				'destructive' => false,
 			),
+			'woocommerce/product-attribute-update'    => array(
+				'readonly'    => false,
+				'idempotent'  => false,
+				'destructive' => true,
+			),
+			'woocommerce/product-attribute-delete'    => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => true,
+			),
 			'woocommerce/product-term-create'         => array(
 				'readonly'    => false,
 				'idempotent'  => false,
@@ -325,6 +371,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'woocommerce/product-term-update'         => array(
 				'readonly'    => false,
 				'idempotent'  => false,
+				'destructive' => true,
+			),
+			'woocommerce/product-term-delete'         => array(
+				'readonly'    => false,
+				'idempotent'  => true,
 				'destructive' => true,
 			),
 			'woocommerce/product-create'              => array(
@@ -339,7 +390,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'woocommerce/product-delete'              => array(
 				'readonly'    => false,
-				'idempotent'  => false,
+				'idempotent'  => true,
 				'destructive' => true,
 			),
 			'woocommerce/orders-query'                => array(
@@ -359,7 +410,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'woocommerce/order-delete'                => array(
 				'readonly'    => false,
-				'idempotent'  => false,
+				'idempotent'  => true,
 				'destructive' => true,
 			),
 			'woocommerce/order-update'                => array(
@@ -402,8 +453,18 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'idempotent'  => true,
 				'destructive' => false,
 			),
+			'woocommerce/store-logs-query'            => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
 			'woocommerce/customers-query'             => array(
 				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/customer-create'             => array(
+				'readonly'    => false,
 				'idempotent'  => true,
 				'destructive' => false,
 			),
@@ -427,20 +488,75 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'idempotent'  => true,
 				'destructive' => false,
 			),
+			'woocommerce/marketing-channels-query'    => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/extensions-query'            => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/features-query'              => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/feature-update'              => array(
+				'readonly'    => false,
+				'idempotent'  => false,
+				'destructive' => true,
+			),
+			'woocommerce/setup-tasks-query'           => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/setup-task-dismiss'          => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
 			'woocommerce/system-status-tool-run'      => array(
 				'readonly'    => false,
 				'idempotent'  => true,
 				'destructive' => false,
 			),
+			'woocommerce/scheduled-actions-query'     => array(
+				'readonly'    => true,
+				'idempotent'  => true,
+				'destructive' => false,
+			),
+			'woocommerce/scheduled-action-run'        => array(
+				'readonly'    => false,
+				'idempotent'  => false,
+				'destructive' => true,
+			),
+			'woocommerce/scheduled-action-cancel'     => array(
+				'readonly'    => false,
+				'idempotent'  => false,
+				'destructive' => true,
+			),
 			'woocommerce/payment-gateway-update'      => array(
 				'readonly'    => false,
-				'idempotent'  => true,
+				'idempotent'  => false,
 				'destructive' => true,
 			),
 			'woocommerce/shipping-zone-create'        => array(
 				'readonly'    => false,
 				'idempotent'  => false,
 				'destructive' => false,
+			),
+			'woocommerce/shipping-zone-update'        => array(
+				'readonly'    => false,
+				'idempotent'  => false,
+				'destructive' => true,
+			),
+			'woocommerce/shipping-zone-delete'        => array(
+				'readonly'    => false,
+				'idempotent'  => true,
+				'destructive' => true,
 			),
 			'woocommerce/shipping-zone-method-create' => array(
 				'readonly'    => false,
@@ -449,12 +565,17 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'woocommerce/shipping-zone-method-update' => array(
 				'readonly'    => false,
+				'idempotent'  => false,
+				'destructive' => true,
+			),
+			'woocommerce/shipping-zone-method-delete' => array(
+				'readonly'    => false,
 				'idempotent'  => true,
 				'destructive' => true,
 			),
 			'woocommerce/settings-update'             => array(
 				'readonly'    => false,
-				'idempotent'  => true,
+				'idempotent'  => false,
 				'destructive' => true,
 			),
 		);
@@ -564,8 +685,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			}
 			$description = $schema['properties']['type']['description'];
 			$this->assertStringContainsString( 'Fields each type takes.', $description );
-			$this->assertStringContainsString( 'external: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, images, catalog_visibility, featured, regular_price, sale_price, date_on_sale_from, date_on_sale_to, tax_status, external_url, button_text', $description );
-			$this->assertStringContainsString( 'grouped: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, images, catalog_visibility, featured, grouped_products', $description );
+			$this->assertStringContainsString( 'external: name, sku, global_unique_id, mpn, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, regular_price, sale_price, date_on_sale_from, date_on_sale_to, tax_status, external_url, button_text', $description );
+			$this->assertStringContainsString( 'grouped: name, sku, global_unique_id, mpn, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, grouped_products', $description );
 			$this->assertStringEndsWith( 'Applies to: grouped.', $schema['properties']['grouped_products']['description'] );
 			$this->assertStringContainsString( 'Applies to: ', $schema['properties']['regular_price']['description'] );
 			$this->assertStringNotContainsString( 'Applies to: ', $schema['properties']['sku']['description'] ?? '' );
@@ -810,9 +931,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should check the permission against the actual type of the order ID.
+	 * @testdox Should check the permission against the actual type of the order ID: a refund ID against the order it belongs to, which the error names.
 	 */
-	public function test_orders_query_refuses_id_of_unsupported_order_type(): void {
+	public function test_orders_query_checks_id_of_refund_against_its_order(): void {
 		$order  = \WC_Helper_Order::create_order();
 		$refund = wc_create_refund(
 			array(
@@ -829,7 +950,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_not_found', $result->get_error_code() );
+		$this->assertStringContainsString( 'Use order ID ' . $order->get_id() . '.', $result->get_error_message() );
 	}
 
 	/**
@@ -1101,6 +1223,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'amount' => '10',
 				),
 			),
+			'coupon-delete'               => array( 'woocommerce/coupon-delete', array( 'id' => 1 ) ),
 			'store-settings-get'          => array( 'woocommerce/store-settings-get', array() ),
 			'settings-groups-query'       => array( 'woocommerce/settings-groups-query', array() ),
 			'settings-query'              => array( 'woocommerce/settings-query', array( 'group' => 'general' ) ),
@@ -1137,6 +1260,13 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'name'     => 'Forbidden',
 				),
 			),
+			'product-term-delete'         => array(
+				'woocommerce/product-term-delete',
+				array(
+					'taxonomy' => 'product_cat',
+					'id'       => 1,
+				),
+			),
 			'product-attributes-query'    => array(
 				'woocommerce/product-attributes-query',
 				array(),
@@ -1147,6 +1277,14 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'name' => 'Forbidden',
 				),
 			),
+			'product-attribute-update'    => array(
+				'woocommerce/product-attribute-update',
+				array(
+					'id'   => 1,
+					'name' => 'Forbidden',
+				),
+			),
+			'product-attribute-delete'    => array( 'woocommerce/product-attribute-delete', array( 'id' => 1 ) ),
 			'products-query'              => array(
 				'woocommerce/products-query',
 				array(
@@ -1257,6 +1395,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'woocommerce/system-status-get',
 				array(),
 			),
+			'store-logs-query'            => array(
+				'woocommerce/store-logs-query',
+				array(),
+			),
 			'customers-query'             => array(
 				'woocommerce/customers-query',
 				array(),
@@ -1281,6 +1423,17 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					),
 				),
 			),
+			'shipping-zone-update'        => array(
+				'woocommerce/shipping-zone-update',
+				array(
+					'id'   => 1,
+					'name' => 'Germany',
+				),
+			),
+			'shipping-zone-delete'        => array(
+				'woocommerce/shipping-zone-delete',
+				array( 'id' => 1 ),
+			),
 			'shipping-zone-method-create' => array(
 				'woocommerce/shipping-zone-method-create',
 				array(
@@ -1294,6 +1447,22 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'instance_id' => 1,
 					'enabled'     => false,
 				),
+			),
+			'shipping-zone-method-delete' => array(
+				'woocommerce/shipping-zone-method-delete',
+				array( 'instance_id' => 1 ),
+			),
+			'tax-classes-query'           => array(
+				'woocommerce/tax-classes-query',
+				array(),
+			),
+			'tax-class-create'            => array(
+				'woocommerce/tax-class-create',
+				array( 'name' => 'Books' ),
+			),
+			'tax-class-delete'            => array(
+				'woocommerce/tax-class-delete',
+				array( 'slug' => 'reduced-rate' ),
 			),
 			'tax-rates-query'             => array(
 				'woocommerce/tax-rates-query',
@@ -1318,9 +1487,48 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'woocommerce/system-status-tools-query',
 				array(),
 			),
+			'marketing-channels-query'    => array(
+				'woocommerce/marketing-channels-query',
+				array(),
+			),
+			'extensions-query'            => array(
+				'woocommerce/extensions-query',
+				array(),
+			),
+			'features-query'              => array(
+				'woocommerce/features-query',
+				array(),
+			),
+			'feature-update'              => array(
+				'woocommerce/feature-update',
+				array(
+					'id'      => 'order_attribution',
+					'enabled' => false,
+				),
+			),
+			'setup-tasks-query'           => array(
+				'woocommerce/setup-tasks-query',
+				array(),
+			),
+			'setup-task-dismiss'          => array(
+				'woocommerce/setup-task-dismiss',
+				array( 'id' => 'marketing' ),
+			),
 			'status-tool-run'             => array(
 				'woocommerce/system-status-tool-run',
-				array( 'id' => 'recount_terms' ),
+				array( 'id' => 'clear_transients' ),
+			),
+			'scheduled-actions-query'     => array(
+				'woocommerce/scheduled-actions-query',
+				array(),
+			),
+			'scheduled-action-run'        => array(
+				'woocommerce/scheduled-action-run',
+				array( 'id' => 1 ),
+			),
+			'scheduled-action-cancel'     => array(
+				'woocommerce/scheduled-action-cancel',
+				array( 'id' => 1 ),
 			),
 			'payment-gateway-update'      => array(
 				'woocommerce/payment-gateway-update',
@@ -1328,6 +1536,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'id'      => 'bacs',
 					'enabled' => true,
 				),
+			),
+			'customer-create'             => array(
+				'woocommerce/customer-create',
+				array( 'email' => 'denied@example.com' ),
 			),
 			'customer-update'             => array(
 				'woocommerce/customer-update',
@@ -1377,6 +1589,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'orders-query by type'           => array( 'woocommerce/orders-query', array() ),
 			'orders-query by missing order'  => array( 'woocommerce/orders-query', $missing_id ),
 			'order-delete by missing order'  => array( 'woocommerce/order-delete', $missing_id ),
+			'coupon-delete missing coupon'   => array( 'woocommerce/coupon-delete', $missing_id ),
 			'payment-gateways-query'         => array( 'woocommerce/payment-gateways-query', array() ),
 			'payment-gateway-update'         => array(
 				'woocommerce/payment-gateway-update',
@@ -1386,6 +1599,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				),
 			),
 			'system-status-get'              => array( 'woocommerce/system-status-get', array() ),
+			'store-logs-query'               => array( 'woocommerce/store-logs-query', array() ),
 			'customers-query'                => array( 'woocommerce/customers-query', array() ),
 			'shipping-zones-query'           => array( 'woocommerce/shipping-zones-query', array() ),
 			'shipping-zone-method-update'    => array(
@@ -1395,7 +1609,12 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'enabled'     => false,
 				),
 			),
+			'shipping-zone-method-delete'    => array( 'woocommerce/shipping-zone-method-delete', array( 'instance_id' => 1 ) ),
+			'tax-classes-query'              => array( 'woocommerce/tax-classes-query', array() ),
+			'tax-class-create'               => array( 'woocommerce/tax-class-create', array( 'name' => 'Books' ) ),
+			'tax-class-delete of missing'    => array( 'woocommerce/tax-class-delete', array( 'slug' => 'missing' ) ),
 			'tax-rates-query'                => array( 'woocommerce/tax-rates-query', array() ),
+			'marketing-channels-query'       => array( 'woocommerce/marketing-channels-query', array() ),
 			'settings-update'                => array(
 				'woocommerce/settings-update',
 				array(
@@ -1413,6 +1632,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'tax-rate-delete of missing'     => array( 'woocommerce/tax-rate-delete', $missing_id ),
 			'product-attributes-query'       => array( 'woocommerce/product-attributes-query', array() ),
 			'product-attribute-create'       => array( 'woocommerce/product-attribute-create', array( 'name' => 'Size' ) ),
+			'product-attribute-update'       => array( 'woocommerce/product-attribute-update', $missing_id + array( 'name' => 'Size' ) ),
+			'product-attribute-delete'       => array( 'woocommerce/product-attribute-delete', $missing_id ),
 			'product-terms-query'            => array( 'woocommerce/product-terms-query', array( 'taxonomy' => 'product_cat' ) ),
 			'product-terms-query of unknown' => array( 'woocommerce/product-terms-query', array( 'taxonomy' => 'pa_missing' ) ),
 			'product-term-create'            => array(
@@ -1426,6 +1647,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'woocommerce/product-term-update',
 				$missing_id + array( 'taxonomy' => 'product_cat' ),
 			),
+			'product-term-delete'            => array(
+				'woocommerce/product-term-delete',
+				$missing_id + array( 'taxonomy' => 'product_cat' ),
+			),
+			'product-reviews-query'          => array( 'woocommerce/product-reviews-query', array() ),
 			'product-review-update'          => array(
 				'woocommerce/product-review-update',
 				$missing_id + array( 'status' => 'approved' ),
@@ -1435,7 +1661,18 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				$missing_id + array( 'content' => 'Thanks!' ),
 			),
 			'system-status-tools-query'      => array( 'woocommerce/system-status-tools-query', array() ),
-			'system-status-tool-run'         => array( 'woocommerce/system-status-tool-run', array( 'id' => 'recount_terms' ) ),
+			'system-status-tool-run'         => array( 'woocommerce/system-status-tool-run', array( 'id' => 'clear_transients' ) ),
+			'scheduled-actions-query'        => array( 'woocommerce/scheduled-actions-query', array() ),
+			'scheduled-action-run'           => array( 'woocommerce/scheduled-action-run', $missing_id ),
+			'scheduled-action-cancel'        => array( 'woocommerce/scheduled-action-cancel', $missing_id ),
+			'features-query'                 => array( 'woocommerce/features-query', array() ),
+			'feature-update'                 => array(
+				'woocommerce/feature-update',
+				array(
+					'id'      => 'order_attribution',
+					'enabled' => false,
+				),
+			),
 		);
 	}
 
@@ -1575,7 +1812,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			);
 
 			$this->assertWPError( $result, "coupon-update should refuse ID {$id}." );
-			$this->assertSame( 'woocommerce_ability_coupon_not_found', $result->get_error_code(), "coupon-update should name missing coupon {$id}, not refuse permission." );
+			$this->assertSame( 'woocommerce_coupon_not_found', $result->get_error_code(), "coupon-update should name missing coupon {$id}, not refuse permission." );
 			$this->assertStringContainsString( (string) $id, $result->get_error_message() );
 		}
 	}
@@ -1614,7 +1851,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_coupon_forbidden', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_coupon_forbidden', $result->get_error_code() );
 		$this->assertSame( 'shop_coupon', get_post_type( $coupon_id ), 'The filter should have created the coupon.' );
 		$this->assertSame( 0.0, (float) ( new \WC_Coupon( $coupon_id ) )->get_amount(), 'The coupon should not be changed.' );
 	}
@@ -1642,10 +1879,11 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse permission when an order mutation receives the ID of a refund.
+	 * @testdox Should answer an order mutation that receives the ID of a refund with not found, naming the refund's order, and change nothing.
 	 */
-	public function test_order_mutations_refuse_id_of_refund(): void {
+	public function test_order_mutations_name_the_order_of_a_refund_id(): void {
 		$order  = \WC_Helper_Order::create_order();
+		$status = $order->get_status();
 		$refund = wc_create_refund(
 			array(
 				'order_id' => $order->get_id(),
@@ -1656,9 +1894,14 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		foreach ( $this->get_order_mutation_inputs( $refund->get_id() ) as $ability_id => $input ) {
 			$result = wp_get_ability( $ability_id )->execute( $input );
 
-			$this->assertWPError( $result, "{$ability_id} should refuse a refund ID." );
-			$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+			$this->assertWPError( $result, "{$ability_id} should not act on a refund ID." );
+			$this->assertSame( 'woocommerce_order_not_found', $result->get_error_code(), $ability_id );
+			$this->assertStringContainsString( 'Use order ID ' . $order->get_id() . '.', $result->get_error_message(), $ability_id );
 		}
+
+		$this->assertInstanceOf( \WC_Order_Refund::class, wc_get_order( $refund->get_id() ) );
+		$this->assertSame( $status, wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( '', wc_get_order( $order->get_id() )->get_shipping_city() );
 	}
 
 	/**
@@ -2252,6 +2495,152 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should continue through a live catalog across insertions and deletion of the cursor product, counting all current matches.
+	 */
+	public function test_products_query_cursor_scan_of_changing_catalog(): void {
+		$ability     = wp_get_ability( 'woocommerce/products-query' );
+		$add_product = static function ( string $date ): int {
+			$product = \WC_Helper_Product::create_simple_product();
+			$product->set_name( 'Cursor scan product' );
+			$product->set_date_created( $date );
+			return $product->save();
+		};
+
+		$ids = array();
+		for ( $i = 0; $i < 5; ++$i ) {
+			$ids[] = $add_product( '2026-01-02T10:00:00' );
+		}
+		\WC_Helper_Product::create_simple_product();
+		$input = array(
+			'search'   => 'Cursor scan product',
+			'per_page' => 2,
+		);
+
+		$first = $ability->execute( $input );
+		$this->assertSame( array( $ids[4], $ids[3] ), array_column( $first['products'], 'id' ) );
+		$this->assertSame( 5, $first['total'] );
+		$this->assertSame( 3, $first['total_pages'] );
+
+		$add_product( '2026-01-03T10:00:00' );
+		$older  = $add_product( '2026-01-01T10:00:00' );
+		$second = $ability->execute( $input + array( 'cursor' => $first['next_cursor'] ) );
+		$this->assertSame( array( $ids[2], $ids[1] ), array_column( $second['products'], 'id' ) );
+		$this->assertSame( 7, $second['total'] );
+		$this->assertSame( 4, $second['total_pages'] );
+		$this->assertArrayNotHasKey( 'page', $second );
+
+		wc_get_product( $ids[1] )->delete( true );
+		$last = $ability->execute( $input + array( 'cursor' => $second['next_cursor'] ) );
+		$this->assertSame( array( $ids[0], $older ), array_column( $last['products'], 'id' ) );
+		$this->assertSame( 6, $last['total'] );
+		$this->assertSame( 3, $last['total_pages'] );
+		$this->assertArrayNotHasKey( 'next_cursor', $last );
+
+		wc_get_product( $ids[0] )->delete( true );
+		wc_get_product( $older )->delete( true );
+		$empty = $ability->execute( $input + array( 'cursor' => $second['next_cursor'] ) );
+		$this->assertSame( array(), $empty['products'] );
+		$this->assertSame( 4, $empty['total'] );
+		$this->assertArrayNotHasKey( 'next_cursor', $empty );
+	}
+
+	/**
+	 * @testdox Should resume when the last product is deleted before its batch is returned.
+	 */
+	public function test_products_query_cursor_survives_deletion_while_building_response(): void {
+		$ability = wp_get_ability( 'woocommerce/products-query' );
+		$ids     = array();
+		for ( $i = 0; $i < 4; ++$i ) {
+			$ids[] = \WC_Helper_Product::create_simple_product()->get_id();
+		}
+		$delete_anchor = static function ( $result ) use ( $ids ) {
+			wp_delete_post( $ids[2], true );
+			return $result;
+		};
+		add_filter( 'woocommerce_product_object_query', $delete_anchor );
+		try {
+			$first = $ability->execute( array( 'per_page' => 2 ) );
+		} finally {
+			remove_filter( 'woocommerce_product_object_query', $delete_anchor );
+		}
+
+		$this->assertSame( array( $ids[3], $ids[2] ), array_column( $first['products'], 'id' ) );
+		$second = $ability->execute(
+			array(
+				'per_page' => 2,
+				'cursor'   => $first['next_cursor'],
+			)
+		);
+		$this->assertIsArray( $second );
+		$this->assertSame( array( $ids[1], $ids[0] ), array_column( $second['products'], 'id' ) );
+		$this->assertArrayNotHasKey( 'next_cursor', $second );
+	}
+
+	/**
+	 * @testdox Should count all matches just once when continuing a scan.
+	 */
+	public function test_products_query_cursor_counts_only_the_full_catalog(): void {
+		$ability = wp_get_ability( 'woocommerce/products-query' );
+		for ( $i = 0; $i < 4; ++$i ) {
+			$product = \WC_Helper_Product::create_simple_product();
+			$product->set_name( 'Cursor count test' );
+			$product->save();
+		}
+		$input  = array(
+			'search'   => 'Cursor count test',
+			'per_page' => 1,
+		);
+		$first  = $ability->execute( $input );
+		$counts = array();
+		$record = static function ( $sql, $query ) use ( &$counts, $input ) {
+			if ( $input['search'] === $query->get( 's' ) ) {
+				$counts[] = $query->get( 'fields' );
+			}
+			return $sql;
+		};
+		add_filter( 'found_posts_query', $record, 10, 2 );
+		try {
+			$input['per_page'] = 2;
+			$second            = $ability->execute( $input + array( 'cursor' => $first['next_cursor'] ) );
+		} finally {
+			remove_filter( 'found_posts_query', $record );
+		}
+
+		$this->assertSame( array( 'ids' ), $counts );
+		$this->assertCount( 2, $second['products'] );
+		$this->assertSame( 4, $second['total'] );
+		$this->assertSame( 2, $second['total_pages'] );
+		$this->assertArrayHasKey( 'next_cursor', $second );
+	}
+
+	/**
+	 * @testdox Should reject invalid cursors and conflicting paging or single-product requests.
+	 */
+	public function test_products_query_rejects_invalid_cursor_requests(): void {
+		$ability = wp_get_ability( 'woocommerce/products-query' );
+		$product = \WC_Helper_Product::create_simple_product();
+		\WC_Helper_Product::create_simple_product();
+		$first = $ability->execute( array( 'per_page' => 1 ) );
+		foreach ( array(
+			array( 'cursor' => 'invalid' ),
+			array( 'cursor' => str_repeat( 'A', strlen( $first['next_cursor'] ) ) ),
+			array( 'cursor' => base64_encode( '2026-02-31 10:00:00|1' ) ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+			array(
+				'cursor' => $first['next_cursor'],
+				'page'   => 2,
+			),
+			array(
+				'cursor' => $first['next_cursor'],
+				'id'     => $product->get_id(),
+			),
+		) as $input ) {
+			$error = $ability->execute( $input );
+			$this->assertWPError( $error );
+			$this->assertSame( 400, $error->get_error_data()['status'] );
+		}
+	}
+
+	/**
 	 * @testdox Should return drafts when explicitly filtered by status=draft.
 	 */
 	public function test_products_query_returns_drafts_when_explicitly_requested(): void {
@@ -2560,8 +2949,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 'test-subscription', $subscription['product']['type'] );
 		$this->assertSame( '9.00', $subscription['product']['regular_price'] );
 		$this->assertWPError( $bundle_price );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $bundle_price->get_error_code() );
-		$this->assertSame( 'The test-bundle product type does not take regular_price. It takes name, sku, global_unique_id, description, short_description, status, categories, tags, brands, images, catalog_visibility, featured, virtual, downloadable, weight, dimensions, shipping_class.', $bundle_price->get_error_message() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $bundle_price->get_error_code() );
+		$this->assertStringStartsWith( 'The test-bundle product type does not take regular_price. It takes name, sku, global_unique_id, mpn, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, virtual, downloadable, weight, dimensions, shipping_class. No product changes were saved.', $bundle_price->get_error_message() );
 	}
 
 	/**
@@ -2857,7 +3246,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			remove_filter( 'woocommerce_ability_product_type_fields', $no_attributes, 10 );
 		}
 		$this->assertWPError( $through_parent );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $through_parent->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $through_parent->get_error_code() );
 		$this->assertStringNotContainsString( 'parent product', $through_parent->get_error_message(), 'The parent route does not point at itself.' );
 
 		$no_variations = static fn( $fields, $type ) => 'variable' === $type ? array_values( array_diff( $fields, array( 'variations' ) ) ) : $fields;
@@ -2873,7 +3262,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			remove_filter( 'woocommerce_ability_product_type_fields', $no_variations, 10 );
 		}
 		$this->assertWPError( $closed_parent );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $closed_parent->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $closed_parent->get_error_code() );
 		$this->assertStringNotContainsString( 'parent product', $closed_parent->get_error_message(), 'A parent that does not take variations is no route.' );
 
 		wp_update_post(
@@ -2892,7 +3281,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $orphan );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $orphan->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $orphan->get_error_code() );
 		$this->assertStringNotContainsString( 'parent product', $orphan->get_error_message(), 'An orphan variation has no parent to name.' );
 	}
 
@@ -2939,7 +3328,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $direct_options );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $direct_options->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $direct_options->get_error_code() );
 		$this->assertStringContainsString( 'attributes', $direct_options->get_error_message() );
 		$this->assertStringContainsString( "update its parent product {$parent_id} and send the variation in the variations input", $direct_options->get_error_message(), 'The refusal names the parent route.' );
 
@@ -3137,7 +3526,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertWPError( $not_variable );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $not_variable->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $not_variable->get_error_code() );
 	}
 
 	/**
@@ -3543,9 +3932,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $nested );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $nested->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $nested->get_error_code() );
 		$this->assertWPError( $direct );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $direct->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $direct->get_error_code() );
 		$this->assertSame( '10.00', wc_get_product( $variation_id )->get_regular_price() );
 	}
 
@@ -3930,8 +4319,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $result->get_error_code() );
-		$this->assertSame( 'The grouped product type does not take regular_price. It takes name, sku, global_unique_id, description, short_description, status, categories, tags, brands, images, catalog_visibility, featured, grouped_products.', $result->get_error_message() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $result->get_error_code() );
+		$this->assertStringStartsWith( 'The grouped product type does not take regular_price. It takes name, sku, global_unique_id, mpn, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, grouped_products. No product changes were saved.', $result->get_error_message() );
 	}
 
 	/**
@@ -4200,9 +4589,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should retain the saved product response when reloading fails.
+	 * @testdox Should return an error, not the product in memory, when the saved product cannot be read back.
 	 */
-	public function test_saved_product_response_falls_back_when_reload_fails(): void {
+	public function test_saved_product_response_errors_when_reload_fails(): void {
 		$product = \WC_Helper_Product::create_simple_product();
 		$id      = $product->get_id();
 		wp_delete_post( $id, true );
@@ -4216,15 +4605,14 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		};
 		$result    = $formatter::format( $product );
 
-		$this->assertSame( $id, $result['id'] );
-		$this->assertSame( $product->get_name(), $result['name'] );
-		$this->assertTrue( rest_validate_value_from_schema( $result, wp_get_ability( 'woocommerce/product-create' )->get_output_schema()['properties']['product'] ) );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_product_not_read_back', $result->get_error_code() );
 	}
 
 	/**
-	 * @testdox Should retain the saved order response when reloading fails.
+	 * @testdox Should return an error, not the order in memory, when the saved order cannot be read back.
 	 */
-	public function test_saved_order_response_falls_back_when_reload_fails(): void {
+	public function test_saved_order_response_errors_when_reload_fails(): void {
 		$order = \WC_Helper_Order::create_order();
 		$id    = $order->get_id();
 		wc_get_order( $id )->delete( true );
@@ -4238,9 +4626,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		};
 		$result    = $formatter::format( $order );
 
-		$this->assertSame( $id, $result['id'] );
-		$this->assertSame( $order->get_status(), $result['status'] );
-		$this->assertTrue( rest_validate_value_from_schema( $result, wp_get_ability( 'woocommerce/order-add-note' )->get_output_schema()['properties']['order'] ) );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_order_not_read_back', $result->get_error_code() );
 	}
 
 	/**
@@ -4480,7 +4867,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_field_unsupported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_field_unsupported', $result->get_error_code() );
 		$this->assertSame( '', wc_get_product( $product->get_id() )->get_regular_price() );
 	}
 
@@ -4606,7 +4993,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_product_update_no_fields', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_no_fields', $result->get_error_code() );
 	}
 
 	/**
@@ -4682,7 +5069,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		}
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_trash_not_supported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_trash_not_supported', $result->get_error_code() );
 		$this->assertNotSame( 'trash', get_post_status( $product->get_id() ) );
 	}
 
@@ -4849,7 +5236,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_term_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_product_term_not_found', $result->get_error_code() );
 	}
 
 	/**
@@ -4868,6 +5255,48 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+	}
+
+	/**
+	 * @testdox Should omit unreadable products and their variations while keeping the query totals.
+	 */
+	public function test_products_query_filters_each_page_by_read_permission(): void {
+		$readable_id  = \WC_Helper_Product::create_simple_product()->get_id();
+		$variation_id = $this->create_variation_product_id_for_test();
+		$parent_id    = wp_get_post_parent_id( $variation_id );
+		$ability      = wp_get_ability( 'woocommerce/products-query' );
+
+		$can_read = static function ( $allowed, $context, $id, $type ) use ( $parent_id ) {
+			return $allowed && ! ( 'product' === $type && 'read' === $context && $parent_id === $id );
+		};
+		add_filter( 'woocommerce_rest_check_permissions', $can_read, 10, 4 );
+		try {
+			$first      = $ability->execute( array( 'per_page' => 1 ) );
+			$continued  = $ability->execute(
+				array(
+					'per_page' => 1,
+					'cursor'   => $first['next_cursor'],
+				)
+			);
+			$second     = $ability->execute(
+				array(
+					'per_page' => 1,
+					'page'     => 2,
+				)
+			);
+			$variations = $ability->execute( array( 'parent_id' => $parent_id ) );
+		} finally {
+			remove_filter( 'woocommerce_rest_check_permissions', $can_read );
+		}
+
+		$this->assertSame( array(), $first['products'] );
+		$this->assertSame( 2, $first['total'] );
+		$this->assertSame( 2, $first['total_pages'] );
+		$this->assertSame( array( $readable_id ), array_column( $continued['products'], 'id' ) );
+		$this->assertArrayNotHasKey( 'next_cursor', $continued );
+		$this->assertSame( array( $readable_id ), array_column( $second['products'], 'id' ) );
+		$this->assertSame( array(), $variations['products'] );
+		$this->assertSame( 1, $variations['total'] );
 	}
 
 	/**
@@ -5019,10 +5448,10 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame(
 			array(
-				'woocommerce_ability_order_billing_email_invalid',
-				'woocommerce_ability_order_shipping_postcode_invalid',
-				'woocommerce_ability_order_line_not_found',
-				'woocommerce_ability_order_line_item_target_invalid',
+				'woocommerce_order_billing_email_invalid',
+				'woocommerce_order_shipping_postcode_invalid',
+				'woocommerce_order_line_not_found',
+				'woocommerce_ability_line_item_target_invalid',
 			),
 			$result->get_error_codes()
 		);
@@ -5072,7 +5501,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	 */
 	public function provider_invalid_order_updates(): array {
 		return array(
-			'no fields'           => array( array(), 'woocommerce_ability_order_no_fields', 'Send at least one' ),
+			'no fields'           => array( array(), 'woocommerce_ability_no_fields', 'Send at least one' ),
 			'country'             => array(
 				array(
 					'shipping' => array(
@@ -5080,7 +5509,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 						'country' => 'XX',
 					),
 				),
-				'woocommerce_ability_order_shipping_country_invalid',
+				'woocommerce_order_shipping_country_invalid',
 				'ISO 3166-1',
 			),
 			'state kept from old' => array(
@@ -5090,7 +5519,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 						'country' => 'CA',
 					),
 				),
-				'woocommerce_ability_order_shipping_state_invalid',
+				'woocommerce_order_shipping_state_invalid',
 				'ON',
 			),
 			'postcode'            => array(
@@ -5100,7 +5529,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 						'postcode' => 'not a zip',
 					),
 				),
-				'woocommerce_ability_order_shipping_postcode_invalid',
+				'woocommerce_order_shipping_postcode_invalid',
 				'format of that country',
 			),
 			'billing email'       => array(
@@ -5108,7 +5537,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'shipping' => array( 'city' => 'After' ),
 					'billing'  => array( 'email' => 'not-an-email' ),
 				),
-				'woocommerce_ability_order_billing_email_invalid',
+				'woocommerce_order_billing_email_invalid',
 				'valid address',
 			),
 			'unknown line'        => array(
@@ -5116,7 +5545,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'shipping'     => array( 'city' => 'After' ),
 					'remove_items' => array( 999999 ),
 				),
-				'woocommerce_ability_order_line_not_found',
+				'woocommerce_order_line_not_found',
 				'include_line_items',
 			),
 			'no line target'      => array(
@@ -5124,7 +5553,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'shipping'   => array( 'city' => 'After' ),
 					'line_items' => array( array( 'quantity' => 2 ) ),
 				),
-				'woocommerce_ability_order_line_item_target_invalid',
+				'woocommerce_ability_line_item_target_invalid',
 				'product_id',
 			),
 			'unknown product'     => array(
@@ -5132,7 +5561,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'shipping'   => array( 'city' => 'After' ),
 					'line_items' => array( array( 'product_id' => 999999 ) ),
 				),
-				'woocommerce_ability_order_product_not_found',
+				'woocommerce_order_product_not_found',
 				'woocommerce/products-query',
 			),
 			'bad shipping total'  => array(
@@ -5145,7 +5574,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 						),
 					),
 				),
-				'woocommerce_ability_order_shipping_line_total_invalid',
+				'woocommerce_order_shipping_line_total_invalid',
 				'9.99',
 			),
 			'no method title'     => array(
@@ -5153,7 +5582,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'shipping'       => array( 'city' => 'After' ),
 					'shipping_lines' => array( array( 'total' => '1.00' ) ),
 				),
-				'woocommerce_ability_order_shipping_line_method_title_required',
+				'woocommerce_ability_shipping_line_method_title_required',
 				'method_title',
 			),
 		);
@@ -5290,7 +5719,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_not_editable', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_not_editable', $result->get_error_code() );
 		$this->assertStringContainsString( 'woocommerce/order-update-status', $result->get_error_message() );
 		$this->assertArrayHasKey( $shipping_id, wc_get_order( $order->get_id() )->get_shipping_methods() );
 	}
@@ -5315,7 +5744,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			);
 
 			$this->assertWPError( $result );
-			$this->assertSame( 'woocommerce_ability_order_line_not_found', $result->get_error_code() );
+			$this->assertSame( 'woocommerce_order_line_not_found', $result->get_error_code() );
 		}
 	}
 
@@ -5430,118 +5859,6 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should send the named email to the billing email and keep the status.
-	 *
-	 * @dataProvider provider_order_emails
-	 *
-	 * @param string $email  Email name.
-	 * @param string $status Order status.
-	 */
-	public function test_order_send_email_sends_named_email( string $email, string $status ): void {
-		$order = $this->create_order_for_update( $status );
-		$order->set_billing_email( 'customer@example.com' );
-		$order->save();
-		$mails   = array();
-		$capture = static function ( $short_circuit, $atts ) use ( &$mails ) {
-			$mails[] = $atts;
-			return true;
-		};
-		add_filter( 'pre_wp_mail', $capture, 10, 2 );
-
-		$result = wp_get_ability( 'woocommerce/order-send-email' )->execute(
-			array(
-				'id'    => $order->get_id(),
-				'email' => $email,
-			)
-		);
-		remove_filter( 'pre_wp_mail', $capture );
-
-		$this->assertSame(
-			array(
-				'order_id' => $order->get_id(),
-				'email'    => $email,
-			),
-			$result
-		);
-		$this->assertCount( 1, $mails );
-		$this->assertSame( 'customer@example.com', $mails[0]['to'] );
-		$this->assertSame( $status, wc_get_order( $order->get_id() )->get_status() );
-	}
-
-	/**
-	 * The emails that the order send email ability sends.
-	 *
-	 * @return array<string, array{0: string, 1: string}>
-	 */
-	public function provider_order_emails(): array {
-		return array(
-			'invoice'    => array( 'invoice', 'pending' ),
-			'processing' => array( 'processing', 'processing' ),
-			'completed'  => array( 'completed', 'completed' ),
-		);
-	}
-
-	/**
-	 * @testdox Should refuse to send an order email that does not apply, and send nothing.
-	 */
-	public function test_order_send_email_refusals(): void {
-		$mails   = 0;
-		$capture = static function () use ( &$mails ) {
-			++$mails;
-			return true;
-		};
-
-		$ability          = wp_get_ability( 'woocommerce/order-send-email' );
-		$pending_order    = $this->create_order_for_update( 'pending' );
-		$processing_order = $this->create_order_for_update( 'processing' );
-		// Count only what the ability sends: moving the second order to processing can send its own emails.
-		add_filter( 'pre_wp_mail', $capture );
-
-		$mismatch = $ability->execute(
-			array(
-				'id'    => $pending_order->get_id(),
-				'email' => 'completed',
-			)
-		);
-
-		add_filter( 'woocommerce_order_get_billing_email', '__return_empty_string' );
-		$no_recipient = $ability->execute(
-			array(
-				'id'    => $pending_order->get_id(),
-				'email' => 'invoice',
-			)
-		);
-
-		remove_filter( 'woocommerce_order_get_billing_email', '__return_empty_string' );
-
-		add_filter( 'woocommerce_email_enabled_customer_processing_order', '__return_false' );
-		$disabled = $ability->execute(
-			array(
-				'id'    => $processing_order->get_id(),
-				'email' => 'processing',
-			)
-		);
-		remove_filter( 'woocommerce_email_enabled_customer_processing_order', '__return_false' );
-		remove_filter( 'pre_wp_mail', $capture );
-
-		$this->assertSame( 'woocommerce_ability_order_email_status_mismatch', $mismatch->get_error_code() );
-		$this->assertSame( 'woocommerce_ability_order_email_no_recipient', $no_recipient->get_error_code() );
-		$this->assertSame( 'woocommerce_ability_order_email_disabled', $disabled->get_error_code() );
-		$this->assertSame( 0, $mails );
-
-		add_filter( 'pre_wp_mail', '__return_false' );
-		$failed = $ability->execute(
-			array(
-				'id'    => $processing_order->get_id(),
-				'email' => 'invoice',
-			)
-		);
-		remove_filter( 'pre_wp_mail', '__return_false' );
-
-		$this->assertSame( 'woocommerce_ability_order_email_send_failed', $failed->get_error_code() );
-	}
-
-	/**
 	 * Create an order with a product line and a shipping line, for the order write tests.
 	 *
 	 * @param string $status Order status.
@@ -5619,6 +5936,66 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return only the included notes of the order from order-notes-query, with their total.
+	 */
+	public function test_order_notes_query_filters_by_include(): void {
+		$order       = wc_create_order();
+		$other_order = wc_create_order();
+		$kept_id     = $order->add_order_note( 'Kept note.' );
+		$order->add_order_note( 'Left out note.' );
+		$other_id = $other_order->add_order_note( 'Note of another order.' );
+
+		$ability  = wp_get_ability( 'woocommerce/order-notes-query' );
+		$filtered = $ability->execute(
+			array(
+				'id'      => $order->get_id(),
+				'include' => array( $kept_id, $other_id ),
+			)
+		);
+		$all      = $ability->execute( array( 'id' => $order->get_id() ) );
+
+		$this->assertNotWPError( $filtered );
+		$this->assertSame( array( $kept_id ), array_column( $filtered['notes'], 'id' ), 'A note of another order should stay out.' );
+		$this->assertSame( 1, $filtered['total'] );
+		$this->assertNotWPError( $all );
+		$this->assertSame( 2, $all['total'], 'Without include, every note of the order should come back.' );
+	}
+
+	/**
+	 * Queries that refuse an empty include, with the other input each requires.
+	 *
+	 * @return array<string, array{0: string, 1: array<string, mixed>}>
+	 */
+	public function queries_with_include(): array {
+		return array(
+			'products'            => array( 'woocommerce/products-query', array() ),
+			'payment gateways'    => array( 'woocommerce/payment-gateways-query', array() ),
+			'order notes'         => array( 'woocommerce/order-notes-query', array( 'id' => 1 ) ),
+			'customers'           => array( 'woocommerce/customers-query', array() ),
+			'settings'            => array( 'woocommerce/settings-query', array( 'group' => 'general' ) ),
+			'settings groups'     => array( 'woocommerce/settings-groups-query', array() ),
+			'shipping zones'      => array( 'woocommerce/shipping-zones-query', array() ),
+			'system status tools' => array( 'woocommerce/system-status-tools-query', array() ),
+			'setup tasks'         => array( 'woocommerce/setup-tasks-query', array() ),
+			'tax classes'         => array( 'woocommerce/tax-classes-query', array() ),
+		);
+	}
+
+	/**
+	 * @testdox Should refuse an empty include in $ability_name instead of returning every item.
+	 *
+	 * @dataProvider queries_with_include
+	 * @param string               $ability_name Ability name.
+	 * @param array<string, mixed> $input        Other input the ability requires.
+	 */
+	public function test_query_refuses_an_empty_include( string $ability_name, array $input ): void {
+		$result = wp_get_ability( $ability_name )->execute( $input + array( 'include' => array() ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_input', $result->get_error_code() );
+	}
+
+	/**
 	 * @testdox Should return a not-found error when order-notes-query receives an unknown order ID.
 	 */
 	public function test_order_notes_query_returns_not_found_for_unknown_id(): void {
@@ -5629,9 +6006,9 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should check the order-notes-query permission against the actual type of the order ID.
+	 * @testdox Should check the order-notes-query permission against the actual type of the order ID: a refund ID against the order it belongs to, which the error names.
 	 */
-	public function test_order_notes_query_refuses_id_of_unsupported_order_type(): void {
+	public function test_order_notes_query_checks_id_of_refund_against_its_order(): void {
 		$order  = \WC_Helper_Order::create_order();
 		$refund = wc_create_refund(
 			array(
@@ -5643,7 +6020,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$result = wp_get_ability( 'woocommerce/order-notes-query' )->execute( array( 'id' => $refund->get_id() ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_order_not_found', $result->get_error_code() );
+		$this->assertStringContainsString( 'Use order ID ' . $order->get_id() . '.', $result->get_error_message() );
 	}
 
 	/**
@@ -6393,7 +6771,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Rebuild the loaded payment gateways from the current options, since init() only appends.
+	 * Rebuild the loaded payment gateways from the current options.
 	 */
 	private static function reload_payment_gateways(): void {
 		WC()->payment_gateways()->payment_gateways = array();

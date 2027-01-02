@@ -10,6 +10,7 @@ import { useCallback } from '@wordpress/element';
  */
 import { RegisteredChannel, SyncStatusType } from '~/marketing/types';
 import { STORE_KEY } from '~/marketing/data-multichannel/constants';
+import { normalizeMarketingChannelSection } from '~/marketing/sections';
 import {
 	ApiFetchError,
 	RegisteredChannel as APIRegisteredChannel,
@@ -46,11 +47,13 @@ const convert = ( data: APIRegisteredChannel ): RegisteredChannel => {
 
 	return {
 		slug: data.slug,
+		section: normalizeMarketingChannelSection( data.section ),
 		title: data.name,
 		description: data.description,
 		icon: data.icon,
 		isSetupCompleted: data.is_setup_completed,
 		setupUrl: data.settings_url,
+		learnMoreUrl: data.learn_more_url,
 		manageUrl: data.settings_url,
 		syncStatus: statusMap[ data.product_listings_status ],
 		issueType,

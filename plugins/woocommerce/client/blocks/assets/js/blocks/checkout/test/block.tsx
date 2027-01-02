@@ -203,6 +203,7 @@ describe( 'Testing Checkout', () => {
 						border: { radius: '12px' },
 						spacing: { padding: { top: '20px' } },
 						typography: { fontSize: '24px', textAlign: 'right' },
+						shadow: '4px 4px 8px #123456',
 					} ),
 				} }
 			/>
@@ -218,6 +219,7 @@ describe( 'Testing Checkout', () => {
 			paddingTop: '20px',
 			fontSize: '24px',
 			textAlign: 'right',
+			boxShadow: '4px 4px 8px #123456',
 		} );
 		expect(
 			button.closest( '.wc-block-checkout__actions' )
@@ -228,6 +230,7 @@ describe( 'Testing Checkout', () => {
 
 		rerender( <CheckoutBlock /> );
 
+		expect( button.style.boxShadow ).toBe( '' );
 		expect( button ).not.toHaveClass( 'has-contrast-color' );
 		expect( button ).not.toHaveStyle( { backgroundColor: '#123456' } );
 	} );

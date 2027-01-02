@@ -54,6 +54,12 @@
 	}
 }
 
+// In the editor the block wrapper holds the border radius and the image box sits
+// inside it, so the image needs the radius passed down.
+.wp-block-woocommerce-product-image > .wc-block-components-product-image {
+	border-radius: inherit;
+}
+
 .editor-styles-wrapper .wc-block-components-product-image__inner-container {
 	justify-content: flex-start;
 }

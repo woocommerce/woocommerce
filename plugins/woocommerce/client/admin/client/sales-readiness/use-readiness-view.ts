@@ -146,7 +146,7 @@ export function useReadinessView(
 			trackReadiness( 'error', { surface, action: 'run' } );
 			setError(
 				__(
-					'The check didn’t start. Try again in a few minutes.',
+					'Couldn’t run the check. Try again in a few minutes.',
 					'woocommerce'
 				)
 			);
@@ -166,11 +166,16 @@ export function useReadinessView(
 			);
 			setSavingDailyChecks( true );
 			try {
-				await apiFetch( {
+				const saved = await apiFetch< { enabled?: boolean } >( {
 					path: DAILY_CHECKS_PATH,
 					method: 'POST',
 					data: { enabled },
 				} );
+				// The endpoint answers with the stored value, which stays as it was when the option write fails.
+				if ( saved?.enabled !== enabled ) {
+					throw new Error( 'Daily checks not saved' );
+				}
+				trackReadiness( 'daily_checks_toggled', { surface, enabled } );
 				await load();
 			} catch {
 				if ( ! mounted.current ) {

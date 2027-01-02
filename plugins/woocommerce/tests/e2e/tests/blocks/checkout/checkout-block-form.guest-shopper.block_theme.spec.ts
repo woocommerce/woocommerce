@@ -52,7 +52,7 @@ test.describe( 'Shopper → Checkout Form Errors (guest user)', () => {
 			page.getByText( 'Please enter a valid city' )
 		).toBeVisible();
 		await expect(
-			page.getByText( 'Please enter a valid zip code' )
+			page.getByText( 'Please enter a valid ZIP code' )
 		).toBeVisible();
 	} );
 } );

@@ -15,7 +15,7 @@ on:
 permissions: {}
 
 env:
-  SVN_URL: ${{ secrets.wporg_svn_url }}
+  SVN_URL: 'https://plugins.svn.wordpress.org/woocommerce'
   SVN_USERNAME: ${{ secrets.wporg_svn_username }}
   SVN_PASSWORD: ${{ secrets.wporg_svn_password }}
 
@@ -35,23 +35,28 @@ jobs:
       overwrite_trunk: ${{ steps.check-asset.outputs.overwrite_trunk }}
     steps:
       - name: Check confirmation
+        env:
+          RELEASE_INPUT: ${{ inputs.release }}
+          CONFIRM_UPDATE: ${{ github.event.inputs.confirm-update }}
         run: |
           # Log inputs to console.
-          echo "Uploading to WordPress.org: release=${{ inputs.release }}, confirm-update=${{ github.event.inputs.confirm-update }}"
+          echo "Uploading to WordPress.org: release=$RELEASE_INPUT, confirm-update=$CONFIRM_UPDATE"
 
           # Write summary header.
-          echo "📤 Uploading release \`${{ inputs.release }}\` to WordPress.org." >> $GITHUB_STEP_SUMMARY
+          echo "📤 Uploading release \`$RELEASE_INPUT\` to WordPress.org." >> $GITHUB_STEP_SUMMARY
 
-          if [ "${{ github.event.inputs.confirm-update }}" != "true" ]; then
+          if [ "$CONFIRM_UPDATE" != "true" ]; then
             echo "::error::You must check the confirmation checkbox to proceed."
             exit 1
           fi
       - name: Fetch release
         id: fetch-release
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          RELEASE_INPUT: ${{ inputs.release }}
         with:
           script: |
-            const tag = '${{ inputs.release }}';
+            const tag = process.env.RELEASE_INPUT;
             let release = null;
 
             // Try to get release by tag name.
@@ -273,19 +278,59 @@ jobs:
             exit 1
           fi
 
-          svn import \
-            ../release/woocommerce \
-            "$SVN_URL/tags/$RELEASE_TAG" \
-            --username "$SVN_USERNAME" \
-            --password "$SVN_PASSWORD" \
-            --message "Tagging version $RELEASE_TAG." \
-            --no-auth-cache \
-            --non-interactive \
-            --config-option=servers:global:http-timeout=3600
+          # Copy from the previous patch in this series, if it exists.
+          major_minor="${RELEASE_TAG%.*}"
+          patch="${RELEASE_TAG##*.}"
+          baseline_tag=""
+          if [[ "$patch" =~ ^[0-9]+$ ]] && [ "$patch" -gt 0 ] && [[ -e "tags/$major_minor.$((patch - 1))" ]]; then
+            baseline_tag="$major_minor.$((patch - 1))"
+          fi
 
-          # Write success to summary.
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "✅ Release committed to WordPress.org (tag only): [view tag](https://plugins.trac.wordpress.org/browser/woocommerce/tags/$RELEASE_TAG)" >> $GITHUB_STEP_SUMMARY
+          if [ -n "$baseline_tag" ]; then
+            echo "Copying from tag $baseline_tag."
+
+            # Fetch the baseline tag completely.
+            svn update \
+              --username "$SVN_USERNAME" \
+              --password "$SVN_PASSWORD" \
+              --set-depth infinity \
+              "tags/$baseline_tag/"
+
+            # Copy locally so the tag isn't created in SVN until it's ready.
+            svn copy "tags/$baseline_tag" "tags/$RELEASE_TAG"
+
+            rm -rf "tags/$RELEASE_TAG"/*
+            cp -a ../release/woocommerce/. "tags/$RELEASE_TAG"
+
+            svn status "tags/$RELEASE_TAG" | grep '^?' | awk '{print $2"@"}' | xargs -r svn add
+            svn status "tags/$RELEASE_TAG" | grep '^!' | awk '{print $2"@"}' | xargs -r svn delete
+
+            svn commit "tags/$RELEASE_TAG" \
+              --username "$SVN_USERNAME" \
+              --password "$SVN_PASSWORD" \
+              --message "Tagging version $RELEASE_TAG." \
+              --no-auth-cache \
+              --non-interactive \
+              --config-option=servers:global:http-timeout=3600
+
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "✅ Release committed to WordPress.org (tag only): [view tag](https://plugins.trac.wordpress.org/browser/woocommerce/tags/$RELEASE_TAG)" >> $GITHUB_STEP_SUMMARY
+          else
+            # No earlier tag in this series to copy from, so import instead.
+            svn import \
+              ../release/woocommerce \
+              "$SVN_URL/tags/$RELEASE_TAG" \
+              --username "$SVN_USERNAME" \
+              --password "$SVN_PASSWORD" \
+              --message "Tagging version $RELEASE_TAG." \
+              --no-auth-cache \
+              --non-interactive \
+              --config-option=servers:global:http-timeout=3600
+
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "✅ Release committed to WordPress.org (tag only): [view tag](https://plugins.trac.wordpress.org/browser/woocommerce/tags/$RELEASE_TAG)" >> $GITHUB_STEP_SUMMARY
+          fi
+
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "⏭️ **Next step:** Validate the release as described in the [release docs](https://developer.woocommerce.com/docs/contribution/releases/building-and-publishing/)." >> $GITHUB_STEP_SUMMARY
 

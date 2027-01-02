@@ -4,7 +4,7 @@
 import { Command } from '@commander-js/extra-typings';
 import figlet from 'figlet';
 import chalk from 'chalk';
-import dotenv from 'dotenv';
+import { existsSync } from 'fs';
 
 /**
  * Internal dependencies
@@ -13,14 +13,15 @@ import PullRequest from './pull-requests/commands';
 import CodeFreeze from './code-freeze/commands';
 import Github from './github/commands';
 import Slack from './slack';
-import Changefile from './changefile';
 import CIJobs from './ci-jobs';
 import WorkflowProfiler from './workflow-profiler/commands';
 import SlackTestReport from './slack-test-report';
 import { Logger } from './core/logger';
 import { isGithubCI } from './core/environment';
 
-dotenv.config();
+if ( existsSync( '.env' ) ) {
+	process.loadEnvFile();
+}
 
 if ( ! isGithubCI() ) {
 	Logger.notice(
@@ -35,7 +36,6 @@ const program = new Command()
 	.description( 'Monorepo utilities' )
 	.addCommand( CodeFreeze )
 	.addCommand( Slack )
-	.addCommand( Changefile )
 	.addCommand( CIJobs )
 	.addCommand( WorkflowProfiler )
 	.addCommand( SlackTestReport )

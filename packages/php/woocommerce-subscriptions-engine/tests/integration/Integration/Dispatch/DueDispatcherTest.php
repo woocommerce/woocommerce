@@ -366,7 +366,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 						$contract->get_id(),
 						array(
 							'extension_slug' => self::OWNER,
-							'status'         => ContractStatus::ON_HOLD,
+							'status'         => ContractStatus::SUSPENDED,
 						),
 						$lock
 					);
@@ -379,7 +379,7 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 		$this->assertSame( DueDispatcher::LOCK_OPERATION, $refused, 'The unlocked write inside the handler is refused.' );
 		$view = Contracts::get( $id );
 		$this->assertInstanceOf( ContractView::class, $view );
-		$this->assertSame( ContractStatus::ON_HOLD, $view->get_status() );
+		$this->assertSame( ContractStatus::SUSPENDED, $view->get_status() );
 	}
 
 	/**
@@ -632,14 +632,48 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox The dispatcher is status-blind: an on-hold contract with a due moment is notified.
+	 * @testdox The dispatcher is status-blind: a suspended contract with a due moment is notified.
 	 */
-	public function test_an_on_hold_contract_with_a_due_moment_is_notified(): void {
+	public function test_a_suspended_contract_with_a_due_moment_is_notified(): void {
 		$this->register_recording_handler();
-		$this->create_due_contract( '2026-02-15 00:00:00', array( 'status' => ContractStatus::ON_HOLD ) );
+		$this->create_due_contract( '2026-02-15 00:00:00', array( 'status' => ContractStatus::SUSPENDED ) );
 
 		$this->assertSame( 1, $this->sut->run_batch( $this->now() ) );
-		$this->assertSame( ContractStatus::ON_HOLD, $this->calls[0]['contract']->get_status() );
+		$this->assertSame( ContractStatus::SUSPENDED, $this->calls[0]['contract']->get_status() );
+	}
+
+	/**
+	 * @testdox A due contract whose linked plan snapshot is missing or unreadable is dispatched to its handler, without the snapshot.
+	 */
+	public function test_a_due_contract_with_a_broken_snapshot_link_is_notified(): void {
+		$this->register_recording_handler();
+		$missing    = $this->create_due_contract( '2026-02-14 00:00:00' );
+		$unreadable = $this->create_due_contract( '2026-02-15 00:00:00' );
+		foreach ( array(
+			$missing    => 'missing',
+			$unreadable => 'unreadable',
+		) as $contract_id => $how ) {
+			$snapshot_id = $this->add_snapshot_locked( $contract_id )->get_id();
+			$lock        = $this->take_lock( $contract_id, 'test' );
+			$linked      = Contracts::update(
+				$contract_id,
+				array(
+					'extension_slug'   => self::OWNER,
+					'plan_snapshot_id' => $snapshot_id,
+				),
+				$lock
+			);
+			$lock->release();
+			$this->assertInstanceOf( ContractView::class, $linked );
+			$this->assertNotNull( $linked->get_plan_snapshot() );
+			$this->break_snapshot( $snapshot_id, $how );
+		}
+
+		$this->assertSame( 2, $this->sut->run_batch( $this->now() ) );
+		$this->assertSame( array( $missing, $unreadable ), $this->notified_ids() );
+		foreach ( $this->calls as $call ) {
+			$this->assertNull( $call['contract']->get_plan_snapshot() );
+		}
 	}
 
 	/**

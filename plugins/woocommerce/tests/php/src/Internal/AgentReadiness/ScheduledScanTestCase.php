@@ -32,6 +32,8 @@ abstract class ScheduledScanTestCase extends WC_Unit_Test_Case {
 		as_unschedule_all_actions( ScheduledScan::DAILY_HOOK );
 		as_unschedule_all_actions( ScheduledScan::NEXT_HOOK );
 		delete_option( AgentReadiness::SCAN_OPTION );
+		delete_option( 'action_scheduler_lock_async-request-runner' );
+		wp_cache_delete( 'action_scheduler_lock_async-request-runner', 'action_scheduler_locks' );
 		$this->sut = wc_get_container()->get( ScheduledScan::class );
 	}
 
@@ -39,6 +41,7 @@ abstract class ScheduledScanTestCase extends WC_Unit_Test_Case {
 	 * Tear down test fixtures.
 	 */
 	public function tearDown(): void {
+		unset( $_COOKIE[ LOGGED_IN_COOKIE ] );
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
 		as_unschedule_all_actions( ScheduledScan::DAILY_HOOK );
 		as_unschedule_all_actions( ScheduledScan::NEXT_HOOK );

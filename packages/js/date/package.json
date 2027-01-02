@@ -38,19 +38,16 @@
 		"build-types"
 	],
 	"dependencies": {
-		"@types/d3-time-format": "^2.3.4",
 		"@wordpress/date": "catalog:wp-min",
 		"@wordpress/i18n": "catalog:wp-min",
 		"date-fns-tz": "^3.2.0",
-		"moment": "^2.29.4",
-		"qs": "^6.11.2"
+		"moment": "^2.29.4"
 	},
 	"devDependencies": {
 		"@babel/core": "catalog:tooling",
+		"@types/d3-time-format": "^2.3.4",
 		"@types/jest": "catalog:types",
-		"@types/lodash": "catalog:types",
 		"@types/node": "catalog:types",
-		"@types/qs": "catalog:types",
 		"@woocommerce/eslint-config": "workspace:*",
 		"@woocommerce/internal-build": "workspace:*",
 		"@woocommerce/internal-js-tests": "workspace:*",
@@ -58,12 +55,8 @@
 		"eslint": "catalog:tooling",
 		"jest": "catalog:tooling",
 		"jest-environment-jsdom": "catalog:tooling",
-		"rimraf": "catalog:tooling",
 		"ts-jest": "catalog:tooling",
 		"typescript": "catalog:tooling"
-	},
-	"peerDependencies": {
-		"lodash": "^4.17.0"
 	},
 	"publishConfig": {
 		"access": "public",
@@ -95,12 +88,6 @@
 		"watch:build": "pnpm watch:build:project",
 		"watch:build:project": "pnpm --stream '/^watch:build:project:.*$/'",
 		"watch:build:project:esm": "node build.mjs --watch"
-	},
-	"lint-staged": {
-		"*.(t|j)s?(x)": [
-			"pnpm lint:fix",
-			"pnpm test-staged"
-		]
 	},
 	"config": {
 		"ci": {

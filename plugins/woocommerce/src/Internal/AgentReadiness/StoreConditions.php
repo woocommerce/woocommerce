@@ -21,7 +21,7 @@ defined( 'ABSPATH' ) || exit;
  * `blocks` says what a failing condition stops: `listing` hides every product
  * on every channel, `ucp` hides the catalog from agents that use UCP,
  * `checkout` stops or weakens agent orders. A failing `required` condition
- * keeps UCP from being turned on; a failing `recommended` one is a warning.
+ * shows a warning next to the UCP switch; a failing `recommended` one doesn't.
  *
  * @since 11.4.0
  */
@@ -30,13 +30,14 @@ class StoreConditions {
 	public const LEVEL_REQUIRED = 'required';
 
 	/**
-	 * Recommended conditions shown as Required, which don't keep AI shopping from being turned on:
+	 * Recommended conditions shown as Required, without a warning next to the AI shopping switch:
 	 * AI assistants read the catalog through the API whatever search engines are told, with no
 	 * payment method no sale goes through, customers learn their order went through from its email,
-	 * and AI assistants share the policy pages with shoppers before they buy. The rules file's
-	 * `store_checks` can change any of them (RemoteRules).
+	 * AI assistants share the policy pages with shoppers before they buy, and a number of decimals
+	 * other than the currency's makes them misread prices. The rules file's `store_checks` can
+	 * change any of them (RemoteRules).
 	 */
-	public const SHOWN_REQUIRED = array( 'search_visible', 'payment_method', 'order_emails', 'privacy_page', 'terms_page', 'refund_returns_page' );
+	public const SHOWN_REQUIRED = array( 'search_visible', 'price_decimals', 'payment_method', 'order_emails', 'privacy_page', 'terms_page', 'refund_returns_page' );
 
 	public const LEVEL_RECOMMENDED = 'recommended';
 
@@ -65,6 +66,7 @@ class StoreConditions {
 	 */
 	public function all(): array {
 		$settings_url = static fn( string $tab ): string => admin_url( 'admin.php?page=wc-settings&tab=' . $tab );
+		$minor_unit   = Utils::currency_minor_unit( get_woocommerce_currency() );
 		$policy_page  = static fn( string $id, string $option, string $name, string $label, string $why ): array => array(
 			'id'      => $id,
 			'ok'      => self::is_policy_page( (int) get_option( $option ) ),
@@ -87,7 +89,7 @@ class StoreConditions {
 				'level'   => self::LEVEL_REQUIRED,
 				'name'    => __( 'Store is launched', 'woocommerce' ),
 				'label'   => __( 'Store is in coming soon mode', 'woocommerce' ),
-				'why'     => __( 'Visitors, crawlers and AI assistants see a holding page instead of your products.', 'woocommerce' ),
+				'why'     => __( 'Visitors, search engines and AI assistants that browse your pages see a holding page instead of your products.', 'woocommerce' ),
 				'fix'     => __( 'Launch the store under WooCommerce > Settings > Site visibility.', 'woocommerce' ),
 				'fix_url' => $settings_url( 'site-visibility' ),
 			),
@@ -129,6 +131,24 @@ class StoreConditions {
 				'fix_url' => wp_get_update_https_url(),
 			),
 			self::ucp_discovery( UcpDiscovery::serve_status() ),
+			array(
+				'id'      => 'price_decimals',
+				'ok'      => null === Utils::mismatched_minor_unit( get_woocommerce_currency(), wc_get_price_decimals() ),
+				'blocks'  => 'ucp',
+				'group'   => 'buy',
+				'level'   => self::LEVEL_RECOMMENDED,
+				'name'    => __( 'Prices use your currency’s number of decimals', 'woocommerce' ),
+				'label'   => __( 'Number of decimals doesn’t match your currency', 'woocommerce' ),
+				'why'     => __( 'AI assistants read prices in your currency’s standard number of decimals, so a different setting can make them show shoppers the wrong price.', 'woocommerce' ),
+				// A currency whose minor unit is unknown always passes, with nothing to set.
+				'fix'     => null === $minor_unit ? '' : sprintf(
+					/* translators: 1: number of decimals, 2: currency code. */
+					__( 'Set "Number of decimals" to %1$d for %2$s under WooCommerce > Settings > General.', 'woocommerce' ),
+					$minor_unit,
+					get_woocommerce_currency()
+				),
+				'fix_url' => $settings_url( 'general' ),
+			),
 			$policy_page(
 				'privacy_page',
 				AgenticCommerceSettings::PRIVACY_PAGE_OPTION,

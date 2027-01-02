@@ -20,13 +20,29 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 	private $sut;
 
 	/**
+	 * A shop manager, who may change the settings.
+	 *
+	 * @var int
+	 */
+	private static $acting_user_id;
+
+	/**
+	 * The user outlives each test's rollback; WordPress deletes it after the class.
+	 *
+	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
+	 */
+	public static function wpSetUpBeforeClass( $factory ): void {
+		self::$acting_user_id = $factory->user->create( array( 'role' => 'shop_manager' ) );
+	}
+
+	/**
 	 * Register abilities and authenticate a manager.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 		add_action( 'wp_abilities_api_init', array( AbilitiesLoader::class, 'register_abilities' ) );
 		do_action( 'wp_abilities_api_init' );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 		$this->sut = wp_get_ability( 'woocommerce/settings-update' );
 	}
 
@@ -122,7 +138,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute( $this->input( 'general', array( 'extension_field' => 'changed' ) ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_not_writable', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_not_writable', $result->get_error_code() );
 		$this->assertSame( 403, $result->get_error_data()['status'] );
 		$this->assertSame( array( 'extension_field' ), $result->get_error_data()['ids'] );
 		$this->assertSame( 'secret-sentinel', get_option( 'extension_field' ) );
@@ -135,7 +151,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute( $this->input( 'general', array( 'missing_field' => 'value' ) ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_not_writable', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_not_writable', $result->get_error_code() );
 		$this->assertSame( array( 'missing_field' ), $result->get_error_data()['ids'] );
 	}
 
@@ -152,7 +168,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute( $this->input( 'general', array( 'extension_field' => 'changed' ) ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_not_writable', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_not_writable', $result->get_error_code() );
 		$this->assertSame( 'stored', get_option( 'extension_field' ) );
 	}
 
@@ -163,7 +179,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute( $this->input( 'tax', array( 'woocommerce_tax_classes' => 'Reduced' ) ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_not_writable', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_not_writable', $result->get_error_code() );
 	}
 
 	/**
@@ -193,7 +209,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_not_writable', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_not_writable', $result->get_error_code() );
 		$this->assertFalse( get_option( $id ) );
 	}
 
@@ -214,7 +230,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute( $this->input( $group, array( $id => 'yes' ) ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_not_writable', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_not_writable', $result->get_error_code() );
 		$this->assertSame( 'no', get_option( $id ) );
 	}
 
@@ -235,7 +251,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute( $this->input( 'products', array( $id => $sent ) ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_not_writable', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_not_writable', $result->get_error_code() );
 		$this->assertSame( $stored, get_option( $id ) );
 	}
 
@@ -357,7 +373,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute( $this->input( 'general', array( 'extension_field' => $value ) ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_invalid_value', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_invalid_value', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 		$this->assertSame( array( 'extension_field' ), $result->get_error_data()['ids'] );
 		$this->assertSame( 'stored', get_option( 'extension_field' ) );
@@ -429,7 +445,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute( $this->input( 'general', array( 'extension_field' => $values ) ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_invalid_value', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_invalid_value', $result->get_error_code() );
 		$this->assertSame( array( 'live' ), get_option( 'extension_field' ) );
 	}
 
@@ -475,14 +491,14 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 			$this->assertSame( $value, get_option( 'extension_field' ) );
 		} else {
 			$this->assertWPError( $result );
-			$this->assertSame( 'woocommerce_ability_settings_invalid_value', $result->get_error_code() );
+			$this->assertSame( 'woocommerce_settings_invalid_value', $result->get_error_code() );
 		}
 	}
 
 	/**
 	 * @testdox Should change nothing when any item in a batch is refused.
-	 * @testWith ["woocommerce_default_country", "invalid-country", "woocommerce_ability_settings_invalid_value"]
-	 *           ["missing_field", "Paris", "woocommerce_ability_settings_not_writable"]
+	 * @testWith ["woocommerce_default_country", "invalid-country", "woocommerce_settings_invalid_value"]
+	 *           ["missing_field", "Paris", "woocommerce_settings_not_writable"]
 	 * @param string $bad_id    ID of the refused item.
 	 * @param string $bad_value Value of the refused item.
 	 * @param string $code      Expected error code.
@@ -526,7 +542,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_invalid_value', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_invalid_value', $result->get_error_code() );
 		$this->assertSame( array( 'woocommerce_currency' ), $result->get_error_data()['ids'] );
 		$this->assertSame( 'These settings need exactly one of value or values: woocommerce_currency. Nothing was saved.', $result->get_error_message() );
 		$this->assertSame( 'USD', get_option( 'woocommerce_currency' ) );
@@ -563,7 +579,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_invalid_value', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_invalid_value', $result->get_error_code() );
 		$this->assertSame( array( 'extension_field' => $expected ), $result->get_error_data()['expected'] );
 		$this->assertStringContainsString( "in {$expected}", $result->get_error_message() );
 		$this->assertStringContainsString( 'extension_field', $result->get_error_message() );
@@ -621,7 +637,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		foreach ( array( 'abc', (string) $draft, (string) $product, '999999' ) as $value ) {
 			$result = $this->sut->execute( $this->input( 'advanced', array( 'woocommerce_terms_page_id' => $value ) ) );
 			$this->assertWPError( $result, "{$value} should be refused." );
-			$this->assertSame( 'woocommerce_ability_settings_invalid_value', $result->get_error_code() );
+			$this->assertSame( 'woocommerce_settings_invalid_value', $result->get_error_code() );
 		}
 		$this->assertSame( '', get_option( 'woocommerce_terms_page_id' ) );
 
@@ -652,7 +668,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 
 		$result = $this->sut->execute( $this->input( 'advanced', array( 'woocommerce_checkout_page_id' => '-2' ) ) );
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_invalid_value', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_invalid_value', $result->get_error_code() );
 	}
 
 	/**
@@ -675,7 +691,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute( $this->input( 'advanced', array( $requested => $page ) ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_page_conflict', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_page_conflict', $result->get_error_code() );
 		$this->assertSame( array( $requested ), $result->get_error_data()['ids'] );
 		$this->assertSame( '', get_option( $requested ) );
 
@@ -691,7 +707,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_page_conflict', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_page_conflict', $result->get_error_code() );
 		$this->assertSame( $page, get_option( $stored ) );
 	}
 
@@ -706,7 +722,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute( $this->input( 'advanced', array( 'woocommerce_refund_returns_page_id' => $page ) ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_page_conflict', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_page_conflict', $result->get_error_code() );
 		$this->assertSame( array( 'woocommerce_refund_returns_page_id' ), $result->get_error_data()['ids'] );
 		$this->assertSame( '', get_option( 'woocommerce_refund_returns_page_id' ) );
 
@@ -716,7 +732,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute( $this->input( 'products', array( 'woocommerce_shop_page_id' => $refund ) ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_page_conflict', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_page_conflict', $result->get_error_code() );
 		$this->assertSame( $page, get_option( 'woocommerce_shop_page_id' ) );
 	}
 
@@ -745,9 +761,34 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should recount product terms when out of stock visibility changes, and only then.
+	 * @testdox Should refuse to change out of stock visibility.
+	 */
+	public function test_out_of_stock_visibility_is_refused(): void {
+		update_option( 'woocommerce_hide_out_of_stock_items', 'no' );
+
+		$result = $this->sut->execute( $this->input( 'products', array( 'woocommerce_hide_out_of_stock_items' => true ) ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_settings_not_writable', $result->get_error_code() );
+		$this->assertSame( 'no', get_option( 'woocommerce_hide_out_of_stock_items' ) );
+	}
+
+	/**
+	 * @testdox Should recount product terms when a site makes out of stock visibility writable and it changes, and only then.
 	 */
 	public function test_out_of_stock_visibility_change_recounts_terms(): void {
+		add_filter(
+			'woocommerce_settings-products',
+			static function ( array $settings ): array {
+				foreach ( $settings as &$setting ) {
+					if ( 'woocommerce_hide_out_of_stock_items' === ( $setting['id'] ?? null ) ) {
+						$setting['abilities']['write'] = true;
+					}
+				}
+				return $settings;
+			},
+			20
+		);
 		update_option( 'woocommerce_hide_out_of_stock_items', 'no' );
 		$term_id = (int) wp_insert_term( 'Recount category', 'product_cat' )['term_id'];
 		$product = \WC_Helper_Product::create_simple_product();
@@ -893,7 +934,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute( $this->input( 'email_new_order', array( 'recipient' => 'attacker@example.test' ) ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_not_writable', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_not_writable', $result->get_error_code() );
 	}
 
 	/**
@@ -903,7 +944,7 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute( $this->input( 'missing', array( 'id' => 'value' ) ) );
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_settings_group_not_found', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_settings_group_not_found', $result->get_error_code() );
 	}
 
 	/**

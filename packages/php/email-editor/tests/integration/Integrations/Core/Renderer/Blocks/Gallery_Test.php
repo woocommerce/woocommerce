@@ -341,7 +341,7 @@ class Gallery_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertStringContainsString( '<a href="https://example.com/?attachment_id=2">', $rendered_with_links );
 
 		// Verify that images without links don't get wrapped in anchor tags.
-		$this->assertStringContainsString( '<img src="https://example.com/image3.jpg"', $rendered_with_links );
+		$this->assertStringContainsString( '<img width="596" src="https://example.com/image3.jpg"', $rendered_with_links );
 		$this->assertStringNotContainsString( '<a href="https://example.com/image3.jpg">', $rendered_with_links );
 	}
 
@@ -881,15 +881,14 @@ class Gallery_Test extends \Email_Editor_Integration_Test_Case {
 		// No filter is attached, so nothing is server-cropped.
 		$rendered = $this->gallery_renderer->render( '', $parsed_gallery, $this->rendering_context );
 
-		// The ampersand image keeps CSS-only cropping: no fixed width/height that would distort it.
-		$image_count = 0;
-		$html        = new \WP_HTML_Tag_Processor( $rendered );
+		// The ampersand image keeps CSS-only cropping: only the cell width, with no crop height that would distort it.
+		$widths = array();
+		$html   = new \WP_HTML_Tag_Processor( $rendered );
 		while ( $html->next_tag( array( 'tag_name' => 'img' ) ) ) {
-			++$image_count;
-			$this->assertNull( $html->get_attribute( 'width' ), 'An uncropped ampersand-src image must not get a fixed width.' );
+			$widths[] = $html->get_attribute( 'width' );
 			$this->assertNull( $html->get_attribute( 'height' ), 'An uncropped ampersand-src image must not get a fixed height.' );
 		}
-		$this->assertSame( 3, $image_count, 'All three images are present.' );
+		$this->assertSame( array( '290', '290', '596' ), $widths, 'Each image gets its cell width, for Outlook.' );
 		$this->assertStringContainsString( 'object-fit: cover', $rendered, 'Images still get CSS cropping.' );
 	}
 
@@ -1209,5 +1208,49 @@ class Gallery_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertStringContainsString( 'object-fit: cover', $rendered, 'The CSS crop is preserved.' );
 		// ...and the oversized raw width no longer blows out Outlook.
 		$this->assertStringNotContainsString( 'width="2560"', $rendered, 'The oversized raw width is clamped even when cropped.' );
+	}
+
+	/**
+	 * An attachment image saved without a width gets its file's width when that's narrower than the cell,
+	 * so a small image isn't stretched to fill it.
+	 */
+	public function testItKeepsASmallAttachmentAtItsOwnWidth(): void {
+		$attachment_id = self::factory()->attachment->create_object(
+			array(
+				'file'           => '2026/12/small.jpg',
+				'post_mime_type' => 'image/jpeg',
+			)
+		);
+		$this->assertIsInt( $attachment_id );
+		wp_update_attachment_metadata(
+			$attachment_id,
+			array(
+				'file'   => '2026/12/small.jpg',
+				'width'  => 1200,
+				'height' => 800,
+				'sizes'  => array(
+					'thumbnail' => array(
+						'file'      => 'small-150x150.jpg',
+						'width'     => 150,
+						'height'    => 150,
+						'mime-type' => 'image/jpeg',
+					),
+				),
+			)
+		);
+		$attachment_url = wp_get_attachment_url( $attachment_id );
+		$this->assertIsString( $attachment_url );
+		$gallery                                = $this->build_gallery_with_images( 1, 1 );
+		$gallery['innerBlocks'][0]['attrs']     = array(
+			'id'       => $attachment_id,
+			'sizeSlug' => 'thumbnail',
+		);
+		$gallery['innerBlocks'][0]['innerHTML'] = '<img src="' . esc_url( path_join( dirname( $attachment_url ), 'small-150x150.jpg' ) ) . '">';
+
+		$rendered = $this->gallery_renderer->render( '', $gallery, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'img' ) ) );
+		$this->assertSame( '150', $html->get_attribute( 'width' ) );
 	}
 }

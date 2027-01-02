@@ -16,6 +16,7 @@ import {
 	getComposerJson,
 	getPackageType,
 } from '../../validate';
+import { updateWooCommerceVersionOverride } from '../../woocommerce-composer';
 import {
 	getNextVersion,
 	validateChangelogEntries,
@@ -174,6 +175,7 @@ export default class PackagePrepare extends Command {
 			// also update the version in the plugin's composer.json and composer.lock
 			// this is done to ensure jetpack autoloader fetches the correct version of the package
 			if ( packageType === 'php' ) {
+				updateWooCommerceVersionOverride( json.name, version );
 				try {
 					// will throw an error if the package is not used in the woocommerce plugin
 					execSync(

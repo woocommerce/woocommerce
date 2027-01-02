@@ -89,7 +89,7 @@ class Personalizer {
 	 * Optional callback intercepting each resolved personalization tag value before
 	 * it is written into the content.
 	 *
-	 * @var (callable(string, string, string): string)|null
+	 * @var (callable(string, string, string, Personalization_Tag): string)|null
 	 */
 	private $value_interceptor = null;
 
@@ -174,9 +174,10 @@ class Personalizer {
 	 * The interceptor receives the resolved value (after any context-driven escaping or plain-text conversion),
 	 * the raw source text being replaced (the trimmed tag token including arguments,
 	 * the raw data-link-href attribute value, or the tag token found inside a plain href),
-	 * and the rendering context of the replacement site — one of the RENDERING_CONTEXT_HTML,
-	 * RENDERING_CONTEXT_TEXT, or RENDERING_CONTEXT_HREF constants. Its return value is
-	 * written instead of the resolved value — verbatim in the html and text rendering
+	 * the rendering context of the replacement site — one of the RENDERING_CONTEXT_HTML,
+	 * RENDERING_CONTEXT_TEXT, or RENDERING_CONTEXT_HREF constants — and the registered
+	 * Personalization_Tag instance. Callbacks accepting only the first three arguments remain supported.
+	 * The return value is written instead of the resolved value — verbatim in the html and text rendering
 	 * contexts. In the href rendering context the return value ends up in the href
 	 * attribute, which WordPress escapes with esc_url(): characters not allowed in URLs
 	 * (such as curly braces) are stripped and a missing scheme is prepended, so a
@@ -191,7 +192,8 @@ class Personalizer {
 	 * The previously registered interceptor is returned to support restoring it.
 	 *
 	 * @param callable|null $interceptor The interceptor callback or null to clear. The callback receives
-	 *                                    the resolved value, the raw source token, and a RENDERING_CONTEXT_* constant.
+	 *                                    the resolved value, the raw source token, a RENDERING_CONTEXT_* constant,
+	 *                                    and the registered Personalization_Tag instance.
 	 * @return callable|null The previously registered interceptor, or null when none was set.
 	 */
 	public function set_value_interceptor( ?callable $interceptor ): ?callable {
@@ -203,16 +205,17 @@ class Personalizer {
 	/**
 	 * Run a resolved value through the registered interceptor, if any.
 	 *
-	 * @param string $value The resolved personalization tag value about to be written.
-	 * @param string $source The raw source text being replaced.
-	 * @param string $rendering_context One of the RENDERING_CONTEXT_* constants.
+	 * @param string              $value The resolved personalization tag value about to be written.
+	 * @param string              $source The raw source text being replaced.
+	 * @param string              $rendering_context One of the RENDERING_CONTEXT_* constants.
+	 * @param Personalization_Tag $tag The registered personalization tag.
 	 * @return string The value to write.
 	 */
-	private function intercept_value( string $value, string $source, string $rendering_context ): string {
+	private function intercept_value( string $value, string $source, string $rendering_context, Personalization_Tag $tag ): string {
 		if ( null === $this->value_interceptor ) {
 			return $value;
 		}
-		return ( $this->value_interceptor )( $value, $source, $rendering_context );
+		return ( $this->value_interceptor )( $value, $source, $rendering_context, $tag );
 	}
 
 	/**
@@ -288,7 +291,7 @@ class Personalizer {
 				} elseif ( self::RENDERING_CONTEXT_TEXT === $rendering_context && Personalization_Tag::VALUE_TYPE_HTML === $tag->get_value_type() ) {
 					$value = $this->convert_html_value_to_text( $value );
 				}
-				$value = $this->intercept_value( (string) $value, trim( $modifiable_text ), $rendering_context );
+				$value = $this->intercept_value( (string) $value, trim( $modifiable_text ), $rendering_context, $tag );
 				$content_processor->replace_token( $escape_values ? htmlspecialchars( $value, ENT_QUOTES, 'UTF-8' ) : $value );
 
 			} elseif ( $content_processor->get_token_type() === '#tag' && $content_processor->get_tag() === 'TITLE' ) {
@@ -309,7 +312,7 @@ class Personalizer {
 
 				$value = $this->get_tag_value( $tag, self::RENDERING_CONTEXT_HREF, $token['arguments'] );
 				$value = $this->replace_link_href( $href, $tag->get_token(), $value );
-				$value = $this->intercept_value( $value, $href, self::RENDERING_CONTEXT_HREF );
+				$value = $this->intercept_value( $value, $href, self::RENDERING_CONTEXT_HREF, $tag );
 				if ( '' !== $value ) {
 					$content_processor->set_attribute( 'href', $value );
 					$content_processor->remove_attribute( 'data-link-href' );
@@ -405,7 +408,7 @@ class Personalizer {
 			}
 
 			$value = $this->get_tag_value( $tag, self::RENDERING_CONTEXT_HREF, $token['arguments'] );
-			$value = $this->intercept_value( $value, $token_string, self::RENDERING_CONTEXT_HREF );
+			$value = $this->intercept_value( $value, $token_string, self::RENDERING_CONTEXT_HREF, $tag );
 			if ( '' !== $value ) {
 				$replacements[ $token_string ] = $value;
 			}

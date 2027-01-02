@@ -3,8 +3,10 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductsQuery;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
 
@@ -12,6 +14,69 @@ use WC_Unit_Test_Case;
  * Tests for the products-query ability.
  */
 class ProductsQueryTest extends WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
+
+	/**
+	 * User with permission to query products.
+	 *
+	 * @var int
+	 */
+	private static $shop_manager_id;
+
+	/**
+	 * Create the user shared by the read-only queries.
+	 *
+	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
+	 */
+	public static function wpSetUpBeforeClass( $factory ): void {
+		self::$shop_manager_id = $factory->user->create( array( 'role' => 'shop_manager' ) );
+	}
+
+	/**
+	 * Run queries as a shop manager.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+		wp_set_current_user( self::$shop_manager_id );
+	}
+
+	/**
+	 * @testdox Should pass only readable products to extension prime callbacks.
+	 */
+	public function test_products_query_primes_only_readable_products(): void {
+		$readable_id = WC_Helper_Product::create_simple_product()->get_id();
+		$excluded_id = WC_Helper_Product::create_simple_product()->get_id();
+		$primed_ids  = array();
+
+		$this->enable_extensible_abilities(
+			static function () use ( &$primed_ids ) {
+				ExtensibleAbilities::register_prime(
+					array(
+						'resource'  => 'product',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( array $products ) use ( &$primed_ids ) {
+							foreach ( $products as $product ) {
+								$primed_ids[] = $product->get_id();
+							}
+							return array();
+						},
+					)
+				);
+			}
+		);
+
+		$can_read = static fn( $allowed, $context, $id, $type ) => $allowed && ! ( 'product' === $type && 'read' === $context && $excluded_id === $id );
+		add_filter( 'woocommerce_rest_check_permissions', $can_read, 10, 4 );
+		try {
+			$result = ProductsQuery::execute( array() );
+		} finally {
+			remove_filter( 'woocommerce_rest_check_permissions', $can_read );
+		}
+
+		$this->assertSame( 2, $result['total'] );
+		$this->assertSame( array( $readable_id ), $primed_ids );
+	}
 
 	/**
 	 * @testdox Should return the categories, tags and brands of each product with decoded names.
@@ -163,11 +228,11 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return the featured image first and then the gallery, without duplicates.
+	 * @testdox Should identify the main image and return each image once in display order.
 	 */
-	public function test_returns_images_in_order(): void {
-		$featured = $this->create_image( 'featured.jpg', 'Featured', 'Front view' );
+	public function test_returns_unique_images_in_display_order(): void {
 		$gallery  = $this->create_image( 'gallery.jpg', 'Gallery', '' );
+		$featured = $this->create_image( 'featured.jpg', 'Featured', 'Front view' );
 		$product  = WC_Helper_Product::create_simple_product();
 		$product->set_image_id( $featured );
 		$product->set_gallery_image_ids( array( $gallery, $featured ) );
@@ -175,10 +240,25 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 
 		$item = $this->query_single( $product->get_id() );
 
-		$this->assertSame( array( $featured, $gallery ), array_column( $item['images'], 'id' ) );
-		$this->assertSame( 'Featured', $item['images'][0]['name'] );
-		$this->assertSame( 'Front view', $item['images'][0]['alt'] );
-		$this->assertStringEndsWith( 'featured.jpg', $item['images'][0]['src'] );
+		$this->assertSame( $featured, $item['featured_image']['id'] );
+		$this->assertSame( array( $gallery, $featured ), array_column( $item['images'], 'id' ) );
+		$this->assertSame( 'Featured', $item['featured_image']['name'] );
+		$this->assertSame( 'Front view', $item['featured_image']['alt'] );
+		$this->assertStringEndsWith( 'featured.jpg', $item['featured_image']['src'] );
+	}
+
+	/**
+	 * @testdox Should omit an inherited featured image when reading a variation for editing.
+	 */
+	public function test_omits_inherited_variation_featured_image(): void {
+		$parent_image = $this->create_image( 'shirt.jpg', 'Shirt', '' );
+		$parent       = WC_Helper_Product::create_variation_product();
+		$parent->set_image_id( $parent_image );
+		$parent->save();
+		$variation = wc_get_product( $parent->get_children()[0] );
+
+		$this->assertSame( $parent_image, (int) $variation->get_image_id(), 'The storefront inherits the parent image.' );
+		$this->assertArrayNotHasKey( 'featured_image', $this->query_single( $variation->get_id() ) );
 	}
 
 	/**
@@ -192,7 +272,7 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 
 		$item = $this->query_single( $product->get_id() );
 
-		$this->assertSame( 'Bob\'s mug -- "x"', $item['images'][0]['name'] );
+		$this->assertSame( 'Bob\'s mug -- "x"', $item['featured_image']['name'] );
 	}
 
 	/**
@@ -227,6 +307,70 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 		$this->assertEqualsCanonicalizing( array( $product->get_id(), $variation->get_id() ), $find( array( '4006381333931', '0012345678912' ) ) );
 		$this->assertSame( array( $variation->get_id() ), $find( array( '0012345678912', '9999999999999' ) ) );
 		$this->assertSame( array(), $find( array( '9999999999999' ) ) );
+	}
+
+	/**
+	 * @testdox Should return only the included products and variations, in one page, and refuse include next to id.
+	 */
+	public function test_filters_by_include(): void {
+		$include = array(
+			WC_Helper_Product::create_simple_product()->get_id(),
+			WC_Helper_Product::create_simple_product()->get_id(),
+			WC_Helper_Product::create_simple_product()->get_id(),
+			WC_Helper_Product::create_variation_product()->get_children()[0],
+		);
+
+		$result = ProductsQuery::execute( array( 'include' => array_slice( $include, 1 ) ) );
+
+		$this->assertEqualsCanonicalizing( array_slice( $include, 1 ), array_column( $result['products'], 'id' ), 'A variation should be found by its ID.' );
+		$this->assertSame( 3, $result['total'] );
+		$this->assertSame( 1, $result['total_pages'], 'Without per_page, the included products should come back in one page.' );
+
+		$conflict = ProductsQuery::execute(
+			array(
+				'id'      => $include[0],
+				'include' => array( $include[1] ),
+			)
+		);
+		$this->assertWPError( $conflict );
+		$this->assertSame( 400, $conflict->get_error_data()['status'] );
+	}
+
+	/**
+	 * @testdox Should leave out an included product that an extension filter excludes.
+	 */
+	public function test_include_keeps_extension_exclusions(): void {
+		$kept     = WC_Helper_Product::create_simple_product()->get_id();
+		$excluded = WC_Helper_Product::create_simple_product()->get_id();
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_query_filter(
+					array(
+						'resource'  => 'product',
+						'namespace' => 'test-ext',
+						'filter'    => 'not',
+						'schema'    => array(
+							'type'  => 'array',
+							'items' => array( 'type' => 'integer' ),
+						),
+						'callback'  => static fn( array $ids ) => array( 'exclude_ids' => $ids ),
+					)
+				);
+			}
+		);
+
+		$query = static fn( array $ids ): array => array_column(
+			ProductsQuery::execute(
+				array(
+					'include' => $ids,
+					'filters' => array( 'extensions' => array( 'test-ext' => array( 'not' => array( $excluded ) ) ) ),
+				)
+			)['products'],
+			'id'
+		);
+
+		$this->assertSame( array( $kept ), $query( array( $kept, $excluded ) ) );
+		$this->assertSame( array(), $query( array( $excluded ) ) );
 	}
 
 	/**

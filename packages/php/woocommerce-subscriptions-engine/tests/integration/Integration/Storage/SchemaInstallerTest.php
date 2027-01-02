@@ -184,7 +184,6 @@ class SchemaInstallerTest extends EngineIntegrationTestCase {
 			'start_gmt',
 			'next_payment_gmt',
 			'plan_snapshot_id',
-			'items_snapshot_id',
 			'billing_total',
 			'discount_total',
 			'shipping_total',
@@ -255,13 +254,13 @@ class SchemaInstallerTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox The contract carries the latest/live snapshot references.
+	 * @testdox The contract links a plan snapshot only; an items snapshot is linked by a cycle.
 	 */
-	public function test_contracts_table_carries_latest_snapshot_refs(): void {
+	public function test_contracts_table_links_a_plan_snapshot_only(): void {
 		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACTS );
 
 		$this->assertTrue( $this->has_column( $table, 'plan_snapshot_id' ), 'Expected contracts.plan_snapshot_id.' );
-		$this->assertTrue( $this->has_column( $table, 'items_snapshot_id' ), 'Expected contracts.items_snapshot_id.' );
+		$this->assertFalse( $this->has_column( $table, 'items_snapshot_id' ), 'Did not expect contracts.items_snapshot_id.' );
 	}
 
 	public function test_contracts_due_index_keys_the_next_bill_cache(): void {
@@ -292,10 +291,10 @@ class SchemaInstallerTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox The schema version is 2.11.0 (contract address email index).
+	 * @testdox The schema version is 2.12.0 (snapshots written by the owning extension).
 	 */
-	public function test_schema_version_is_2_11_0(): void {
-		$this->assertSame( '2.11.0', SchemaInstaller::get_version() );
+	public function test_schema_version_is_2_12_0(): void {
+		$this->assertSame( '2.12.0', SchemaInstaller::get_version() );
 	}
 
 	/**
@@ -621,7 +620,7 @@ class SchemaInstallerTest extends EngineIntegrationTestCase {
 		$columns = array(
 			'id',
 			'contract_id',
-			'snapshot_type',
+			'type',
 			'parent_id',
 			'schema_version',
 			'payload',
@@ -631,56 +630,31 @@ class SchemaInstallerTest extends EngineIntegrationTestCase {
 		foreach ( $columns as $column ) {
 			$this->assertTrue( $this->has_column( $table, $column ), "Expected snapshots.{$column} column." );
 		}
+
+		$this->assertFalse( $this->has_column( $table, 'snapshot_type' ), 'Did not expect a snapshots.snapshot_type column.' );
 	}
 
 	/**
-	 * @testdox Snapshots are deduped by copy-forward, so there is no content_hash column.
-	 */
-	public function test_snapshots_table_has_no_content_hash_column(): void {
-		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_SNAPSHOTS );
-
-		$this->assertFalse(
-			$this->has_column( $table, 'content_hash' ),
-			'Did not expect a snapshots.content_hash column; dedup is by copy-forward, not content hashing.'
-		);
-	}
-
-	/**
-	 * @testdox The owner lives on the cycle, not the snapshot, so snapshots have no extension_slug column.
+	 * @testdox The owner is the contract's, so snapshots have no extension_slug column.
 	 */
 	public function test_snapshots_table_has_no_extension_slug_column(): void {
 		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_SNAPSHOTS );
 
 		$this->assertFalse(
 			$this->has_column( $table, 'extension_slug' ),
-			'Did not expect a snapshots.extension_slug column; the owner is recorded on the cycle.'
+			'Did not expect a snapshots.extension_slug column; the owner is recorded on the contract.'
 		);
 	}
 
-	public function test_snapshots_table_has_contract_type_and_parent_indexes(): void {
-		$table   = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_SNAPSHOTS );
-		$indexes = $this->index_names( $table );
-
-		$this->assertContains( 'contract_type', $indexes, 'Expected the (contract_id, snapshot_type) index.' );
-		$this->assertContains( 'parent', $indexes, 'Expected the (parent_id) index.' );
-	}
-
-	public function test_snapshots_contract_type_index_columns_are_in_order(): void {
+	/**
+	 * @testdox The snapshots table keys the read by contract and type, and has no other index.
+	 */
+	public function test_snapshots_table_indexes(): void {
 		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_SNAPSHOTS );
 
-		$this->assertSame(
-			array( 'contract_id', 'snapshot_type' ),
-			$this->index_columns( $table, 'contract_type' )
-		);
-	}
-
-	public function test_snapshots_parent_index_columns_are_in_order(): void {
-		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_SNAPSHOTS );
-
-		$this->assertSame(
-			array( 'parent_id' ),
-			$this->index_columns( $table, 'parent' )
-		);
+		$this->assertEqualsCanonicalizing( array( 'PRIMARY', 'contract_type' ), $this->index_names( $table ) );
+		$this->assertSame( array( 'contract_id', 'type' ), $this->index_columns( $table, 'contract_type' ) );
+		$this->assertFalse( $this->index_is_unique( $table, 'contract_type' ) );
 	}
 
 	/**

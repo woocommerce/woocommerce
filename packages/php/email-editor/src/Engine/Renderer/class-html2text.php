@@ -127,7 +127,6 @@ class Html2Text {
 	public static function nbsp_codes(): array {
 		return array(
 			"\xc2\xa0",
-			"\u00a0",
 		);
 	}
 
@@ -139,7 +138,6 @@ class Html2Text {
 	public static function zwnj_codes(): array {
 		return array(
 			"\xe2\x80\x8c",
-			"\u200c",
 		);
 	}
 
@@ -292,20 +290,17 @@ class Html2Text {
 	/**
 	 * Replace any special characters with simple text versions
 	 *
-	 * This prevents output issues:
-	 * - Convert non-breaking spaces to regular spaces; and
-	 * - Convert zero-width non-joiners to '' (nothing).
-	 *
-	 * This is to match our goal of rendering documents as they would be rendered
-	 * by a browser.
+	 * Convert non-breaking spaces to regular spaces to prevent output issues, and remove zero-width
+	 * non-joiners with no visible character on either side, such as spacers. Next to a letter they
+	 * change how it is written (Persian and Malayalam need them), so those stay.
 	 *
 	 * @param string $text The text to process.
 	 * @return string The processed text.
 	 */
 	private static function render_text( string $text ): string {
-		$text = str_replace( self::nbsp_codes(), ' ', $text );
-		$text = str_replace( self::zwnj_codes(), '', $text );
-		return $text;
+		$text   = str_replace( self::nbsp_codes(), ' ', $text );
+		$result = preg_replace( '/(?<![^\s\x{200C}])\x{200C}(?![^\s\x{200C}])/u', '', $text );
+		return null !== $result ? $result : $text;
 	}
 
 	/**

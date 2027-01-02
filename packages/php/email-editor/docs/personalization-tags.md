@@ -117,6 +117,8 @@ $context = [
 
 One key is reserved: `rendering_context` — see [Rendering Context and Escaping](#rendering-context-and-escaping).
 
+During email previews, the personalization context includes `is_user_preview`. Tag callbacks can use this flag to return appropriate sample values. See [Previews](rendering.md#previews) for details and an example of adding custom preview data.
+
 ## Rendering Context and Escaping
 
 Email content is rendered into different destinations, and the correct value (and its escaping) differs per destination. The caller of `personalize_content()` declares the rendering context of the whole content: `Personalizer::RENDERING_CONTEXT_HTML` (default) for HTML bodies, or `Personalizer::RENDERING_CONTEXT_TEXT` for plain-text content such as the email subject, preheader, or a plain-text body.
@@ -180,8 +182,10 @@ An HTML-typed value is HTML in every rendering context. A callback that returns 
 The Personalizer offers an advanced extension point that intercepts every resolved tag value just before it is written into the content:
 
 ```php
+use Automattic\WooCommerce\EmailEditor\Engine\PersonalizationTags\Personalization_Tag;
+
 $previous = $personalizer->set_value_interceptor(
-    function ( string $value, string $source, string $rendering_context ): string {
+    function ( string $value, string $source, string $rendering_context, Personalization_Tag $tag ): string {
         // Record the value externally, substitute a placeholder, etc.
         return $value;
     }
@@ -193,6 +197,9 @@ The interceptor receives:
 -   `$value` — the resolved value, after any context-driven escaping or plain-text conversion (e.g. `esc_html()` for `VALUE_TYPE_TEXT` tags in HTML content, or the conversion of `VALUE_TYPE_HTML` values in the `text` rendering context).
 -   `$source` — the raw source text being replaced: the trimmed tag token including arguments, the raw `data-link-href` attribute value, or the tag token found inside a plain `href`.
 -   `$rendering_context` — the `RENDERING_CONTEXT_*` constant of the replacement site.
+-   `$tag` — the registered `Personalization_Tag` instance for the resolved value.
+
+Callbacks that declare only the first three parameters continue to work.
 
 Its return value is written instead of the resolved value and must be a string — anything else throws a `TypeError`. In the `html` and `text` rendering contexts it is written verbatim. In the `href` rendering context it ends up in the `href` attribute, which WordPress escapes with `esc_url()`: characters not allowed in URLs (such as curly braces) are stripped and a missing scheme is prepended, so a `{{placeholder}}` return comes out as `http://placeholder`. An empty return in the `href` rendering context means no replacement — the link is left untouched, just like an empty resolved value.
 

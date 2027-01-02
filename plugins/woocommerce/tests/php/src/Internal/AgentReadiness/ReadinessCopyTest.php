@@ -139,11 +139,22 @@ class ReadinessCopyTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The brand fix says where to find the products only when there are several.
+	 * @testdox The brand fix says where to find the products only when there are several, and always tells stores that make their own products to use the store name.
 	 */
 	public function test_brand_fix_only_for_several_products(): void {
-		$this->assertSame( 'Find them in Products, and add a brand to each one.', ReadinessCopy::product_check( 'missing_brand', 3 )['fix'] );
-		$this->assertSame( '', ReadinessCopy::product_check( 'missing_brand', 1 )['fix'] ?? '' );
+		$this->assertSame( 'Find them in Products, and add a brand to each one. If you make your own products, use your store name as the brand.', ReadinessCopy::product_check( 'missing_brand', 3 )['fix'] );
+		$this->assertSame( 'If you make your own products, use your store name as the brand.', ReadinessCopy::product_check( 'missing_brand', 1 )['fix'] );
+	}
+
+	/**
+	 * @testdox The barcode fix says barcode numbers are optional for products the store makes, and links GS1 in that line.
+	 */
+	public function test_gtin_fix_links_gs1(): void {
+		$copy = ReadinessCopy::product_check( 'missing_gtin', 2 );
+		$this->assertSame( 'Use the number from the packaging or your supplier, never one you make up. Barcode numbers are optional for products you make yourself. You can get them from GS1.', $copy['fix'] );
+		$this->assertSame( ReadinessCopy::GS1_URL, $copy['fix_link']['href'] );
+		$this->assertStringContainsString( $copy['fix_link']['text'], $copy['fix'], 'The linked name is in the fix line' );
+		$this->assertNull( ReadinessCopy::product_check( 'missing_brand', 2 )['fix_link'], 'Other checks link nothing in their fix line' );
 	}
 
 	/**

@@ -518,6 +518,7 @@ class IntegrationTest extends WC_Unit_Test_Case {
 
 		$this->expectException( \WPDieException::class );
 		$this->expectExceptionMessage( 'permission' );
+		$this->expectExceptionCode( 403 );
 
 		$this->sut->render_block_email_preview_page();
 	}
@@ -668,6 +669,24 @@ class IntegrationTest extends WC_Unit_Test_Case {
 			'Both actions must take their JavaScript parts from the email editor script module'
 		);
 		$this->assertNotContains( 'reset-notification-email-content', $post_ids, 'Other post types must not get the reset action' );
+	}
+
+	/**
+	 * @testdox Email posts are publicly queryable only for users who can manage WooCommerce.
+	 * @testWith ["", false]
+	 *           ["customer", false]
+	 *           ["shop_manager", true]
+	 *           ["administrator", true]
+	 *
+	 * @param string $role     User role, or an empty string for a logged-out user.
+	 * @param bool   $expected Expected publicly_queryable value.
+	 */
+	public function test_email_post_type_publicly_queryable_depends_on_user( string $role, bool $expected ): void {
+		wp_set_current_user( '' === $role ? 0 : $this->factory()->user->create( array( 'role' => $role ) ) );
+
+		$post_types = $this->sut->add_email_post_type( array() );
+
+		$this->assertSame( $expected, $post_types[0]['args']['publicly_queryable'] );
 	}
 
 	/**

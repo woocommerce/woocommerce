@@ -93,6 +93,30 @@ describe( 'CheckRow', () => {
 		);
 	} );
 
+	it( 'links a name in the fix line, and keeps the text around it', () => {
+		const { container } = renderRow(
+			row( {
+				id: 'missing_gtin',
+				text: 'Barcode numbers help AI assistants match your products.',
+				fix: 'Barcode numbers are optional for products you make yourself. You can get them from GS1.',
+				fix_link: {
+					href: 'https://www.gs1.org/standards/get-barcodes',
+					text: 'GS1',
+				},
+			} )
+		);
+
+		expect( screen.getByRole( 'link', { name: /GS1/ } ) ).toHaveAttribute(
+			'href',
+			'https://www.gs1.org/standards/get-barcodes'
+		);
+		expect(
+			container.querySelector( '.wc-sales-readiness-row__fix' )
+		).toHaveTextContent(
+			'Barcode numbers are optional for products you make yourself. You can get them from GS1.'
+		);
+	} );
+
 	it( 'links the name where the server says it starts, not where the same word appears first', () => {
 		const { container } = renderRow(
 			row( {

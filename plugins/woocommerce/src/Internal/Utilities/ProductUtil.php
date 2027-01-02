@@ -222,6 +222,24 @@ class ProductUtil {
 	}
 
 	/**
+	 * Get the active price as it is stored, which can be out of date when a scheduled sale has just started or ended.
+	 *
+	 * A variation's price is worked out from its sale dates on every read, so get_price() doesn't tell what is stored.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param \WC_Product $product Product to get the stored price of.
+	 * @return string Stored price, or an empty string when there is none.
+	 */
+	public function get_stored_price( \WC_Product $product ): string {
+		if ( $product instanceof \WC_Product_Variation ) {
+			return (string) get_post_meta( $product->get_id(), '_price', true );
+		}
+
+		return (string) $product->get_price( 'edit' );
+	}
+
+	/**
 	 * Delete all product transients for a set of products.
 	 *
 	 * Fixed-name transients are deleted once for the whole set, and the

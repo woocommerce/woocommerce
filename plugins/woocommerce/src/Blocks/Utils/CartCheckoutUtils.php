@@ -22,6 +22,57 @@ class CartCheckoutUtils {
 	private static $is_checkout_page = null;
 
 	/**
+	 * Mark the page as non-cacheable when the visitor may have a session, or has items in the cart.
+	 *
+	 * Call it when printing a Store API cart response in the page: it holds the session customer's data, such as their
+	 * addresses, even when the cart is empty. Pages stay cacheable for visitors without a session, and no cookie is set.
+	 * If the response already has a private Cache-Control header, that header is left unchanged.
+	 *
+	 * @internal
+	 *
+	 * @since 11.4.2
+	 *
+	 * @return void
+	 */
+	public static function prevent_cache_for_customer_data(): void {
+		// Session handlers that can't report whether the visitor has a session are treated as if they had one.
+		$session     = WC()->session;
+		$has_session = null !== $session && method_exists( $session, 'has_session' ) ? $session->has_session() : null !== $session;
+
+		if ( $has_session || ( WC()->cart instanceof \WC_Cart && ! WC()->cart->is_empty() ) ) {
+			\WC_Cache_Helper::set_nocache_constants();
+
+			// Cart and checkout already send private Cache-Control without no-store so guests can use bfcache.
+			if ( ! self::has_private_cache_control() ) {
+				nocache_headers();
+			}
+		}
+	}
+
+	/**
+	 * Whether the response already has private cache control.
+	 *
+	 * @return bool
+	 */
+	private static function has_private_cache_control(): bool {
+		$headers = headers_list();
+
+		foreach ( $headers as $header ) {
+			$colon = strpos( $header, ':' );
+			if ( false === $colon || 'cache-control' !== strtolower( trim( substr( $header, 0, $colon ) ) ) ) {
+				continue;
+			}
+
+			$directives = array_map( 'trim', explode( ',', strtolower( substr( $header, $colon + 1 ) ) ) );
+			if ( in_array( 'private', $directives, true ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * Returns true if the current page is a specific page type (cart or checkout).
 	 *
 	 * This is determined by looking at the global $post object and comparing it to the post ID defined in settings,
