@@ -31,6 +31,7 @@ use Automattic\WooCommerce\Internal\ProductAttributesLookup\LookupDataStore;
 use Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Register as ProductDownloadDirectories;
 use Automattic\WooCommerce\Internal\ProductImage\MatchImageBySKU;
 use Automattic\WooCommerce\Internal\RestockRefundedItemsAdjuster;
+use Automattic\WooCommerce\Internal\Settings\HeadlessSettings;
 use Automattic\WooCommerce\Internal\Settings\OptionSanitizer;
 use Automattic\WooCommerce\Internal\Utilities\ActionSchedulerUtil;
 use Automattic\WooCommerce\Internal\Utilities\LegacyRestApiStub;
@@ -408,6 +409,7 @@ final class WooCommerce {
 		$container->get( ProductCacheController::class );
 		$container->get( ProductTermCacheInvalidator::class );
 		$container->get( OptionSanitizer::class );
+		$container->get( HeadlessSettings::class );
 		$container->get( BatchProcessingController::class );
 		$container->get( FeaturesController::class );
 		$container->get( WebhookUtil::class );
