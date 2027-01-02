@@ -55,13 +55,46 @@ class VariationSelectorAttribute extends AbstractBlock {
 			return '';
 		}
 
-		$content = '';
+		$inner_blocks = $block->parsed_block['innerBlocks'] ?? array();
 
-		$product_attributes            = $product->get_variation_attributes();
-		$available_values_by_attribute = $this->get_available_variation_values_by_attribute_slug();
+		if ( empty( $inner_blocks ) ) {
+			return '';
+		}
 
+		$product_attributes = $product->get_variation_attributes();
+
+		$variation_maps = array();
+		foreach ( $product->get_available_variations( 'objects' ) as $variation ) {
+			$variation_maps[] = array_map( 'strval', $variation->get_variation_attributes() );
+		}
+
+		$available_values_by_attribute = self::get_available_variation_values_by_attribute_slug( $variation_maps );
+
+		$rows = array();
 		foreach ( $product_attributes as $product_attribute_name => $product_attribute_terms ) {
-			$content .= $this->render_attribute_row( $product_attribute_name, $product_attribute_terms, $block, $attributes, $available_values_by_attribute );
+			$attribute_slug = wc_variation_attribute_name( $product_attribute_name );
+			$rows[]         = array(
+				'name'  => $product_attribute_name,
+				'slug'  => $attribute_slug,
+				'terms' => $this->get_filtered_attribute_terms(
+					$product_attribute_name,
+					$product_attribute_terms,
+					$available_values_by_attribute[ $attribute_slug ] ?? array()
+				),
+			);
+		}
+
+		$selected_values = $this->get_initial_selected_values( $rows, $variation_maps );
+
+		$content = '';
+		foreach ( $rows as $row ) {
+			$selected_value = $selected_values[ $row['slug'] ];
+
+			foreach ( $row['terms'] as $index => $term ) {
+				$row['terms'][ $index ]['isSelected'] = $term['value'] === $selected_value;
+			}
+
+			$content .= $this->render_attribute_row( $row, $selected_value, $inner_blocks, $attributes );
 		}
 
 		return $content;
@@ -70,36 +103,25 @@ class VariationSelectorAttribute extends AbstractBlock {
 	/**
 	 * Get attribute row HTML.
 	 *
-	 * @param string   $attribute_name Product Attribute Name.
-	 * @param array    $product_attribute_terms Product Attribute Terms.
-	 * @param WP_Block $block The Block.
-	 * @param array    $attributes Template block attributes (displayStyle, autoselect, etc.).
-	 * @param array    $available_values_by_attribute Variation values keyed by attribute slug.
+	 * @param array       $row Row with its attribute name, slug and filtered terms.
+	 * @param string|null $default_selected Starting value for this row, or null when none is selected.
+	 * @param array       $inner_blocks Parsed inner blocks of the template block.
+	 * @param array       $attributes Template block attributes (displayStyle, autoselect, etc.).
 	 * @return string Row HTML
 	 */
-	private function render_attribute_row( string $attribute_name, array $product_attribute_terms, WP_Block $block, array $attributes, array $available_values_by_attribute ): string {
-		$inner_blocks = $block->parsed_block['innerBlocks'] ?? array();
-
-		if ( empty( $inner_blocks ) ) {
-			return '';
-		}
-
-		$attribute_slug  = wc_variation_attribute_name( $attribute_name );
-		$attribute_terms = $this->get_filtered_attribute_terms(
-			$attribute_name,
-			$product_attribute_terms,
-			$available_values_by_attribute[ $attribute_slug ] ?? array()
-		);
+	private function render_attribute_row( array $row, ?string $default_selected, array $inner_blocks, array $attributes ): string {
+		$attribute_terms = $row['terms'];
 
 		if ( empty( $attribute_terms ) ) {
 			return '';
 		}
 
-		$default_selected = $this->get_default_selected_attribute( $attribute_slug, $attribute_terms );
-		$variation_items  = $this->build_variation_selectable_items( $attribute_name, $attribute_slug, $attribute_terms, $default_selected );
-		$attribute_label  = wc_attribute_label( $attribute_name );
-		$attribute_id     = 'wc_product_attribute_' . uniqid();
-		$context          = array(
+		$attribute_name  = $row['name'];
+		$attribute_slug  = $row['slug'];
+		$variation_items = $this->build_variation_selectable_items( $attribute_name, $attribute_slug, $attribute_terms, $default_selected );
+		$attribute_label = wc_attribute_label( $attribute_name );
+		$attribute_id    = 'wc_product_attribute_' . uniqid();
+		$context         = array(
 			'woocommerce/attributeId'     => $attribute_id,
 			'woocommerce/attributeName'   => $attribute_name,
 			'woocommerce/attributeTerms'  => $attribute_terms,
@@ -227,16 +249,14 @@ class VariationSelectorAttribute extends AbstractBlock {
 	/**
 	 * Build a lookup of attribute values used by available variations.
 	 *
+	 * @param array $variation_maps Attribute value maps, one per available variation.
 	 * @return array Map of attribute slug to set of values (keys are values).
 	 */
-	private function get_available_variation_values_by_attribute_slug(): array {
-		global $product;
+	private static function get_available_variation_values_by_attribute_slug( array $variation_maps ): array {
+		$available_by_slug = array();
 
-		$product_variations = $product->get_available_variations( 'objects' );
-		$available_by_slug  = array();
-
-		foreach ( $product_variations as $variation ) {
-			foreach ( $variation->get_variation_attributes() as $attribute_slug => $value ) {
+		foreach ( $variation_maps as $variation_values ) {
+			foreach ( $variation_values as $attribute_slug => $value ) {
 				$available_by_slug[ $attribute_slug ][ $value ] = true;
 			}
 		}
@@ -245,28 +265,102 @@ class VariationSelectorAttribute extends AbstractBlock {
 	}
 
 	/**
-	 * Get the default selected attribute.
+	 * Resolve the starting value of every attribute row together.
+	 *
+	 * URL values come before product defaults, and a value is kept only when an
+	 * available variation matches it together with the values already kept. An
+	 * attribute with a URL value never falls back to its default.
+	 *
+	 * @param array $rows           Rows with their slug and filtered terms.
+	 * @param array $variation_maps Attribute value maps, one per available variation.
+	 * @return array<string, string|null> Selected value keyed by attribute slug.
+	 */
+	private function get_initial_selected_values( array $rows, array $variation_maps ): array {
+		$selected       = array();
+		$link_values    = array();
+		$default_values = array();
+
+		foreach ( $rows as $row ) {
+			$slug              = $row['slug'];
+			$selected[ $slug ] = null;
+
+			if ( isset( $_GET[ $slug ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+				$link_values[ $slug ] = $this->get_link_value( $slug, $row['terms'] );
+				continue;
+			}
+
+			foreach ( $row['terms'] as $term ) {
+				if ( $term['isSelected'] ) {
+					$default_values[ $slug ] = $term['value'];
+					break;
+				}
+			}
+		}
+
+		$chosen = array();
+		foreach ( array( $link_values, $default_values ) as $candidate_values ) {
+			foreach ( $candidate_values as $slug => $value ) {
+				if ( null === $value ) {
+					continue;
+				}
+
+				$candidate          = $chosen;
+				$candidate[ $slug ] = $value;
+
+				if ( self::variation_exists_for_values( $variation_maps, $candidate ) ) {
+					$selected[ $slug ] = $value;
+					$chosen[ $slug ]   = $value;
+				}
+			}
+		}
+
+		return $selected;
+	}
+
+	/**
+	 * Whether any available variation matches all of the given attribute values.
+	 *
+	 * An empty or missing value on a variation means "Any".
+	 *
+	 * @param array $variation_maps  Attribute value maps, one per variation.
+	 * @param array $required_values Required attribute values keyed by slug.
+	 * @return bool
+	 */
+	private static function variation_exists_for_values( array $variation_maps, array $required_values ): bool {
+		foreach ( $variation_maps as $variation_values ) {
+			foreach ( $required_values as $slug => $value ) {
+				$variation_value = $variation_values[ $slug ] ?? '';
+
+				if ( '' !== $variation_value && $variation_value !== $value ) {
+					continue 2;
+				}
+			}
+
+			return true;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Get the term the request asks for, when it is one of this attribute's terms.
 	 *
 	 * @param string $attribute_slug The attribute's slug.
 	 * @param array  $attribute_terms The attribute's terms.
-	 * @return string|null The default selected attribute.
+	 * @return string|null The requested value, or null when the request asks for an unknown one.
 	 */
-	private function get_default_selected_attribute( string $attribute_slug, array $attribute_terms ): ?string {
-		if ( isset( $_GET[ $attribute_slug ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			$raw = wp_unslash( $_GET[ $attribute_slug ] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			if ( is_string( $raw ) ) {
-				$attribute_slug_from_request = sanitize_title( $raw );
-				foreach ( $attribute_terms as $attribute_term ) {
-					if ( sanitize_title( $attribute_term['value'] ) === $attribute_slug_from_request ) {
-						return $attribute_term['value'];
-					}
-				}
-			}
-		} else {
-			foreach ( $attribute_terms as $attribute_term ) {
-				if ( $attribute_term['isSelected'] ) {
-					return $attribute_term['value'];
-				}
+	private function get_link_value( string $attribute_slug, array $attribute_terms ): ?string {
+		$raw = wp_unslash( $_GET[ $attribute_slug ] ?? '' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+
+		if ( ! is_string( $raw ) ) {
+			return null;
+		}
+
+		$requested_value = sanitize_title( $raw );
+
+		foreach ( $attribute_terms as $attribute_term ) {
+			if ( sanitize_title( $attribute_term['value'] ) === $requested_value ) {
+				return $attribute_term['value'];
 			}
 		}
 
