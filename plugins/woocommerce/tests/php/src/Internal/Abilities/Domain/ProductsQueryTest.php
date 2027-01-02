@@ -79,6 +79,86 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should read the meta of an extension field with one query for the whole list.
+	 */
+	public function test_reads_product_meta_in_one_query(): void {
+		$expected = array();
+		foreach ( array( 'one', 'two', 'three' ) as $value ) {
+			$product = WC_Helper_Product::create_simple_product();
+			$product->update_meta_data( '_test_ext_note', $value );
+			$product->save();
+			$expected[ $product->get_id() ] = $value;
+		}
+		$this->register_note_field();
+
+		wp_cache_flush();
+		$meta_queries = 0;
+		$count        = static function ( $query ) use ( &$meta_queries ) {
+			$meta_queries += preg_match( '/^\s*SELECT .*\bmeta_id\b.*, meta_key/s', $query );
+			return $query;
+		};
+		add_filter( 'query', $count );
+		$result = ProductsQuery::execute( array() );
+		remove_filter( 'query', $count );
+
+		$notes = array_map( static fn( $extensions ) => $extensions['test-ext']['note'], array_column( $result['products'], 'extensions', 'id' ) );
+		$this->assertEquals( $expected, $notes );
+		$this->assertSame( 1, $meta_queries );
+	}
+
+	/**
+	 * @testdox Should read product meta with the data store of an extension that replaced it.
+	 */
+	public function test_reads_product_meta_with_replaced_data_store(): void {
+		WC_Helper_Product::create_simple_product();
+		WC_Helper_Product::create_simple_product();
+		$data_store = new class() extends \WC_Product_Data_Store_CPT {
+			/**
+			 * Read the meta from somewhere else than the post meta table.
+			 *
+			 * @param \WC_Data $product Product.
+			 * @return object[]
+			 */
+			public function read_meta( &$product ) {
+				return array(
+					(object) array(
+						'meta_id'    => 1,
+						'meta_key'   => '_test_ext_note', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- Not a query.
+						'meta_value' => 'from the extension', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- Not a query.
+					),
+				);
+			}
+		};
+		add_filter( 'woocommerce_product_data_store', static fn() => $data_store );
+		$this->register_note_field();
+
+		wp_cache_flush();
+		$result = ProductsQuery::execute( array() );
+
+		$notes = array_map( static fn( $extensions ) => $extensions['test-ext']['note'], array_column( $result['products'], 'extensions' ) );
+		$this->assertSame( array( 'from the extension', 'from the extension' ), $notes );
+	}
+
+	/**
+	 * Register an extension field that reads the `_test_ext_note` meta of a product.
+	 */
+	private function register_note_field(): void {
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'product',
+						'namespace'     => 'test-ext',
+						'field'         => 'note',
+						'output_schema' => array( 'type' => 'string' ),
+						'get_callback'  => static fn( $product ) => $product->get_meta( '_test_ext_note' ),
+					)
+				);
+			}
+		);
+	}
+
+	/**
 	 * @testdox Should return the categories, tags and brands of each product with decoded names.
 	 */
 	public function test_returns_product_terms(): void {
