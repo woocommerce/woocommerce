@@ -175,8 +175,9 @@ table.wc-block-cart-items {
 		.wc-block-cart-item__remove-link {
 			display: none;
 		}
-		&:not(.wc-block-mini-cart-items):not(:last-child) {
-			.wc-block-cart-items__row {
+		// Separate the rows from each other. `:where()` keeps this at 0,2,0 so themes can override it.
+		&:not(.wc-block-mini-cart-items) {
+			@at-root :where(#{&}) .wc-block-cart-items__row:not(:last-child) {
 				border-bottom: 1px solid $universal-border-light;
 			}
 		}
