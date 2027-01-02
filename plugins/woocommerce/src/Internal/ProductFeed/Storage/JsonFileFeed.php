@@ -190,7 +190,14 @@ class JsonFileFeed implements ResumableFeedInterface {
 			);
 		}
 
-		fwrite( $handle, '[' );
+		if ( 1 !== fwrite( $handle, '[' ) ) {
+			// The caller never receives the file name, so it could not clean this file up later. Delete it
+			// before closing the handle, while the lock still stops another process from writing to it.
+			wp_delete_file( $this->file_path );
+			fclose( $handle );
+			$this->file_handle = null;
+			throw $this->get_write_exception();
+		}
 
 		return $this->file_name;
 	}
@@ -200,6 +207,7 @@ class JsonFileFeed implements ResumableFeedInterface {
 	 *
 	 * @param array $entry The entry to add.
 	 * @return void
+	 * @throws Exception If the entry cannot be fully written to the feed file.
 	 */
 	public function add_entry( array $entry ): void {
 		if ( ! is_resource( $this->file_handle ) ) {
@@ -212,28 +220,37 @@ class JsonFileFeed implements ResumableFeedInterface {
 		}
 
 		if ( $this->entry_count > 0 ) {
-			fwrite( $this->file_handle, ',' );
+			$json = ',' . $json;
 		}
 
-		fwrite( $this->file_handle, $json );
+		$this->write( $this->file_handle, $json );
 		++$this->entry_count;
 	}
 
 	/**
 	 * {@inheritDoc}
+	 *
+	 * @throws Exception If the end of the feed cannot be written to the feed file.
 	 */
 	public function end(): void {
-		if ( ! is_resource( $this->file_handle ) ) {
+		$handle = $this->file_handle;
+		if ( ! is_resource( $handle ) ) {
 			return;
 		}
 
-		fwrite( $this->file_handle, ']' );
+		$this->write( $handle, ']' );
 		// Do not unlock explicitly before closing: fclose() flushes PHP's userspace stream buffer to the
 		// OS and only then releases the lock. Unlocking first would open a window in which another process
 		// could acquire the lock and start writing while this process's buffered bytes are still pending,
 		// interleaving output — the exact corruption the lock prevents.
-		fclose( $this->file_handle );
-		$this->file_handle    = null;
+		// Before PHP 8.6 fclose() returns true even if that flush fails, so flush first to find out.
+		$flushed           = fflush( $handle );
+		$closed            = fclose( $handle );
+		$this->file_handle = null;
+		if ( ! $flushed || ! $closed ) {
+			throw $this->get_write_exception();
+		}
+
 		$this->file_completed = true;
 	}
 
@@ -322,6 +339,43 @@ class JsonFileFeed implements ResumableFeedInterface {
 
 		$this->file_handle = $handle;
 		return $handle;
+	}
+
+	/**
+	 * Writes data to the open feed file, throwing if not all of it is written (e.g. the disk is full).
+	 *
+	 * A short write leaves malformed JSON behind, so the feed must not go on to be marked as completed.
+	 *
+	 * @param resource $handle The open feed file handle.
+	 * @param string   $data   The data to write.
+	 * @return void
+	 * @throws Exception If the data cannot be fully written.
+	 */
+	private function write( $handle, string $data ): void {
+		if ( strlen( $data ) === fwrite( $handle, $data ) ) {
+			return;
+		}
+
+		fclose( $handle );
+		$this->file_handle = null;
+		throw $this->get_write_exception();
+	}
+
+	/**
+	 * Builds the exception for a feed file that could not be fully written.
+	 *
+	 * @return Exception
+	 */
+	private function get_write_exception(): Exception {
+		return new Exception(
+			esc_html(
+				sprintf(
+					/* translators: %s: file path */
+					__( 'Unable to write to feed file: %s', 'woocommerce' ),
+					$this->file_path
+				)
+			)
+		);
 	}
 
 	/**

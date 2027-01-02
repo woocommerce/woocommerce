@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Mark a product feed as failed when its file cannot be fully written, instead of completing it with malformed JSON.
