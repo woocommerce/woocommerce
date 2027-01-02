@@ -31,6 +31,20 @@ type Context = {
 store(
 	'woocommerce/product-elements',
 	{
+		state: {
+			get stockIndicatorText(): string {
+				const product = productsState.productInContext;
+
+				if (
+					product?.stock_availability.class === 'in-stock' &&
+					product.low_stock_remaining === null
+				) {
+					return '';
+				}
+
+				return product?.stock_availability.text ?? '';
+			},
+		},
 		callbacks: {
 			updateValue: () => {
 				const product = productsState.productInContext;
