@@ -84,6 +84,7 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 	 * Stock is held for the order first, as the Store API checkout does, because the payment
 	 * page trusts a pending order's stock to be held and checks nothing itself.
 	 * A cart with nothing to pay makes no order, which the payment page would not take: `continue_url` is the cart's own, and the buyer places the order on the store.
+	 * In-agent payment must never take a cart {@see CheckoutMapper::has_downloadable_product()} reports: it is always handed off.
 	 * A checkout that is not ready yet is returned as it is, with messages naming what is missing.
 	 * So is one already handed off and unchanged since, with a warning: its order is not written to again.
 	 *

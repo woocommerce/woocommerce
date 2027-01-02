@@ -61,6 +61,17 @@ class CheckoutMapper {
 				'path'         => '$',
 				'content_type' => 'plain',
 			);
+
+			if ( $this->has_downloadable_product( $cart ) ) {
+				$messages[] = array(
+					'type'         => 'error',
+					'code'         => 'ESCALATION_REQUIRED',
+					'content'      => __( 'This order contains a downloadable product, so the buyer must review and accept the terms on the store at continue_url.', 'woocommerce' ),
+					'severity'     => 'requires_buyer_review',
+					'path'         => '$',
+					'content_type' => 'plain',
+				);
+			}
 		}
 
 		if ( ! empty( $state['order'] ) ) {
@@ -73,6 +84,28 @@ class CheckoutMapper {
 		}
 
 		return $payload;
+	}
+
+	/**
+	 * Whether the cart holds a downloadable product, which the buyer must complete on the store.
+	 *
+	 * The EU withdrawal waiver needs the buyer's own consent, which UCP cannot collect.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @param array $cart Store API cart response.
+	 * @return bool
+	 */
+	public function has_downloadable_product( array $cart ): bool {
+		foreach ( (array) ( $cart['items'] ?? array() ) as $item ) {
+			$product = wc_get_product( (int) $item['id'] );
+
+			if ( $product instanceof \WC_Product && $product->is_downloadable() ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -216,6 +249,51 @@ class CheckoutMapper {
 			}
 		}
 
-		return $links;
+		/**
+		 * Filters the policy links a UCP checkout returns, for example to add a withdrawal policy.
+		 *
+		 * An entry without a type or an absolute http(s) URL is dropped.
+		 *
+		 * @since 11.6.0
+		 *
+		 * @param array $links Links, each with a `type`, a `url` and an optional `title`.
+		 */
+		$filtered = apply_filters( 'woocommerce_ucp_checkout_links', $links );
+
+		return is_array( $filtered ) ? $this->well_formed_links( $filtered ) : $links;
+	}
+
+	/**
+	 * Keep the links that have a type and an absolute http(s) URL.
+	 *
+	 * @param array $links Filtered links.
+	 * @return array
+	 */
+	private function well_formed_links( array $links ): array {
+		$valid = array();
+
+		foreach ( $links as $link ) {
+			if ( ! is_array( $link ) || ! is_string( $link['type'] ?? null ) || '' === trim( $link['type'] ) || ! is_string( $link['url'] ?? null ) ) {
+				continue;
+			}
+
+			// Checked before escaping, which turns a bare word into a URL.
+			$parts = wp_parse_url( $link['url'] );
+			$url   = isset( $parts['scheme'], $parts['host'] ) ? esc_url_raw( $link['url'], array( 'http', 'https' ) ) : '';
+			if ( '' === $url ) {
+				continue;
+			}
+
+			$entry = array(
+				'type' => $link['type'],
+				'url'  => $url,
+			);
+			if ( is_string( $link['title'] ?? null ) ) {
+				$entry['title'] = $link['title'];
+			}
+			$valid[] = $entry;
+		}
+
+		return $valid;
 	}
 }
