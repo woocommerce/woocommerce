@@ -32,6 +32,7 @@ import ProductBackorderBadge from '../product-backorder-badge';
 import ProductImage from '../product-image';
 import ProductMetadata from '../product-metadata';
 import ProductSaleBadge from '../product-sale-badge';
+import RoundedTotalInfo, { useRoundingNote } from '../rounded-total-info';
 
 interface OrderSummaryProps {
 	cartItem: CartItem;
@@ -125,6 +126,7 @@ const OrderSummaryItem = ( {
 		prices,
 		priceCurrency.minorUnit
 	);
+	const roundingNote = useRoundingNote( cartItem.key );
 
 	const subtotalPriceFormat = applyCheckoutFilter( {
 		filterName: 'subtotalPriceFormat',
@@ -258,21 +260,25 @@ const OrderSummaryItem = ( {
 			<span className="screen-reader-text">
 				{ productPriceScreenReaderText }
 			</span>
-			<div
-				className="wc-block-components-order-summary-item__total-price"
-				aria-hidden="true"
-			>
+			{ /* The screen reader text above announces the total, so only the rounding details button is exposed here. */ }
+			<div className="wc-block-components-order-summary-item__total-price">
 				<div className="wc-block-cart-item__total-price-and-sale-badge-wrapper">
-					<ProductPrice
-						currency={ totalsCurrency }
-						format={ productPriceFormat }
-						price={ subtotalPrice }
-					/>
-					<ProductSaleBadge
-						currency={ priceCurrency }
-						saleAmount={ saleAmountSingle * quantity }
-						format={ saleBadgePriceFormat }
-					/>
+					<RoundedTotalInfo note={ roundingNote }>
+						<span aria-hidden="true">
+							<ProductPrice
+								currency={ totalsCurrency }
+								format={ productPriceFormat }
+								price={ subtotalPrice }
+							/>
+						</span>
+					</RoundedTotalInfo>
+					<span aria-hidden="true">
+						<ProductSaleBadge
+							currency={ priceCurrency }
+							saleAmount={ saleAmountSingle * quantity }
+							format={ saleBadgePriceFormat }
+						/>
+					</span>
 				</div>
 			</div>
 		</div>

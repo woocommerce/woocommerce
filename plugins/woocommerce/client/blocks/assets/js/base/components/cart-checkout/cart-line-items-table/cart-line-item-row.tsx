@@ -43,6 +43,7 @@ import ProductBackorderBadge from '../product-backorder-badge';
 import ProductImage from '../product-image';
 import ProductMetadata from '../product-metadata';
 import ProductSaleBadge from '../product-sale-badge';
+import RoundedTotalInfo, { useRoundingNote } from '../rounded-total-info';
 
 /**
  * Convert a Dinero object with precision to store currency minor unit.
@@ -206,6 +207,7 @@ const CartLineItemRow: React.ForwardRefExoticComponent<
 			currency: USD,
 			scale: totalsCurrency.minorUnit,
 		} );
+		const roundingNote = useRoundingNote( lineItem.key );
 
 		const firstImage = images.length ? images[ 0 ] : {};
 		const isProductHiddenFromCatalog =
@@ -462,11 +464,13 @@ const CartLineItemRow: React.ForwardRefExoticComponent<
 								</span>
 							}
 						>
-							<ProductPrice
-								currency={ totalsCurrency }
-								format={ productPriceFormat }
-								price={ toSnapshot( subtotalPrice ).amount }
-							/>
+							<RoundedTotalInfo note={ roundingNote }>
+								<ProductPrice
+									currency={ totalsCurrency }
+									format={ productPriceFormat }
+									price={ toSnapshot( subtotalPrice ).amount }
+								/>
+							</RoundedTotalInfo>
 						</DelayedContentWithSkeleton>
 
 						<ProductSaleBadge
