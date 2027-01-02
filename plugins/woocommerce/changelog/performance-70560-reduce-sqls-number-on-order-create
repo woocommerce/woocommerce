@@ -1,0 +1,4 @@
+Significance: minor
+Type: performance
+
+Tune meta cache invalidation during order items saving.

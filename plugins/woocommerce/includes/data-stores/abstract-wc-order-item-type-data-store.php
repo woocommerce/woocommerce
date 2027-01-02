@@ -80,6 +80,10 @@ abstract class Abstract_WC_Order_Item_Type_Data_Store extends WC_Data_Store_WP i
 			)
 		);
 		$item->set_id( $wpdb->insert_id );
+
+		// Performance note: warm the meta cache up - item has no metas in DB, so we can avoid unnecessary DB call.
+		wp_cache_set( $item->get_id(), array(), $this->meta_type . '_meta' );
+
 		$this->save_item_data( $item );
 		$item->save_meta_data();
 
