@@ -3,7 +3,7 @@
  */
 import { __ } from '@wordpress/i18n';
 import { optionsStore } from '@woocommerce/data';
-import { dispatch, resolveSelect } from '@wordpress/data';
+import { dispatch, resolveSelect, select } from '@wordpress/data';
 import { getQuery } from '@woocommerce/navigation';
 
 /**
@@ -38,17 +38,24 @@ export const getExitPageData = () => {
 };
 
 /**
- * Returns the value of whether tracking is allowed or not.
- *
- * @return boolean
+ * Queue an exit synchronously and report whether this page added it.
  */
-const isTrackingAllowed = async () => {
-	const trackingOption = await resolveSelect( optionsStore ).getOption(
-		ALLOW_TRACKING_OPTION_NAME
-	);
+function queueExitPage( pageId: string ) {
+	if ( ! window.localStorage ) {
+		return false;
+	}
 
-	return trackingOption === 'yes';
-};
+	const items = getExitPageData();
+	if ( items.includes( pageId ) ) {
+		return false;
+	}
+
+	window.localStorage.setItem(
+		CUSTOMER_EFFORT_SCORE_EXIT_PAGE_KEY,
+		JSON.stringify( [ ...items, pageId ].slice( -10 ) )
+	);
+	return true;
+}
 
 /**
  * Adds the page to the exit page list in Localstorage.
@@ -56,23 +63,12 @@ const isTrackingAllowed = async () => {
  * @param {string} pageId of page exited early.
  */
 export const addExitPage = async ( pageId: string ) => {
-	const allowTracking = await isTrackingAllowed();
-
-	if ( ! ( window.localStorage && allowTracking ) ) {
-		return;
-	}
-
-	let items = getExitPageData();
-
-	if ( ! items.find( ( pageExitedId ) => pageExitedId === pageId ) ) {
-		items.push( pageId );
-	}
-	items = items.slice( -10 ); // Upper limit.
-
-	window.localStorage.setItem(
-		CUSTOMER_EFFORT_SCORE_EXIT_PAGE_KEY,
-		JSON.stringify( items )
+	const trackingOption = await resolveSelect( optionsStore ).getOption(
+		ALLOW_TRACKING_OPTION_NAME
 	);
+	if ( trackingOption === 'yes' ) {
+		queueExitPage( pageId );
+	}
 };
 
 /**
@@ -96,41 +92,54 @@ export const removeExitPage = ( pageId: string ) => {
 	);
 };
 
-const eventListeners: Record< string, ( event: BeforeUnloadEvent ) => void > =
-	{};
+const exitPageCleanups = new Map< string, () => void >();
 
 /**
- * Adds unload event listener to add pageId to exit page list incase there were unsaved changes.
+ * Removes the exit page listeners.
  *
- * @param {string}   pageId            the page id of the page being exited early.
- * @param {Function} hasUnsavedChanges callback to check if the page had unsaved changes.
+ * @param pageId The page being tracked.
+ */
+export const removeCustomerEffortScoreExitPageListener = ( pageId: string ) => {
+	exitPageCleanups.get( pageId )?.();
+	exitPageCleanups.delete( pageId );
+};
+
+/**
+ * Records an exit when the user leaves with unsaved changes.
+ *
+ * @param pageId            The page being tracked.
+ * @param hasUnsavedChanges Whether the page has unsaved changes.
  */
 export const addCustomerEffortScoreExitPageListener = (
 	pageId: string,
 	hasUnsavedChanges: () => boolean
 ) => {
-	// Pre-fetch the tracking option so that it is available before the unload event.
-	void isTrackingAllowed();
+	removeCustomerEffortScoreExitPageListener( pageId );
 
-	eventListeners[ pageId ] = () => {
-		if ( hasUnsavedChanges() ) {
-			void addExitPage( pageId );
+	// Start resolving now. The browser can freeze the page as soon as pagehide returns.
+	const { getOption } = select( optionsStore );
+	getOption( ALLOW_TRACKING_OPTION_NAME );
+
+	let queued = false;
+	const onPageHide = () => {
+		queued =
+			getOption( ALLOW_TRACKING_OPTION_NAME ) === 'yes' &&
+			hasUnsavedChanges() &&
+			queueExitPage( pageId );
+	};
+	const onPageShow = ( event: PageTransitionEvent ) => {
+		if ( event.persisted && queued ) {
+			removeExitPage( pageId );
+			queued = false;
 		}
 	};
-	window.addEventListener( 'unload', eventListeners[ pageId ] );
-};
 
-/**
- * Removes the unload exit page listener.
- *
- * @param {string} pageId the page id to remove the listener from.
- */
-export const removeCustomerEffortScoreExitPageListener = ( pageId: string ) => {
-	if ( eventListeners[ pageId ] ) {
-		window.removeEventListener( 'unload', eventListeners[ pageId ], {
-			capture: true,
-		} );
-	}
+	window.addEventListener( 'pagehide', onPageHide );
+	window.addEventListener( 'pageshow', onPageShow );
+	exitPageCleanups.set( pageId, () => {
+		window.removeEventListener( 'pagehide', onPageHide );
+		window.removeEventListener( 'pageshow', onPageShow );
+	} );
 };
 
 /**
