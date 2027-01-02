@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Release coupon usage counts when an order with recorded coupon usage is permanently deleted.
