@@ -462,6 +462,76 @@ class ServedOutputChecksTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A name saved with a straight apostrophe, a spaced hyphen and an inch mark is found as WordPress prints titles, with typographic characters.
+	 */
+	public function test_name_as_wordpress_prints_titles(): void {
+		$this->product->set_name( 'Trainer\'s Kit - 3" Mug' );
+		$this->product->save();
+		$responses                          = $this->good_store();
+		$responses[ $this->product_path() ] = array( 200, self::page( '', '<h1>Trainer&#8217;s Kit &#8211; 3&#8243; Mug</h1><p class="price">&#36;10.00</p>' ) );
+		$this->serve( $responses );
+
+		$this->assertTrue( $this->results()['content_in_raw_html'] );
+	}
+
+	/**
+	 * @testdox A product name with tags, which titles allow, still counts as shown when the page prints it without them.
+	 */
+	public function test_name_with_tags(): void {
+		$this->product->set_name( '<em>Trainer\'s</em> CO<sub>2</sub> Meter' );
+		$this->product->save();
+		$responses                          = $this->good_store();
+		$responses[ $this->product_path() ] = array( 200, self::page( '', '<h1><em>Trainer&#8217;s</em> CO<sub>2</sub> Meter</h1><p class="price">&#36;10.00</p>' ) );
+		$this->serve( $responses );
+
+		$this->assertTrue( $this->results()['content_in_raw_html'] );
+	}
+
+	/**
+	 * @testdox A product name that is only tags doesn't count as shown, even on a page that prints those tags as text.
+	 */
+	public function test_name_of_only_tags(): void {
+		$this->product->set_name( '<span></span>' );
+		$this->product->save();
+		$responses                          = $this->good_store();
+		$responses[ $this->product_path() ] = array( 200, self::page( '', '<h1>&lt;span&gt;&lt;/span&gt;</h1><p class="price">&#36;10.00</p>' ) );
+		$this->serve( $responses );
+
+		$this->assertFalse( $this->results()['content_in_raw_html'] );
+	}
+
+	/**
+	 * Product names with no visible characters that WordPress saves: it trims ordinary spaces from titles.
+	 *
+	 * @return array<string, array{0:string}>
+	 */
+	public function provide_names_of_only_spaces(): array {
+		return array(
+			'non-breaking space entity' => array( '&nbsp;' ),
+			'non-breaking space'        => array( "\u{00A0}" ),
+			'thin space'                => array( "\u{2009}" ),
+			'space in a tag'            => array( '<b>&nbsp;</b>' ),
+			'zero-width space'          => array( '&#8203;' ),
+		);
+	}
+
+	/**
+	 * @testdox A product name of only spaces, such as a non-breaking, thin or zero-width space, doesn't count as shown on a page with those spaces and the price.
+	 * @dataProvider provide_names_of_only_spaces
+	 *
+	 * @param string $name Product name.
+	 */
+	public function test_name_of_only_spaces( string $name ): void {
+		$this->product->set_name( $name );
+		$this->product->save();
+		$responses                          = $this->good_store();
+		$responses[ $this->product_path() ] = array( 200, self::page( '', '<h1>Our&nbsp;shop&thinsp;today&#8203;</h1><p class="price">&#36;10.00</p>' ) );
+		$this->serve( $responses );
+
+		$this->assertFalse( $this->results()['content_in_raw_html'] );
+	}
+
+	/**
 	 * @testdox When the home page times out, also after a redirect, nothing else is loaded and every served check is couldn't check. A product page that doesn't load leaves the page checks couldn't check; with no product, they read the home page alone.
 	 */
 	public function test_couldnt_check(): void {
