@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep cart totals consistent with fee and tax-inclusive item taxes when extensions customize tax rounding.

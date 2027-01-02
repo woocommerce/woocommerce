@@ -638,25 +638,18 @@ final class WC_Cart_Totals {
 	 * @return array
 	 */
 	protected function get_merged_taxes( $in_cents = false, $types = array( 'items', 'fees', 'shipping' ) ) {
-		$items = array();
 		$taxes = array();
 
-		if ( is_string( $types ) ) {
-			$types = array( $types );
-		}
-
-		foreach ( $types as $type ) {
-			if ( isset( $this->$type ) ) {
-				$items = array_merge( $items, $this->$type );
-			}
-		}
-
-		foreach ( $items as $item ) {
-			foreach ( $item->taxes as $rate_id => $rate ) {
-				if ( ! isset( $taxes[ $rate_id ] ) ) {
-					$taxes[ $rate_id ] = 0;
+		foreach ( (array) $types as $type ) {
+			foreach ( $this->$type ?? array() as $item ) {
+				// Fees and split items already store the filtered tax. Rounding it again can change the amount.
+				$already_rounded = 'fees' === $type || ! empty( $item->split );
+				foreach ( $item->taxes as $rate_id => $rate ) {
+					if ( ! isset( $taxes[ $rate_id ] ) ) {
+						$taxes[ $rate_id ] = 0;
+					}
+					$taxes[ $rate_id ] += $already_rounded ? $rate : $this->round_line_tax( $rate );
 				}
-				$taxes[ $rate_id ] += $this->round_line_tax( $rate );
 			}
 		}
 
@@ -834,14 +827,18 @@ final class WC_Cart_Totals {
 		 * @param object          $item  Cart line.
 		 * @param WC_Cart_Totals  $cart_totals This object.
 		 */
-		$taxes = apply_filters( 'woocommerce_calculate_item_totals_taxes', $taxes, $item, $this );
-		$taxes = array_map(
-			fn( $tax ) => (int) round( (float) wc_round_tax_total( (float) $tax, 0 ) ),
-			is_array( $taxes ) ? $taxes : array()
-		);
+		$filtered_taxes = apply_filters( 'woocommerce_calculate_item_totals_taxes', $taxes, $item, $this );
+		$filtered_taxes = is_array( $filtered_taxes ) ? $filtered_taxes : array();
 
-		$item->taxes     = $taxes;
-		$item->total_tax = array_sum( $taxes );
+		// The split already rounded each rate. Only round amounts added or changed by the filter.
+		foreach ( $filtered_taxes as $rate_id => $tax ) {
+			$filtered_taxes[ $rate_id ] = isset( $taxes[ $rate_id ] ) && (float) $taxes[ $rate_id ] === (float) $tax
+				? $taxes[ $rate_id ]
+				: (int) round( (float) wc_round_tax_total( (float) $tax, 0 ) );
+		}
+
+		$item->taxes     = $filtered_taxes;
+		$item->total_tax = array_sum( $filtered_taxes );
 		$item->total     = $price - $item->total_tax;
 	}
 
@@ -895,7 +892,7 @@ final class WC_Cart_Totals {
 				if ( ! isset( $merged_subtotal_taxes[ $rate_id ] ) ) {
 					$merged_subtotal_taxes[ $rate_id ] = 0;
 				}
-				$merged_subtotal_taxes[ $rate_id ] += $this->round_line_tax( $rate );
+				$merged_subtotal_taxes[ $rate_id ] += $item->split ? $rate : $this->round_line_tax( $rate );
 			}
 
 			$this->cart->cart_contents[ $item_key ]['line_tax_data']     = array( 'subtotal' => wc_remove_number_precision_deep( $item->subtotal_taxes ) );
