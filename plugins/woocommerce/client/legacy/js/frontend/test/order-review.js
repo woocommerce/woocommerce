@@ -454,7 +454,10 @@ describe( 'Review Order frontend behavior', () => {
 				json: () =>
 					Promise.resolve( {
 						success: true,
-						data: { results: { 0: { status: 'ok' } } },
+						// The fixture has no approval note, as in an older theme override.
+						data: {
+							results: { 0: { status: 'pending_moderation' } },
+						},
 					} ),
 			} )
 		);
@@ -503,6 +506,65 @@ describe( 'Review Order frontend behavior', () => {
 		);
 		expect( status.id ).toBe( 'row-status-1' );
 		expect( status.textContent ).not.toBe( '' );
+	} );
+
+	test.each( [
+		[ 'ok', true ],
+		[ 'pending_moderation', false ],
+	] )( 'after a retry, a first review saved as %s sets the approval note to hidden=%s', async ( first, hidden ) => {
+		const responses = [
+			{ 0: { status: first }, 1: { status: 'error' } },
+			{ 1: { status: 'ok' } },
+		];
+		window.fetch = jest.fn( () =>
+			Promise.resolve( {
+				json: async () => ( {
+					success: true,
+					data: { results: responses.shift() },
+				} ),
+			} )
+		);
+		global.fetch = window.fetch;
+		window.FormData = TestFormData;
+		document.body.innerHTML = `
+			<div class="woocommerce-review-order">
+				<form class="woocommerce-review-order__form" data-ajax-url="https://example.test/">
+					<div class="woocommerce-review-order__item" data-row-index="0" data-initial-rating="0" data-initial-text="">
+						<input class="woocommerce-star-rating__input" name="rating-0" type="radio" value="5" />
+					</div>
+					<div class="woocommerce-review-order__item" data-row-index="1" data-initial-rating="0" data-initial-text="">
+						<input class="woocommerce-star-rating__input" name="rating-1" type="radio" value="5" />
+					</div>
+					<button class="woocommerce-review-order__submit" type="submit">Submit</button>
+				</form>
+				<div class="woocommerce-review-order__success" hidden>
+					<h1>Thank you</h1>
+					<p class="woocommerce-review-order__pending" hidden>Awaiting approval</p>
+				</div>
+			</div>
+		`;
+		initializeReviewOrder();
+		document
+			.querySelectorAll( '[type="radio"]' )
+			.forEach( ( star ) => star.click() );
+
+		const submit = document.querySelector( 'button' );
+		submit.click();
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+		submit.click();
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+
+		expect(
+			document.querySelector( '.woocommerce-review-order__success' ).hidden
+		).toBe( false );
+		const note = document.querySelector(
+			'.woocommerce-review-order__pending'
+		);
+		expect( note.hidden ).toBe( hidden );
+		expect( document.activeElement.tagName ).toBe( 'H1' );
+		expect(
+			document.activeElement.getAttribute( 'aria-describedby' )
+		).toBe( hidden ? null : note.id );
 	} );
 
 	test( 'sends one request for a double click and reopens the gate after a failure', async () => {

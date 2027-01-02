@@ -99,7 +99,7 @@ Returns the tokenized review-order URL for a given `WC_Order`. Use this rather t
 
 ## Post-submit thank-you flow
 
-After a successful AJAX submission the thank-you view is shown in place of the form, re-using the empty-state copy. If any row failed, the form stays visible so the per-row error notes remain readable.
+After a successful AJAX submission the thank-you view is shown in place of the form, re-using the empty-state copy. Both views add a line when a review on the order is awaiting approval. If any row failed, the form stays visible so the per-row error notes remain readable.
 
 Refreshing the page or re-clicking the email link re-renders the form for any remaining items — server-side routing is unchanged, so there is no URL hop and no server-side flag.
 
