@@ -346,7 +346,7 @@ class WC_Data_Store_WP {
 	 * Map a valid date query var to WP_Query arguments.
 	 * Valid date formats: YYYY-MM-DD or timestamp, possibly combined with an operator from $valid_operators.
 	 * Also accepts a WC_DateTime object.
-	 * An array, or an object other than WC_DateTime, adds an entry to $wp_query_args['errors'] instead, so callers must check 'errors' before querying.
+	 * An array, an object other than WC_DateTime, or a range without a start date adds an entry to $wp_query_args['errors'] instead, so callers must check 'errors' before querying.
 	 *
 	 * @since 3.2.0
 	 * @param mixed  $query_var A valid date format.
@@ -405,6 +405,7 @@ class WC_Data_Store_WP {
 
 		// Check for valid inputs.
 		if ( ! $operator || empty( $dates ) || ( '...' === $operator && count( $dates ) < 2 ) ) {
+			$wp_query_args['errors'][] = new WP_Error( 'woocommerce_query_invalid', __( 'Invalid date query.', 'woocommerce' ) );
 			return $wp_query_args;
 		}
 

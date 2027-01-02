@@ -953,6 +953,7 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 			'post column, array'      => array( 'date_created', array( '2000-01-01' ) ),
 			'post column, object'     => array( 'date_created', new stdClass() ),
 			'post column, Stringable' => array( 'date_created', new WC_Product_Data_Store_CPT_Test_Stringable( '2000-01-01' ) ),
+			'range without a start'   => array( 'date_created', '...2000-01-01' ),
 		);
 	}
 

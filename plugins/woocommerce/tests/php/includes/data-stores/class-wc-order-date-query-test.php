@@ -91,6 +91,9 @@ class WC_Order_Date_Query_Test extends WC_Unit_Test_Case {
 			'a single-day range on the local day'  => array( '2026-07-20...2026-07-20', true ),
 			'an explicit UTC instant on the day'   => array( '2026-07-20T02:00:00Z', true ),
 			'a date the calendar cannot represent' => array( '+8000 years', false ),
+			'a range without a start date'         => array( '...2026-07-20', false ),
+			'a range without a start timestamp'    => array( '...' . self::PAID_AT, false ),
+			'a range starting at zero'             => array( '0...2026-07-20', false ),
 		);
 	}
 
