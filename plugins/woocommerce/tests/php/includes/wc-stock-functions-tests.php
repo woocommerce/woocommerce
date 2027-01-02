@@ -56,7 +56,8 @@ class WC_Stock_Functions_Tests extends \WC_Unit_Test_Case {
 	/**
 	 * Helper function to simulate creating order from cart.
 	 *
-	 * @param string $status Status for the newly created order.
+	 * @param string $status   Status for the newly created order.
+	 * @param int    $quantity Units to order.
 	 */
 	private function create_order_from_cart_with_status( $status, $quantity = 1 ) {
 		if ( ! $this->stock_product ) {
