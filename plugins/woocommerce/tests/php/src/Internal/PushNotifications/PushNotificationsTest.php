@@ -18,11 +18,13 @@ use Automattic\WooCommerce\Internal\PushNotifications\Triggers\NewOrderNotificat
 use Automattic\WooCommerce\Tests\Internal\PushNotifications\Helpers\PushNotificationsTestTrait;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Exception;
+use IXR_Error;
 use WC_Logger;
 use WC_Unit_Test_Case;
 use WP_Http;
 use WP_REST_Request;
 use WP_REST_Response;
+use wp_xmlrpc_server;
 
 /**
  * PushNotifications test.
@@ -224,10 +226,88 @@ class PushNotificationsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Tests that on_init does not register post types when Jetpack is not connected,
-	 * leaving the tokens endpoint to register them if it is called.
+	 * @testdox Tests that register_post_types() maps every push token capability to do_not_allow.
 	 */
-	public function test_on_init_does_not_register_post_types_when_jetpack_is_not_connected() {
+	public function test_it_maps_every_push_token_capability_to_do_not_allow(): void {
+		( new PushNotifications() )->register_post_types();
+
+		$post_type_object = get_post_type_object( PushToken::POST_TYPE );
+
+		$this->assertFalse( $post_type_object->map_meta_cap, 'Meta capabilities should not be mapped to primitive post capabilities' );
+		$caps = (array) $post_type_object->cap;
+
+		$this->assertSame( array( 'do_not_allow' ), array_values( array_unique( $caps ) ), 'Every push token capability should be do_not_allow' );
+		foreach ( array( 'edit_post', 'read_post', 'delete_post', 'edit_posts', 'edit_others_posts', 'delete_posts', 'publish_posts', 'read_private_posts', 'read', 'delete_private_posts', 'delete_published_posts', 'delete_others_posts', 'edit_private_posts', 'edit_published_posts', 'create_posts' ) as $cap ) {
+			$this->assertArrayHasKey( $cap, $caps, "The {$cap} capability should be set" );
+		}
+	}
+
+	/**
+	 * @testdox Tests that the $actor user has no capabilities on a push token or its meta (push notifications enabled: $enabled).
+	 * @testWith ["editor", true]
+	 *           ["administrator", true]
+	 *           ["owner", true]
+	 *           ["editor", false]
+	 *           ["administrator", false]
+	 *           ["owner", false]
+	 *
+	 * @param string $actor   The role of a user other than the owner, or "owner" for the token owner.
+	 * @param bool   $enabled Whether push notifications are enabled.
+	 */
+	public function test_users_have_no_capabilities_on_push_tokens( string $actor, bool $enabled ): void {
+		$this->register_push_token_post_type( $enabled );
+		$owner_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$token_id = $this->create_push_token( $owner_id );
+		$user_id  = 'owner' === $actor ? $owner_id : self::factory()->user->create( array( 'role' => $actor ) );
+
+		foreach ( array( 'edit_post', 'read_post', 'delete_post' ) as $cap ) {
+			$this->assertFalse( user_can( $user_id, $cap, $token_id ), "The user should not have {$cap} on the token" );
+		}
+		foreach ( array( 'edit_post_meta', 'add_post_meta', 'delete_post_meta' ) as $cap ) {
+			$this->assertFalse( user_can( $user_id, $cap, $token_id, 'token' ), "The user should not have {$cap} on the token meta" );
+		}
+
+		$post_type_caps = get_post_type_object( PushToken::POST_TYPE )->cap;
+		$this->assertFalse( user_can( $user_id, $post_type_caps->edit_posts ), 'The user should not be able to edit push tokens' );
+		$this->assertFalse( user_can( $user_id, $post_type_caps->create_posts ), 'The user should not be able to create push tokens' );
+	}
+
+	/**
+	 * @testdox Tests that XML-RPC $method refuses an editor access to another user's push token (push notifications enabled: $enabled).
+	 * @testWith ["wp_getPost", true]
+	 *           ["wp_editPost", true]
+	 *           ["wp_deletePost", true]
+	 *           ["wp_getPost", false]
+	 *           ["wp_editPost", false]
+	 *           ["wp_deletePost", false]
+	 *
+	 * @param string $method  The XML-RPC server method to call.
+	 * @param bool   $enabled Whether push notifications are enabled.
+	 */
+	public function test_xmlrpc_refuses_editor_access_to_another_users_push_token( string $method, bool $enabled ): void {
+		require_once ABSPATH . WPINC . '/class-IXR.php';
+		require_once ABSPATH . WPINC . '/class-wp-xmlrpc-server.php';
+
+		$this->register_push_token_post_type( $enabled );
+		$token_id = $this->create_push_token( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$editor   = self::factory()->user->create_and_get( array( 'role' => 'editor' ) );
+
+		$args = array( 1, $editor->user_login, 'password', $token_id );
+		if ( 'wp_editPost' === $method ) {
+			$args[] = array( 'post_status' => 'publish' );
+		}
+
+		$result = ( new wp_xmlrpc_server() )->$method( $args );
+
+		$this->assertInstanceOf( IXR_Error::class, $result, 'The XML-RPC call should fail' );
+		$this->assertSame( 401, $result->code, 'The XML-RPC call should be refused for lack of capability' );
+		$this->assertSame( 'private', get_post_status( $token_id ), 'The token should be left as it was' );
+	}
+
+	/**
+	 * @testdox Tests that on_init registers post types when Jetpack is not connected.
+	 */
+	public function test_on_init_registers_post_types_when_jetpack_is_not_connected() {
 		$this->set_up_jetpack_connection_manager_mock( array( 'is_connected' ) );
 
 		$this->jetpack_connection_manager_mock
@@ -238,16 +318,16 @@ class PushNotificationsTest extends WC_Unit_Test_Case {
 		$push_notifications = new PushNotifications();
 		$push_notifications->on_init();
 
-		$this->assertFalse(
+		$this->assertTrue(
 			post_type_exists( PushToken::POST_TYPE ),
-			'Push token post type should not be registered when Jetpack is not connected'
+			'Push token post type should be registered when Jetpack is not connected'
 		);
 	}
 
 	/**
-	 * @testdox Tests that on_init does not register post types when disabled via the filter.
+	 * @testdox Tests that on_init registers post types when disabled via the filter.
 	 */
-	public function test_on_init_does_not_register_post_types_when_disabled_via_filter() {
+	public function test_on_init_registers_post_types_when_disabled_via_filter() {
 		add_filter( 'woocommerce_enhanced_push_notifications_disabled', '__return_true' );
 
 		$push_notifications = new PushNotifications();
@@ -255,9 +335,9 @@ class PushNotificationsTest extends WC_Unit_Test_Case {
 
 		remove_filter( 'woocommerce_enhanced_push_notifications_disabled', '__return_true' );
 
-		$this->assertFalse(
+		$this->assertTrue(
 			post_type_exists( PushToken::POST_TYPE ),
-			'Push token post type should not be registered when disabled via the filter'
+			'Push token post type should be registered when disabled via the filter'
 		);
 	}
 
@@ -518,8 +598,8 @@ class PushNotificationsTest extends WC_Unit_Test_Case {
 
 	/**
 	 * Stores one token against a shop manager, runs on_init with the post type
-	 * unregistered, then dispatches a GET to the tokens endpoint as WPCOM and returns
-	 * the tokens it responded with.
+	 * unregistered, checks on_init registers it again, then dispatches a GET to the
+	 * tokens endpoint as WPCOM and returns the tokens it responded with.
 	 *
 	 * @param string $token The token value to store.
 	 * @return array[]
@@ -546,9 +626,9 @@ class PushNotificationsTest extends WC_Unit_Test_Case {
 
 		$push_notifications->on_init();
 
-		$this->assertFalse(
+		$this->assertTrue(
 			post_type_exists( PushToken::POST_TYPE ),
-			'Push token post type should still be unregistered when the request is dispatched'
+			'Push token post type should be registered when the request is dispatched'
 		);
 
 		$controller = new class() extends PushTokenRestController {
@@ -571,12 +651,47 @@ class PushNotificationsTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( WP_Http::OK, $response->get_status() );
 
-		$this->assertFalse(
-			post_type_exists( PushToken::POST_TYPE ),
-			'Reading the token list should not need the push token post type registered'
-		);
-
 		return $response->get_data()['tokens'];
+	}
+
+	/**
+	 * Registers the push token post type directly when enabled, or through on_init()
+	 * with push notifications switched off by the filter otherwise.
+	 *
+	 * @param bool $enabled Whether push notifications are enabled.
+	 */
+	private function register_push_token_post_type( bool $enabled ): void {
+		if ( $enabled ) {
+			( new PushNotifications() )->register_post_types();
+			return;
+		}
+
+		add_filter( 'woocommerce_enhanced_push_notifications_disabled', '__return_true' );
+
+		try {
+			( new PushNotifications() )->on_init();
+		} finally {
+			remove_filter( 'woocommerce_enhanced_push_notifications_disabled', '__return_true' );
+		}
+	}
+
+	/**
+	 * Creates a push token owned by the given user and returns its post ID.
+	 *
+	 * @param int $user_id The token owner.
+	 * @return int
+	 */
+	private function create_push_token( int $user_id ): int {
+		return (int) wc_get_container()->get( PushTokensDataStore::class )->create(
+			array(
+				'user_id'       => $user_id,
+				'token'         => str_repeat( 'a', 64 ),
+				'platform'      => PushToken::PLATFORM_APPLE,
+				'device_uuid'   => 'device-' . $user_id,
+				'origin'        => PushToken::ORIGIN_WOOCOMMERCE_IOS,
+				'device_locale' => 'en_US',
+			)
+		)->get_id();
 	}
 
 	/**
