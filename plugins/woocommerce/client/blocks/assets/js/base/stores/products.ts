@@ -3,7 +3,7 @@
  */
 import { store, getContext } from '@wordpress/interactivity';
 import type { ProductResponseItem } from '@woocommerce/types';
-import type { SelectedAttributes } from '@woocommerce/stores/woocommerce';
+import type { Selection } from '@woocommerce/stores/woocommerce';
 
 /**
  * Per-element selection for the current product/variation.
@@ -47,7 +47,7 @@ export type ProductsStoreState = {
 	 */
 	findProduct: ( args: {
 		id: number;
-		selectedAttributes?: SelectedAttributes[] | null;
+		selectedAttributes?: Selection | null;
 	} ) => ProductResponseItem | null;
 	/**
 	 * The current product ID from state or per-element context.
@@ -125,7 +125,7 @@ const { state: productsState } = store< ProductsStore >(
 				selectedAttributes,
 			}: {
 				id: number;
-				selectedAttributes?: SelectedAttributes[] | null;
+				selectedAttributes?: Selection | null;
 			} ): ProductResponseItem | null {
 				const variation = productsState.productVariations[ id ];
 				if ( variation ) {

@@ -25,6 +25,7 @@ export const COOKIE_GATED_TEST_PLUGINS = [
 	'option-override',
 	'order-confirmation-filters',
 	'product-collection-compatibility-layer',
+	'product-scopes',
 	'quantity-constraints',
 	'register-product-collection',
 	'single-product-template-compatibility-layer',

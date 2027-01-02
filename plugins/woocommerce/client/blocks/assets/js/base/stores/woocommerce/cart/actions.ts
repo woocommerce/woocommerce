@@ -3,11 +3,9 @@
  */
 import { getConfig, store } from '@wordpress/interactivity';
 import type { AsyncAction, TypeYield } from '@wordpress/interactivity';
-import type {
-	Cart,
-	CartVariationItem,
-	ApiErrorResponse,
-} from '@woocommerce/types';
+import type { Cart, ApiErrorResponse } from '@woocommerce/types';
+import '@woocommerce/stores/woocommerce/products';
+import type { ProductsStore } from '@woocommerce/stores/woocommerce/products';
 
 /**
  * Internal dependencies
@@ -26,7 +24,7 @@ import {
 	getInfoNoticesFromCartUpdates,
 } from './notices';
 import { isCartItem, lineMatchesProduct } from './utils';
-import type { SelectedAttributes, WooCommerceConfig } from '../types';
+import type { Selection, WooCommerceConfig } from '../types';
 import type {
 	CartItemOutcome,
 	AddCartItemPayload,
@@ -35,6 +33,7 @@ import type {
 	Store,
 } from './types';
 import { doesCartItemMatchAttributes } from '../../../utils/variations/does-cart-item-match-attributes';
+import { attributeNamesMatch } from '../../../utils/variations/attribute-matching';
 
 type QuantityChanges = {
 	cartItemsPendingQuantity?: string[];
@@ -106,10 +105,7 @@ function getFailureOutcome( error: unknown ): CartItemOutcome {
  * @param variation The variation attributes, if any.
  * @return A canonical string token that uniquely identifies this product.
  */
-function productToken(
-	id: number,
-	variation?: CartVariationItem[] | SelectedAttributes[]
-): string {
+function productToken( id: number, variation?: Selection ): string {
 	if ( ! variation || variation.length === 0 ) {
 		return String( id );
 	}
@@ -118,6 +114,99 @@ function productToken(
 		.map( ( v ) => `${ v.attribute }=${ v.value }` )
 		.join( '&' );
 	return `${ id }|${ attrs }`;
+}
+
+/**
+ * The error of an add that is refused before anything is posted. Its message is
+ * the translated text of the `woocommerce` config, or English on a page without
+ * it.
+ *
+ * @param code `missing_product` when the payload names no product, such as a
+ *             cart row's `null` draft or the draft of a scope that resolves
+ *             none, or `invalid_payload` when no request can be made from it.
+ * @return The error.
+ */
+const createRefusal = ( code: 'missing_product' | 'invalid_payload' ) => {
+	const { errorMessages } = getConfig( 'woocommerce' ) as WooCommerceConfig;
+	return generateError( {
+		code,
+		message:
+			errorMessages?.[ code ] ||
+			'This product cannot be added to the cart.',
+	} as ApiErrorResponse );
+};
+
+/**
+ * The product a payload names. Directives and extensions call the add actions
+ * untyped, so the payload itself or its `id` may be missing, and an `id` may be
+ * given as text.
+ *
+ * @param payload The payload of an add.
+ * @return The product's id, or `null` when the payload's is not a positive
+ *         whole number.
+ */
+const getPayloadProductId = (
+	payload: AddCartItemPayload | null | undefined
+): number | null => {
+	const id = Number( payload?.id );
+	return Number.isInteger( id ) && id > 0 ? id : null;
+};
+
+/**
+ * Copies a payload as it is when an add is called. A scope's draft is a live
+ * view of its record, so a change made while the add is pending would otherwise
+ * reach the request.
+ *
+ * @param payload The payload of an add.
+ * @return A plain copy that shares no object with it.
+ * @throws {Error} When JSON cannot carry the payload as an object, such as one
+ *                 whose `toJSON` gives `null`.
+ */
+const copyPayload = ( payload: AddCartItemPayload ): AddCartItemPayload => {
+	const copy = JSON.parse( JSON.stringify( payload ) );
+	if ( copy === null || typeof copy !== 'object' || Array.isArray( copy ) ) {
+		throw new Error( 'The JSON of the payload is not an object.' );
+	}
+	return copy;
+};
+
+/**
+ * Builds the `add-item` request body and the pending line of an add.
+ *
+ * The body carries the payload's `id` and extension props, and the selection
+ * only when it has entries. The pending line carries `lineProductId`, the
+ * quantity and its own copy of the selection, so it counts as a line of the
+ * product it adds and no caller object ends up in `state.cart.items`.
+ *
+ * @param payload       The product to add.
+ * @param lineProductId The id the product's cart lines carry.
+ * @param delta         The amount to add.
+ * @return The request body and the pending line.
+ */
+function toAddItem(
+	payload: AddCartItemPayload,
+	lineProductId: number,
+	delta: number
+): { body: Record< string, unknown >; line: OptimisticCartItem } {
+	// The amount posted is `delta`, never the payload's own quantity.
+	const { id, quantity, variation, ...extensionProps } = payload;
+	const selection = variation?.length
+		? variation.map( ( { attribute, value } ) => ( { attribute, value } ) )
+		: undefined;
+	const line = {
+		id: lineProductId,
+		quantity: delta,
+		...( selection && { variation: selection } ),
+	} as OptimisticCartItem;
+	return {
+		body: {
+			...extensionProps,
+			id,
+			quantity: delta,
+			...( selection && { variation: selection } ),
+		},
+		line,
+	};
 }
 
 /**
@@ -335,6 +424,89 @@ const universalLock =
 
 // Todo: export this store once the store is public.
 const { state } = store< Store >( 'woocommerce', {}, { lock: universalLock } );
+const { state: productsState } = store< ProductsStore >(
+	'woocommerce/products',
+	{},
+	{ lock: universalLock }
+);
+
+/**
+ * Gives the product id the cart lines of an added product carry: for a loaded
+ * variable product with a selection, the id of the listed variation the
+ * selection picks, as `findProduct` picks it; otherwise `id` itself.
+ *
+ * @param id        The product or variation id that is added.
+ * @param variation The selected attributes, if any.
+ * @return The id to match cart lines against.
+ */
+function getLineProductId(
+	id: number,
+	variation: Selection | undefined
+): number {
+	const product = productsState.products[ id ];
+	if ( product?.type !== 'variable' || ! variation?.length ) {
+		return id;
+	}
+	const listed = product.variations?.find( ( listedVariation ) =>
+		listedVariation.attributes.every( ( { name, value } ) => {
+			const selected = variation.find( ( { attribute } ) =>
+				attributeNamesMatch( name, attribute )
+			);
+			return value === null
+				? selected !== undefined && selected.value !== null
+				: selected?.value === value;
+		} )
+	);
+	return listed?.id ?? id;
+}
+
+/**
+ * Reads the payload of an add as it is when the action is called, against the
+ * cart shown then.
+ *
+ * @param  payload The payload of an add.
+ * @return The add, ready to be sent.
+ * @throws {Error} A refusal, when the payload names no product or no request can
+ *                 be made from it.
+ */
+function prepareAdd( payload: AddCartItemPayload ) {
+	const productId = getPayloadProductId( payload );
+	if ( productId === null ) {
+		throw createRefusal( 'missing_product' );
+	}
+
+	try {
+		const item = { ...copyPayload( payload ), id: productId };
+		const variation = item.variation ?? undefined;
+		// Lines are matched, counted and pushed under the id they carry,
+		// while the request posts the product the payload names.
+		const id = getLineProductId( productId, variation );
+		const existingItem = state.findItemInCart( { id, variation } );
+
+		// The amount posted is always the caller's delta, never a function of
+		// the matched line. The rendered quantity is the current one (which
+		// includes optimistic updates from previous clicks) plus that delta,
+		// so rapid clicks compound.
+		const delta = Number( payload.quantity ?? 1 );
+
+		return {
+			id,
+			variation,
+			token: productToken( id, variation ),
+			existingItem,
+			delta,
+			targetQuantity: ( existingItem?.quantity ?? 0 ) + delta,
+			// A fresh payload for the add-item endpoint. It never copies the
+			// matched line's key, so the server owns cart-line identity.
+			...toAddItem( item, id, delta ),
+		};
+	} catch ( error ) {
+		// eslint-disable-next-line no-console -- The shopper's notice does not say what is wrong with the payload.
+		console.error( error );
+		throw createRefusal( 'invalid_payload' );
+	}
+}
+
 const { actions } = store< Store >(
 	'woocommerce',
 	{
@@ -346,7 +518,7 @@ const { actions } = store< Store >(
 			}: {
 				id: number;
 				key?: string | undefined;
-				variation?: SelectedAttributes[] | undefined;
+				variation?: Selection | undefined;
 			} ) {
 				return state.cart.items.find( ( cartItem ) => {
 					if ( key ) {
@@ -526,46 +698,45 @@ const { actions } = store< Store >(
 			 * Adds `quantity` units of a product to the cart by posting `add-item`
 			 * with that amount, whatever line already holds the product. The
 			 * matching line shown rises by it at once, so rapid calls compound.
-			 * Never rejects on a request failure: the outcome carries it.
+			 * Never rejects on a request failure: the outcome carries it. Any other
+			 * payload prop, such as an extension's, is posted with the request.
 			 *
 			 * @param payload                        The product to add.
-			 * @param payload.id                     The product or variation id.
+			 * @param payload.id                     The product or variation id, a positive
+			 *                                       whole number. With a selection, a
+			 *                                       variable product's id matches the
+			 *                                       line of the variation it picks.
 			 * @param payload.quantity               The amount to add. Defaults to 1.
-			 * @param payload.variation              The selected attributes of a variation.
+			 * @param payload.variation              The selected attributes of a variation,
+			 *                                       or `null` for none.
 			 * @param options                        The call options.
 			 * @param options.showCartUpdatesNotices Whether to show the notices for
 			 *                                       the cart update. Defaults to true.
 			 * @return `{ success: true }` once the request is accepted, or
-			 *         `{ success: false, error }` when it is rejected.
+			 *         `{ success: false, error }` when it is rejected or the
+			 *         payload names no product or cannot be sent, which posts
+			 *         nothing.
 			 */
 			*addCartItem(
-				{ id, quantity, variation }: AddCartItemPayload,
+				payload: AddCartItemPayload,
 				{ showCartUpdatesNotices = true }: CartUpdateOptions = {}
 			): AsyncAction< CartItemOutcome > {
+				let add: ReturnType< typeof prepareAdd >;
+				try {
+					add = prepareAdd( payload );
+				} catch ( error ) {
+					void actions.showNoticeError( error as Error );
+					return getFailureOutcome( error );
+				}
+				const { id, variation, existingItem, delta, targetQuantity } =
+					add;
+
 				preloadA11y();
-
-				// Find existing item
-				const existingItem = state.findItemInCart( { id, variation } );
-
-				// The amount posted is always the caller's delta, never a
-				// function of the matched line. The rendered quantity is the
-				// current one (which includes optimistic updates from previous
-				// clicks) plus that delta, so rapid clicks compound.
-				const delta = Number( quantity ?? 1 );
-				const targetQuantity = ( existingItem?.quantity ?? 0 ) + delta;
 
 				// Track what changes we're making for notice comparison.
 				const quantityChanges: QuantityChanges = {
 					productsPendingAdd: [ id ],
 				};
-
-				// A fresh payload for the add-item endpoint. It never copies the
-				// matched line's key, so the server owns cart-line identity.
-				const itemToSend = {
-					id,
-					quantity: delta,
-					...( variation && { variation } ),
-				} as OptimisticCartItem;
 
 				// Capture cart state after optimistic updates for notice comparison.
 				let cartAfterOptimistic: typeof state.cart | null = null;
@@ -608,7 +779,7 @@ const { actions } = store< Store >(
 					const result = ( yield sendCartRequest( state, {
 						path: '/wc/store/v1/cart/add-item',
 						method: 'POST',
-						body: itemToSend,
+						body: add.body,
 						applyOptimistic: () => {
 							if ( existingItem ) {
 								// This in-place bump is render-only. It makes
@@ -626,7 +797,7 @@ const { actions } = store< Store >(
 								}
 							} else {
 								// No existing item: push new optimistic item.
-								state.cart.items.push( itemToSend );
+								state.cart.items.push( add.line );
 							}
 							// Capture state after optimistic update.
 							cartAfterOptimistic = JSON.parse(
@@ -687,12 +858,16 @@ const { actions } = store< Store >(
 			/**
 			 * Adds several products to the cart in one cycle.
 			 *
-			 * Each item posts `add-item` with `{ id, quantity, variation? }`,
-			 * where `quantity` is the amount to add (1 when omitted), with the
+			 * Each item posts `add-item` with `{ id, quantity, variation? }` and
+			 * its other props, where `quantity` is the amount to add (1 when
+			 * omitted) and `variation` is left out when empty, with the
 			 * same optimistic update and notices as `addCartItem`. A request
-			 * failure shows an error notice and never rejects.
+			 * failure, or an item that names no product or cannot be sent, shows
+			 * an error notice and never rejects.
 			 *
-			 * @param items                          The products to add.
+			 * @param items                          The products to add. Anything that
+			 *                                       is not a list adds nothing and
+			 *                                       logs an error.
 			 * @param options                        The call options.
 			 * @param options.showCartUpdatesNotices Whether to show the notices for
 			 *                                       the cart update. Defaults to true.
@@ -715,10 +890,7 @@ const { actions } = store< Store >(
 					// pre-add cart).
 					type BatchProductCapture = {
 						id: number;
-						variation?:
-							| CartVariationItem[]
-							| SelectedAttributes[]
-							| undefined;
+						variation?: Selection | undefined;
 						preAddTotal: number;
 						deltaTotal: number;
 						preExistingKeys: string[];
@@ -727,30 +899,33 @@ const { actions } = store< Store >(
 						string,
 						BatchProductCapture
 					>();
-					const promises = items.map( ( item ) => {
-						const existingItem = state.findItemInCart( {
-							id: item.id,
-							variation: item.variation,
-						} );
-
-						// As in `addCartItem`, the amount posted is the item's
-						// delta, never a function of the matched line.
-						const delta = Number( item.quantity ?? 1 );
-						const targetQuantity =
-							( existingItem?.quantity ?? 0 ) + delta;
-
-						// A fresh payload for the add-item endpoint that never
-						// copies the matched line's key.
-						const itemToSend = {
-							id: item.id,
-							quantity: delta,
-							...( item.variation && {
-								variation: item.variation,
-							} ),
-						} as OptimisticCartItem;
+					// Directives and extensions call the action untyped.
+					const isList = Array.isArray( items );
+					if ( ! isList ) {
+						// eslint-disable-next-line no-console -- The shopper sees nothing, so the block's author gets a trace.
+						console.error(
+							'batchAddCartItems: a list of products is required.'
+						);
+					}
+					const payloads = isList ? items : [];
+					const promises = payloads.map( ( payload ) => {
+						let add: ReturnType< typeof prepareAdd >;
+						try {
+							add = prepareAdd( payload );
+						} catch ( error ) {
+							return Promise.reject( error );
+						}
+						const {
+							id,
+							variation,
+							token,
+							existingItem,
+							delta,
+							targetQuantity,
+						} = add;
 						const itemMeta: CartMutationMeta = {
 							quantityChanges: {
-								productsPendingAdd: [ item.id ],
+								productsPendingAdd: [ id ],
 							},
 							origin: 'add',
 						};
@@ -762,7 +937,6 @@ const { actions } = store< Store >(
 						// here, before applyOptimistic mutates the cart. On
 						// subsequent encounters of the same product, add only
 						// the posted delta to the running deltaTotal.
-						const token = productToken( item.id, item.variation );
 						const capture = batchProductCaptures.get( token );
 						if ( capture ) {
 							capture.deltaTotal += delta;
@@ -773,8 +947,8 @@ const { actions } = store< Store >(
 								if (
 									lineMatchesProduct(
 										cartLine,
-										item.id,
-										item.variation
+										id,
+										variation
 									)
 								) {
 									preAddTotal += cartLine.quantity;
@@ -784,8 +958,8 @@ const { actions } = store< Store >(
 								}
 							}
 							batchProductCaptures.set( token, {
-								id: item.id,
-								variation: item.variation,
+								id,
+								variation,
 								preAddTotal,
 								deltaTotal: delta,
 								preExistingKeys,
@@ -795,7 +969,7 @@ const { actions } = store< Store >(
 						return sendCartRequest( state, {
 							path: '/wc/store/v1/cart/add-item',
 							method: 'POST',
-							body: itemToSend,
+							body: add.body,
 							applyOptimistic: () => {
 								if ( existingItem ) {
 									// As in addCartItem, this in-place bump is
@@ -804,7 +978,7 @@ const { actions } = store< Store >(
 									// the delta.
 									existingItem.quantity = targetQuantity;
 								} else {
-									state.cart.items.push( itemToSend );
+									state.cart.items.push( add.line );
 								}
 							},
 							meta: itemMeta,

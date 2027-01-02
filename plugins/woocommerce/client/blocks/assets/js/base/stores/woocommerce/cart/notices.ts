@@ -3,11 +3,7 @@
  */
 import { store } from '@wordpress/interactivity';
 import type { AsyncAction } from '@wordpress/interactivity';
-import type {
-	Cart,
-	CartVariationItem,
-	ApiErrorResponse,
-} from '@woocommerce/types';
+import type { Cart, ApiErrorResponse } from '@woocommerce/types';
 import type {
 	Store as StoreNotices,
 	Notice,
@@ -16,10 +12,16 @@ import type {
 /**
  * Internal dependencies
  */
-import type { SelectedAttributes } from '../types';
+import type { Selection } from '../types';
 import type { Store } from './types';
 import { isCartItem, lineMatchesProduct } from './utils';
 
+/**
+ * Builds the notice of an error, which shows the error's own message.
+ *
+ * @param error The error to show.
+ * @return The error notice.
+ */
 export const generateErrorNotice = (
 	error: Error | ApiErrorResponse
 ): Notice => ( {
@@ -65,7 +67,7 @@ export function computeAddSuppressKeys(
 		/** The product id used for matching. */
 		id: number;
 		/** The variation attributes used for matching, if any. */
-		variation?: CartVariationItem[] | SelectedAttributes[] | undefined;
+		variation?: Selection | undefined;
 		/** Sum of all pre-add quantities across matching lines, captured before the optimistic bump. */
 		preAddTotal: number;
 		/** Sum of all posted deltas for this product in this add cycle. */
@@ -181,7 +183,7 @@ export const getInfoNoticesFromCartUpdates = (
 const universalLock =
 	'I acknowledge that using a private store means my plugin will inevitably break on the next store release.';
 
-const { state } = store< Store >(
+store< Store >(
 	'woocommerce',
 	{
 		actions: {
@@ -199,17 +201,8 @@ const { state } = store< Store >(
 					}
 				);
 
-				const { code, message } = error as ApiErrorResponse;
-
-				const userFriendlyMessage =
-					state.errorMessages?.[ code ] || message;
-
 				// Todo: Check what should happen if the notice is already displayed.
-				noticeActions.addNotice( {
-					notice: userFriendlyMessage,
-					type: 'error',
-					dismissible: true,
-				} );
+				noticeActions.addNotice( generateErrorNotice( error ) );
 
 				// Emits console.error for troubleshooting.
 				// eslint-disable-next-line no-console

@@ -1,12 +1,12 @@
 /**
  * External dependencies
  */
-import type { CartItem, CartVariationItem } from '@woocommerce/types';
+import type { CartItem } from '@woocommerce/types';
 
 /**
  * Internal dependencies
  */
-import type { SelectedAttributes } from '../types';
+import type { Selection } from '../types';
 import type { OptimisticCartItem } from './types';
 import { doesCartItemMatchAttributes } from '../../../utils/variations/does-cart-item-match-attributes';
 
@@ -38,7 +38,7 @@ export function isCartItem(
 export function lineMatchesProduct(
 	item: OptimisticCartItem | CartItem,
 	id: number,
-	variation?: CartVariationItem[] | SelectedAttributes[]
+	variation?: Selection
 ): boolean {
 	if ( isCartItem( item ) && item.type === 'variation' ) {
 		if (

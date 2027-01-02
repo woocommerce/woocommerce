@@ -4,7 +4,7 @@
 import type { CartItem } from '@woocommerce/types';
 import type {
 	OptimisticCartItem,
-	SelectedAttributes,
+	Selection,
 } from '@woocommerce/stores/woocommerce';
 
 /**
@@ -18,7 +18,7 @@ type InCartQuantityTarget = {
 	/** Product or variation ID to count. */
 	id: number;
 	/** When provided, variation lines must match these shopper selections. */
-	selectedAttributes?: SelectedAttributes[];
+	selectedAttributes?: Selection;
 };
 
 /**
