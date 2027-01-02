@@ -18,6 +18,11 @@ use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
  */
 class UcpCart extends UcpCartTestCase {
 	/**
+	 * Protocol version the suite runs under.
+	 */
+	protected const VERSION = '2026-04-08';
+
+	/**
 	 * Published product IDs shared by the class, oldest first.
 	 *
 	 * @var int[]
@@ -152,9 +157,15 @@ class UcpCart extends UcpCartTestCase {
 	 * @param array  $body Request body.
 	 * @return \WP_REST_Response
 	 */
-	private function request( string $method, string $path, array $body = array() ) {
+	protected function request( string $method, string $path, array $body = array() ) {
 		$request = new \WP_REST_Request( $method, '/wc/ucp/v1' . $path );
 		$request->set_header( 'content-type', 'application/json' );
+
+		// This class names no version, as an agent of the default one may; a subclass names its own.
+		if ( self::VERSION !== static::VERSION ) {
+			$request->set_header( 'UCP-Agent', 'profile="https://agent.example/profile.json"; version="' . static::VERSION . '"' );
+		}
+
 		// A write needs a key of its own, since idempotency is enforced by default. The
 		// key is what these tests are not about: see the UcpIdempotency suite for that.
 		$request->set_header( 'Idempotency-Key', wp_generate_uuid4() );
@@ -184,7 +195,7 @@ class UcpCart extends UcpCartTestCase {
 	 * @param int $quantity Quantity.
 	 * @return array
 	 */
-	private function line_item( int $index, int $quantity ): array {
+	protected function line_item( int $index, int $quantity ): array {
 		return array(
 			'item'     => array( 'id' => (string) self::$product_ids[ $index ] ),
 			'quantity' => $quantity,
@@ -404,12 +415,12 @@ class UcpCart extends UcpCartTestCase {
 	}
 
 	/**
-	 * Creating a cart answers the UCP cart shape, with amounts in minor units.
+	 * @testdox Creating a cart answers the UCP cart shape, with amounts in minor units.
 	 */
 	public function test_create_cart_returns_ucp_cart(): void {
 		$data = $this->create_cart( array( $this->line_item( 0, 2 ) ) );
 
-		$this->assertSame( '2026-04-08', $data['ucp']['version'] );
+		$this->assertSame( static::VERSION, $data['ucp']['version'] );
 		$this->assertSame( 'success', $data['ucp']['status'] );
 		// The envelope names only the capability relevant to the operation answered, and its extensions.
 		$this->assertSame( array( 'dev.ucp.shopping.cart', 'dev.ucp.shopping.discount' ), array_keys( $data['ucp']['capabilities'] ) );
@@ -659,7 +670,23 @@ class UcpCart extends UcpCartTestCase {
 	}
 
 	/**
-	 * Malformed line items are refused in the envelope, with the offending path.
+	 * @testdox A line item's quantity unit is not read under 2026-04-08.
+	 */
+	public function test_quantity_unit(): void {
+		$line                          = $this->line_item( 0, 2 );
+		$line['item']['quantity_unit'] = array(
+			'unit'         => 'KGM',
+			'scale'        => 2,
+			'display_text' => 'kg',
+		);
+
+		$response = $this->request( 'POST', '/carts', array( 'line_items' => array( $line ) ) );
+
+		$this->assertSame( 2, $response->get_data()['line_items'][0]['quantity'] );
+	}
+
+	/**
+	 * @testdox Malformed line items are refused in the envelope, with the offending path.
 	 */
 	public function test_update_cart_reports_invalid_line_items(): void {
 		$created = $this->create_cart( array( $this->line_item( 0, 1 ) ) );
@@ -683,6 +710,15 @@ class UcpCart extends UcpCartTestCase {
 
 		$this->assertSame( 400, $zero_quantity->get_status() );
 		$this->assertSame( '$.line_items[0].quantity', $zero_quantity->get_data()['messages'][0]['path'] );
+
+		$fractional_quantity = $this->request(
+			'PUT',
+			'/carts/' . $created['id'],
+			array( 'line_items' => array( array_merge( $this->line_item( 0, 1 ), array( 'quantity' => 1.5 ) ) ) )
+		);
+
+		$this->assertSame( 400, $fractional_quantity->get_status() );
+		$this->assertSame( '$.line_items[0].quantity', $fractional_quantity->get_data()['messages'][0]['path'] );
 
 		// A well-formed payload naming an id the store cannot sell is a business outcome,
 		// reported at 200 like every other `not_found`, not a malformed request.

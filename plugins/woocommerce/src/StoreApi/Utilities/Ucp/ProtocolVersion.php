@@ -19,10 +19,22 @@ final class ProtocolVersion {
 	private const CHANGE_INTEGER_CEILING = 'integer_ceiling';
 
 	/**
+	 * A cart line may assert the unit its quantity counts in.
+	 */
+	private const CHANGE_QUANTITY_UNIT = 'quantity_unit';
+
+	/**
+	 * An update to a checkout whose completion is in progress is answered with the checkout, unchanged.
+	 */
+	private const CHANGE_FROZEN_CHECKOUT = 'frozen_checkout';
+
+	/**
 	 * Version that introduced each change.
 	 */
 	private const CHANGES = array(
 		self::CHANGE_INTEGER_CEILING => '2026-08-25',
+		self::CHANGE_QUANTITY_UNIT   => '2026-08-25',
+		self::CHANGE_FROZEN_CHECKOUT => '2026-08-25',
 	);
 
 	/**
@@ -51,7 +63,7 @@ final class ProtocolVersion {
 	 * A capability joins a version's list as its routes learn that version; until then the version is refused.
 	 */
 	private const CAPABILITIES = array(
-		'2026-08-25' => array( Utils::CAPABILITY_CATALOG_SEARCH, Utils::CAPABILITY_CATALOG_LOOKUP ),
+		'2026-08-25' => array( Utils::CAPABILITY_CATALOG_SEARCH, Utils::CAPABILITY_CATALOG_LOOKUP, Utils::CAPABILITY_CART, Utils::CAPABILITY_CHECKOUT ),
 	);
 
 	/**
@@ -117,6 +129,25 @@ final class ProtocolVersion {
 		$limit = (float) PHP_INT_MAX;
 
 		return $this->has( self::CHANGE_INTEGER_CEILING ) ? min( $limit, 9007199254740992.0 ) : $limit;
+	}
+
+	/**
+	 * Whether a cart line's `item.quantity_unit` is read, and refused when it is not a count of whole items.
+	 *
+	 * @return bool
+	 */
+	public function reads_quantity_unit(): bool {
+		return $this->has( self::CHANGE_QUANTITY_UNIT );
+	}
+
+	/**
+	 * Whether an update to a checkout whose completion is in progress returns that checkout with a
+	 * recoverable error, where earlier versions get a conflict without it.
+	 *
+	 * @return bool
+	 */
+	public function returns_frozen_checkout(): bool {
+		return $this->has( self::CHANGE_FROZEN_CHECKOUT );
 	}
 
 	/**

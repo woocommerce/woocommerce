@@ -18,6 +18,11 @@ use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
  */
 class UcpCheckout extends ControllerTestCase {
 	/**
+	 * Protocol version the suite runs under.
+	 */
+	protected const VERSION = '2026-04-08';
+
+	/**
 	 * Published product IDs shared by the class.
 	 *
 	 * @var int[]
@@ -116,9 +121,13 @@ class UcpCheckout extends ControllerTestCase {
 	 * @param array  $headers Extra request headers; an `Idempotency-Key` replaces the fresh one.
 	 * @return \WP_REST_Response
 	 */
-	private function request( string $method, string $path, array $body = array(), array $headers = array() ) {
+	protected function request( string $method, string $path, array $body = array(), array $headers = array() ) {
 		$request = new \WP_REST_Request( $method, '/wc/ucp/v1' . $path );
 		$request->set_headers( $headers );
+		// This class names no version, as an agent of the default one may; a subclass names its own.
+		if ( self::VERSION !== static::VERSION && null === $request->get_header( 'UCP-Agent' ) ) {
+			$request->set_header( 'UCP-Agent', 'profile="https://agent.example/profile.json"; version="' . static::VERSION . '"' );
+		}
 		$request->set_header( 'content-type', 'application/json' );
 		// A write needs a key of its own; the key itself is the UcpIdempotency suite's concern.
 		if ( null === $request->get_header( 'Idempotency-Key' ) ) {
@@ -186,7 +195,7 @@ class UcpCheckout extends ControllerTestCase {
 	 * @param array|null $line_item Line item to check out instead of the mug.
 	 * @return array The response data.
 	 */
-	private function create_ready_checkout( ?array $line_item = null ): array {
+	protected function create_ready_checkout( ?array $line_item = null ): array {
 		$response = $this->request(
 			'POST',
 			'/checkout-sessions',
@@ -1762,9 +1771,8 @@ class UcpCheckout extends ControllerTestCase {
 	 */
 	public function test_complete_records_the_agent_as_the_source( string $agent, string $source ): void {
 		$created = $this->create_ready_checkout();
-		$headers = '' === $agent ? array() : array( 'UCP-Agent' => $agent );
 
-		$response = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete', array(), $headers );
+		$response = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete', array(), array( 'UCP-Agent' => $agent ) );
 		$this->assertSame( 'requires_escalation', $response->get_data()['status'] );
 
 		$order = wc_get_order( (int) WC()->session->get( 'store_api_draft_order' ) );

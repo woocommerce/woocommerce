@@ -82,7 +82,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 *
 	 * @return ProtocolVersion
 	 */
-	private function version(): ProtocolVersion {
+	protected function version(): ProtocolVersion {
 		return $this->version ?? new ProtocolVersion();
 	}
 
@@ -666,10 +666,26 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 				return $this->ucp_error( 'VALIDATION_ERROR', __( 'Each line item requires item.id.', 'woocommerce' ), 'recoverable', 400, $path . '.item.id' );
 			}
 
-			$quantity = isset( $line_item['quantity'] ) ? (int) $line_item['quantity'] : 1;
+			$quantity = $line_item['quantity'] ?? 1;
 
-			if ( $quantity < 1 ) {
-				return $this->ucp_error( 'VALIDATION_ERROR', __( 'Line item quantity must be at least 1.', 'woocommerce' ), 'recoverable', 400, $path . '.quantity' );
+			// A fractional or out-of-range quantity would be changed by the integer cast below.
+			if ( ! is_numeric( $quantity ) || (float) $quantity < 1 || (float) $quantity >= $this->version()->integer_limit() || floor( (float) $quantity ) !== (float) $quantity ) {
+				return $this->ucp_error( 'VALIDATION_ERROR', __( 'Line item quantity must be a whole number of at least 1.', 'woocommerce' ), 'recoverable', 400, $path . '.quantity' );
+			}
+
+			$quantity = (int) $quantity;
+
+			if ( isset( $line_item['item']['quantity_unit'] ) && $this->version()->reads_quantity_unit() ) {
+				$quantity_unit = $line_item['item']['quantity_unit'];
+
+				if ( ! is_array( $quantity_unit ) || ! is_string( $quantity_unit['unit'] ?? null ) || ! is_int( $quantity_unit['scale'] ?? 0 ) ) {
+					return $this->ucp_error( 'VALIDATION_ERROR', __( 'quantity_unit requires a string unit, and scale must be an integer.', 'woocommerce' ), 'recoverable', 400, $path . '.item.quantity_unit' );
+				}
+
+				// The store sells whole items only: `C62` at scale 0.
+				if ( 'C62' !== $quantity_unit['unit'] || 0 !== ( $quantity_unit['scale'] ?? 0 ) ) {
+					return $this->ucp_error( 'quantity_unit_mismatch', __( 'This item is sold by the piece. Resubmit the quantity as a count of whole items.', 'woocommerce' ), 'recoverable', 200, $path . '.item.quantity_unit' );
+				}
 			}
 
 			$item_key = isset( $line_item['id'] ) && is_scalar( $line_item['id'] ) ? (string) $line_item['id'] : '';
