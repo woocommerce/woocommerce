@@ -47,16 +47,6 @@ class BlocksSharedState {
 	private static ?array $blocks_shared_cart_state = null;
 
 	/**
-	 * Prevent caching on certain pages.
-	 *
-	 * @return void
-	 */
-	private static function prevent_cache(): void {
-		\WC_Cache_Helper::set_nocache_constants();
-		nocache_headers();
-	}
-
-	/**
 	 * Check that the consent statement was passed.
 	 *
 	 * @param string $consent_statement The consent statement string.
@@ -102,18 +92,14 @@ class BlocksSharedState {
 		self::check_consent( $consent_statement );
 
 		if ( null === self::$blocks_shared_cart_state ) {
-			$cart_exists       = isset( WC()->cart );
-			$cart_has_contents = $cart_exists && ! WC()->cart->is_empty();
-			if ( $cart_exists ) {
+			if ( isset( WC()->cart ) ) {
 				$cart_response                  = Package::container()->get( Hydration::class )->get_rest_api_response_data( '/wc/store/v1/cart' );
 				self::$blocks_shared_cart_state = $cart_response['body'] ?? array();
 			} else {
 				self::$blocks_shared_cart_state = array();
 			}
 
-			if ( $cart_has_contents ) {
-				self::prevent_cache();
-			}
+			CartCheckoutUtils::prevent_cache_for_customer_data();
 
 			wp_interactivity_config(
 				self::$settings_namespace,

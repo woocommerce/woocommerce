@@ -150,6 +150,44 @@ class BlocksSharedStateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Runs in a separate process because DONOTCACHEPAGE can't be undefined once another test defines it.
+	 *
+	 * @testdox A page is marked non-cacheable only when the visitor may have a session or the cart has items.
+	 *
+	 * @testWith ["none", false]
+	 *           ["cookie", true]
+	 *           ["item-added", true]
+	 *           ["item-without-session", true]
+	 *           ["unknown-handler", true]
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 *
+	 * @param string $session        No session, a session cookie with an empty cart, an item added in this request, an item without a session, or a session handler that can't report one.
+	 * @param bool   $non_cacheable  Whether the page should be marked non-cacheable.
+	 */
+	public function test_page_is_not_cacheable_when_the_visitor_has_a_session_or_cart_items( string $session, bool $non_cacheable ): void {
+		WC()->session = 'unknown-handler' === $session ? new \WC_Mock_Session_Handler() : new \WC_Session_Handler();
+		WC()->session->init();
+
+		if ( 'cookie' === $session ) {
+			WC()->customer->set_billing_email( 'shopper@example.com' );
+			WC()->session->set_customer_session_cookie( true );
+		} elseif ( 'item-added' === $session ) {
+			WC()->cart->add_to_cart( \WC_Helper_Product::create_simple_product()->get_id() );
+		} elseif ( 'item-without-session' === $session ) {
+			// As when an item is added after the headers are sent, so WooCommerce can't set the session cookie.
+			remove_action( 'woocommerce_set_cart_cookies', array( WC()->session, 'set_customer_session_cookie' ) );
+			WC()->cart->add_to_cart( \WC_Helper_Product::create_simple_product()->get_id() );
+			$this->assertFalse( WC()->session->has_session(), 'The visitor should not have a session.' );
+		}
+
+		BlocksSharedState::load_cart_state( $this->consent );
+
+		$this->assertSame( $non_cacheable, defined( 'DONOTCACHEPAGE' ) && DONOTCACHEPAGE, 'Only a visitor who may have a session or a cart with items should get a non-cacheable page.' );
+	}
+
+	/**
 	 * @testdox Currency data decodes HTML entities in the price separators.
 	 */
 	public function test_currency_data_decodes_separator_entities(): void {
