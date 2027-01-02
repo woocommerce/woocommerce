@@ -537,6 +537,48 @@ class SignupServiceTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The pending "already joined" notice should offer a resend link only to guests and the signed-in account owner.
+	 * @testWith [false, false, true]
+	 *           [true, false, false]
+	 *           [true, true, true]
+	 *
+	 * @param bool $linked_to_account Whether the sign-up is linked to an account.
+	 * @param bool $owner_signed_in   Whether that account's owner is signed in.
+	 * @param bool $expect_link       Whether the resend link should be offered.
+	 */
+	public function test_already_joined_resend_link_respects_owner( bool $linked_to_account, bool $owner_signed_in, bool $expect_link ): void {
+		$notification = new Notification();
+		$notification->set_product_id( $this->create_out_of_stock_product()->get_id() );
+		$notification->set_status( NotificationStatus::PENDING );
+		$notification->set_user_email( 'customer@example.com' );
+		$owner_id = $linked_to_account ? $this->factory()->user->create( array( 'role' => 'customer' ) ) : 0;
+		$notification->set_user_id( $owner_id );
+		$notification->save();
+
+		\wp_set_current_user( $owner_signed_in ? $owner_id : 0 );
+		$message = $this->sut->get_signup_user_message( SignupService::SIGNUP_ALREADY_JOINED_DOUBLE_OPT_IN, $notification );
+
+		$this->assertSame( $expect_link, str_contains( $message, NotificationManagementService::RESEND_QUERY_ARG ) );
+	}
+
+	/**
+	 * @testdox The pending "already joined" notice should not offer a resend link when a different customer is signed in.
+	 */
+	public function test_already_joined_resend_link_hidden_from_other_customer(): void {
+		$notification = new Notification();
+		$notification->set_product_id( $this->create_out_of_stock_product()->get_id() );
+		$notification->set_status( NotificationStatus::PENDING );
+		$notification->set_user_email( 'customer@example.com' );
+		$notification->set_user_id( $this->factory()->user->create( array( 'role' => 'customer' ) ) );
+		$notification->save();
+
+		\wp_set_current_user( $this->factory()->user->create( array( 'role' => 'customer' ) ) );
+		$message = $this->sut->get_signup_user_message( SignupService::SIGNUP_ALREADY_JOINED_DOUBLE_OPT_IN, $notification );
+
+		$this->assertStringNotContainsString( NotificationManagementService::RESEND_QUERY_ARG, $message );
+	}
+
+	/**
 	 * @testdox Deprecated account-creation codes should still map to a message.
 	 */
 	public function test_deprecated_account_created_codes_still_resolve(): void {
@@ -589,6 +631,93 @@ class SignupServiceTests extends \WC_Unit_Test_Case {
 
 		$this->assertInstanceOf( \WP_Error::class, $data );
 		$this->assertSame( SignupService::ERROR_INVALID_PRODUCT, $data->get_error_code() );
+	}
+
+	/**
+	 * @testdox Should accept a sign-up for a password-protected product or variation only once the password is entered.
+	 * @testWith [false, false]
+	 *           [true, false]
+	 *           [false, true]
+	 *           [true, true]
+	 *
+	 * @param bool $is_variation     Whether to sign up for a variation of a password-protected parent.
+	 * @param bool $password_entered Whether the visitor has entered the correct post password.
+	 */
+	public function test_signup_requires_post_password( bool $is_variation, bool $password_entered ): void {
+		update_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'no' );
+
+		$parent = $is_variation ? \WC_Helper_Product::create_variation_product() : $this->create_out_of_stock_product();
+		$parent->set_post_password( 'secret' );
+		$parent->save();
+
+		$product_id = $parent->get_id();
+		if ( $is_variation ) {
+			$product_id = $parent->get_children()[0];
+			$variation  = wc_get_product( $product_id );
+			$variation->set_stock_status( ProductStockStatus::OUT_OF_STOCK );
+			$variation->save();
+		}
+
+		$cookie_name = 'wp-postpass_' . COOKIEHASH;
+		if ( $password_entered ) {
+			require_once ABSPATH . WPINC . '/class-phpass.php';
+			$_COOKIE[ $cookie_name ] = ( new \PasswordHash( 8, true ) )->HashPassword( 'secret' );
+		}
+
+		try {
+			$result = $this->sut->signup( $product_id, 0, 'guest@example.com' );
+		} finally {
+			unset( $_COOKIE[ $cookie_name ] );
+		}
+
+		if ( $password_entered ) {
+			$this->assertSame( SignupService::SIGNUP_SUCCESS, $result->get_code() );
+		} else {
+			$this->assertInstanceOf( \WP_Error::class, $result );
+			$this->assertSame( SignupService::ERROR_INVALID_PRODUCT, $result->get_error_code() );
+		}
+	}
+
+	/**
+	 * @testdox Should not check the parent password for a product that is not a variation.
+	 */
+	public function test_signup_ignores_parent_password_for_non_variation(): void {
+		update_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'no' );
+
+		$protected_parent = $this->create_out_of_stock_product();
+		$protected_parent->set_post_password( 'secret' );
+		$protected_parent->save();
+
+		$product = $this->create_out_of_stock_product();
+		$product->set_parent_id( $protected_parent->get_id() );
+		$product->save();
+
+		$result = $this->sut->signup( $product->get_id(), 0, 'guest@example.com' );
+
+		$this->assertSame( SignupService::SIGNUP_SUCCESS, $result->get_code() );
+	}
+
+	/**
+	 * @testdox Should ignore a variation's own password, since a variation opens its parent's page.
+	 */
+	public function test_signup_ignores_variation_own_password(): void {
+		update_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'no' );
+
+		$parent    = \WC_Helper_Product::create_variation_product();
+		$variation = wc_get_product( $parent->get_children()[0] );
+		$variation->set_stock_status( ProductStockStatus::OUT_OF_STOCK );
+		$variation->save();
+		wp_update_post(
+			array(
+				'ID'            => $variation->get_id(),
+				'post_password' => 'secret',
+			)
+		);
+		$this->assertTrue( post_password_required( $variation->get_id() ) );
+
+		$result = $this->sut->signup( $variation->get_id(), 0, 'guest@example.com' );
+
+		$this->assertSame( SignupService::SIGNUP_SUCCESS, $result->get_code() );
 	}
 
 	/**

@@ -120,6 +120,27 @@ class NotificationManagementServiceTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should silently drop a guest resend request for a notification linked to an account.
+	 */
+	public function test_resend_request_ignores_guest_for_account_notification() {
+		$notification = $this->build_pending_notification();
+		$notification->set_user_id( $this->factory->user->create( array( 'role' => 'customer' ) ) );
+		$notification->save();
+
+		wp_set_current_user( 0 );
+		$this->seed_resend_request( $notification->get_id() );
+
+		$this->email_manager
+			->expects( $this->never() )
+			->method( 'send_verify_email' );
+
+		// Must return before the redirect path; a redirect would throw.
+		$this->sut->maybe_process_resend_request();
+
+		$this->assertEmpty( wc_get_notices() );
+	}
+
+	/**
 	 * @testdox Should let the owner resend a notification linked to their account.
 	 */
 	public function test_resend_request_allows_owner() {
@@ -314,6 +335,7 @@ class NotificationManagementServiceTests extends \WC_Unit_Test_Case {
 
 		$reloaded = Factory::get_notification( $notification->get_id() );
 		$this->assertNotEmpty( $reloaded->get_meta( NotificationManagementService::LAST_VERIFY_EMAIL_SENT_META ) );
+		$this->assertStringEndsWith( ':1', $reloaded->get_meta( NotificationManagementService::RESEND_COUNT_META ) );
 		$this->assertEmpty( wc_get_notices() );
 	}
 
@@ -354,6 +376,60 @@ class NotificationManagementServiceTests extends \WC_Unit_Test_Case {
 
 		$this->assertInstanceOf( \WP_Error::class, $result );
 		$this->assertSame( NotificationManagementService::RESEND_ERROR_RATE_LIMITED, $result->get_error_code() );
+	}
+
+	/**
+	 * @testdox resend_verification_email() should refuse a send once the daily resend limit is reached.
+	 */
+	public function test_resend_verification_email_limit_reached() {
+		$notification = $this->build_pending_notification();
+		$notification->update_meta_data( NotificationManagementService::RESEND_COUNT_META, time() . ':' . NotificationManagementService::RESEND_LIMIT );
+		$notification->save();
+
+		$this->email_manager
+			->expects( $this->never() )
+			->method( 'send_verify_email' );
+
+		$result = $this->sut->resend_verification_email( $notification );
+
+		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( NotificationManagementService::RESEND_ERROR_RATE_LIMITED, $result->get_error_code() );
+	}
+
+	/**
+	 * @testdox resend_verification_email() should count up to the limit within the same daily window.
+	 */
+	public function test_resend_verification_email_counts_within_window() {
+		$window_start = time() - HOUR_IN_SECONDS;
+		$notification = $this->build_pending_notification();
+		$notification->update_meta_data( NotificationManagementService::RESEND_COUNT_META, $window_start . ':' . ( NotificationManagementService::RESEND_LIMIT - 1 ) );
+		$notification->save();
+
+		$this->assertTrue( $this->sut->resend_verification_email( $notification ) );
+		$this->assertSame(
+			$window_start . ':' . NotificationManagementService::RESEND_LIMIT,
+			Factory::get_notification( $notification->get_id() )->get_meta( NotificationManagementService::RESEND_COUNT_META )
+		);
+	}
+
+	/**
+	 * @testdox resend_verification_email() should allow sends again once the daily window has passed.
+	 */
+	public function test_resend_verification_email_limit_resets_after_a_day() {
+		$notification = $this->build_pending_notification();
+		$notification->update_meta_data( NotificationManagementService::RESEND_COUNT_META, ( time() - DAY_IN_SECONDS - 1 ) . ':' . NotificationManagementService::RESEND_LIMIT );
+		$notification->save();
+
+		$this->email_manager
+			->expects( $this->once() )
+			->method( 'send_verify_email' );
+
+		$before = time();
+		$this->assertTrue( $this->sut->resend_verification_email( $notification ) );
+
+		list( $window_start, $resend_count ) = explode( ':', Factory::get_notification( $notification->get_id() )->get_meta( NotificationManagementService::RESEND_COUNT_META ) );
+		$this->assertGreaterThanOrEqual( $before, (int) $window_start );
+		$this->assertSame( '1', $resend_count );
 	}
 
 	/**
