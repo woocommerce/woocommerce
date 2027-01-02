@@ -717,6 +717,72 @@ class CheckoutFieldsTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * @testdox The validate callback returns the rule's errorMessage, falling back to the label-based message.
+	 *
+	 * @testWith [{"errorMessage": "VAT must be two letters followed by 8 digits."}, "VAT must be two letters followed by 8 digits."]
+	 *           [{}, "Please provide a valid VAT number"]
+	 *           [{"errorMessage": {"_": {"pattern": "Bad VAT."}}}, "Please provide a valid VAT number"]
+	 *
+	 * @param array  $message_rules The message keyword added to the rule, if any.
+	 * @param string $expected      The expected error message.
+	 */
+	public function test_validate_callback_uses_error_message( array $message_rules, string $expected ): void {
+		woocommerce_register_additional_checkout_field(
+			array(
+				'id'         => 'plugin-namespace/vat',
+				'label'      => 'VAT number',
+				'location'   => 'order',
+				'type'       => 'text',
+				'validation' => array_merge(
+					array(
+						'type'    => 'string',
+						'pattern' => '^[A-Z]{2}[0-9]{8}$',
+					),
+					$message_rules
+				),
+			)
+		);
+
+		$field           = $this->controller->get_additional_fields()['plugin-namespace/vat'];
+		$document_object = new DocumentObject(
+			array(
+				'checkout' => array(
+					'additional_fields' => array( 'plugin-namespace/vat' => 'bad' ),
+				),
+			)
+		);
+		$document_object->set_customer( new \WC_Customer( 0 ) );
+
+		$result = call_user_func( $this->controller->get_validate_callback( $field, $document_object ), 'bad', $field );
+
+		$this->assertWPError( $result );
+		$this->assertSame( $expected, $result->get_error_message() );
+	}
+
+	/**
+	 * @testdox A rule using $error is registered with a notice pointing to errorMessage.
+	 */
+	public function test_field_with_opis_error_keyword_is_registered_with_notice(): void {
+		$this->setExpectedIncorrectUsage( 'woocommerce_register_additional_checkout_field' );
+
+		woocommerce_register_additional_checkout_field(
+			array(
+				'id'         => 'plugin-namespace/vat',
+				'label'      => 'VAT number',
+				'location'   => 'order',
+				'type'       => 'text',
+				'validation' => array(
+					'type'    => 'string',
+					'pattern' => '^[A-Z]{2}[0-9]{8}$',
+					'$error'  => 'VAT must be two letters followed by 8 digits.',
+				),
+			)
+		);
+
+		$this->assertArrayHasKey( 'plugin-namespace/vat', $this->controller->get_additional_fields(), 'Using $error must not block registration.' );
+	}
+
+	/**
 	 * Registering a field before after_setup_theme warns the developer.
 	 */
 	public function test_registering_before_after_setup_theme_triggers_notice() {

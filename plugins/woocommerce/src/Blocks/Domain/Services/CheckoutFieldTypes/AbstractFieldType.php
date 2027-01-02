@@ -79,6 +79,17 @@ abstract class AbstractFieldType {
 					'11.4.0'
 				);
 			}
+
+			if ( Validation::uses_opis_error_keyword( $options[ $rule_field ] ) ) {
+				$this->doing_it_wrong(
+					sprintf(
+						'Field with id: "%s" has a %s rule that uses "$error", which is not supported. Use "errorMessage" instead so the message is shown in the browser and returned by the server. The "$error" message will be ignored.',
+						$id,
+						$rule_field
+					),
+					'11.5.0'
+				);
+			}
 		}
 
 		return true;
