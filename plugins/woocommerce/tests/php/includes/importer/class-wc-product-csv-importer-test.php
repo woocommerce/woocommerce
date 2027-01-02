@@ -3645,4 +3645,41 @@ class WC_Product_CSV_Importer_Test extends \WC_Unit_Test_Case {
 		$this->assertSame( 'Path C:\\temp\\nliteral', $post->post_content, 'The description should keep its backslash and the literal \\n text.' );
 		$this->assertSame( "Line one\nLine two", $post->post_excerpt, 'An escaped newline should become a line break.' );
 	}
+
+	/**
+	 * @testdox Headers of an exported file are read back when the first one is quoted after the UTF-8 BOM.
+	 *
+	 * @testWith [","]
+	 *           [" "]
+	 *
+	 * @param string $delimiter CSV delimiter.
+	 */
+	public function test_reads_exported_file_with_quoted_first_header( string $delimiter ) {
+		require_once WC_ABSPATH . 'includes/export/class-wc-product-csv-exporter.php';
+		WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'short_description' => 'Short text',
+				'description'       => 'Long text',
+			)
+		);
+		$exporter = new WC_Product_CSV_Exporter();
+		$exporter->set_delimiter( $delimiter );
+		$exporter->set_column_names( $exporter->get_default_column_names() );
+		$exporter->set_columns_to_export( array( 'short_description', 'description' ) );
+		$exporter->set_filename( 'bom-round-trip.csv' );
+		$exporter->generate_file();
+		$file = wp_tempnam( 'bom-round-trip.csv' );
+		rename( $file, $file . '.csv' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- The importer requires a CSV extension.
+		$file .= '.csv';
+		file_put_contents( $file, $exporter->get_headers_row_file() . $exporter->get_file() ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+
+		$importer = new WC_Product_CSV_Importer( $file, array( 'delimiter' => $delimiter ) );
+		wp_delete_file( $file );
+		wp_delete_file( wp_upload_dir()['basedir'] . '/bom-round-trip.csv' );
+		wp_delete_file( wp_upload_dir()['basedir'] . '/bom-round-trip.csv.headers' );
+
+		$this->assertSame( array( 'Short description', 'Description' ), $importer->get_raw_keys(), 'Headers should not keep quotes or be split' );
+		$this->assertSame( array( 'Short text', 'Long text' ), $importer->get_raw_data()[0], 'Values should stay in their columns' );
+	}
 }

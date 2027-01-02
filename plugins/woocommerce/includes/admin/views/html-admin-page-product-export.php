@@ -138,7 +138,7 @@ if ( ! empty( $_GET['product_ids'] ) ) {
 							<th scope="row">
 								<label for="woocommerce-exporter-delimiter"><?php esc_html_e( 'CSV Delimiter', 'woocommerce' ); ?></label>
 							</th>
-							<td><input type="text" id="woocommerce-exporter-delimiter" placeholder="," size="2" maxlength="1" /></td>
+							<td><input type="text" id="woocommerce-exporter-delimiter" placeholder="," size="2" /></td>
 						</tr>
 					</tbody>
 				</table>

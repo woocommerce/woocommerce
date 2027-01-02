@@ -65,6 +65,7 @@ class WC_Admin_Product_Export_View_Test extends WC_Unit_Test_Case {
 		$this->assertNull( $this->get_hidden_product_ids( $output ) );
 		$this->assertStringContainsString( 'containing a list of all products', $output );
 		$this->assertStringContainsString( 'id="woocommerce-exporter-delimiter"', $output );
+		$this->assertStringNotContainsString( 'maxlength', $output, 'A length limit would silently cut "\\t" to a backslash' );
 		$this->assertStringContainsString( 'for="woocommerce-exporter-types"', $output );
 		$this->assertStringContainsString( 'for="woocommerce-exporter-category"', $output );
 	}

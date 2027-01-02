@@ -156,6 +156,11 @@ class WC_Product_CSV_Importer_Controller {
 			return ',';
 		}
 
+		// Spaces around a single character were always ignored, a lone space is a delimiter.
+		if ( is_string( $delimiter ) && 1 === strlen( trim( $delimiter ) ) ) {
+			$delimiter = trim( $delimiter );
+		}
+
 		// A double quote is the enclosure character, and line breaks and null bytes belong to the file structure.
 		$is_valid = is_string( $delimiter )
 			&& 1 === strlen( $delimiter )

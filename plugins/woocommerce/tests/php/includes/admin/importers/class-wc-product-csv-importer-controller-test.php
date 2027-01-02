@@ -1278,6 +1278,23 @@ class WC_Product_CSV_Importer_Controller_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Spaces around a delimiter are ignored, as they were before the value was validated.
+	 * @testWith ["; "]
+	 *           [" ;"]
+	 *
+	 * @param string $delimiter Submitted delimiter.
+	 */
+	public function test_ajax_import_trims_padded_delimiter( string $delimiter ): void {
+		$_POST['delimiter'] = wp_slash( $delimiter );
+
+		$response = $this->send_import_request( '0', "SKU;Name\npadded-sku;Widget\n" );
+
+		unset( $_POST['delimiter'] );
+		$this->assertTrue( $response['success'], 'A padded delimiter should not stop the import' );
+		$this->assertSame( 1, $response['data']['imported'], 'The row should be split on the semicolon' );
+	}
+
+	/**
 	 * Delimiters the importer does not accept.
 	 *
 	 * @return array
