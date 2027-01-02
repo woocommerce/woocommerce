@@ -1,0 +1,4 @@
+Significance: minor
+Type: enhancement
+
+Let agents set product tax classes, backorders, low stock thresholds and default variation options.
