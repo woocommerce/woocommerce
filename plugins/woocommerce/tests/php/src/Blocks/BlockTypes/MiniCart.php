@@ -589,6 +589,26 @@ class MiniCart extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should render product names as HTML.
+	 */
+	public function test_product_names_are_rendered_as_html(): void {
+		$this->render_mini_cart_block();
+
+		ob_start();
+		$this->mock->render_mini_cart_overlay();
+		$processor = new \WP_HTML_Tag_Processor( (string) ob_get_clean() );
+
+		$names = 0;
+		while ( $processor->next_tag( array( 'class_name' => 'wc-block-components-product-name' ) ) ) {
+			++$names;
+			$this->assertSame( 'callbacks.itemNameInnerHTML', $processor->get_attribute( 'data-wp-watch' ), 'The product name should be set as HTML.' );
+			$this->assertNull( $processor->get_attribute( 'data-wp-text' ), 'A text binding would print the tags of the product name.' );
+		}
+
+		$this->assertSame( 2, $names, 'The product name should have a text version and a link version.' );
+	}
+
+	/**
 	 * @testdox Should not print the drawer overlay in the footer on the cart or checkout page.
 	 *
 	 * @testWith [ "is_cart" ]

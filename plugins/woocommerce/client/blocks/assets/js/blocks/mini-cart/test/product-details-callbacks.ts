@@ -6,6 +6,7 @@ type MockNamespaceStore = {
 
 type MockCartLine = {
 	id: number;
+	name?: string;
 	variation?: Record< string, string >[];
 	item_data?: Record< string, string >[];
 };
@@ -37,7 +38,9 @@ jest.mock(
 		getContext: jest.fn( ( namespace?: string ) =>
 			namespace === 'woocommerce' ? mockWooContext : mockContext
 		),
-		getConfig: jest.fn( () => ( {} ) ),
+		getConfig: jest.fn( () => ( {
+			removeFromCartLabel: 'Remove %s from cart',
+		} ) ),
 		getElement: jest.fn( () => ( { ref: mockRef } ) ),
 		useLayoutEffect: jest.fn(),
 		useRef: jest.fn( () => ( { current: null } ) ),
@@ -191,4 +194,82 @@ describe( 'Mini-Cart product details callbacks', () => {
 			expect( mockRef.querySelector( 'em' ) ).toBeNull();
 		}
 	);
+
+	describe( 'product name', () => {
+		const originalWc = window.wc;
+
+		const renderName = () => {
+			callbacks().itemNameInnerHTML();
+			return mockRef;
+		};
+
+		const tableState = () =>
+			mockStores[ 'woocommerce/mini-cart-products-table-block' ].state;
+
+		afterEach( () => {
+			window.wc = originalWc;
+		} );
+
+		it( 'renders HTML in the product name', () => {
+			mockCartItems.push( {
+				id: 10,
+				name: 'Product with a <strong>strong</strong> title',
+			} );
+
+			expect( renderName().querySelector( 'strong' )?.textContent ).toBe(
+				'strong'
+			);
+			expect( mockRef.textContent ).toBe( 'Product with a strong title' );
+		} );
+
+		it( 'leaves the tags out of the text used in labels and image alt text', () => {
+			mockCartItems.push( {
+				id: 10,
+				name: 'Salt &#038; <strong>Pepper</strong>',
+			} );
+
+			expect( tableState().cartItemName ).toBe( 'Salt & Pepper' );
+			expect( tableState().removeFromCartLabel ).toBe(
+				'Remove Salt & Pepper from cart'
+			);
+		} );
+
+		it( 'keeps entity-encoded tags as text', () => {
+			mockCartItems.push( {
+				id: 10,
+				name: 'The &lt;strong&gt; tag',
+			} );
+
+			expect( renderName().childElementCount ).toBe( 0 );
+			expect( mockRef.textContent ).toBe( 'The <strong> tag' );
+			expect( tableState().cartItemName ).toBe( 'The <strong> tag' );
+		} );
+
+		it( 'renders the name returned by the itemName filter', () => {
+			window.wc = {
+				...originalWc,
+				blocksCheckout: {
+					applyCheckoutFilter: ( {
+						filterName,
+						defaultValue,
+					}: {
+						filterName: string;
+						defaultValue: string;
+					} ) =>
+						filterName === 'itemName'
+							? `${ defaultValue } <em>(gift)</em>`
+							: defaultValue,
+				},
+			} as typeof window.wc;
+			mockCartItems.push( { id: 10, name: 'Polo' } );
+
+			expect( renderName().innerHTML ).toBe( 'Polo <em>(gift)</em>' );
+			expect( tableState().cartItemName ).toBe( 'Polo (gift)' );
+		} );
+
+		it( 'renders nothing when the cart item is gone', () => {
+			expect( renderName().innerHTML ).toBe( '' );
+			expect( tableState().cartItemName ).toBe( '' );
+		} );
+	} );
 } );
