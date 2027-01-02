@@ -595,7 +595,12 @@ class WC_Checkout {
 			do_action( 'woocommerce_checkout_create_order', $order, $data );
 
 			// Save the order.
-			$order_id       = $order->save();
+			$order_id = $order->save();
+
+			if ( null !== $order->get_last_save_error() ) {
+				throw new Exception( esc_html__( 'Your order could not be saved. Please try again.', 'woocommerce' ) );
+			}
+
 			$is_order_saved = true;
 
 			// This acquires the lock for a new order, or confirms ownership of a resumed order.

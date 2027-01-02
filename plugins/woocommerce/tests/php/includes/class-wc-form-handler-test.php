@@ -167,8 +167,6 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	 * @param bool   $expect_processed Whether pay_action() should start processing the order.
 	 */
 	public function test_pay_action_processes_payable_orders_but_not_checkout_drafts( string $status, bool $expect_processed ): void {
-		global $wp;
-
 		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
 		wp_set_current_user( $customer_id );
 		$order = WC_Helper_Order::create_order( $customer_id );
@@ -177,12 +175,6 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 
 		$this->assertTrue( $order->needs_payment(), 'Baseline: needs_payment() is true for both, so only the draft check can tell them apart.' );
 
-		// No payment method is posted, so a processed order stops at "Invalid payment method" instead of redirecting.
-		$_GET['key']                       = $order->get_order_key();
-		$_POST['woocommerce_pay']          = '1';
-		$_REQUEST['woocommerce-pay-nonce'] = wp_create_nonce( 'woocommerce-pay' );
-		$wp->query_vars['order-pay']       = $order->get_id();
-
 		$processed = false;
 		add_action(
 			'woocommerce_before_pay_action',
@@ -190,6 +182,31 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 				$processed = true;
 			}
 		);
+
+		// No payment method is posted, so a processed order stops at "Invalid payment method" instead of redirecting.
+		$this->post_pay_form( $order );
+
+		$this->assertSame( $expect_processed, $processed, 'pay_action() must take on a pending order and leave a draft alone.' );
+	}
+
+	/**
+	 * Posts the pay form for an order and runs pay_action(), leaving the request globals, the shared
+	 * customer and the output buffer as they were.
+	 *
+	 * @param WC_Order             $order      Order whose pay form is posted.
+	 * @param array<string,string> $extra_post Extra fields to post, such as the chosen payment_method.
+	 */
+	private function post_pay_form( WC_Order $order, array $extra_post = array() ): void {
+		global $wp;
+
+		$_GET['key']                       = $order->get_order_key();
+		$_POST['woocommerce_pay']          = '1';
+		$_REQUEST['woocommerce-pay-nonce'] = wp_create_nonce( 'woocommerce-pay' );
+		$wp->query_vars['order-pay']       = $order->get_id();
+
+		foreach ( $extra_post as $field => $value ) {
+			$_POST[ $field ] = $value;
+		}
 
 		$customer_billing = array(
 			'billing_country'  => WC()->customer->get_billing_country(),
@@ -209,9 +226,121 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 				ob_end_clean();
 			}
 			unset( $wp->query_vars['order-pay'], $_GET['key'], $_POST['woocommerce_pay'], $_REQUEST['woocommerce-pay-nonce'] );
+			foreach ( array_keys( $extra_post ) as $field ) {
+				unset( $_POST[ $field ] );
+			}
+		}
+	}
+
+	/**
+	 * @testdox pay_action() does not hand an order to the gateway when the payment method could not be saved.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_does_not_start_payment_when_the_save_failed(): void {
+		$order   = $this->create_payable_order();
+		$gateway = $this->register_stub_gateway();
+
+		$fail_save = function () {
+			throw new Exception( 'Simulated save failure' );
+		};
+		add_action( 'woocommerce_before_order_object_save', $fail_save );
+
+		try {
+			$this->post_pay_form( $order, array( 'payment_method' => $gateway->id ) );
+		} finally {
+			remove_action( 'woocommerce_before_order_object_save', $fail_save );
 		}
 
-		$this->assertSame( $expect_processed, $processed, 'pay_action() must take on a pending order and leave a draft alone.' );
+		$this->assertFalse( $gateway->was_called, 'Payment must not be started when the order could not be saved.' );
+		$this->assertTrue( wc_has_notice( 'Your order could not be saved. Please try again.', 'error' ), 'The shopper should be told the order could not be saved.' );
+
+		$stored = wc_get_order( $order->get_id() );
+		$this->assertSame( WC_Gateway_BACS::ID, $stored->get_payment_method(), 'The stored payment method should be left as it was.' );
+		$this->assertTrue( $stored->has_status( OrderStatus::PENDING ), 'The order should still be pending payment.' );
+		$this->assertNull( $stored->get_date_paid(), 'The order should not be marked paid.' );
+	}
+
+	/**
+	 * @testdox pay_action() still hands the order to the gateway when the payment method saved.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_starts_payment_when_the_save_succeeded(): void {
+		$order   = $this->create_payable_order();
+		$gateway = $this->register_stub_gateway();
+
+		$this->post_pay_form( $order, array( 'payment_method' => $gateway->id ) );
+
+		$this->assertTrue( $gateway->was_called, 'Payment must still be started when the order saved.' );
+		$this->assertFalse( wc_has_notice( 'Your order could not be saved. Please try again.', 'error' ), 'No save error should be shown when the order saved.' );
+		$this->assertSame( $gateway->id, wc_get_order( $order->get_id() )->get_payment_method(), 'The chosen payment method should be stored.' );
+	}
+
+	/**
+	 * Creates a pending order, owned by the current user, that the pay form can be posted for.
+	 *
+	 * @return WC_Order
+	 */
+	private function create_payable_order(): WC_Order {
+		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		wp_set_current_user( $customer_id );
+
+		$order = WC_Helper_Order::create_order( $customer_id );
+		$order->set_payment_method( WC_Gateway_BACS::ID );
+		$order->set_status( OrderStatus::PENDING );
+		$order->save();
+
+		return $order;
+	}
+
+	/**
+	 * Makes a gateway available to the pay form that records whether payment was started.
+	 *
+	 * @return WC_Payment_Gateway Gateway with a public $was_called flag.
+	 */
+	private function register_stub_gateway(): WC_Payment_Gateway {
+		$gateway = new class() extends WC_Payment_Gateway {
+			/**
+			 * Whether process_payment() was reached.
+			 *
+			 * @var bool
+			 */
+			public bool $was_called = false;
+
+			/**
+			 * Constructor.
+			 */
+			public function __construct() {
+				$this->id          = 'save_guard_stub';
+				$this->title       = 'Save guard stub';
+				$this->description = '';
+				$this->enabled     = 'yes';
+			}
+
+			/**
+			 * Records that payment was started, and refuses so pay_action() does not redirect.
+			 *
+			 * @param int $order_id Order ID.
+			 * @return array<string,string>
+			 */
+			public function process_payment( $order_id ) {
+				$this->was_called = true;
+
+				return array( 'result' => 'failure' );
+			}
+		};
+
+		add_filter(
+			'woocommerce_available_payment_gateways',
+			function ( $gateways ) use ( $gateway ) {
+				$gateways[ $gateway->id ] = $gateway;
+
+				return $gateways;
+			}
+		);
+
+		return $gateway;
 	}
 
 	/**
