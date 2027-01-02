@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix PHP deprecation notices when a URL without a path, such as https://example.com, is checked against the approved download directories.
