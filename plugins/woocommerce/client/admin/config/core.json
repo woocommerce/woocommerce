@@ -3,7 +3,6 @@
 		"experimental-blocks": false,
 		"minified-js": false,
 		"store-alerts": true,
-		"rest-api-v4": false,
 		"order-detail-redesign": false,
 		"experimental-admin-screens": false
 	}
