@@ -130,15 +130,15 @@ abstract class WC_CSV_Exporter {
 	/**
 	 * Set the delimiter to use in the CSV file.
 	 *
-	 * Falls back to a comma for values fputcsv() cannot use as a field separator.
+	 * Falls back to a comma for anything else, including tabs and line breaks.
 	 *
 	 * @since 11.6.0
-	 * @param string $delimiter Single-byte delimiter, other than the double quote used to enclose fields.
+	 * @param string $delimiter One printable single-byte character, except the double quote used to enclose fields.
 	 * @return void
 	 */
 	public function set_delimiter( $delimiter ) {
-		$delimiter       = wc_clean( $delimiter );
-		$this->delimiter = is_string( $delimiter ) && 1 === strlen( $delimiter ) && '"' !== $delimiter ? $delimiter : ',';
+		$is_valid        = is_string( $delimiter ) && 1 === strlen( $delimiter ) && ctype_print( $delimiter ) && '"' !== $delimiter;
+		$this->delimiter = $is_valid ? $delimiter : ',';
 	}
 
 	/**

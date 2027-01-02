@@ -567,6 +567,11 @@ class WC_Product_CSV_Exporter_Test extends \WC_Unit_Test_Case {
 	 * @testdox Setting a delimiter of $input writes the CSV with $expected.
 	 * @testWith [";", ";"]
 	 *           ["|", "|"]
+	 *           ["0", "0"]
+	 *           [" ", " "]
+	 *           ["<", "<"]
+	 *           ["\t", ","]
+	 *           ["\n", ","]
 	 *           ["", ","]
 	 *           ["||", ","]
 	 *           ["\"", ","]
