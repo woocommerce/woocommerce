@@ -13,4 +13,5 @@ return array(
 	'type'        => 'text',
 	'label'       => __( 'Title', 'woocommerce' ),
 	'description' => __( 'Payment method name that the customer will see during checkout.', 'woocommerce' ),
+	'placeholder' => __( 'Check payments', 'woocommerce' ),
 );

@@ -8,11 +8,20 @@
  * Internal dependencies
  */
 import type { FieldsScriptParts } from '../types';
-import type { ChequeSettings } from './types';
-import { fieldExtensions as instructions } from './instructions/field';
-
-const fields: FieldsScriptParts< ChequeSettings > = {
+import {
+	enableForVirtual,
+	getEnableForMethods,
 	instructions,
+} from '../offline/fields';
+import type { OfflineGatewaySettings } from '../offline/types';
+
+const fields: FieldsScriptParts< OfflineGatewaySettings > = {
+	instructions,
+	enable_for_methods: getEnableForMethods(
+		'woo_settings_payments',
+		'cheque'
+	),
+	enable_for_virtual: enableForVirtual,
 };
 
 export default fields;
