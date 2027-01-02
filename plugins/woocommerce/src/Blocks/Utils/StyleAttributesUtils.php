@@ -116,10 +116,6 @@ class StyleAttributesUtils {
 		if ( is_string( $style['typography']['textAlign'] ?? null ) && '' !== $style['typography']['textAlign'] ) {
 			$classes[] = 'has-text-align-' . $style['typography']['textAlign'];
 		}
-		if ( ! empty( $attributes['fontSize'] ) && isset( $style['typography']['fontSize'] ) ) {
-			// Keep the legacy class for themes that target it.
-			$classes[] = 'has-font-size';
-		}
 
 		return array(
 			'classes' => implode( ' ', array_filter( $classes ) ),
@@ -462,7 +458,7 @@ class StyleAttributesUtils {
 
 		if ( $font_size ) {
 			return array(
-				'class' => sprintf( 'has-font-size has-%s-font-size', $font_size ),
+				'class' => sprintf( 'has-%s-font-size', $font_size ),
 				'style' => null,
 			);
 		}

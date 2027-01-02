@@ -75,10 +75,6 @@ class ProductSKU extends AbstractBlock {
 		}
 
 		$classes = 'wc-block-components-product-sku wc-block-grid__product-sku product_meta wp-block-post-terms';
-		if ( ! empty( $attributes['fontSize'] ) ) {
-			// Preserve the legacy class for backward compatibility.
-			$classes .= ' has-font-size';
-		}
 
 		$interactive_attributes = '';
 		$fallback_text          = $show_when_undefined ? __( 'N/A', 'woocommerce' ) : '';

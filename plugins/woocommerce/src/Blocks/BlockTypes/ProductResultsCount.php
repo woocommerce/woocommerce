@@ -61,15 +61,9 @@ class ProductResultsCount extends AbstractBlock {
 		}
 		$product_results_count = $processor->get_updated_html();
 
-		$classes = 'woocommerce wc-block-product-results-count';
-		if ( ! empty( $attributes['fontSize'] ) ) {
-			// Preserve the legacy class for backward compatibility.
-			$classes .= ' has-font-size';
-		}
-
 		$wrapper_attributes = get_block_wrapper_attributes(
 			array(
-				'class'                 => $classes,
+				'class'                 => 'woocommerce wc-block-product-results-count',
 				'data-wp-interactive'   => $this->get_full_block_name(),
 				'data-wp-router-region' => 'wc-product-results-count-' . ( $block->context['queryId'] ?? 0 ),
 				'data-wp-context'       => (string) wp_json_encode( array( 'announcement' => $this->get_announcement_text( $product_results_count ) ) ),

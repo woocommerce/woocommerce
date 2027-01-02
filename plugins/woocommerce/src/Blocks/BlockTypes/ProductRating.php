@@ -153,10 +153,6 @@ class ProductRating extends AbstractBlock {
 			if ( ! empty( $attributes['textAlign'] ) ) {
 				$classes .= ' has-text-align-' . $attributes['textAlign'];
 			}
-			if ( ! empty( $attributes['fontSize'] ) ) {
-				// Preserve the legacy class for backward compatibility.
-				$classes .= ' has-font-size';
-			}
 
 			$wrapper_attributes = get_block_wrapper_attributes( array( 'class' => $classes ) );
 

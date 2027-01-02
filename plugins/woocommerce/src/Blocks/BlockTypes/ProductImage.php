@@ -416,19 +416,7 @@ class ProductImage extends AbstractBlock {
 		$resolved_aspect_ratio = $this->resolve_aspect_ratio( $parsed_attributes );
 		$aspect_ratio_class    = 'wc-block-components-product-image--aspect-ratio-' . ( $resolved_aspect_ratio ? str_replace( '/', '-', $resolved_aspect_ratio ) : 'auto' );
 
-		$classes = implode(
-			' ',
-			array_filter(
-				array(
-					'wc-block-components-product-image wc-block-grid__product-image',
-					$aspect_ratio_class,
-					// Core block supports don't add this legacy class, which themes may target.
-					empty( $attributes['fontSize'] ) ? '' : 'has-font-size',
-				)
-			)
-		);
-
-		$wrapper_attributes = get_block_wrapper_attributes( array( 'class' => $classes ) );
+		$wrapper_attributes = get_block_wrapper_attributes( array( 'class' => 'wc-block-components-product-image wc-block-grid__product-image ' . $aspect_ratio_class ) );
 
 		if ( $product ) {
 			$inner_content = $this->render_anchor(

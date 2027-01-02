@@ -1,0 +1,4 @@
+Significance: minor
+Type: update
+
+WooCommerce blocks no longer add the legacy has-font-size class when a preset font size is set, matching core blocks.
