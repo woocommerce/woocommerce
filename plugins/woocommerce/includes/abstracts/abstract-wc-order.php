@@ -48,6 +48,16 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	private $shares_split_line_taxes = false;
 
 	/**
+	 * Whether update_taxes() should also refresh the stored tax rate details (code, label, compound, percent)
+	 * from the current tax rate configuration. True only while calculate_taxes() runs it: recalculating taxes
+	 * is the one operation that intentionally adopts the current configuration. Every other caller (order
+	 * saves, refund creation) only aggregates amounts, and must keep the details the order was placed with.
+	 *
+	 * @var bool
+	 */
+	private $refresh_tax_metadata = false;
+
+	/**
 	 * Clone mode. A clone of an order keeps the meta IDs, so a cached copy does not insert its meta again.
 	 *
 	 * @var string
@@ -2773,7 +2783,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 
-		$this->update_taxes();
+		$previous_refresh_tax_metadata = $this->refresh_tax_metadata;
+		$this->refresh_tax_metadata    = true;
+		try {
+			$this->update_taxes();
+		} finally {
+			$this->refresh_tax_metadata = $previous_refresh_tax_metadata;
+		}
 	}
 
 	/**
@@ -2837,10 +2853,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$tax_rate_object_or_id = $tax_rate_objects[ $tax_rate_id ] ?? $tax_rate_id;
 
 			$tax->set_rate_id( $tax_rate_id );
-			$tax->set_rate_code( WC_Tax::get_rate_code( $tax_rate_object_or_id ) );
-			$tax->set_label( WC_Tax::get_rate_label( $tax_rate_object_or_id ) );
-			$tax->set_compound( WC_Tax::is_compound( $tax_rate_object_or_id ) );
-			$tax->set_rate_percent( WC_Tax::get_rate_percent_value( $tax_rate_object_or_id ) );
+			if ( $this->refresh_tax_metadata ) {
+				$tax->set_rate_code( WC_Tax::get_rate_code( $tax_rate_object_or_id ) );
+				$tax->set_label( WC_Tax::get_rate_label( $tax_rate_object_or_id ) );
+				$tax->set_compound( WC_Tax::is_compound( $tax_rate_object_or_id ) );
+				$tax->set_rate_percent( WC_Tax::get_rate_percent_value( $tax_rate_object_or_id ) );
+			}
 			$tax->set_tax_total( $cart_taxes[ $tax_rate_id ] ?? 0 );
 			$tax->set_shipping_tax_total( ! empty( $shipping_taxes[ $tax_rate_id ] ) ? $shipping_taxes[ $tax_rate_id ] : 0 );
 
@@ -2850,16 +2868,44 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		$new_rate_ids = wp_parse_id_list( array_diff( array_keys( $cart_taxes + $shipping_taxes ), $saved_rate_ids ) );
 
+		$parent_tax_items = null;
+
 		// New taxes.
 		foreach ( $new_rate_ids as $tax_rate_id ) {
 			$tax_rate_object_or_id = $tax_rate_objects[ $tax_rate_id ] ?? $tax_rate_id;
 
 			$item = new WC_Order_Item_Tax();
 			$item->set_rate_id( $tax_rate_id );
-			$item->set_rate_code( WC_Tax::get_rate_code( $tax_rate_object_or_id ) );
-			$item->set_label( WC_Tax::get_rate_label( $tax_rate_object_or_id ) );
-			$item->set_compound( WC_Tax::is_compound( $tax_rate_object_or_id ) );
-			$item->set_rate_percent( WC_Tax::get_rate_percent_value( $tax_rate_object_or_id ) );
+
+			// Inheritance applies to tax lines created by ordinary refund creation. A line
+			// created while taxes are being recalculated takes the current rate details,
+			// like an existing line refreshed above.
+			$parent_tax_item = null;
+			if ( ! $this->refresh_tax_metadata ) {
+				if ( null === $parent_tax_items ) {
+					$parent_tax_items = $this->get_parent_tax_items_by_rate();
+				}
+				$parent_tax_item = $parent_tax_items[ $tax_rate_id ] ?? null;
+			}
+			if ( $parent_tax_item ) {
+				// A refund's tax lines are created new, but the amounts they carry were taxed under the
+				// parent order's rate details, so inherit those details instead of stamping the rate
+				// configuration as it happens to be when the refund is created. The stored values are
+				// read in edit context: view-context reads pass through presentation filters, which
+				// must not leak into persisted data.
+				$item->set_rate_code( $parent_tax_item->get_rate_code( 'edit' ) );
+				$item->set_label( $parent_tax_item->get_label( 'edit' ) );
+				$item->set_compound( $parent_tax_item->get_compound( 'edit' ) );
+				$parent_rate_percent = $this->get_stored_rate_percent( $parent_tax_item );
+				if ( null !== $parent_rate_percent ) {
+					$item->set_rate_percent( $parent_rate_percent );
+				}
+			} else {
+				$item->set_rate_code( WC_Tax::get_rate_code( $tax_rate_object_or_id ) );
+				$item->set_label( WC_Tax::get_rate_label( $tax_rate_object_or_id ) );
+				$item->set_compound( WC_Tax::is_compound( $tax_rate_object_or_id ) );
+				$item->set_rate_percent( WC_Tax::get_rate_percent_value( $tax_rate_object_or_id ) );
+			}
 			$item->set_tax_total( $cart_taxes[ $tax_rate_id ] ?? 0 );
 			$item->set_shipping_tax_total( ! empty( $shipping_taxes[ $tax_rate_id ] ) ? $shipping_taxes[ $tax_rate_id ] : 0 );
 
@@ -2869,6 +2915,87 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->set_shipping_tax( array_sum( $shipping_taxes ) );
 		$this->set_cart_tax( array_sum( $cart_taxes ) );
 		$this->save();
+	}
+
+	/**
+	 * Get the parent order's tax items indexed by rate ID, when this order is a refund.
+	 *
+	 * The parent order is loaded and its tax items enumerated at most once per call, however
+	 * many new tax lines the refund creates. A rate maps to a tax item only when the historical
+	 * record is unambiguous; rates with no match, or with duplicates that disagree on the
+	 * stored rate details, map to null and fall back to the current rate configuration.
+	 *
+	 * @return array<int, WC_Order_Item_Tax|null> Parent tax items by rate ID.
+	 */
+	protected function get_parent_tax_items_by_rate() {
+		$items_by_rate = array();
+
+		if ( ! $this instanceof WC_Order_Refund ) {
+			return $items_by_rate;
+		}
+
+		$parent_order = wc_get_order( $this->get_parent_id() );
+		if ( ! $parent_order ) {
+			return $items_by_rate;
+		}
+
+		$matches_by_rate = array();
+		foreach ( $parent_order->get_taxes() as $parent_tax_item ) {
+			$matches_by_rate[ $parent_tax_item->get_rate_id( 'edit' ) ][] = $parent_tax_item;
+		}
+
+		foreach ( $matches_by_rate as $rate_id => $matches ) {
+			$items_by_rate[ $rate_id ] = $this->resolve_parent_tax_item( $matches );
+		}
+
+		return $items_by_rate;
+	}
+
+	/**
+	 * Resolve one rate's matching parent tax items to the item to inherit from.
+	 *
+	 * @param WC_Order_Item_Tax[] $matches Parent tax items carrying the same rate ID.
+	 * @return WC_Order_Item_Tax|null The item to inherit from, or null when the matches
+	 *                                disagree on the stored rate details.
+	 */
+	private function resolve_parent_tax_item( $matches ) {
+		$first = $matches[0];
+
+		foreach ( array_slice( $matches, 1 ) as $match ) {
+			if (
+				$match->get_rate_code( 'edit' ) !== $first->get_rate_code( 'edit' ) ||
+				$match->get_label( 'edit' ) !== $first->get_label( 'edit' ) ||
+				$match->get_compound( 'edit' ) !== $first->get_compound( 'edit' ) ||
+				$this->get_stored_rate_percent( $match ) !== $this->get_stored_rate_percent( $first )
+			) {
+				return null;
+			}
+		}
+
+		return $first;
+	}
+
+	/**
+	 * Get a tax item's stored rate percent, or null when none is stored.
+	 *
+	 * The item getter cannot make this distinction: the data store reads an
+	 * absent rate_percent meta as an empty string, which the setter casts to
+	 * 0.0, so a missing percentage presents as a genuine 0% rate. Reading the
+	 * stored meta directly keeps "no percentage recorded" apart from 0%, so
+	 * inheritance never records a percentage the parent order does not have.
+	 *
+	 * @param WC_Order_Item_Tax $tax_item Tax item.
+	 * @return float|null Stored rate percent, or null when absent.
+	 */
+	private function get_stored_rate_percent( $tax_item ) {
+		$item_id = $tax_item->get_id();
+		if ( $item_id ) {
+			$stored = get_metadata( 'order_item', $item_id, 'rate_percent', true );
+			return null === $stored || '' === $stored || false === $stored ? null : (float) $stored;
+		}
+
+		$value = $tax_item->get_rate_percent( 'edit' );
+		return null === $value || '' === $value ? null : (float) $value;
 	}
 
 	/**

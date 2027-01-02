@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Orders keep the tax rate details they were placed with when saved or refunded, unless taxes are explicitly recalculated.
