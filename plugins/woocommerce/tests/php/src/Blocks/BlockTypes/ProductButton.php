@@ -9,7 +9,7 @@ use WC_Helper_Product;
 /**
  * Tests for the Product Button block type.
  */
-class ProductButton extends \WP_UnitTestCase {
+class ProductButton extends \WC_Unit_Test_Case {
 
 	/**
 	 * Previous WooCommerce options to restore after each test.
@@ -21,19 +21,28 @@ class ProductButton extends \WP_UnitTestCase {
 	/**
 	 * Set up test options.
 	 */
-	protected function setUp(): void {
+	public function setUp(): void {
 		parent::setUp();
 
 		foreach ( array( 'woocommerce_cart_redirect_after_add', 'woocommerce_enable_ajax_add_to_cart' ) as $option_name ) {
 			$this->previous_options[ $option_name ] = get_option( $option_name, null );
 			update_option( $option_name, 'no' );
 		}
+
+		// Earlier tests leave WOOCOMMERCE_CART and WOOCOMMERCE_CHECKOUT defined for the rest of the process, so the real
+		// is_cart() and is_checkout() can never return false again here. Start each test on neither page.
+		$this->register_legacy_proxy_function_mocks(
+			array(
+				'is_cart'     => '__return_false',
+				'is_checkout' => '__return_false',
+			)
+		);
 	}
 
 	/**
 	 * Restore test options and remove the published `woocommerce` state, which the base class does not reset.
 	 */
-	protected function tearDown(): void {
+	public function tearDown(): void {
 		try {
 			foreach ( $this->previous_options as $option_name => $value ) {
 				if ( null === $value ) {
@@ -209,6 +218,39 @@ class ProductButton extends \WP_UnitTestCase {
 		$processor->next_tag( 'button' );
 
 		return $processor->get_attribute( 'aria-label' );
+	}
+
+	/**
+	 * @testdox Redirect-after-add renders a $expected_tag when the current page is $page.
+	 * @testWith ["other", "a"]
+	 *           ["cart", "button"]
+	 *           ["checkout", "button"]
+	 *
+	 * @param string $page         Page to simulate: other, cart, or checkout.
+	 * @param string $expected_tag Expected HTML element for the Product Button.
+	 */
+	public function test_redirect_after_add_depends_on_current_page( string $page, string $expected_tag ): void {
+		update_option( 'woocommerce_enable_ajax_add_to_cart', 'yes' );
+		update_option( 'woocommerce_cart_redirect_after_add', 'yes' );
+		$product = WC_Helper_Product::create_simple_product();
+
+		if ( 'cart' === $page || 'checkout' === $page ) {
+			$page_check = 'cart' === $page ? 'is_cart' : 'is_checkout';
+			$this->register_legacy_proxy_function_mocks( array( $page_check => '__return_true' ) );
+		}
+
+		$markup    = $this->render_product_button( $product );
+		$processor = new \WP_HTML_Tag_Processor( $markup );
+
+		$this->assertTrue(
+			$processor->next_tag( array( 'class_name' => 'wc-block-components-product-button__button' ) ),
+			'The Product Button should render.'
+		);
+		$this->assertSame(
+			$expected_tag,
+			strtolower( (string) $processor->get_tag() ),
+			"The Product Button should render as a {$expected_tag} on the {$page} page."
+		);
 	}
 
 	/**
