@@ -45,6 +45,11 @@ class WC_Helper {
 	private const CACHE_KEY_CONNECTION_DATA = '_woocommerce_helper_connection_data';
 
 	/**
+	 * Transient prefix, followed by the user ID, for the value the OAuth return step checks.
+	 */
+	private const CONNECT_STATE_TRANSIENT_PREFIX = '_woocommerce_helper_connect_state_';
+
+	/**
 	 * Transient holding the connected user's subscriptions, see get_subscriptions().
 	 */
 	private const CACHE_KEY_SUBSCRIPTIONS = '_woocommerce_helper_subscriptions';
@@ -1020,7 +1025,7 @@ class WC_Helper {
 			if ( ! empty( $install_product_key ) ) {
 				$new_url = add_query_arg(
 					array(
-						'install' => $install_product_key,
+						'install' => rawurlencode( $install_product_key ),
 					),
 					$new_url
 				);
@@ -1050,20 +1055,15 @@ class WC_Helper {
 			'page'             => self::get_source_page(),
 			'section'          => 'helper',
 			'wc-helper-return' => 1,
-			'wc-helper-nonce'  => wp_create_nonce( 'connect' ),
+			'wc-helper-state'  => self::create_connect_state(),
 			'funnel_id'        => $funnel_id,
 		);
 
-		if ( isset( $_GET['install'] ) ) {
-			$redirect_url_args['install'] = sanitize_text_field( wp_unslash( $_GET['install'] ) );
-		}
-
-		if ( isset( $_GET['utm_source'] ) ) {
-			$redirect_url_args['utm_source'] = wc_clean( wp_unslash( $_GET['utm_source'] ) );
-		}
-
-		if ( isset( $_GET['utm_campaign'] ) ) {
-			$redirect_url_args['utm_campaign'] = wc_clean( wp_unslash( $_GET['utm_campaign'] ) );
+		// add_query_arg() does not encode values, so encode them here to keep each one a single parameter.
+		foreach ( array( 'install', 'utm_source', 'utm_campaign' ) as $key ) {
+			if ( isset( $_GET[ $key ] ) && is_string( $_GET[ $key ] ) ) {
+				$redirect_url_args[ $key ] = rawurlencode( sanitize_text_field( wp_unslash( $_GET[ $key ] ) ) );
+			}
 		}
 
 		$redirect_uri = add_query_arg(
@@ -1137,9 +1137,18 @@ class WC_Helper {
 	 * @return never
 	 */
 	private static function _helper_auth_return() {
-		if ( empty( $_GET['wc-helper-nonce'] ) || ! wp_verify_nonce( wp_unslash( $_GET['wc-helper-nonce'] ), 'connect' ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			self::log( 'Could not verify nonce in _helper_auth_return' );
-			wp_die( 'Something went wrong' );
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- The single-use connect state below protects this step instead of a nonce.
+		if ( ! self::consume_connect_state( wp_unslash( $_GET['wc-helper-state'] ?? '' ) ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			self::log( 'Could not verify connect state in _helper_auth_return' );
+			wp_die(
+				esc_html__( 'This connection request has expired or was already used. Please connect your store again.', 'woocommerce' ),
+				esc_html__( 'Connection expired', 'woocommerce' ),
+				array(
+					'response'  => 403,
+					'link_url'  => esc_url_raw( admin_url( 'admin.php?page=wc-admin&tab=my-subscriptions&path=%2Fextensions' ) ),
+					'link_text' => esc_html__( 'Try again', 'woocommerce' ),
+				)
+			);
 		}
 
 		$funnel_id = WC_Helper_API::validate_funnel_id( wp_unslash( $_GET['funnel_id'] ?? '' ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
@@ -1228,10 +1237,8 @@ class WC_Helper {
 
 		// If connecting through in-app purchase, redirects back to WooCommerce.com
 		// for product installation.
-		if ( ! empty( $_GET['wccom-install-url'] ) ) {
-			wp_redirect( wp_unslash( $_GET['wccom-install-url'] ) );
-			exit;
-		}
+		self::maybe_redirect_to_wccom_install_url( wp_unslash( $_GET['wccom-install-url'] ?? '' ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
 		wp_safe_redirect(
 			self::get_helper_redirect_url(
@@ -1243,6 +1250,74 @@ class WC_Helper {
 			)
 		);
 		die();
+	}
+
+	/**
+	 * Creates a random value for the current user that the OAuth return step must bring back.
+	 *
+	 * @return string
+	 */
+	private static function create_connect_state(): string {
+		$state = wp_generate_password( 32, false );
+		set_transient( self::get_connect_state_key( $state ), 1, DAY_IN_SECONDS );
+		return $state;
+	}
+
+	/**
+	 * Checks that the OAuth return value was created for the current user, and removes it so it works once.
+	 *
+	 * @param mixed $state Value from the return URL.
+	 * @return bool
+	 */
+	private static function consume_connect_state( $state ): bool {
+		if ( ! is_string( $state ) || '' === $state ) {
+			return false;
+		}
+
+		$key = self::get_connect_state_key( $state );
+
+		// The delete has to succeed too, so two requests with the same value can't both pass.
+		return false !== get_transient( $key ) && delete_transient( $key );
+	}
+
+	/**
+	 * Transient name for a connect state, one per value so connects started in several tabs each work.
+	 *
+	 * @param string $state Connect state.
+	 * @return string
+	 */
+	private static function get_connect_state_key( string $state ): string {
+		return self::CONNECT_STATE_TRANSIENT_PREFIX . get_current_user_id() . '_' . hash( 'sha256', $state );
+	}
+
+	/**
+	 * Redirects to the in-app purchase install URL and exits, but only when it points at this site or WooCommerce.com.
+	 *
+	 * @param mixed $url URL from the return request.
+	 * @return void
+	 */
+	private static function maybe_redirect_to_wccom_install_url( $url ): void {
+		if ( ! is_string( $url ) || '' === $url ) {
+			return;
+		}
+
+		$url         = esc_url_raw( $url );
+		$wccom_hosts = array(
+			(string) wp_parse_url( WC_Helper_API::url( '' ), PHP_URL_HOST ),
+			(string) wp_parse_url( self::get_woocommerce_com_base_url(), PHP_URL_HOST ),
+		);
+		$allow_host  = static function ( $hosts ) use ( $wccom_hosts ) {
+			return array_merge( is_array( $hosts ) ? $hosts : array(), $wccom_hosts );
+		};
+
+		add_filter( 'allowed_redirect_hosts', $allow_host );
+		if ( '' !== wp_validate_redirect( $url, '' ) ) {
+			wp_safe_redirect( $url );
+			exit;
+		}
+		remove_filter( 'allowed_redirect_hosts', $allow_host );
+
+		self::log( 'Ignored an in-app purchase install URL outside WooCommerce.com in _helper_auth_return' );
 	}
 
 	/**
