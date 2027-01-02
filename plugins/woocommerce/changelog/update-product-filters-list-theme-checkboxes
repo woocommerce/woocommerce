@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Product Filters List and Dropdown checkboxes now use the theme's style. The List's own colors are replaced by the standard text color setting.

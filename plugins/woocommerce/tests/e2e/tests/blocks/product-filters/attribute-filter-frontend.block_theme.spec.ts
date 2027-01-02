@@ -404,32 +404,11 @@ test.describe( 'woocommerce/product-filter-attribute - Frontend', () => {
 			'17px'
 		);
 		await trigger.click();
-		const listStyle = await page.addStyleTag( {
-			path: `${
-				process.env.WC_SHARED_PLUGIN_BUILD_PATH || '.'
-			}/assets/client/blocks/woocommerce/product-filter-checkbox-list-style.css`,
-		} );
-		const blue = panel.getByRole( 'checkbox', {
-			name: 'Blue',
-			exact: true,
-		} );
-		await expect( blue ).toHaveCSS(
-			'border-top-color',
-			'rgb(248, 250, 252)'
-		);
-		await listStyle.evaluate( ( style ) => document.head.prepend( style ) );
-		await expect( blue ).toHaveCSS(
-			'border-top-color',
-			'rgb(248, 250, 252)'
-		);
 		await expect( panel ).toHaveCSS( 'color', 'rgb(248, 250, 252)' );
 		await expect( panel ).toHaveCSS(
 			'background-color',
 			'rgb(23, 37, 84)'
 		);
-		await expect(
-			panel.getByRole( 'checkbox', { name: 'Blue', exact: true } )
-		).toHaveCSS( 'border-top-color', 'rgb(248, 250, 252)' );
 		await page
 			.getByRole( 'checkbox', { name: 'Blue', exact: true } )
 			.check();

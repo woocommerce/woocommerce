@@ -13,64 +13,20 @@
 	margin-bottom: 0;
 }
 
-:where(.wc-block-product-filter-checkbox-list__input-wrapper) {
-	display: block;
-	position: relative;
-}
-
-.wc-block-product-filter-checkbox-list__input-wrapper::before {
-	content: "";
-	left: 0;
-	position: absolute;
-	top: 0;
-	background: currentColor;
-	opacity: 0.1;
-	width: 1em;
-	height: 1em;
-	border-radius: 2px;
-	pointer-events: none;
-
-	.has-option-element-color & {
-		display: none;
-	}
-}
-
-input[type="checkbox"].wc-block-product-filter-checkbox-list__input {
-	appearance: none;
-	border-radius: 2px;
-	border: 1px solid
-		var(
-			--wc-product-filter-checkbox-list-option-element-border,
-			transparent
-		);
+// A List text color beats a theme color on labels. Without one, labels keep the theme color.
+.wc-block-product-filter-checkbox-list.has-text-color
+	.wc-block-product-filter-checkbox-list__label {
 	color: inherit;
-	display: block;
-	font-size: inherit;
-	height: 1em;
-	margin: 0;
-	width: 1em;
-	background: var(
-		--wc-product-filter-checkbox-list-option-element,
-		transparent
-	);
+}
+
+:where(.wc-block-product-filter-checkbox-list__input-wrapper) {
+	display: flex;
+}
+
+// Checkboxes and radios use the theme's style. These rules only set spacing and the cursor, and :where() lets themes override them.
+:where(.wc-block-product-filter-checkbox-list__input) {
 	cursor: pointer;
-}
-
-input[type="checkbox"].wc-block-product-filter-checkbox-list__input:focus {
-	outline-width: 1px;
-	outline-color: var(
-		--wc-product-filter-checkbox-list-option-element-border,
-		currentColor
-	);
-}
-
-input[type="checkbox"].wc-block-product-filter-checkbox-list__input:disabled {
-	opacity: 0.5;
-	cursor: not-allowed;
-
-	+ .wc-block-product-filter-checkbox-list__mark {
-		opacity: 0.5;
-	}
+	margin: 0;
 }
 
 .wc-block-product-filter-checkbox-list__label:has(
@@ -78,37 +34,9 @@ input[type="checkbox"].wc-block-product-filter-checkbox-list__input:disabled {
 	) {
 	opacity: 0.5;
 	cursor: not-allowed;
-}
 
-// Radio buttons keep the theme's style, so they skip the custom checkbox background.
-.wc-block-product-filter-checkbox-list__input-wrapper:has(input[type="radio"])::before {
-	content: none;
-}
-
-svg.wc-block-product-filter-checkbox-list__mark {
-	box-sizing: border-box;
-	display: none;
-	height: 1em;
-	left: 0;
-	padding: 0.2em;
-	position: absolute;
-	top: 0;
-	width: 1em;
-	color: var(
-		--wc-product-filter-checkbox-list-option-element-selected,
-		currentColor
-	);
-}
-
-input[type="checkbox"].wc-block-product-filter-checkbox-list__input:checked {
-	&::before,
-	&::after {
-		content: none;
-	}
-
-	+ .wc-block-product-filter-checkbox-list__mark {
-		display: block;
-		pointer-events: none;
+	.wc-block-product-filter-checkbox-list__input {
+		cursor: not-allowed;
 	}
 }
 
@@ -121,7 +49,6 @@ input[type="checkbox"].wc-block-product-filter-checkbox-list__input:checked {
 
 .wc-block-product-filter-checkbox-list__text {
 	display: contents;
-	color: var(--wc-product-filter-checkbox-list-label-element, currentColor);
 }
 
 .wc-block-product-filter-checkbox-list__count {
@@ -157,7 +84,6 @@ input[type="checkbox"].wc-block-product-filter-checkbox-list__input:checked {
 	height: 1.55em;
 	line-height: 0;
 	overflow: hidden;
-	color: var(--wc-product-filter-checkbox-list-label-element, currentColor);
 }
 
 .wc-block-product-filter-checkbox-list__stars-svg {
