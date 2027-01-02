@@ -607,6 +607,8 @@ if ( ! class_exists( 'WC_Admin_Assets', false ) ) :
 			}
 			/* phpcs: enable */
 			if ( $this->is_order_meta_box_screen( $screen_id ) ) {
+				add_thickbox();
+
 				$default_location = wc_get_customer_default_location();
 
 				wp_enqueue_script( 'wc-admin-order-meta-boxes', WC()->plugin_url() . '/assets/js/admin/meta-boxes-order' . $suffix . '.js', array( 'wc-admin-meta-boxes', 'wc-backbone-modal', 'selectWoo', 'wc-clipboard', 'wp-a11y', 'wp-i18n' ), $version );
