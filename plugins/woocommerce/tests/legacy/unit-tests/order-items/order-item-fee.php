@@ -92,10 +92,11 @@ class WC_Tests_Order_Item_Fee extends WC_Unit_Test_Case {
 			)
 		);
 
+		// The rate doesn't apply to shipping, so the fee only takes tax off the products (40 of the 50 order total).
 		$taxes       = $fee->get_taxes();
 		$total_taxes = array_values( $taxes['total'] );
-		$expected    = array( '-0.5' );
+		$expected    = array( '-0.4' );
 		$this->assertEquals( $expected, $total_taxes );
-		$this->assertEquals( '-0.5', $fee->get_total_tax() );
+		$this->assertEquals( '-0.4', $fee->get_total_tax() );
 	}
 }
