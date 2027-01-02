@@ -32,7 +32,19 @@
 				"lineHeight"
 			]
 		},
+		"color": {
+			"text": true,
+			"background": true,
+			"button": true,
+			"__experimentalSkipSerialization": true,
+			"__experimentalDefaultControls": {
+				"text": true,
+				"background": true,
+				"button": true
+			}
+		},
 		"__experimentalBorder": {
+			"color": true,
 			"radius": true,
 			"width": true,
 			"style": true,
@@ -78,44 +90,6 @@
 		}
 	},
 	"usesContext": [ "woocommerce/selectableItems", "woocommerce/attributeId" ],
-	"attributes": {
-		"chipText": {
-			"type": "string"
-		},
-		"customChipText": {
-			"type": "string"
-		},
-		"chipBackground": {
-			"type": "string"
-		},
-		"customChipBackground": {
-			"type": "string"
-		},
-		"chipBorder": {
-			"type": "string"
-		},
-		"customChipBorder": {
-			"type": "string"
-		},
-		"selectedChipText": {
-			"type": "string"
-		},
-		"customSelectedChipText": {
-			"type": "string"
-		},
-		"selectedChipBackground": {
-			"type": "string"
-		},
-		"customSelectedChipBackground": {
-			"type": "string"
-		},
-		"selectedChipBorder": {
-			"type": "string"
-		},
-		"customSelectedChipBorder": {
-			"type": "string"
-		}
-	},
 	"viewScriptModule": "woocommerce/product-filter-chips",
 	"style": "file:../woocommerce/product-filter-chips-style.css",
 	"editorStyle": "file:../woocommerce/product-filter-chips-editor.css"
