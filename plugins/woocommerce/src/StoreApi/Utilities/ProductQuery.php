@@ -313,26 +313,33 @@ class ProductQuery implements QueryClausesGenerator {
 	/**
 	 * Convert the tax_query to a meta_query which is needed to support filtering by attributes for variations.
 	 *
-	 * @param array $tax_query The tax_query to convert.
+	 * @param array $tax_query The tax_query to convert. Nested groups are converted recursively.
 	 * @return array
 	 */
 	public function convert_tax_query_to_meta_query( $tax_query ) {
 		$meta_query = array();
 
-		foreach ( $tax_query as $tax_query_item ) {
-			$taxonomy = $tax_query_item['taxonomy'];
-			$terms    = $tax_query_item['terms'];
+		foreach ( $tax_query as $key => $tax_query_item ) {
+			if ( 'relation' === $key ) {
+				$meta_query['relation'] = $tax_query_item;
+				continue;
+			}
 
-			$meta_key = 'attribute_' . $taxonomy;
+			if ( ! isset( $tax_query_item['taxonomy'] ) ) {
+				$meta_query[] = $this->convert_tax_query_to_meta_query( $tax_query_item );
+				continue;
+			}
 
-			$meta_query[] = array(
-				'key'   => $meta_key,
-				'value' => $terms,
+			$meta_query_item = array(
+				'key'   => 'attribute_' . $tax_query_item['taxonomy'],
+				'value' => $tax_query_item['terms'],
 			);
 
 			if ( isset( $tax_query_item['operator'] ) ) {
-				$meta_query[0]['compare'] = $tax_query_item['operator'];
+				$meta_query_item['compare'] = $tax_query_item['operator'];
 			}
+
+			$meta_query[] = $meta_query_item;
 		}
 
 		return $meta_query;

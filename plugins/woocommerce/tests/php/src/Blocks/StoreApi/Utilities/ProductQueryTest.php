@@ -464,6 +464,63 @@ class ProductQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Variations can be filtered by more than one attribute, each with its own operator.
+	 *
+	 * @testWith ["in", "in", "red-large"]
+	 *           ["in", "not_in", "red-small"]
+	 *           ["not_in", "in", "blue-large"]
+	 *           ["not_in", "not_in", "blue-small"]
+	 *
+	 * @param string $color_operator Operator for the color filter, which requests red.
+	 * @param string $size_operator  Operator for the size filter, which requests large.
+	 * @param string $expected       Key of the only variation that should match.
+	 */
+	public function test_variation_filter_supports_multiple_attributes( string $color_operator, string $size_operator, string $expected ): void {
+		$fixtures = new FixtureData();
+		$color    = $fixtures->get_product_attribute( 'multi-color', array( 'red', 'blue' ) );
+		$size     = $fixtures->get_product_attribute( 'multi-size', array( 'small', 'large' ) );
+		$parent   = $fixtures->get_variable_product( array(), array( $color, $size ) );
+
+		$variation_ids = array();
+		foreach ( array( 'red', 'blue' ) as $color_slug ) {
+			foreach ( array( 'small', 'large' ) as $size_slug ) {
+				$variation = $fixtures->get_variation_product(
+					$parent->get_id(),
+					array(
+						$color['attribute_taxonomy'] => "$color_slug-slug",
+						$size['attribute_taxonomy']  => "$size_slug-slug",
+					)
+				);
+
+				$variation_ids[ "$color_slug-$size_slug" ] = $variation->get_id();
+			}
+		}
+
+		$request = new \WP_REST_Request( 'GET', '/wc/store/v1/products' );
+		$request->set_param( 'type', 'variation' );
+		$request->set_param( 'include', array_values( $variation_ids ) );
+		$request->set_param(
+			'attributes',
+			array(
+				array(
+					'attribute' => $color['attribute_taxonomy'],
+					'slug'      => array( 'red-slug' ),
+					'operator'  => $color_operator,
+				),
+				array(
+					'attribute' => $size['attribute_taxonomy'],
+					'slug'      => array( 'large-slug' ),
+					'operator'  => $size_operator,
+				),
+			)
+		);
+
+		$results = $this->product_query->get_results( $request );
+
+		$this->assertSame( array( $variation_ids[ $expected ] ), $results['results'], 'Only the variation matching both attribute filters should be returned.' );
+	}
+
+	/**
 	 * Get product IDs matched by a Store API slug filter.
 	 *
 	 * @param string $slug_filter Slug filter value.
