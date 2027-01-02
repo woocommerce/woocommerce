@@ -555,6 +555,53 @@ class FulfillmentsRefundTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A refund that empties one draft only takes the rest of the refunded quantity from the next ones.
+	 *
+	 * @testWith [6, 3, [1, 2]]
+	 *           [6, 5, [1]]
+	 *           [8, 5, [1, 2]]
+	 *
+	 * @param int   $ordered  Ordered quantity, of which six units are in three drafts.
+	 * @param int   $refunded Refunded quantity.
+	 * @param array $expected Quantities left in the drafts.
+	 */
+	public function test_refund_spanning_drafts_removes_only_refunded_quantity( int $ordered, int $refunded, array $expected ) {
+		$order   = $this->create_test_order( 1, $ordered );
+		$item_id = array_key_first( $order->get_items() );
+
+		for ( $i = 0; $i < 3; $i++ ) {
+			$this->create_test_fulfillment(
+				$order,
+				array(
+					array(
+						'item_id' => $item_id,
+						'qty'     => 2,
+					),
+				)
+			);
+		}
+
+		$this->create_test_refund(
+			$order,
+			array(
+				$item_id => array(
+					'qty'          => $refunded,
+					'refund_total' => $refunded * 10,
+				),
+			),
+			$refunded * 10.0
+		);
+
+		$quantities = array();
+		foreach ( $this->data_store->read_fulfillments( WC_Order::class, (string) $order->get_id() ) as $fulfillment ) {
+			$quantities[] = array_sum( array_column( $fulfillment->get_items(), 'qty' ) );
+		}
+		sort( $quantities );
+
+		$this->assertEquals( $expected, $quantities );
+	}
+
+	/**
 	 * Test refund with multiple products.
 	 */
 	public function test_refund_with_multiple_products() {

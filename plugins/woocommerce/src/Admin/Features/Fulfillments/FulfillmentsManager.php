@@ -509,8 +509,8 @@ class FulfillmentsManager {
 						$items_need_removal_from_fulfillments[ $item['item_id'] ] = 0; // Set refunded quantity to zero after adjustment.
 					} else {
 						// If the refunded quantity is greater than the item quantity, set the item quantity to zero.
-						$item['qty'] = 0;
 						$items_need_removal_from_fulfillments[ $item['item_id'] ] -= $item['qty']; // Reduce the refunded quantity.
+						$item['qty'] = 0;
 					}
 					$new_items[] = $item; // Add the adjusted item to the new items array.
 				} else {
