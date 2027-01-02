@@ -128,7 +128,7 @@ final class AssetsController {
 	private function register_editor_scripts(): void {
 		if ( ! BlockEditorUnifiedAssets::is_enabled() ) {
 			$this->api->register_script( 'wc-blocks-vendors', $this->api->get_block_asset_build_path( 'wc-blocks-vendors' ), array(), false );
-			$this->api->register_script( 'wc-blocks', $this->api->get_block_asset_build_path( 'wc-blocks' ), array( 'wc-blocks-vendors' ), false );
+			$this->api->register_script( 'wc-blocks', $this->api->get_block_asset_build_path( 'wc-blocks' ), array( 'wc-blocks-vendors' ) );
 			return;
 		}
 

@@ -6,6 +6,8 @@ namespace Automattic\WooCommerce\Tests\Blocks;
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Blocks\Assets\Api;
 use Automattic\WooCommerce\Blocks\AssetsController as TestedAssetsController;
+use Automattic\WooCommerce\Blocks\Package;
+use Automattic\WooCommerce\Internal\Features\BlockEditorUnifiedAssets;
 
 /**
  * Unit tests for the PatternRegistry class.
@@ -77,6 +79,17 @@ class AssetsController extends \WP_UnitTestCase {
 		global $wp_scripts;
 		unset( $wp_scripts->registered['mock-dependency'] );
 		unset( $wp_scripts->registered['mock-sub-dependency'] );
+	}
+
+	/**
+	 * @testdox The block editor script loads WooCommerce translations.
+	 */
+	public function test_editor_script_loads_translations(): void {
+		$handle = BlockEditorUnifiedAssets::is_enabled() ? 'wc-block-library' : 'wc-blocks';
+
+		Package::container()->get( TestedAssetsController::class )->register_assets();
+
+		$this->assertSame( 'woocommerce', wp_scripts()->registered[ $handle ]->textdomain );
 	}
 
 	/**
