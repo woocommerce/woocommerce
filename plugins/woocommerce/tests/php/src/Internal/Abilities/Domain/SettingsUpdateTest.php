@@ -70,6 +70,113 @@ class SettingsUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should accept a text value at the length limit and refuse one character more without saving it.
+	 */
+	public function test_limits_value_length(): void {
+		$this->add_general_field( array( 'type' => 'textarea' ) );
+		$longest = str_repeat( 'é', 5000 );
+
+		$accepted = $this->sut->execute( $this->input( 'general', array( 'extension_field' => $longest ) ) );
+		$refused  = $this->sut->execute( $this->input( 'general', array( 'extension_field' => $longest . 'é' ) ) );
+
+		$this->assertNotWPError( $accepted );
+		$this->assertWPError( $refused );
+		$this->assertSame( 'ability_invalid_input', $refused->get_error_code() );
+		$this->assertSame( $longest, get_option( 'extension_field' ) );
+	}
+
+	/**
+	 * @testdox Should accept a list at the entry count and length limits and refuse anything larger without saving it.
+	 */
+	public function test_limits_list_size(): void {
+		$options = array( str_repeat( 'a', 200 ), str_repeat( 'a', 201 ) );
+		for ( $i = 1; $i <= 500; $i++ ) {
+			$options[] = 'option-' . $i;
+		}
+		$this->add_general_field(
+			array(
+				'type'    => 'multiselect',
+				'options' => array_combine( $options, $options ),
+			)
+		);
+		$longest = array_merge( array( $options[0] ), array_slice( $options, 2, 499 ) );
+
+		$accepted  = $this->sut->execute( $this->input( 'general', array( 'extension_field' => $longest ) ) );
+		$too_many  = $this->sut->execute( $this->input( 'general', array( 'extension_field' => array_merge( $longest, array( 'option-500' ) ) ) ) );
+		$too_long  = $this->sut->execute( $this->input( 'general', array( 'extension_field' => array( $options[1] ) ) ) );
+		$countries = count( WC()->countries->get_countries() );
+
+		$this->assertNotWPError( $accepted );
+		$this->assertWPError( $too_many );
+		$this->assertSame( 'ability_invalid_input', $too_many->get_error_code() );
+		$this->assertWPError( $too_long );
+		$this->assertSame( 'ability_invalid_input', $too_long->get_error_code() );
+		$this->assertSame( $longest, get_option( 'extension_field' ) );
+		$this->assertLessThanOrEqual( 500, $countries, 'The full country list should fit.' );
+	}
+
+	/**
+	 * @testdox Should refuse a string of digits over the length limit instead of saving it as a number.
+	 *
+	 * @testWith ["textarea", 5001]
+	 *           ["multiselect", 201]
+	 *
+	 * @param string $type   Field type.
+	 * @param int    $length Number of digits.
+	 */
+	public function test_refuses_digits_over_the_length_limit( string $type, int $length ): void {
+		$digits = str_repeat( '1', $length );
+		$this->add_general_field(
+			array(
+				'type'    => $type,
+				'options' => array( (string) (float) $digits => 'As a number' ),
+			)
+		);
+		update_option( 'extension_field', 'Original' );
+
+		$result = $this->sut->execute( $this->input( 'general', array( 'extension_field' => 'multiselect' === $type ? array( $digits ) : $digits ) ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_input', $result->get_error_code() );
+		$this->assertSame( 'Original', get_option( 'extension_field' ) );
+	}
+
+	/**
+	 * @testdox Should save a number of 14 digits as sent and refuse a longer one, which would be saved in exponent form.
+	 *
+	 * @testWith [99999999999999, 100000000000000]
+	 *           [-99999999999999, -100000000000000]
+	 *
+	 * @param int $accepted Number at the bound.
+	 * @param int $refused  Number beyond the bound.
+	 */
+	public function test_limits_numbers_to_exact_values( int $accepted, int $refused ): void {
+		$this->add_general_field( array() );
+
+		$saved  = $this->sut->execute( $this->input( 'general', array( 'extension_field' => $accepted ) ) );
+		$result = $this->sut->execute( $this->input( 'general', array( 'extension_field' => $refused ) ) );
+
+		$this->assertNotWPError( $saved );
+		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_input', $result->get_error_code() );
+		$this->assertSame( (string) $accepted, get_option( 'extension_field' ) );
+	}
+
+	/**
+	 * @testdox Should still return a stored value longer than the limit as previous.
+	 */
+	public function test_returns_long_stored_value_as_previous(): void {
+		$this->add_general_field( array( 'type' => 'textarea' ) );
+		$stored = str_repeat( 'a', 5001 );
+		update_option( 'extension_field', $stored );
+
+		$result = $this->sut->execute( $this->input( 'general', array( 'extension_field' => 'Short' ) ) );
+
+		$this->assertNotWPError( $result );
+		$this->assertSame( $stored, $result['settings'][0]['previous'] );
+	}
+
+	/**
 	 * Builds an update input, sending lists in `values` and everything else in `value`.
 	 *
 	 * @param string $group  Settings group.

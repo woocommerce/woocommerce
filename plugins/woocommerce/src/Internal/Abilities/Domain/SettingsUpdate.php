@@ -53,7 +53,7 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 	public static function get_registration_args(): array {
 		return array(
 			'label'               => __( 'Update settings', 'woocommerce' ),
-			'description'         => __( 'Change approved settings in one group, such as the currency, store address or checkout pages. Changes apply to the whole store and every customer at once, so confirm them with the merchant before you send them. Read current values with woocommerce/settings-query first. Unapproved fields and passwords cannot be changed. If any setting is refused, nothing is saved. Each result returns the previous value, so a change can be undone.', 'woocommerce' ),
+			'description'         => __( 'Change approved settings in one group, such as the currency, store address or checkout pages. Changes apply to the whole store and every customer at once, so confirm them with the merchant before you send them. Read current values with woocommerce/settings-query first. Unapproved fields and passwords cannot be changed. If any setting is refused, nothing is saved. Each result returns the previous value, so a change can be undone unless that value is over the length limit.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => self::get_input_schema(),
 			'output_schema'       => self::get_output_schema(),
@@ -510,7 +510,7 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 	 * @return array
 	 */
 	private static function get_input_schema(): array {
-		$branches = SettingsQuery::get_value_schema()['anyOf'];
+		$branches = self::add_size_limits( SettingsQuery::get_value_schema()['anyOf'] );
 		$is_list  = static fn( array $branch ): bool => 'array' === ( $branch['type'] ?? null );
 		return array(
 			'type'                 => 'object',
@@ -531,11 +531,11 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 								'minLength' => 1,
 							),
 							'value'  => array(
-								'description' => __( 'A single value, or a retention period with number and unit.', 'woocommerce' ),
+								'description' => __( 'A single value of up to 5,000 characters, or a retention period with number and unit.', 'woocommerce' ),
 								'anyOf'       => array_values( array_filter( $branches, static fn( array $branch ): bool => ! $is_list( $branch ) ) ),
 							),
 							'values' => array(
-								'description' => __( 'A list, for multiselect and country list settings. Lists from woocommerce/settings-query or previous go here.', 'woocommerce' ),
+								'description' => __( 'A list of up to 500 entries of up to 200 characters each, for multiselect and country list settings. Lists from woocommerce/settings-query or previous go here.', 'woocommerce' ),
 							) + current( array_filter( $branches, $is_list ) ),
 						),
 						'required'             => array( 'id' ),
@@ -546,6 +546,40 @@ class SettingsUpdate extends AbstractDomainAbility implements AbilityDefinition 
 			'required'             => array( 'group', 'settings' ),
 			'additionalProperties' => false,
 		);
+	}
+
+	/**
+	 * Limits apply to writes only: the read schema stays open, so a longer stored value is still returned.
+	 *
+	 * @param array $branches Alternatives from SettingsQuery::get_value_schema().
+	 * @return array
+	 */
+	private static function add_size_limits( array $branches ): array {
+		$limit_scalars = static function ( array $schemas, int $max_length ): array {
+			foreach ( $schemas as $index => $schema ) {
+				if ( 'string' === ( $schema['type'] ?? null ) ) {
+					$schemas[ $index ]['maxLength'] = $max_length;
+				} elseif ( 'number' === ( $schema['type'] ?? null ) ) {
+					// Whole numbers beyond PHP's default precision of 14 digits, including digit strings over the length limit, would be saved in exponent form or as INF.
+					$schemas[ $index ]['minimum'] = -99999999999999;
+					$schemas[ $index ]['maximum'] = 99999999999999;
+				}
+			}
+			return $schemas;
+		};
+
+		$branches = $limit_scalars( $branches, 5000 );
+		foreach ( $branches as $index => $branch ) {
+			if ( 'array' === $branch['type'] ) {
+				// Leaves room above the roughly 250 countries, the longest Core list.
+				$branches[ $index ]['maxItems']       = 500;
+				$branches[ $index ]['items']['anyOf'] = $limit_scalars( $branch['items']['anyOf'], 200 );
+			} elseif ( 'object' === $branch['type'] ) {
+				$branches[ $index ]['properties']                    = $limit_scalars( $branch['properties'], 200 );
+				$branches[ $index ]['properties']['number']['anyOf'] = $limit_scalars( $branch['properties']['number']['anyOf'], 200 );
+			}
+		}
+		return $branches;
 	}
 
 	/**

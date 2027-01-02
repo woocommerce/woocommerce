@@ -15,8 +15,8 @@ use Automattic\WooCommerce\Internal\Admin\Settings\Utils as PaymentsSettingsUtil
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Writes only a gateway's enabled state, title and checkout position, never its
- * other settings, which hold credentials.
+ * Writes only a gateway's enabled state, customer-facing texts and checkout
+ * position, never its other settings, which hold credentials.
  */
 class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefinition {
 
@@ -44,7 +44,7 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 		return array(
 			'label'               => __( 'Update payment gateway', 'woocommerce' ),
 			'description'         => __(
-				'Turn a payment gateway on or off, change its checkout title, or move it in the checkout order. Cannot change other gateway settings or credentials.',
+				'Turn a payment gateway on or off, change its checkout title, description or customer instructions, or move it in the checkout order. Cannot change other gateway settings or credentials.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -94,13 +94,21 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 			}
 		}
 
-		if ( isset( $input['title'] ) ) {
-			$title = self::validate_title( $gateway, $input['title'] );
-			if ( is_wp_error( $title ) ) {
-				return $title;
+		$texts = array();
+		foreach ( array( 'title', 'description', 'instructions' ) as $key ) {
+			if ( ! isset( $input[ $key ] ) ) {
+				continue;
 			}
 
-			$gateway->update_option( 'title', $title );
+			$text = 'title' === $key ? self::validate_title( $gateway, $input[ $key ] ) : self::validate_text( $gateway, $key, $input[ $key ] );
+			if ( is_wp_error( $text ) ) {
+				return $text;
+			}
+			$texts[ $key ] = $text;
+		}
+
+		foreach ( $texts as $key => $text ) {
+			$gateway->update_option( $key, $text );
 		}
 
 		if ( isset( $input['enabled'] ) ) {
@@ -175,15 +183,9 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 			);
 		}
 
-		try {
-			// get_field_value() expects slashed form data.
-			$value = (string) $gateway->get_field_value( 'title', $field, array( $gateway->get_field_key( 'title' ) => wp_slash( $title ) ) );
-		} catch ( \Exception $e ) {
-			return new \WP_Error(
-				'woocommerce_payment_gateway_title_invalid',
-				$e->getMessage(),
-				array( 'status' => 400 )
-			);
+		$value = self::sanitize_text( $gateway, 'title', $field, $title );
+		if ( is_wp_error( $value ) ) {
+			return $value;
 		}
 
 		// minLength runs before sanitizing. Stripping the raw title also drops script and style contents, which kses keeps as text.
@@ -196,6 +198,50 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 		}
 
 		return $value;
+	}
+
+	/**
+	 * Unlike the title, these texts can be empty, as on the gateway's settings screen.
+	 *
+	 * @param \WC_Payment_Gateway $gateway Gateway.
+	 * @param string              $key     Either description or instructions.
+	 * @param string              $text    New text.
+	 * @return string|\WP_Error
+	 */
+	private static function validate_text( \WC_Payment_Gateway $gateway, string $key, string $text ) {
+		if ( ! self::has_text_setting( $gateway, $key ) ) {
+			return new \WP_Error(
+				"woocommerce_payment_gateway_{$key}_unsupported",
+				'description' === $key
+					? __( 'This payment gateway has no description setting.', 'woocommerce' )
+					: __( 'This payment gateway has no instructions setting.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		return self::sanitize_text( $gateway, $key, $gateway->get_form_fields()[ $key ], $text );
+	}
+
+	/**
+	 * Runs the validation the gateway's settings screen runs on save.
+	 *
+	 * @param \WC_Payment_Gateway $gateway Gateway.
+	 * @param string              $key     Setting key.
+	 * @param array               $field   Form field of the setting.
+	 * @param string              $text    New text.
+	 * @return string|\WP_Error
+	 */
+	private static function sanitize_text( \WC_Payment_Gateway $gateway, string $key, array $field, string $text ) {
+		try {
+			// get_field_value() expects slashed form data.
+			return (string) $gateway->get_field_value( $key, $field, array( $gateway->get_field_key( $key ) => wp_slash( $text ) ) );
+		} catch ( \Exception $e ) {
+			return new \WP_Error(
+				"woocommerce_payment_gateway_{$key}_invalid",
+				$e->getMessage(),
+				array( 'status' => 400 )
+			);
+		}
 	}
 
 	/**
@@ -250,13 +296,18 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 	/**
 	 * A settings filter or a failed write can leave the stored values different
 	 * from the request, so the response reports what was saved. The settings
-	 * filter receives every setting, so either write can change either field.
+	 * filter receives every setting, so any write can change any field.
 	 *
 	 * @param \WC_Payment_Gateway $gateway Gateway just written.
 	 */
 	private static function reload_saved_settings( \WC_Payment_Gateway $gateway ): void {
 		$gateway->init_settings();
 		$gateway->title = (string) $gateway->get_option( 'title' );
+
+		// Without the setting, the description comes from the gateway's code and reloading would blank it.
+		if ( self::has_text_setting( $gateway, 'description' ) ) {
+			$gateway->description = (string) $gateway->get_option( 'description' );
+		}
 	}
 
 	/**
@@ -293,7 +344,7 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 	}
 
 	/**
-	 * Only the three writable fields; any other field is a schema error.
+	 * Only the writable fields; any other field is a schema error.
 	 *
 	 * @return array
 	 */
@@ -301,21 +352,32 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 		return array(
 			'type'                 => 'object',
 			'properties'           => array(
-				'id'      => array(
+				'id'           => array(
 					'type'        => 'string',
 					'description' => __( 'Payment gateway ID, such as bacs or cod.', 'woocommerce' ),
 					'minLength'   => 1,
 				),
-				'enabled' => array(
+				'enabled'      => array(
 					'type'        => 'boolean',
 					'description' => __( 'Whether customers can pay with this gateway at checkout.', 'woocommerce' ),
 				),
-				'title'   => array(
+				'title'        => array(
 					'type'        => 'string',
-					'description' => __( 'Title shown to customers at checkout.', 'woocommerce' ),
+					'description' => __( 'Title shown to customers at checkout, up to 200 characters.', 'woocommerce' ),
 					'minLength'   => 1,
+					'maxLength'   => 200,
 				),
-				'order'   => array(
+				'description'  => array(
+					'type'        => 'string',
+					'description' => __( 'Description shown to customers at checkout, up to 5,000 characters. Send an empty string to clear it. Refused when the gateway has no description setting.', 'woocommerce' ),
+					'maxLength'   => 5000,
+				),
+				'instructions' => array(
+					'type'        => 'string',
+					'description' => __( 'Instructions shown to customers after they place an order, on the order confirmation page and in emails, up to 5,000 characters. Send an empty string to clear them. Refused when the gateway has no instructions setting.', 'woocommerce' ),
+					'maxLength'   => 5000,
+				),
+				'order'        => array(
 					'type'        => 'integer',
 					'description' => __( 'New position in the checkout order, starting at 0. Offline methods stay grouped, so the response gives the saved position.', 'woocommerce' ),
 					'minimum'     => 0,
