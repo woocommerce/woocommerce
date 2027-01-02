@@ -141,6 +141,15 @@ $border-width: 1px;
 	}
 }
 
+// While recalculating, the buttons stay mounted and clickable (pointer events
+// intentionally enabled, unlike --disabled) so the first click is not lost;
+// they are only dimmed to signal that totals are updating.
+.wc-block-components-express-payment--recalculating {
+	.wc-block-components-express-payment__content {
+		opacity: 0.6;
+	}
+}
+
 .wc-block-components-express-payment--disabled {
 	.wc-block-components-express-payment__content {
 		opacity: 0.6;
