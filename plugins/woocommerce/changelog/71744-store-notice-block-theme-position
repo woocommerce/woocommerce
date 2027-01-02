@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix the store notice floating mid-page and scrolling away on block themes by bumping the specificity of its block-theme styles so they win over woocommerce.css regardless of enqueue order.
